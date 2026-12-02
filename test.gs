@@ -9,7 +9,7 @@
  */
 
 const CONFIG = Object.freeze({
-  VERSION: "2.5.0",
+  VERSION: "2.5.1",
   TIMEZONE: "Asia/Ho_Chi_Minh",
   ROOT_FOLDER_NAME: "KV_QuanLy_CongNo_HoaDon_VAT",
 
