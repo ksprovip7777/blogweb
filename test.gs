@@ -1706,9 +1706,25 @@ function buildJsonSnapshots() {
   props.setProperty("KV_SNAPSHOT_VERSION", version);
   props.setProperty("KV_SNAPSHOT_BUILT_AT", String(Date.now()));
   if (dirtyAtEnd === dirtyAtStart) props.deleteProperty("KV_SNAPSHOT_DIRTY_AT");
+  pruneSnapshotVersions_(root, version, 3);
 
   auditLog_("BUILD_JSON_SNAPSHOT", version, "SYSTEM", "SUCCESS", JSON.stringify({ totalRecords: manifest.totalRecords, datasets: Object.keys(manifest.datasets) }));
   return { success: true, published: true, snapshotVersion: version, totalRecords: manifest.totalRecords, datasets: manifest.datasets, generatedAt: manifest.generatedAt };
+}
+
+function pruneSnapshotVersions_(root, keepVersion, keepCount) {
+  const folders = [];
+  const iterator = root.getFolders();
+  while (iterator.hasNext()) {
+    const folder = iterator.next();
+    if (folder.getName().indexOf("snapshot_") === 0) {
+      folders.push({ folder: folder, created: folder.getDateCreated().getTime(), name: folder.getName() });
+    }
+  }
+  folders.sort((a, b) => b.created - a.created);
+  folders.slice(Math.max(1, keepCount)).forEach(entry => {
+    if (entry.name !== "snapshot_" + keepVersion) entry.folder.setTrashed(true);
+  });
 }
 
 function refreshJsonSnapshotsIfDirty() {
@@ -1736,7 +1752,11 @@ function readSnapshotRecords_(manifest, datasetKey, month) {
   const records = [];
   shards.forEach(shard => {
     const file = DriveApp.getFileById(shard.fileId);
-    const payload = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+    const json = file.getBlob().getDataAsString("UTF-8");
+    const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, json, Utilities.Charset.UTF_8);
+    const checksum = Utilities.base64Encode(digest);
+    if (checksum !== shard.checksum) throw new Error("Checksum snapshot không khớp: " + shard.fileName);
+    const payload = JSON.parse(json);
     if (!payload || !Array.isArray(payload.records) || payload.records.length !== Number(shard.count)) {
       throw new Error("Snapshot shard không hợp lệ: " + shard.fileName);
     }
