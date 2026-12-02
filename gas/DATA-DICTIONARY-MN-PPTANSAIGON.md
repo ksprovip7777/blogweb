@@ -403,7 +403,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | 13 | `kv_customer_name` | TEXT | Tên khách hàng KV; không tự tạo Customer nội bộ |
 | 14 | `kv_customer_phone` | TEXT | Điện thoại dạng chuỗi; không tự thêm số 0 |
 | 15 | `kv_customer_address` | TEXT | Địa chỉ khách theo nguồn |
-| 16 | `kv_customer_area` | TEXT | Khu vực/tỉnh-quận theo header nguồn |
+| 16 | `kv_customer_area` | TEXT | Ánh xạ nguyên văn từ `Khu vực (Khách hàng)`; không tự suy thành tỉnh/quận |
 | 17 | `kv_customer_ward` | TEXT | Phường/xã; có thể thiếu |
 | 18 | `kv_sku_code` | TEXT | Mã SKU nguồn |
 | 19 | `kv_barcode` | TEXT | Barcode; giữ số 0 đầu |
@@ -433,19 +433,66 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 - 4 trường có thể trống trong workbook mẫu: `kv_invoice_code`, `kv_delivery_time`, `kv_barcode` và ghi chú hàng hóa phụ thuộc cột tương ứng; trường phường/xã cũng có thể thiếu. Trống không đồng nghĩa xóa trường khỏi schema.
 - Tên hàng chuẩn hóa dùng tìm kiếm có thể trim khoảng trắng, nhưng `raw_item_json` và `kv_product_name` nguồn phải giữ nguyên để truy vết.
 
-**Hồ sơ mẫu XLSX đã đối chiếu**
-- Sheet: `DanhSachChiTietDatHang_KV011220`; 39 cột, 9 dòng chi tiết, 6 mã đơn; toàn bộ trạng thái quan sát được là `Phiếu tạm`, phạm vi chi nhánh `MN_PPTANSAIGON`.
-- Tổng `Thành tiền` theo dòng khớp 100% với `Tổng tiền hàng` và `Khách cần trả` ở cả 6 đơn trong mẫu. Đây là kiểm tra mẫu, không phải quy tắc để tự tính lại dữ liệu về sau.
-- 4 header hoàn toàn trống trong file mẫu: `Mã hóa đơn`, `Thời gian giao hàng`, `Mã vạch`, `Ghi chú hàng hóa`. Không loại bỏ khỏi schema; ghi null/blank theo đúng nguồn.
-- Có ghi chú tự do trên 7/9 dòng theo nội dung khảo sát; phải xác định đúng header chứa ghi chú trước khi map vào `kv_item_note` hoặc `kv_order_note`. Không nhầm với cột `Ghi chú hàng hóa` đang trống.
-- 9/9 tên hàng có khoảng trắng cuối; chỉ trim ở trường phục vụ tìm kiếm, không sửa payload raw.
-- Điện thoại có thể bị xuất thành số nguyên làm mất số 0 đầu; lưu TEXT và không tự khôi phục số 0 nếu chưa có nguồn xác minh.
-- Đơn giá/giá bán có phần thập phân hai chữ số; thành tiền dòng là số nguyên đã làm tròn. Giữ nguyên cả hai độ chính xác theo trường.
-- Mã đơn gồm nhiều dạng/độ dài; không dùng regex/prefix cố định để nhận diện.
-- `Thời gian` và `Thời gian tạo` là hai mốc riêng; có dòng chênh lệch đáng kể. Giữ hai trường, không tự suy luận ý nghĩa hoặc ghi đè nhau.
-- 39 tên trường chuẩn phía trên là canonical target. Tên header gốc và vị trí cột A–AM phải được map sau khi kiểm tra trực tiếp hàng tiêu đề workbook; không thể coi tên chuẩn là header gốc.
+**Mapping chính thức 39 cột nguồn → 39 trường canonical**
 
+| Cột | Header XLSX nguyên văn | Trường đích | Kiểu dữ liệu nguồn/đích | Có dữ liệu |
+|---|---|---|---|---:|
+| A | `Chi nhánh xử lý` | `kv_handling_branch` | TEXT | 9/9 |
+| B | `Chi nhánh tạo` | `kv_created_branch` | TEXT | 9/9 |
+| C | `Mã đặt hàng` | `kv_order_code` | TEXT | 9/9 |
+| D | `Mã hóa đơn` | `kv_invoice_code` | TEXT | 0/9 |
+| E | `Thời gian` | `kv_order_time` | DATETIME trong XLSX; giữ raw + parse | 9/9 |
+| F | `Thời gian tạo` | `kv_created_at` | DATETIME trong XLSX; giữ raw + parse | 9/9 |
+| G | `Mã khách hàng` | `kv_customer_code` | TEXT | 9/9 |
+| H | `Tên khách hàng` | `kv_customer_name` | TEXT | 9/9 |
+| I | `Điện thoại` | `kv_customer_phone` | TEXT | 9/9; giữ số 0 đầu |
+| J | `Địa chỉ (Khách hàng)` | `kv_customer_address` | TEXT | 9/9 |
+| K | `Khu vực (Khách hàng)` | `kv_customer_area` | TEXT | 9/9 |
+| L | `Phường/Xã (Khách hàng)` | `kv_customer_ward` | TEXT | 5/9 |
+| M | `Người nhận đặt` | `kv_receiver_name` | TEXT | 9/9 |
+| N | `Kênh bán` | `kv_sales_channel` | TEXT | 9/9 |
+| O | `Người tạo` | `kv_creator_name` | TEXT | 9/9 |
+| P | `Ghi chú` | `kv_order_note` | TEXT | 7/9 |
+| Q | `Tổng tiền hàng` | `kv_order_subtotal` | MONEY VND | 9/9 |
+| R | `Giảm giá phiếu đặt` | `kv_order_discount_amt` | MONEY VND | 9/9 |
+| S | `Khách cần trả` | `kv_amount_due` | MONEY VND | 9/9 |
+| T | `Khách đã trả` | `kv_amount_paid` | MONEY VND | 9/9 |
+| U | `Tiền mặt` | `kv_pay_cash` | MONEY VND | 9/9 |
+| V | `Thẻ` | `kv_pay_card` | MONEY VND | 9/9 |
+| W | `ĐVT` | `kv_uom` | TEXT | 9/9 |
+| X | `Chuyển khoản` | `kv_pay_transfer` | MONEY VND | 9/9 |
+| Y | `Ví` | `kv_pay_wallet` | MONEY VND | 9/9 |
+| Z | `Điểm` | `kv_pay_points` | MONEY/đơn vị điểm theo nguồn; giữ raw số | 9/9 |
+| AA | `Thời gian giao hàng` | `kv_delivery_time` | DATETIME/TEXT raw | 0/9 |
+| AB | `Trạng thái` | `kv_order_status` | TEXT | 9/9 |
+| AC | `Mã hàng` | `kv_sku_code` | TEXT | 9/9 |
+| AD | `Mã vạch` | `kv_barcode` | TEXT | 0/9 |
+| AE | `Tên hàng` | `kv_product_name` | TEXT raw; không trim | 9/9 |
+| AF | `Thương hiệu` | `kv_brand_name` | TEXT | 9/9 |
+| AG | `Ghi chú hàng hóa` | `kv_item_note` | TEXT | 0/9 |
+| AH | `Số lượng` | `kv_qty` | DECIMAL | 9/9 |
+| AI | `Đơn giá` | `kv_unit_price` | DECIMAL(18,2) | 9/9 |
+| AJ | `Giảm giá %` | `kv_item_discount_pct` | DECIMAL(9,4) | 9/9 |
+| AK | `Giảm giá` | `kv_item_discount_amt` | MONEY VND | 9/9 |
+| AL | `Giá bán` | `kv_sell_price` | DECIMAL(18,2) | 9/9 |
+| AM | `Thành tiền` | `kv_line_total` | MONEY VND | 9/9 |
 
+Trạng thái mapping: **VERIFIED cho đúng workbook và sheet đã kiểm tra**. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
+
+**Kết quả kiểm tra workbook mẫu**
+- File: `DanhSachChiTietDatHang_KV01122026-090258-777.xlsx`; sheet `DanhSachChiTietDatHang_KV011220`; vùng dữ liệu A1:AM10; 39 header duy nhất, không có header trùng; 9 dòng chi tiết; 6 mã đặt hàng; không có công thức trong vùng dữ liệu.
+- Cả 9 dòng thuộc chi nhánh xử lý và chi nhánh tạo `MN_PPTANSAIGON`; trạng thái quan sát được đều là `Phiếu tạm`. Đây chỉ là profile của file mẫu, không phải danh sách trạng thái hợp lệ đầy đủ.
+- Phân bổ số dòng theo đơn: `DH066901` (1), `DH066900` (3), `DHO1796012411612` (1), `DH066899` (1), `DH066887` (2), `DH066886` (1). Mã đơn có độ dài/định dạng khác nhau; lưu TEXT nguyên dạng, không parse theo prefix hoặc độ dài.
+- Tổng `Thành tiền` dòng khớp `Tổng tiền hàng` và `Khách cần trả` ở cả 6 đơn; chênh lệch bằng 0 trong mẫu. Đây là kiểm tra đối soát, không phải chỉ thị tính lại `kv_line_total` từ số lượng × đơn giá.
+- Các cột hoàn toàn trống trong 9 dòng: D `Mã hóa đơn`, AA `Thời gian giao hàng`, AD `Mã vạch`, AG `Ghi chú hàng hóa`. Cột L `Phường/Xã (Khách hàng)` có dữ liệu 5/9 dòng; cột P `Ghi chú` có dữ liệu 7/9 dòng.
+- **Đính chính kiểu dữ liệu điện thoại:** trong workbook vừa kiểm tra, cả 9 giá trị cột I đều là chuỗi văn bản (`str`) và giữ số 0 đầu (ví dụ `0886468660`, `0356133601`). Mapping `kv_customer_phone` là TEXT; không có bằng chứng trong workbook này rằng số 0 đầu đã bị mất. Quy tắc tổng quát vẫn là không tự thêm hoặc xóa số 0 khi chưa có nguồn xác minh.
+- `Thời gian` và `Thời gian tạo` là hai cột datetime riêng. Chênh lệch quan sát từ 0,13 giây đến 355,64 giây; riêng mã `DHO1796012411612` chênh 355,64 giây. Không gộp hoặc ghi đè hai mốc.
+- `Đơn giá` và `Giá bán` có giá trị nguyên hoặc thập phân, độ chính xác quan sát tối đa 2 chữ số; `Thành tiền` là số nguyên VND. Giữ đúng giá trị nguồn và kiểu canonical tương ứng.
+- 9/9 giá trị `Tên hàng` có khoảng trắng ở cuối. Giữ nguyên `kv_product_name` và `raw_item_json`; chỉ tạo trường chuẩn hóa riêng phục vụ tìm kiếm.
+- 7/9 dòng có nội dung ở cột `Ghi chú` (P), mapping vào `kv_order_note` và chuyển qua `KVNoteReviews` với `note_scope=ORDER_NOTE`. Cột `Ghi chú hàng hóa` (AG) hiện trống; nếu có dữ liệu ở file khác, mapping vào `kv_item_note` với `note_scope=ITEM_NOTE`. Không nhầm hai phạm vi ghi chú.
+- Các cột tiền thanh toán T–Z hiện đều bằng 0 trong mẫu; điều này không cho phép suy luận mọi đơn hàng tương lai đều chưa thanh toán.
+- `kv_customer_area` ánh xạ chính xác từ header `Khu vực (Khách hàng)`, không tự diễn giải thành tỉnh/quận. `kv_customer_ward` ánh xạ từ `Phường/Xã (Khách hàng)` và được phép null.
+- Các giá trị datetime trong workbook được đọc là datetime Excel; khi nhập phải giữ giá trị raw và chỉ chuẩn hóa timestamp sau khi xác định múi giờ/ý nghĩa thời gian nguồn.
 
 #### KVNoteReviews
 - `note_review_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, OPT]`.
