@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Quản lý hồ sơ và yêu cầu hóa đơn VAT.
+ * File này làm gì: Quản lý thông tin pháp nhân, yêu cầu hóa đơn VAT và các thao tác xử lý của kế toán.
+ * Khi nào cần mở: Thử với hồ sơ mẫu và kiểm tra toàn bộ trạng thái yêu cầu.
+ * CẢNH BÁO: Không thay đổi trạng thái yêu cầu VAT hoặc quyền thao tác của kế toán khi chưa kiểm thử đầy đủ.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 08_VAT
  * Mechanical split from test.gs; business logic intentionally unchanged.
