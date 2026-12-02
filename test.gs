@@ -215,7 +215,8 @@ function doGet(e) {
 
       case "getSnapshotDashboard":
         result = getSnapshotDashboard_(
-          requiredString_(params.month, "Thiếu tháng tra cứu (YYYY-MM)."),
+          params.periodType || "MONTH",
+          requiredString_(params.period || params.month, "Thiếu kỳ tra cứu."),
           params.q || "", params.offset || 0, params.limit || CONFIG.DEFAULT_PAGE_SIZE
         );
         break;
@@ -1744,8 +1745,60 @@ function readSnapshotRecords_(manifest, datasetKey, month) {
   return records;
 }
 
-function getSnapshotDashboard_(month, query, offset, pageSize) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) throw new Error("Tháng tra cứu không hợp lệ. Định dạng YYYY-MM.");
+
+function snapshotPeriodRange_(periodType, value) {
+  const type = String(periodType || "MONTH").toUpperCase();
+  const raw = String(value || "").trim();
+  let start, end;
+  if (type === "MONTH") {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) throw new Error("Tháng không hợp lệ. Dùng YYYY-MM.");
+    start = raw + "-01";
+    const d = new Date(Date.UTC(Number(raw.slice(0, 4)), Number(raw.slice(5, 7)), 0));
+    end = d.toISOString().slice(0, 10);
+  } else if (type === "QUARTER") {
+    const m = raw.match(/^(\d{4})-Q([1-4])$/i);
+    if (!m) throw new Error("Quý không hợp lệ. Ví dụ: 2026-Q1.");
+    const year = Number(m[1]), q = Number(m[2]);
+    const firstMonth = (q - 1) * 3 + 1;
+    start = m[1] + "-" + String(firstMonth).padStart(2, "0") + "-01";
+    const d = new Date(Date.UTC(year, firstMonth + 2, 0));
+    end = d.toISOString().slice(0, 10);
+  } else if (type === "WEEK") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) throw new Error("Ngày chọn tuần không hợp lệ. Dùng YYYY-MM-DD.");
+    const d = new Date(raw + "T00:00:00Z");
+    if (isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) throw new Error("Ngày chọn tuần không hợp lệ.");
+    const day = (d.getUTCDay() + 6) % 7;
+    const monday = new Date(d.getTime() - day * 86400000);
+    const sunday = new Date(monday.getTime() + 6 * 86400000);
+    start = monday.toISOString().slice(0, 10);
+    end = sunday.toISOString().slice(0, 10);
+  } else {
+    throw new Error("Loại kỳ tra cứu không được hỗ trợ.");
+  }
+  const months = [];
+  const cursor = new Date(start.slice(0, 7) + "-01T00:00:00Z");
+  const last = end.slice(0, 7);
+  while (cursor.toISOString().slice(0, 7) <= last) {
+    months.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return { type: type, value: raw, start: start, end: end, months: months, label: type === "MONTH" ? raw : (type === "QUARTER" ? raw.toUpperCase() : start + " → " + end) };
+}
+
+function readSnapshotRangeRecords_(manifest, datasetKey, range, dateField) {
+  let records = [];
+  range.months.forEach(month => {
+    records = records.concat(readSnapshotRecords_(manifest, datasetKey, month));
+  });
+  return records.filter(record => {
+    const normalized = normalizeDateTime_(record[dateField]);
+    const date = String(normalized || "").slice(0, 10);
+    return date >= range.start && date <= range.end;
+  });
+}
+
+function getSnapshotDashboard_(periodType, periodValue, query, offset, pageSize) {
+  const range = snapshotPeriodRange_(periodType, periodValue);
   const root = getOrCreateFolder_(getRootFolder_(), KV_SNAPSHOT.ROOT_FOLDER);
   const files = root.getFilesByName(KV_SNAPSHOT.MANIFEST_FILE);
   if (!files.hasNext()) throw new Error("Chưa có JSON snapshot. Hãy chạy buildJsonSnapshots() trong Apps Script.");
@@ -1754,7 +1807,7 @@ function getSnapshotDashboard_(month, query, offset, pageSize) {
   const safeLimit = Math.min(CONFIG.MAX_SEARCH_RESULTS, Math.max(1, Math.floor(Number(pageSize) || CONFIG.DEFAULT_PAGE_SIZE)));
   const q = normalizeSearchText_(query);
 
-  const rawOrders = readSnapshotRecords_(manifest, "ORDERS", month);
+  const rawOrders = readSnapshotRangeRecords_(manifest, "ORDERS", range, "NgayDat");
   const normalized = rawOrders.map(o => {
     const actual = toNumber_(o.TongTienThucTe);
     const paid = toNumber_(o.TienKhachDaTra);
@@ -1788,7 +1841,7 @@ function getSnapshotDashboard_(month, query, offset, pageSize) {
     if (o.needRecheck) stats.recheckFlagCount++;
   });
 
-  const vatRaw = readSnapshotRecords_(manifest, "VAT_REQUESTS", month);
+  const vatRaw = readSnapshotRangeRecords_(manifest, "VAT_REQUESTS", range, "NgayTao");
   const vatRequests = vatRaw.map(v => ({
     reqId: String(v.MaYeuCau || ""), orderId: String(v.MaDonHang || ""), taxProfileId: String(v.ID_PhapNhan || ""),
     entityType: String(v.LoaiDoiTuong || ""), taxCode: cleanPhonePlain_(v.MaSoThue_CCCD),
@@ -1800,7 +1853,7 @@ function getSnapshotDashboard_(month, query, offset, pageSize) {
     requestedBy: String(v.NguoiYeuCau || ""), accountant: String(v.KetoanXuLy || "")
   })).reverse();
 
-  const handoverRaw = readSnapshotRecords_(manifest, "HANDOVERS", month);
+  const handoverRaw = readSnapshotRangeRecords_(manifest, "HANDOVERS", range, "NgayPhieu");
   const handovers = handoverRaw.map(h => ({
     batchCode: String(h.MaBanGiao || ""), date: String(normalizeDateTime_(h.NgayPhieu) || ""),
     slipCode: String(h.MaPhieu || ""), customerName: String(h.KhachHang || ""),
@@ -1814,13 +1867,13 @@ function getSnapshotDashboard_(month, query, offset, pageSize) {
 
   return {
     success: true, source: "GOOGLE_DRIVE_JSON_SNAPSHOT", snapshotVersion: manifest.snapshotVersion,
-    generatedAt: manifest.generatedAt, selectedMonth: month, stats: stats,
+    generatedAt: manifest.generatedAt, selectedPeriod: range.label, periodType: range.type,
+    periodStart: range.start, periodEnd: range.end, stats: stats,
     orders: filtered.slice(safeOffset, safeOffset + safeLimit),
     pagination: { offset: safeOffset, limit: safeLimit, total: filtered.length, hasMore: safeOffset + safeLimit < filtered.length, nextOffset: Math.min(safeOffset + safeLimit, filtered.length) },
     vatRequests: vatRequests, handovers: handovers
   };
 }
-
 
 /**
  * ============================================================
