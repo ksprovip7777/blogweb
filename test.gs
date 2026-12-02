@@ -1694,18 +1694,26 @@ function buildJsonSnapshots() {
   const manifestJson = JSON.stringify(manifest);
   versionFolder.createFile("manifest.json", manifestJson, MimeType.JSON);
 
-  const dirtyAtEnd = props.getProperty("KV_SNAPSHOT_DIRTY_AT") || "0";
-  if (dirtyAtEnd !== dirtyAtStart) {
-    return { success: false, published: false, snapshotVersion: version, reason: "SOURCE_CHANGED_DURING_BUILD", message: "Dữ liệu nguồn thay đổi trong lúc tạo snapshot. Hãy chạy tạo lại." };
+  const publishLock = LockService.getScriptLock();
+  if (!publishLock.tryLock(5000)) {
+    return { success: false, published: false, snapshotVersion: version, reason: "PUBLISH_LOCK_BUSY", message: "Hệ thống đang ghi dữ liệu. Hãy chạy tạo snapshot lại sau." };
   }
+  try {
+    const dirtyAtPublish = props.getProperty("KV_SNAPSHOT_DIRTY_AT") || "0";
+    if (dirtyAtPublish !== dirtyAtStart) {
+      return { success: false, published: false, snapshotVersion: version, reason: "SOURCE_CHANGED_DURING_BUILD", message: "Dữ liệu nguồn thay đổi trong lúc tạo snapshot. Hãy chạy tạo lại." };
+    }
 
-  const pointer = root.getFilesByName(KV_SNAPSHOT.MANIFEST_FILE);
-  if (pointer.hasNext()) pointer.next().setContent(manifestJson);
-  else root.createFile(KV_SNAPSHOT.MANIFEST_FILE, manifestJson, MimeType.JSON);
+    const pointer = root.getFilesByName(KV_SNAPSHOT.MANIFEST_FILE);
+    if (pointer.hasNext()) pointer.next().setContent(manifestJson);
+    else root.createFile(KV_SNAPSHOT.MANIFEST_FILE, manifestJson, MimeType.JSON);
 
-  props.setProperty("KV_SNAPSHOT_VERSION", version);
-  props.setProperty("KV_SNAPSHOT_BUILT_AT", String(Date.now()));
-  if (dirtyAtEnd === dirtyAtStart) props.deleteProperty("KV_SNAPSHOT_DIRTY_AT");
+    props.setProperty("KV_SNAPSHOT_VERSION", version);
+    props.setProperty("KV_SNAPSHOT_BUILT_AT", String(Date.now()));
+    if (dirtyAtPublish === dirtyAtStart) props.deleteProperty("KV_SNAPSHOT_DIRTY_AT");
+  } finally {
+    publishLock.releaseLock();
+  }
   pruneSnapshotVersions_(root, version, 3);
 
   auditLog_("BUILD_JSON_SNAPSHOT", version, "SYSTEM", "SUCCESS", JSON.stringify({ totalRecords: manifest.totalRecords, datasets: Object.keys(manifest.datasets) }));
