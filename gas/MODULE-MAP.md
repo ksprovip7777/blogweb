@@ -154,7 +154,11 @@ Các file `01_Core.gs`, `00_Config.gs` được nhiều phần sử dụng. File
 
 Đây là sơ đồ giúp hình dung, không phải danh sách đầy đủ mọi lời gọi hàm trong mã nguồn.
 
-## 5. Các điểm cần đặc biệt thận trọng
+## 5. Thiết kế nghiệp vụ mới đang chờ triển khai
+
+Đã có tài liệu [Thiết kế đơn nguồn KiotViet và phân bổ cho nhiều khách hàng NPP](./ORDER-SPLITTING-DESIGN.md). Tài liệu mô tả cách một đơn nguồn chia cho nhiều đơn bán, giữ giá KiotViet và giá bán nội bộ, đồng thời tách công nợ công ty–NPP khỏi công nợ NPP–khách hàng. Đây mới là thiết kế; chưa có mã chạy, chưa migration và chưa triển khai.
+
+## 6. Các điểm cần đặc biệt thận trọng
 
 1. `saveDeliveryAndPayment_` vừa liên quan giao hàng vừa liên quan thanh toán.
 2. `importKiotVietOrders_` là hàm nhập lớn, chứa nhiều quy tắc ghép và cập nhật dữ liệu; không tách nhỏ tùy tiện.
