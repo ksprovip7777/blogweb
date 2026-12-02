@@ -139,6 +139,8 @@ Ngoài ra, dự án hiện chưa xác nhận có cấu hình clasp hay quy trìn
 - [Mã nguồn gốc test.gs](../test.gs): bản đối chiếu/rollback, không xóa.
 - [Nhánh làm việc trên GitHub](https://github.com/ksprovip7777/blogweb/tree/feature/blogger-cdn-assets).
 
+- [Data Dictionary Google Sheets → GAS → Supabase](./DATA-DICTIONARY-MN-PPTANSAIGON.md): từ điển dữ liệu, cột, kiểu dữ liệu, khóa, quan hệ và thứ tự triển khai cho MN_PPTANSAIGON.
+
 ## 10. Trạng thái nghiệm thu hiện tại
 
 | Hạng mục | Trạng thái |
