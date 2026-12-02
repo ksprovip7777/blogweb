@@ -430,6 +430,19 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 - 4 trường có thể trống trong workbook mẫu: `kv_invoice_code`, `kv_delivery_time`, `kv_barcode` và ghi chú hàng hóa phụ thuộc cột tương ứng; trường phường/xã cũng có thể thiếu. Trống không đồng nghĩa xóa trường khỏi schema.
 - Tên hàng chuẩn hóa dùng tìm kiếm có thể trim khoảng trắng, nhưng `raw_item_json` và `kv_product_name` nguồn phải giữ nguyên để truy vết.
 
+**Hồ sơ mẫu XLSX đã đối chiếu**
+- Sheet: `DanhSachChiTietDatHang_KV011220`; 39 cột, 9 dòng chi tiết, 6 mã đơn; toàn bộ trạng thái quan sát được là `Phiếu tạm`, phạm vi chi nhánh `MN_PPTANSAIGON`.
+- Tổng `Thành tiền` theo dòng khớp 100% với `Tổng tiền hàng` và `Khách cần trả` ở cả 6 đơn trong mẫu. Đây là kiểm tra mẫu, không phải quy tắc để tự tính lại dữ liệu về sau.
+- 4 header hoàn toàn trống trong file mẫu: `Mã hóa đơn`, `Thời gian giao hàng`, `Mã vạch`, `Ghi chú hàng hóa`. Không loại bỏ khỏi schema; ghi null/blank theo đúng nguồn.
+- Có ghi chú tự do trên 7/9 dòng theo nội dung khảo sát; phải xác định đúng header chứa ghi chú trước khi map vào `kv_item_note` hoặc `kv_order_note`. Không nhầm với cột `Ghi chú hàng hóa` đang trống.
+- 9/9 tên hàng có khoảng trắng cuối; chỉ trim ở trường phục vụ tìm kiếm, không sửa payload raw.
+- Điện thoại có thể bị xuất thành số nguyên làm mất số 0 đầu; lưu TEXT và không tự khôi phục số 0 nếu chưa có nguồn xác minh.
+- Đơn giá/giá bán có phần thập phân hai chữ số; thành tiền dòng là số nguyên đã làm tròn. Giữ nguyên cả hai độ chính xác theo trường.
+- Mã đơn gồm nhiều dạng/độ dài; không dùng regex/prefix cố định để nhận diện.
+- `Thời gian` và `Thời gian tạo` là hai mốc riêng; có dòng chênh lệch đáng kể. Giữ hai trường, không tự suy luận ý nghĩa hoặc ghi đè nhau.
+- 39 tên trường chuẩn phía trên là canonical target. Tên header gốc và vị trí cột A–AM phải được map sau khi kiểm tra trực tiếp hàng tiêu đề workbook; không thể coi tên chuẩn là header gốc.
+
+
 
 #### KVNoteReviews
 - `note_review_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, OPT]`.
