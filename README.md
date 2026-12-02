@@ -1027,3 +1027,47 @@ Thực hiện bằng bản sao dữ liệu hoặc tập dữ liệu thử; khôn
 ## 7. Rollback
 
 Nếu phát hiện lỗi sau cập nhật, khôi phục phiên bản GitHub trước đó của `test.html`, `theme.xml`, `test.gs`; sau đó Deploy một phiên bản GAS mới từ mã đã khôi phục. Không xóa dữ liệu queue hoặc payload Drive trong quá trình rollback. Các job đã nhận cần được đối chiếu trạng thái trước khi tiếp tục xử lý.
+
+
+---
+
+## Phụ lục triển khai tối ưu hiệu năng và offline (bản chuẩn bị kiểm thử)
+
+### Đã có trong mã nguồn
+- API `getDashboard` hỗ trợ `offset` / `limit`, mặc định 100 bản ghi/trang và giới hạn tối đa 200 bản ghi/trang.
+- Response phân trang gồm `total`, `hasMore`, `nextOffset`, `limit`; đồng thời trả `dataVersion` và `generatedAt`.
+- Cache Dashboard phía GAS được phân biệt theo phiên bản dữ liệu, từ khóa, bộ lọc và trang.
+- Tìm kiếm phía GAS chuẩn hóa chữ thường, dấu tiếng Việt và khoảng trắng.
+- Frontend tải trang tiếp theo từ GAS thay vì chỉ tăng số thẻ đang hiển thị.
+- Cache dashboard phía trình duyệt sử dụng IndexedDB; localStorage chỉ còn là fallback giới hạn cho một phần dữ liệu.
+- Cache IndexedDB giữ tối đa khoảng 8 truy vấn dashboard gần nhất; cache có thể bị trình duyệt xóa theo chính sách dung lượng.
+- Khi mất mạng, ứng dụng có thể mở dashboard đã lưu và lọc cục bộ phần đơn hàng đã cache bằng Web Worker (có fallback chạy trên main thread nếu Worker không khả dụng).
+- Khi có mạng trở lại, ứng dụng tự yêu cầu tải dashboard mới từ GAS.
+- Mã JavaScript ứng dụng trong `theme.xml` được đồng bộ với `test.html`.
+
+### Giới hạn hiện tại cần hiểu đúng
+- Phân trang hiện giới hạn dữ liệu trả về và số DOM được render, nhưng backend vẫn đọc/lọc dữ liệu Sheet để tính kết quả. Đây chưa phải tìm kiếm index-backed O(1) và chưa bảo đảm tìm kiếm tức thì khi Sheet có 100.000+ dòng.
+- Offline search chỉ tìm trong tập đơn hàng đã lưu trên thiết bị (thường là trang đầu hoặc các trang người dùng đã tải thêm), không phải toàn bộ 100.000 dòng.
+- Chưa triển khai snapshot JSON đầy đủ, đồng bộ tăng dần theo từng bản ghi, tombstone cho bản ghi bị xóa, hoặc đồng bộ hai chiều các thay đổi nghiệp vụ offline.
+- Chưa triển khai Service Worker/offline app shell. Khi mất mạng hoàn toàn, các thư viện CDN hoặc tài nguyên chưa cache vẫn có thể không tải được.
+- Worker import hiện vẫn dùng ScriptLock toàn cục trong suốt lượt xử lý. Chưa thay bằng lease/claim lock ngắn vì cần kiểm thử cạnh tranh và phục hồi job trước khi thay đổi cơ chế an toàn dữ liệu.
+- Cache trên trình duyệt chứa dữ liệu đơn hàng có thông tin khách hàng. Không sử dụng trên thiết bị công cộng/dùng chung; cần xóa dữ liệu trang web khi bàn giao thiết bị. Cơ chế xác thực và phân quyền backend vẫn là hạng mục riêng chưa được giải quyết trong đợt này.
+
+### Triển khai kiểm thử
+1. Sao lưu phiên bản Apps Script và dữ liệu Spreadsheet trước khi thay thế mã.
+2. Sao chép toàn bộ `test.gs` từ nhánh `main` vào dự án Google Apps Script.
+3. Chạy hàm setup hiện có nếu đây là lần cài mới; không chạy setup tùy tiện trên dữ liệu đang vận hành nếu chưa sao lưu.
+4. Deploy Web App thành phiên bản mới theo đúng quyền truy cập đang sử dụng. Không thay URL GAS đã cấu hình trong frontend.
+5. Cập nhật Blogger bằng nội dung `theme.xml` mới.
+6. Mở ứng dụng, tải dashboard online, chuyển offline và kiểm tra cache; bật mạng lại và kiểm tra tự làm mới.
+7. Kiểm tra tìm kiếm có dấu/không dấu, phân trang, bộ lọc, mở chi tiết đơn, cập nhật giao nhận/thanh toán/VAT và import nền.
+8. So sánh số liệu KPI và một số đơn mẫu với Google Sheets trước khi nghiệm thu.
+
+### Tiêu chí nghiệm thu đề nghị
+- Không mất hoặc nhân đôi đơn khi chuyển trang.
+- Kết quả tìm kiếm tiếng Việt có dấu/không dấu tương đương.
+- Không báo thao tác nghiệp vụ thành công nếu máy chủ chưa xác nhận.
+- Dữ liệu offline hiển thị rõ là bản lưu cũ; khi online phải tải lại từ máy chủ.
+- Cache IndexedDB bị xóa vẫn có thể tải lại dữ liệu từ GAS.
+- Các chức năng import, giao nhận, thu tiền, đối soát và VAT giữ nguyên kết quả nghiệp vụ.
+- Đo thời gian tải trang đầu, tìm kiếm, tải trang tiếp theo và thời gian GAS thực thi trên bộ dữ liệu thật; không suy diễn hiệu năng từ kiểm tra cú pháp.
