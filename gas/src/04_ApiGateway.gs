@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Cổng tiếp nhận và phân luồng yêu cầu từ giao diện.
+ * File này làm gì: Tiếp nhận yêu cầu từ website, nhận biết người dùng muốn thực hiện thao tác nào và chuyển yêu cầu đến đúng phần xử lý.
+ * Khi nào cần mở: Khi website thêm một thao tác mới, cần kiểm tra hợp đồng API giữa frontend và backend trước.
+ * CẢNH BÁO: Không đổi tên doGet/doPost, tên action, định dạng dữ liệu gửi lên hoặc dữ liệu trả về cho website.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 04_ApiGateway
  * Mechanical split from test.gs; business logic intentionally unchanged.
