@@ -327,8 +327,10 @@ function dispatchPostAction_(body) {
  */
 function installImportQueueTrigger_() {
   const triggers = ScriptApp.getProjectTriggers();
-  const exists = triggers.some(t => t.getHandlerFunction() === "processImportQueue");
-  if (!exists) {
+  const workers = triggers.filter(t => t.getHandlerFunction() === "processImportQueue");
+  // Chỉ duy trì một worker trigger để tránh chạy trùng và tiêu hao quota.
+  workers.slice(1).forEach(t => ScriptApp.deleteTrigger(t));
+  if (!workers.length) {
     ScriptApp.newTrigger("processImportQueue").timeBased().everyMinutes(1).create();
   }
 }
@@ -339,29 +341,56 @@ function enqueueImportChunk_(body) {
   if (rows.length > CONFIG.IMPORT_QUEUE_MAX_ROWS) {
     throw new Error("Mỗi lô hàng đợi tối đa " + CONFIG.IMPORT_QUEUE_MAX_ROWS + " dòng.");
   }
+
   const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
-  const chunkIndex = Math.max(0, Number(body.chunkIndex) || 0);
-  const totalChunks = Math.max(1, Number(body.totalChunks) || 1);
-  if (batchId.length > 100 || totalChunks > 10000 || chunkIndex >= totalChunks) {
+  const chunkIndex = Number(body.chunkIndex);
+  const totalChunks = Number(body.totalChunks);
+  if (batchId.length > 100 || !Number.isInteger(chunkIndex) || chunkIndex < 0 ||
+      !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000 ||
+      chunkIndex >= totalChunks) {
     throw new Error("Thông tin lô import không hợp lệ.");
   }
 
-  const jobId = newId_("IMP");
-  const folder = getOrCreateFolder_(getRootFolder_(), "IMPORT_QUEUE");
+  // Chống tạo job/file trùng khi client mất phản hồi HTTP rồi gửi lại.
+  // doPost giữ ScriptLock trong lúc dispatch nên thao tác kiểm tra + tạo job là tuần tự.
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const jobs = readObjects_(sh);
+  const existing = jobs.find(j =>
+    String(j.BatchID) === batchId && Number(j.ChunkIndex) === chunkIndex
+  );
+  if (existing) {
+    if (Number(existing.TotalChunks) !== totalChunks ||
+        Number(existing.RowsCount) !== rows.length) {
+      throw new Error("Chunk ID đã tồn tại nhưng metadata không khớp. Không ghi đè dữ liệu đã nhận.");
+    }
+    return {
+      success: true, queued: true, duplicate: true,
+      batchId: batchId, jobId: String(existing.JobID),
+      chunkIndex: chunkIndex, rows: rows.length, status: String(existing.Status)
+    };
+  }
+
   const payload = {
     batchId: batchId,
-    jobId: jobId,
+    chunkIndex: chunkIndex,
+    totalChunks: totalChunks,
     rows: rows,
     sourceLabel: String(body.sourceLabel || "KiotViet_Import_V2").substring(0, 120),
     user: String(body.user || "Admin").substring(0, 120),
     skipInitialLog: Boolean(body.skipInitialLog)
   };
+  const payloadJson = JSON.stringify(payload);
+  if (payloadJson.length > 8 * 1024 * 1024) {
+    throw new Error("Chunk dữ liệu quá lớn (trên 8MB). Hãy giảm số dòng mỗi lô.");
+  }
+
+  const jobId = newId_("IMP");
+  const folder = getOrCreateFolder_(getRootFolder_(), "IMPORT_QUEUE");
   const file = folder.createFile(
     "IMPORT_" + batchId + "_" + chunkIndex + ".json",
-    JSON.stringify(payload),
+    payloadJson,
     MimeType.PLAIN_TEXT
   );
-  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
   const now = nowString_();
   const rec = {
     BatchID: batchId,
@@ -381,10 +410,18 @@ function enqueueImportChunk_(body) {
     SourceLabel: payload.sourceLabel,
     NextRetryAt: ""
   };
-  appendRows_(sh, [rowFromObject_(rec, sh)]);
-  return { success: true, queued: true, batchId: batchId, jobId: jobId, chunkIndex: chunkIndex, rows: rows.length };
+  try {
+    appendRows_(sh, [rowFromObject_(rec, sh)]);
+  } catch (err) {
+    // Giữ payload để đối chiếu nếu thao tác ghi Sheets có kết quả không rõ.
+    console.error("IMPORT QUEUE REGISTER ERROR:", jobId, err.stack || err);
+    throw err;
+  }
+  return {
+    success: true, queued: true, duplicate: false,
+    batchId: batchId, jobId: jobId, chunkIndex: chunkIndex, rows: rows.length
+  };
 }
-
 
 function retryImportBatch_(body) {
   const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
@@ -446,7 +483,10 @@ function processImportQueue() {
     const job = jobs.find(j => {
       if (j.Status === "QUEUED") return true;
       if (j.Status === "RETRY_WAIT") return !j.NextRetryAt || new Date(j.NextRetryAt).getTime() <= now;
-      if (j.Status === "PROCESSING") return now - new Date(j.UpdatedAt).getTime() > 10 * 60 * 1000;
+      if (j.Status === "PROCESSING") {
+        const updated = new Date(j.UpdatedAt).getTime();
+        return !Number.isFinite(updated) || now - updated > 10 * 60 * 1000;
+      }
       return false;
     });
     if (!job) return { success: true, idle: true };
