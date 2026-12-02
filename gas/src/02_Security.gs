@@ -9,6 +9,16 @@
  */
 
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Kiểm tra dữ liệu và quyền truy cập.
+ * Mục đích: Kiểm tra dữ liệu đầu vào và điều kiện được phép thực hiện.
+ * Lưu ý quan trọng: Không xóa bước kiểm tra quyền hoặc xác thực. Thay đổi bảo mật phải được duyệt riêng.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Kiểm tra dữ liệu và quyền truy cập.
  * File này làm gì: Kiểm tra dữ liệu đầu vào và điều kiện được phép thực hiện. Không tự ý nới lỏng kiểm tra hoặc bỏ qua bước xác thực.
