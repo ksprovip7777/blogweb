@@ -1,3 +1,5 @@
+"use strict";
+
   const IMPORT_DB_NAME = "KV_DEBT_IMPORT_QUEUE";
   const IMPORT_DB_STORE = "pending";
   function openImportDB() {
