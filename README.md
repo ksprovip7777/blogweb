@@ -954,3 +954,10 @@ Trước khi công bố template ra môi trường hoạt động chính thức,
 8. [ ] **Kiểm Tra Bản Quyền & Copy:** Thử chọn một đoạn văn bản trên bài viết và bấm `Ctrl + C`, dán vào Notepad để xác nhận nguồn và mã định danh bài viết đã được tiêm tự động mà không làm ảnh hưởng đến thao tác copy trong các ô nhập (`input`, `textarea`).
 9. [ ] **Bảo Mật Bộ Nhớ Trình Duyệt:** Mở tab ẩn danh (Incognito) để kiểm tra: chức năng `localStorage` có được bọc trong khối `try...catch` an toàn không bị văng Exception.
 10. [ ] **Thông Suốt Kết Nối Backend GAS:** Thử lưu một bản ghi hoặc bấm đồng bộ Cloud, xác nhận lệnh `fetch` trả về mã `200` với chuỗi JSON `status: 'success'` và không vấp phải lỗi `405 Method Not Allowed` hay lỗi CORS.
+
+
+## Nâng cấp xử lý nền miễn phí
+
+Kiến trúc hàng đợi import, IndexedDB, Web Worker, upload chứng từ tách biệt, hướng dẫn cài đặt trigger và checklist nghiệm thu được mô tả tại [UPGRADE_FREE_BACKGROUND.md](./UPGRADE_FREE_BACKGROUND.md).
+
+> Lưu ý: sau khi cập nhật mã Apps Script, cần chạy `setupSystem()` một lần để tạo sheet hàng đợi và trigger `processImportQueue`, sau đó triển khai Web App bằng phiên bản mới.
