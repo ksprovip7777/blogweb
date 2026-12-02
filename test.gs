@@ -233,44 +233,46 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  const lock = LockService.getScriptLock();
+  let lock = null;
   try {
-    lock.waitLock(CONFIG.LOCK_TIMEOUT);
-
     const raw = e && e.postData ? e.postData.contents : "";
     if (!raw) throw new Error("Request body trống.");
     if (raw.length > 15 * 1024 * 1024) throw new Error("Dung lượng payload vượt ngưỡng cho phép.");
 
     let body;
-    try {
-      body = JSON.parse(raw);
-    } catch (err) {
-      throw new Error("JSON payload không hợp lệ.");
-    }
+    try { body = JSON.parse(raw); }
+    catch (err) { throw new Error("JSON payload không hợp lệ."); }
 
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       throw new Error("Request body không phải là một object.");
     }
-
     const action = requiredString_(body.action, "Thiếu action trong body.");
     validateActionPayload_(action, body);
+
+    // Drive upload độc lập với các giao dịch Sheets; không giữ ScriptLock toàn cục.
+    lock = action === "uploadEvidence" ? LockService.getUserLock() : LockService.getScriptLock();
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
 
     const result = processIdempotentRequest_(body, function() {
       return dispatchPostAction_(body);
     });
-
-    PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
+    if (action !== "uploadEvidence") {
+      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
+    }
     return jsonResponse_(result);
   } catch (err) {
     console.error("POST ERROR:", err.stack || err);
     return jsonResponse_({ success: false, error: safeErrorMessage_(err) });
   } finally {
-    if (lock.hasLock()) lock.releaseLock();
+    if (lock && lock.hasLock()) lock.releaseLock();
   }
 }
 
 function dispatchPostAction_(body) {
   switch (body.action) {
+    case "uploadEvidence":
+      return uploadEvidence_(body);
+
     case "enqueueImportChunk":
       return enqueueImportChunk_(body);
 
@@ -762,6 +764,32 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
  * 4. BUSINESS LOGIC: SAVE DELIVERY, INDIVIDUAL PAYMENT & FILES
  * ============================================================
  */
+
+function uploadEvidence_(body) {
+  const fileData = body.file;
+  const category = requiredString_(body.category, "Thiếu loại chứng từ.");
+  const referenceId = requiredString_(body.referenceId, "Thiếu mã tham chiếu.");
+  const allowed = [
+    "01_HoaDonGiao_KyNhan", "02_ChungTu_ThanhToan",
+    "03_HoaDonDienTu_VAT", "04_ChungTu_DoiSoat_PhieuNo"
+  ];
+  if (!allowed.includes(category)) throw new Error("Loại chứng từ không được hỗ trợ.");
+  const result = saveBase64File_(fileData, category, referenceId);
+  return { success: true, uploadedFile: result };
+}
+
+function resolveUploadedFileUrl_(fileData, category, referenceId) {
+  if (!fileData) return "";
+  if (fileData.fileId) {
+    const file = DriveApp.getFileById(String(fileData.fileId));
+    return file.getUrl();
+  }
+  if (fileData.base64) {
+    return saveBase64File_(fileData, category, referenceId).url;
+  }
+  return "";
+}
+
 function saveDeliveryAndPayment_(payload) {
   const orderId = requiredString_(payload.orderId, "Thiếu mã đơn hàng.");
   const shHeader = getSheet_(CONFIG.SHEET_NAMES.HEADER);
@@ -779,23 +807,19 @@ function saveDeliveryAndPayment_(payload) {
   const customerName = String(order.TenKhachHang || "KhachLe");
 
   let deliveryPhotoUrl = String(order.LinkAnhHoaDonGiao || "");
-  if (payload.deliveryPhoto && payload.deliveryPhoto.base64) {
-    const uploadRes = saveBase64File_(
-      payload.deliveryPhoto,
-      "01_HoaDonGiao_KyNhan",
+  if (payload.deliveryPhoto) {
+    deliveryPhotoUrl = resolveUploadedFileUrl_(
+      payload.deliveryPhoto, "01_HoaDonGiao_KyNhan",
       `${orderId}_${customerCode}_${customerName}`
-    );
-    deliveryPhotoUrl = uploadRes.url;
+    ) || deliveryPhotoUrl;
   }
 
   let paymentProofUrl = "";
-  if (payload.paymentProof && payload.paymentProof.base64) {
-    const uploadRes = saveBase64File_(
-      payload.paymentProof,
-      "02_ChungTu_ThanhToan",
+  if (payload.paymentProof) {
+    paymentProofUrl = resolveUploadedFileUrl_(
+      payload.paymentProof, "02_ChungTu_ThanhToan",
       `${orderId}_${customerCode}_${customerName}`
     );
-    paymentProofUrl = uploadRes.url;
   }
 
   const items = getOrderItems_(orderId);
@@ -960,13 +984,11 @@ function applyMultiOrderPayment_(payload) {
   const txId = newId_("PAY_MULTI");
 
   let proofUrl = "";
-  if (payload.proofFile && payload.proofFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.proofFile,
-      "02_ChungTu_ThanhToan",
+  if (payload.proofFile) {
+    proofUrl = resolveUploadedFileUrl_(
+      payload.proofFile, "02_ChungTu_ThanhToan",
       `${txId}_${sanitizeName_(payload.customerCode || "MULTI")}`
     );
-    proofUrl = uploadRes.url;
   }
 
   const sumAllocated = roundMoney_(validAllocs.reduce((s, x) => s + x.amount, 0));
@@ -1207,13 +1229,11 @@ function accountantUpdateVat_(payload) {
   const invDate = normalizeDateTime_(payload.invoiceDate || payload.NgayXuatHD) || now;
 
   let vatFileUrl = String(req.LinkFileHD_Drive || "");
-  if (payload.vatFile && payload.vatFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.vatFile,
-      "03_HoaDonDienTu_VAT",
+  if (payload.vatFile) {
+    vatFileUrl = resolveUploadedFileUrl_(
+      payload.vatFile, "03_HoaDonDienTu_VAT",
       `${orderId}_VAT_${invNumber}`
-    );
-    vatFileUrl = uploadRes.url;
+    ) || vatFileUrl;
   }
 
   updateObjectRow_(shReq, req.__row, {
@@ -1350,13 +1370,11 @@ function reconcileHandoverSlip_(payload) {
   const status = diff !== 0 || reason ? "DaDieuChinh" : "DaKhop";
 
   let proofUrl = String(slip.LinkChungTuDrive || "");
-  if (payload.proofFile && payload.proofFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.proofFile,
-      "04_ChungTu_DoiSoat_PhieuNo",
+  if (payload.proofFile) {
+    proofUrl = resolveUploadedFileUrl_(
+      payload.proofFile, "04_ChungTu_DoiSoat_PhieuNo",
       `PHIEU_${slipCode}_${sanitizeName_(slip.KhachHang || "KH")}`
-    );
-    proofUrl = uploadRes.url;
+    ) || proofUrl;
   }
 
   const now = nowString_();
@@ -2121,7 +2139,7 @@ function jsonResponse_(obj) {
 
 function validateActionPayload_(action, body) {
   const supported = [
-    "importOrders", "enqueueImportChunk", "saveDeliveryAndPayment", "saveTaxProfile",
+    "importOrders", "enqueueImportChunk", "uploadEvidence", "saveDeliveryAndPayment", "saveTaxProfile",
     "createVatRequest", "accountantUpdateVat", "clearNeedRecheck",
     "importHandoverDebtSlips", "reconcileHandoverSlip", "applyMultiOrderPayment"
   ];
