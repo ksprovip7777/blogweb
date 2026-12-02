@@ -379,6 +379,58 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `mapping_status: TEXT [REQ]` – DRAFT/VERIFIED/RETIRED.
 - Một source header chỉ có một mapping VERIFIED đang hiệu lực trong cùng source scope. Phải đối chiếu chính xác đủ 39 header thực tế; không đoán tên cột gốc.
 
+**Danh mục 39 trường chuẩn đích (canonical fields)**
+
+Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không khẳng định là tiêu đề cột nguyên văn trong file XLSX. Khi triển khai phải map từng header gốc vào một trường đích; header không rõ nghĩa phải để DRAFT và yêu cầu xác minh.
+
+| # | Trường chuẩn | Kiểu dữ liệu | Quy tắc |
+|---:|---|---|---|
+| 1 | `kv_order_code` | TEXT | Mã đơn nguồn; giữ nguyên định dạng, không parse độ dài |
+| 2 | `kv_invoice_code` | TEXT | Mã hóa đơn nguồn; hiện có thể trống |
+| 3 | `kv_order_time` | TS/TEXT raw | Thời gian của đơn; giữ riêng với thời gian tạo |
+| 4 | `kv_created_at` | TS/TEXT raw | Thời gian tạo bản ghi/phiếu theo nguồn |
+| 5 | `kv_delivery_time` | TS/TEXT raw | Thời gian giao hàng; hiện có thể trống |
+| 6 | `kv_order_status` | TEXT | Trạng thái nguồn, ví dụ Phiếu tạm |
+| 7 | `kv_handling_branch` | TEXT | Chi nhánh xử lý |
+| 8 | `kv_created_branch` | TEXT | Chi nhánh tạo |
+| 9 | `kv_sales_channel` | TEXT | Kênh bán hàng |
+| 10 | `kv_receiver_name` | TEXT | Tên người nhận |
+| 11 | `kv_creator_name` | TEXT | Tên người tạo |
+| 12 | `kv_customer_code` | TEXT | Mã khách hàng KV; chỉ tham chiếu nguồn |
+| 13 | `kv_customer_name` | TEXT | Tên khách hàng KV; không tự tạo Customer nội bộ |
+| 14 | `kv_customer_phone` | TEXT | Điện thoại dạng chuỗi; không tự thêm số 0 |
+| 15 | `kv_customer_address` | TEXT | Địa chỉ khách theo nguồn |
+| 16 | `kv_customer_area` | TEXT | Khu vực/tỉnh-quận theo header nguồn |
+| 17 | `kv_customer_ward` | TEXT | Phường/xã; có thể thiếu |
+| 18 | `kv_sku_code` | TEXT | Mã SKU nguồn |
+| 19 | `kv_barcode` | TEXT | Barcode; giữ số 0 đầu |
+| 20 | `kv_product_name` | TEXT | Tên hàng raw; không trim trường nguồn |
+| 21 | `kv_brand_name` | TEXT | Thương hiệu nguồn |
+| 22 | `kv_uom` | TEXT | Đơn vị tính |
+| 23 | `kv_item_note` | TEXT | Ghi chú dòng hàng raw |
+| 24 | `kv_qty` | DECIMAL | Số lượng; hỗ trợ phần lẻ nếu nguồn có |
+| 25 | `kv_unit_price` | DECIMAL(18,2) | Đơn giá nguồn; không tự đổi thành MONEY nguyên |
+| 26 | `kv_sell_price` | DECIMAL(18,2) | Giá bán/giá áp dụng từ nguồn |
+| 27 | `kv_item_discount_pct` | DECIMAL(9,4) | Tỷ lệ chiết khấu dòng |
+| 28 | `kv_item_discount_amt` | MONEY | Tiền chiết khấu dòng |
+| 29 | `kv_line_total` | MONEY | Thành tiền dòng; giữ đúng số nguồn, không tự tính lại |
+| 30 | `kv_order_subtotal` | MONEY | Tổng tiền hàng cấp đơn |
+| 31 | `kv_order_discount_amt` | MONEY | Chiết khấu cấp đơn |
+| 32 | `kv_amount_due` | MONEY | Khách cần trả theo nguồn |
+| 33 | `kv_amount_paid` | MONEY | Đã thanh toán theo nguồn; không ghi công nợ khách nội bộ |
+| 34 | `kv_pay_cash` | MONEY | Thanh toán tiền mặt theo nguồn |
+| 35 | `kv_pay_card` | MONEY | Thanh toán thẻ theo nguồn |
+| 36 | `kv_pay_transfer` | MONEY | Thanh toán chuyển khoản theo nguồn |
+| 37 | `kv_pay_wallet` | MONEY | Thanh toán ví theo nguồn |
+| 38 | `kv_pay_points` | MONEY | Thanh toán bằng điểm theo nguồn |
+| 39 | `kv_order_note` | TEXT | Ghi chú cấp đơn raw; đưa qua KVNoteReviews |
+
+- `kv_order_time`, `kv_created_at`, `kv_delivery_time`: giữ chuỗi raw và giá trị parse riêng; chỉ chuẩn hóa sang timestamp khi xác định được múi giờ/định dạng nguồn.
+- `kv_unit_price` và `kv_sell_price` là decimal hai chữ số theo nguồn; `kv_line_total` và các tổng tiền là MONEY VND nguyên theo giá trị nguồn. Không tính lại để ép khớp nếu có sai khác do làm tròn.
+- 4 trường có thể trống trong workbook mẫu: `kv_invoice_code`, `kv_delivery_time`, `kv_barcode` và ghi chú hàng hóa phụ thuộc cột tương ứng; trường phường/xã cũng có thể thiếu. Trống không đồng nghĩa xóa trường khỏi schema.
+- Tên hàng chuẩn hóa dùng tìm kiếm có thể trim khoảng trắng, nhưng `raw_item_json` và `kv_product_name` nguồn phải giữ nguyên để truy vết.
+
+
 #### KVNoteReviews
 - `note_review_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, OPT]`.
 - `note_scope: TEXT [REQ]` – ORDER_NOTE/ITEM_NOTE; `raw_note_text: TEXT [REQ]`.
