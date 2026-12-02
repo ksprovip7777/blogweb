@@ -11,7 +11,10 @@
   <b:skin><![CDATA[
 /* KV Debt CSS is maintained in assets/kv-debt/css/app.css and loaded below. */
 ]]></b:skin>
-  <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@2e6ae343161cef52b81fd0239a677b8f07094159/assets/kv-debt/css/app.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/css/00-foundation.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/css/01-components.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/css/02-navigation.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/css/03-feedback-import.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.js"></script>
 </head>
@@ -389,6 +392,16 @@
              ============================================================ -->
   <b:section id="main" class="main" maxwidgets="1" showaddelement="no"></b:section>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@2e6ae343161cef52b81fd0239a677b8f07094159/assets/kv-debt/js/app.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/00-core.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/01-cache-search.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/02-api-client.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/03-import-storage.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/04-dashboard.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/05-order-detail.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/06-multi-payment.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/07-handover.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/08-vat.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/09-import.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c4e196ba1796ad40c7740454962bc9173a5a5311/assets/kv-debt/js/10-settings.js"></script>
 </body>
 </html>
