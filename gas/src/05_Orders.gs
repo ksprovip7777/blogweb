@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Quản lý đơn hàng và dữ liệu tổng quan.
+ * File này làm gì: Xử lý thông tin đơn hàng, thông tin giao hàng và dữ liệu tổng quan hiển thị trên bảng điều khiển.
+ * Khi nào cần mở: Kiểm tra số dư, trạng thái và dữ liệu hiển thị sau mỗi thay đổi.
+ * CẢNH BÁO: Không thay đổi quy tắc tính công nợ hay cách cập nhật trạng thái đơn nếu chưa kiểm thử với dữ liệu mẫu.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 05_Orders
  * Mechanical split from test.gs; business logic intentionally unchanged.
