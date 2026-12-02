@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Làm việc với Google Sheets và Google Drive.
+ * Mục đích: Đọc, ghi và tìm dữ liệu trong Google Sheets; làm việc với tệp trên Google Drive; ghi nhật ký và chống xử lý lặp.
+ * Lưu ý quan trọng: Không đổi tên sheet, cột, cách lưu dữ liệu hoặc cơ chế chống ghi trùng tùy tiện.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Làm việc với Google Sheets và Google Drive.
  * File này làm gì: Đọc, ghi và tìm dữ liệu trong Google Sheets; làm việc với thư mục, tệp trên Google Drive; ghi nhật ký và chống xử lý lặp.
