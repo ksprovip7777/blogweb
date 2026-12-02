@@ -19,6 +19,8 @@ const CONFIG = Object.freeze({
   MAX_SEARCH_RESULTS: 200,
   LOCK_TIMEOUT: 30000,
   DASH_CACHE_TTL: 20,
+  IMPORT_QUEUE_MAX_ROWS: 250,
+  IMPORT_QUEUE_MAX_ATTEMPTS: 3,
 
   SHEET_NAMES: {
     HEADER: "DonHang_Header",
@@ -31,6 +33,7 @@ const CONFIG = Object.freeze({
     HANDOVER: "BanGiao_PhieuNo",
     ALLOCATIONS: "PhanBo_ThanhToan",
     IDEMPOTENCY: "KV_Idempotency",
+    IMPORT_QUEUE: "KV_ImportQueue",
     AUDIT: "KV_Audit"
   },
 
@@ -118,6 +121,12 @@ const SCHEMAS = Object.freeze({
     "CreatedAt", "ResultJSON"
   ],
 
+  KV_ImportQueue: [
+    "BatchID", "JobID", "ChunkIndex", "TotalChunks", "Status",
+    "FileID", "RowsCount", "CreatedAt", "UpdatedAt", "Attempts",
+    "CreatedOrders", "UpdatedOrders", "Error", "User", "SourceLabel", "NextRetryAt"
+  ],
+
   KV_Audit: [
     "AuditID", "Timestamp", "Action",
     "TargetID", "Actor", "Result",
@@ -158,7 +167,8 @@ function setupSystem() {
       }
     });
 
-    auditLog_("SYSTEM_SETUP", "SYSTEM", "SYSTEM", "SUCCESS", JSON.stringify({ created, checked }));
+    installImportQueueTrigger_();
+    auditLog_("SYSTEM_SETUP", "SYSTEM", "SYSTEM", "SUCCESS", JSON.stringify({ created, checked, importQueueTrigger: true }));
 
     return {
       success: true,
@@ -205,6 +215,10 @@ function doGet(e) {
         result = getSystemHealth_();
         break;
 
+      case "getImportBatchStatus":
+        result = getImportBatchStatus_(requiredString_(params.batchId, "Thiếu mã import batch."));
+        break;
+
       default:
         throw new Error("Không hỗ trợ GET action: " + action);
     }
@@ -219,44 +233,52 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  const lock = LockService.getScriptLock();
+  let lock = null;
   try {
-    lock.waitLock(CONFIG.LOCK_TIMEOUT);
-
     const raw = e && e.postData ? e.postData.contents : "";
     if (!raw) throw new Error("Request body trống.");
     if (raw.length > 15 * 1024 * 1024) throw new Error("Dung lượng payload vượt ngưỡng cho phép.");
 
     let body;
-    try {
-      body = JSON.parse(raw);
-    } catch (err) {
-      throw new Error("JSON payload không hợp lệ.");
-    }
+    try { body = JSON.parse(raw); }
+    catch (err) { throw new Error("JSON payload không hợp lệ."); }
 
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       throw new Error("Request body không phải là một object.");
     }
-
     const action = requiredString_(body.action, "Thiếu action trong body.");
     validateActionPayload_(action, body);
 
+    // Upload dùng khóa ngắn chỉ để đăng ký idempotency; truyền file lên Drive ngoài khóa.
+    if (action === "uploadEvidence") {
+      return jsonResponse_(processIdempotentUploadRequest_(body));
+    }
+    lock = LockService.getScriptLock();
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
     const result = processIdempotentRequest_(body, function() {
       return dispatchPostAction_(body);
     });
-
     PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
     return jsonResponse_(result);
   } catch (err) {
     console.error("POST ERROR:", err.stack || err);
     return jsonResponse_({ success: false, error: safeErrorMessage_(err) });
   } finally {
-    if (lock.hasLock()) lock.releaseLock();
+    if (lock && lock.hasLock()) lock.releaseLock();
   }
 }
 
 function dispatchPostAction_(body) {
   switch (body.action) {
+    case "uploadEvidence":
+      return uploadEvidence_(body);
+
+    case "retryImportBatch":
+      return retryImportBatch_(body);
+
+    case "enqueueImportChunk":
+      return enqueueImportChunk_(body);
+
     case "importOrders":
       return importKiotVietOrders_(
         body.rows || [],
@@ -291,6 +313,179 @@ function dispatchPostAction_(body) {
 
     default:
       throw new Error("Action không được hỗ trợ: " + body.action);
+  }
+}
+
+
+/**
+ * ============================================================
+ * BACKGROUND IMPORT QUEUE
+ * Each browser chunk is persisted as a Drive JSON file, then
+ * processed by a single time-driven trigger. Sheets remains source
+ * of truth; job checkpoints live in KV_ImportQueue.
+ * ============================================================
+ */
+function installImportQueueTrigger_() {
+  const triggers = ScriptApp.getProjectTriggers();
+  const exists = triggers.some(t => t.getHandlerFunction() === "processImportQueue");
+  if (!exists) {
+    ScriptApp.newTrigger("processImportQueue").timeBased().everyMinutes(1).create();
+  }
+}
+
+function enqueueImportChunk_(body) {
+  const rows = body.rows;
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Lô import không có dữ liệu.");
+  if (rows.length > CONFIG.IMPORT_QUEUE_MAX_ROWS) {
+    throw new Error("Mỗi lô hàng đợi tối đa " + CONFIG.IMPORT_QUEUE_MAX_ROWS + " dòng.");
+  }
+  const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
+  const chunkIndex = Math.max(0, Number(body.chunkIndex) || 0);
+  const totalChunks = Math.max(1, Number(body.totalChunks) || 1);
+  if (batchId.length > 100 || totalChunks > 10000 || chunkIndex >= totalChunks) {
+    throw new Error("Thông tin lô import không hợp lệ.");
+  }
+
+  const jobId = newId_("IMP");
+  const folder = getOrCreateFolder_(getRootFolder_(), "IMPORT_QUEUE");
+  const payload = {
+    batchId: batchId,
+    jobId: jobId,
+    rows: rows,
+    sourceLabel: String(body.sourceLabel || "KiotViet_Import_V2").substring(0, 120),
+    user: String(body.user || "Admin").substring(0, 120),
+    skipInitialLog: Boolean(body.skipInitialLog)
+  };
+  const file = folder.createFile(
+    "IMPORT_" + batchId + "_" + chunkIndex + ".json",
+    JSON.stringify(payload),
+    MimeType.PLAIN_TEXT
+  );
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const now = nowString_();
+  const rec = {
+    BatchID: batchId,
+    JobID: jobId,
+    ChunkIndex: chunkIndex,
+    TotalChunks: totalChunks,
+    Status: "QUEUED",
+    FileID: file.getId(),
+    RowsCount: rows.length,
+    CreatedAt: now,
+    UpdatedAt: now,
+    Attempts: 0,
+    CreatedOrders: 0,
+    UpdatedOrders: 0,
+    Error: "",
+    User: payload.user,
+    SourceLabel: payload.sourceLabel,
+    NextRetryAt: ""
+  };
+  appendRows_(sh, [rowFromObject_(rec, sh)]);
+  return { success: true, queued: true, batchId: batchId, jobId: jobId, chunkIndex: chunkIndex, rows: rows.length };
+}
+
+
+function retryImportBatch_(body) {
+  const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const jobs = readObjects_(sh).filter(x => String(x.BatchID) === batchId);
+  if (!jobs.length) throw new Error("Không tìm thấy batch import.");
+  let reset = 0;
+  jobs.forEach(job => {
+    if (job.Status === "FAILED" || job.Status === "RETRY_WAIT") {
+      updateObjectRow_(sh, job.__row, {
+        Status: "QUEUED", Attempts: 0, UpdatedAt: nowString_(),
+        Error: "", NextRetryAt: ""
+      });
+      reset++;
+    }
+  });
+  return { success: true, batchId: batchId, requeuedChunks: reset };
+}
+
+function getImportBatchStatus_(batchId) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const jobs = readObjects_(sh).filter(x => String(x.BatchID) === String(batchId));
+  if (!jobs.length) return { success: false, error: "Không tìm thấy batch import." };
+  const counts = { QUEUED: 0, PROCESSING: 0, COMPLETED: 0, RETRY_WAIT: 0, FAILED: 0 };
+  let createdOrders = 0, updatedOrders = 0, rows = 0;
+  jobs.forEach(j => {
+    counts[j.Status] = (counts[j.Status] || 0) + 1;
+    createdOrders += toNumber_(j.CreatedOrders);
+    updatedOrders += toNumber_(j.UpdatedOrders);
+    rows += toNumber_(j.RowsCount);
+  });
+  return {
+    success: true, batchId: batchId, totalChunks: jobs.length,
+    totalRows: rows, counts: counts,
+    completedChunks: counts.COMPLETED || 0,
+    failedChunks: counts.FAILED || 0,
+    pendingChunks: (counts.QUEUED || 0) + (counts.PROCESSING || 0) + (counts.RETRY_WAIT || 0),
+    createdOrders: createdOrders, updatedOrders: updatedOrders,
+    status: counts.FAILED ? "FAILED" : ((counts.COMPLETED === jobs.length) ? "COMPLETED" : "PROCESSING"),
+    jobs: jobs.map(j => ({
+      chunkIndex: Number(j.ChunkIndex), status: j.Status,
+      rows: Number(j.RowsCount), error: j.Error || ""
+    }))
+  };
+}
+
+/**
+ * Trigger worker: one chunk per invocation to stay well below GAS runtime.
+ * A stale PROCESSING job is safe to replay because importOrders is an upsert
+ * keyed by order ID and item RowKey.
+ */
+function processImportQueue() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return { skipped: true, reason: "LOCKED" };
+  try {
+    const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+    const jobs = readObjects_(sh);
+    const now = Date.now();
+    const job = jobs.find(j => {
+      if (j.Status === "QUEUED") return true;
+      if (j.Status === "RETRY_WAIT") return !j.NextRetryAt || new Date(j.NextRetryAt).getTime() <= now;
+      if (j.Status === "PROCESSING") return now - new Date(j.UpdatedAt).getTime() > 10 * 60 * 1000;
+      return false;
+    });
+    if (!job) return { success: true, idle: true };
+
+    const row = job.__row;
+    const attempts = toNumber_(job.Attempts) + 1;
+    updateObjectRow_(sh, row, { Status: "PROCESSING", Attempts: attempts, UpdatedAt: nowString_(), Error: "" });
+
+    try {
+      const file = DriveApp.getFileById(String(job.FileID));
+      const payload = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+      const result = importKiotVietOrders_(
+        payload.rows || [], payload.sourceLabel || job.SourceLabel || "KiotViet_Import_V2",
+        payload.user || job.User || "Admin", Boolean(payload.skipInitialLog)
+      );
+      if (!result || result.success !== true) throw new Error((result && result.error) || "Import chunk thất bại.");
+      updateObjectRow_(sh, row, {
+        Status: "COMPLETED", UpdatedAt: nowString_(),
+        CreatedOrders: toNumber_(result.createdOrders),
+        UpdatedOrders: toNumber_(result.updatedOrders),
+        Error: "", NextRetryAt: ""
+      });
+      try { file.setTrashed(true); } catch (cleanupErr) { console.warn("Queue payload cleanup:", cleanupErr); }
+      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
+      return { success: true, jobId: job.JobID, status: "COMPLETED" };
+    } catch (err) {
+      const message = safeErrorMessage_(err);
+      const retry = attempts < CONFIG.IMPORT_QUEUE_MAX_ATTEMPTS;
+      const next = retry ? new Date(Date.now() + Math.pow(2, attempts) * 60000) : null;
+      updateObjectRow_(sh, row, {
+        Status: retry ? "RETRY_WAIT" : "FAILED",
+        UpdatedAt: nowString_(), Error: message,
+        NextRetryAt: next ? next.toISOString() : ""
+      });
+      console.error("IMPORT QUEUE JOB ERROR:", job.JobID, err.stack || err);
+      return { success: false, jobId: job.JobID, status: retry ? "RETRY_WAIT" : "FAILED", error: message };
+    }
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -396,6 +591,8 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
 
   const newHeaders = [];
   const newItems = [];
+  const headerPatches = [];
+  const itemPatches = [];
   const orderLogs = [];
   const itemLogs = [];
   const now = nowString_();
@@ -548,24 +745,22 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
           if (it.itemNote) {
             ir[itemMap["GhiChuHangHoa"]] = it.itemNote;
           }
+          itemPatches.push({ rowNumber: itExisting.rowIdx + 2, values: objectFromRow_(ir, itemMap) });
           itemGridDirty = true;
         }
       });
 
+      headerPatches.push({ rowNumber: existing.rowIdx + 2, values: objectFromRow_(r, headerMap) });
       if (orderModified) updatedOrders++;
     }
   });
 
-  if (headerGridDirty && headerGrid.length > 0) {
-    shHeader.getRange(2, 1, headerGrid.length, headerGrid[0].length).setValues(headerGrid);
-  }
+  if (headerPatches.length) updateObjectRows_(shHeader, headerPatches);
   if (newHeaders.length > 0) {
     appendRows_(shHeader, newHeaders);
   }
 
-  if (itemGridDirty && itemGrid.length > 0) {
-    shItems.getRange(2, 1, itemGrid.length, itemGrid[0].length).setValues(itemGrid);
-  }
+  if (itemPatches.length) updateObjectRows_(shItems, itemPatches);
   if (newItems.length > 0) {
     appendRows_(shItems, newItems);
   }
@@ -591,6 +786,89 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
  * 4. BUSINESS LOGIC: SAVE DELIVERY, INDIVIDUAL PAYMENT & FILES
  * ============================================================
  */
+
+
+function processIdempotentUploadRequest_(body) {
+  const requestId = String(body.requestId || body.idempotencyKey || "").trim();
+  if (!requestId) return uploadEvidence_(body);
+  if (requestId.length > 150) throw new Error("Request ID không hợp lệ.");
+
+  const lock = LockService.getScriptLock();
+  let rowNumber = 0;
+  lock.waitLock(CONFIG.LOCK_TIMEOUT);
+  try {
+    const sh = getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY);
+    const existing = findObjectByField_(sh, "RequestID", requestId);
+    if (existing) {
+      if (existing.Action !== body.action) throw new Error("Request ID đã được dùng cho action khác.");
+      if (existing.Status === "SUCCESS") return JSON.parse(existing.ResultJSON || "{}");
+      if (existing.Status === "PROCESSING") {
+        const age = Date.now() - new Date(existing.CreatedAt).getTime();
+        if (Number.isFinite(age) && age < 10 * 60 * 1000) {
+          throw new Error("File đang được upload. Vui lòng đợi hoặc kiểm tra lại.");
+        }
+      }
+      rowNumber = existing.__row;
+      updateObjectRow_(sh, rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "PROCESSING",
+        CreatedAt: nowString_(), ResultJSON: "{}"
+      });
+    } else {
+      const rec = { RequestID: requestId, Action: body.action, Status: "PROCESSING", CreatedAt: nowString_(), ResultJSON: "{}" };
+      appendRows_(sh, [rowFromObject_(rec, sh)]);
+      rowNumber = sh.getLastRow();
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  try {
+    const result = uploadEvidence_(body);
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
+    try {
+      updateObjectRow_(getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY), rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "SUCCESS",
+        CreatedAt: nowString_(), ResultJSON: JSON.stringify(result || {})
+      });
+    } finally { lock.releaseLock(); }
+    return result;
+  } catch (err) {
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
+    try {
+      updateObjectRow_(getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY), rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "FAILED",
+        CreatedAt: nowString_(), ResultJSON: JSON.stringify({ error: safeErrorMessage_(err) })
+      });
+    } finally { lock.releaseLock(); }
+    throw err;
+  }
+}
+
+function uploadEvidence_(body) {
+  const fileData = body.file;
+  const category = requiredString_(body.category, "Thiếu loại chứng từ.");
+  const referenceId = requiredString_(body.referenceId, "Thiếu mã tham chiếu.");
+  const allowed = [
+    "01_HoaDonGiao_KyNhan", "02_ChungTu_ThanhToan",
+    "03_HoaDonDienTu_VAT", "04_ChungTu_DoiSoat_PhieuNo"
+  ];
+  if (!allowed.includes(category)) throw new Error("Loại chứng từ không được hỗ trợ.");
+  const result = saveBase64File_(fileData, category, referenceId);
+  return { success: true, uploadedFile: result };
+}
+
+function resolveUploadedFileUrl_(fileData, category, referenceId) {
+  if (!fileData) return "";
+  if (fileData.fileId) {
+    const file = DriveApp.getFileById(String(fileData.fileId));
+    return file.getUrl();
+  }
+  if (fileData.base64) {
+    return saveBase64File_(fileData, category, referenceId).url;
+  }
+  return "";
+}
+
 function saveDeliveryAndPayment_(payload) {
   const orderId = requiredString_(payload.orderId, "Thiếu mã đơn hàng.");
   const shHeader = getSheet_(CONFIG.SHEET_NAMES.HEADER);
@@ -608,23 +886,19 @@ function saveDeliveryAndPayment_(payload) {
   const customerName = String(order.TenKhachHang || "KhachLe");
 
   let deliveryPhotoUrl = String(order.LinkAnhHoaDonGiao || "");
-  if (payload.deliveryPhoto && payload.deliveryPhoto.base64) {
-    const uploadRes = saveBase64File_(
-      payload.deliveryPhoto,
-      "01_HoaDonGiao_KyNhan",
+  if (payload.deliveryPhoto) {
+    deliveryPhotoUrl = resolveUploadedFileUrl_(
+      payload.deliveryPhoto, "01_HoaDonGiao_KyNhan",
       `${orderId}_${customerCode}_${customerName}`
-    );
-    deliveryPhotoUrl = uploadRes.url;
+    ) || deliveryPhotoUrl;
   }
 
   let paymentProofUrl = "";
-  if (payload.paymentProof && payload.paymentProof.base64) {
-    const uploadRes = saveBase64File_(
-      payload.paymentProof,
-      "02_ChungTu_ThanhToan",
+  if (payload.paymentProof) {
+    paymentProofUrl = resolveUploadedFileUrl_(
+      payload.paymentProof, "02_ChungTu_ThanhToan",
       `${orderId}_${customerCode}_${customerName}`
     );
-    paymentProofUrl = uploadRes.url;
   }
 
   const items = getOrderItems_(orderId);
@@ -789,13 +1063,11 @@ function applyMultiOrderPayment_(payload) {
   const txId = newId_("PAY_MULTI");
 
   let proofUrl = "";
-  if (payload.proofFile && payload.proofFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.proofFile,
-      "02_ChungTu_ThanhToan",
+  if (payload.proofFile) {
+    proofUrl = resolveUploadedFileUrl_(
+      payload.proofFile, "02_ChungTu_ThanhToan",
       `${txId}_${sanitizeName_(payload.customerCode || "MULTI")}`
     );
-    proofUrl = uploadRes.url;
   }
 
   const sumAllocated = roundMoney_(validAllocs.reduce((s, x) => s + x.amount, 0));
@@ -1036,13 +1308,11 @@ function accountantUpdateVat_(payload) {
   const invDate = normalizeDateTime_(payload.invoiceDate || payload.NgayXuatHD) || now;
 
   let vatFileUrl = String(req.LinkFileHD_Drive || "");
-  if (payload.vatFile && payload.vatFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.vatFile,
-      "03_HoaDonDienTu_VAT",
+  if (payload.vatFile) {
+    vatFileUrl = resolveUploadedFileUrl_(
+      payload.vatFile, "03_HoaDonDienTu_VAT",
       `${orderId}_VAT_${invNumber}`
-    );
-    vatFileUrl = uploadRes.url;
+    ) || vatFileUrl;
   }
 
   updateObjectRow_(shReq, req.__row, {
@@ -1179,13 +1449,11 @@ function reconcileHandoverSlip_(payload) {
   const status = diff !== 0 || reason ? "DaDieuChinh" : "DaKhop";
 
   let proofUrl = String(slip.LinkChungTuDrive || "");
-  if (payload.proofFile && payload.proofFile.base64) {
-    const uploadRes = saveBase64File_(
-      payload.proofFile,
-      "04_ChungTu_DoiSoat_PhieuNo",
+  if (payload.proofFile) {
+    proofUrl = resolveUploadedFileUrl_(
+      payload.proofFile, "04_ChungTu_DoiSoat_PhieuNo",
       `PHIEU_${slipCode}_${sanitizeName_(slip.KhachHang || "KH")}`
-    );
-    proofUrl = uploadRes.url;
+    ) || proofUrl;
   }
 
   const now = nowString_();
@@ -1950,7 +2218,7 @@ function jsonResponse_(obj) {
 
 function validateActionPayload_(action, body) {
   const supported = [
-    "importOrders", "saveDeliveryAndPayment", "saveTaxProfile",
+    "importOrders", "enqueueImportChunk", "uploadEvidence", "retryImportBatch", "saveDeliveryAndPayment", "saveTaxProfile",
     "createVatRequest", "accountantUpdateVat", "clearNeedRecheck",
     "importHandoverDebtSlips", "reconcileHandoverSlip", "applyMultiOrderPayment"
   ];
