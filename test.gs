@@ -273,6 +273,9 @@ function dispatchPostAction_(body) {
     case "uploadEvidence":
       return uploadEvidence_(body);
 
+    case "retryImportBatch":
+      return retryImportBatch_(body);
+
     case "enqueueImportChunk":
       return enqueueImportChunk_(body);
 
@@ -380,6 +383,25 @@ function enqueueImportChunk_(body) {
   };
   appendRows_(sh, [rowFromObject_(rec, sh)]);
   return { success: true, queued: true, batchId: batchId, jobId: jobId, chunkIndex: chunkIndex, rows: rows.length };
+}
+
+
+function retryImportBatch_(body) {
+  const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const jobs = readObjects_(sh).filter(x => String(x.BatchID) === batchId);
+  if (!jobs.length) throw new Error("Không tìm thấy batch import.");
+  let reset = 0;
+  jobs.forEach(job => {
+    if (job.Status === "FAILED" || job.Status === "RETRY_WAIT") {
+      updateObjectRow_(sh, job.__row, {
+        Status: "QUEUED", Attempts: 0, UpdatedAt: nowString_(),
+        Error: "", NextRetryAt: ""
+      });
+      reset++;
+    }
+  });
+  return { success: true, batchId: batchId, requeuedChunks: reset };
 }
 
 function getImportBatchStatus_(batchId) {
@@ -569,6 +591,8 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
 
   const newHeaders = [];
   const newItems = [];
+  const headerPatches = [];
+  const itemPatches = [];
   const orderLogs = [];
   const itemLogs = [];
   const now = nowString_();
@@ -721,24 +745,22 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
           if (it.itemNote) {
             ir[itemMap["GhiChuHangHoa"]] = it.itemNote;
           }
+          itemPatches.push({ rowNumber: itExisting.rowIdx + 2, values: objectFromRow_(ir, itemMap) });
           itemGridDirty = true;
         }
       });
 
+      headerPatches.push({ rowNumber: existing.rowIdx + 2, values: objectFromRow_(r, headerMap) });
       if (orderModified) updatedOrders++;
     }
   });
 
-  if (headerGridDirty && headerGrid.length > 0) {
-    shHeader.getRange(2, 1, headerGrid.length, headerGrid[0].length).setValues(headerGrid);
-  }
+  if (headerPatches.length) updateObjectRows_(shHeader, headerPatches);
   if (newHeaders.length > 0) {
     appendRows_(shHeader, newHeaders);
   }
 
-  if (itemGridDirty && itemGrid.length > 0) {
-    shItems.getRange(2, 1, itemGrid.length, itemGrid[0].length).setValues(itemGrid);
-  }
+  if (itemPatches.length) updateObjectRows_(shItems, itemPatches);
   if (newItems.length > 0) {
     appendRows_(shItems, newItems);
   }
@@ -2139,7 +2161,7 @@ function jsonResponse_(obj) {
 
 function validateActionPayload_(action, body) {
   const supported = [
-    "importOrders", "enqueueImportChunk", "uploadEvidence", "saveDeliveryAndPayment", "saveTaxProfile",
+    "importOrders", "enqueueImportChunk", "uploadEvidence", "retryImportBatch", "saveDeliveryAndPayment", "saveTaxProfile",
     "createVatRequest", "accountantUpdateVat", "clearNeedRecheck",
     "importHandoverDebtSlips", "reconcileHandoverSlip", "applyMultiOrderPayment"
   ];
