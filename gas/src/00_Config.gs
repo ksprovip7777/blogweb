@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Cấu hình hệ thống.
+ * File này làm gì: Chứa các thông số vận hành như tên trang tính, giới hạn xử lý và cấu trúc cột. Đây là nơi định nghĩa hệ thống dùng những bảng dữ liệu nào.
+ * Khi nào cần mở: Điều chỉnh thông số có tài liệu hướng dẫn; không tự đổi tên sheet/cột.
+ * CẢNH BÁO: Chỉ thay đổi khi đã hiểu ảnh hưởng đến toàn bộ dữ liệu. Đổi tên trang tính hoặc cột có thể làm nhiều chức năng ngừng hoạt động.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 00_Config
  * Mechanical split from test.gs; business logic intentionally unchanged.
