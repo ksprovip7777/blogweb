@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Các hàm nền tảng dùng chung.
+ * Mục đích: Chứa các thao tác nhỏ được nhiều phần dùng chung như chuẩn hóa mã đơn, số tiền, ngày tháng và thông báo lỗi.
+ * Lưu ý quan trọng: Không thay đổi cách tính tiền, chuẩn hóa mã hoặc ngày tháng nếu chưa kiểm thử.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Các hàm nền tảng dùng chung.
  * File này làm gì: Chứa các thao tác nhỏ được nhiều phần khác dùng chung, ví dụ chuẩn hóa mã đơn, số tiền, ngày tháng và thông báo lỗi.
