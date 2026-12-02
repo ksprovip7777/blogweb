@@ -1688,6 +1688,8 @@
       if (!meta || !Array.isArray(meta.rows) || !meta.rows.length) return;
       state.pendingImportMeta = meta;
       state.parsedImportRows = meta.rows;
+      if (meta.chunkSize) document.getElementById("importChunkSize").value = String(meta.chunkSize);
+      if (meta.sourceLabel) document.getElementById("importSourceLabel").value = meta.sourceLabel;
       document.getElementById("importParseSummary").textContent =
         "Đã khôi phục " + meta.rows.length.toLocaleString("vi-VN") + " dòng từ tác vụ " + meta.fileName + ".";
       document.getElementById("btnStartImport").disabled = false;
