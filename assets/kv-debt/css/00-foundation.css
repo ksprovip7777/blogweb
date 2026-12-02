@@ -1,0 +1,35 @@
+/* ============================================================
+       KV DEBT V2.5 - MODERN MOBILE-FIRST DESIGN SYSTEM
+       ============================================================ */
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    body, html {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #kv-debt-app {
+      min-height: 100vh;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 14px;
+      padding-bottom: 96px;
+    }
