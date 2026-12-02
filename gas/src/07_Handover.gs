@@ -134,25 +134,3 @@ function reconcileHandoverSlip_(payload) {
   return { success: true, slipCode, amountNPP, actualAmount, diff, status, proofUrl };
 }
 
-
-/**
- * ============================================================
- * VERSIONED JSON SNAPSHOT ENGINE
- * Google Sheets remains the source of truth. Drive stores private,
- * immutable monthly shards; latest.json is switched only after a
- * complete build. A dirty marker prevents publishing a snapshot if
- * a business write occurred while the build was running.
- * ============================================================
- */
-const KV_SNAPSHOT = Object.freeze({
-  ROOT_FOLDER: "JSON_SNAPSHOTS",
-  MANIFEST_FILE: "latest.json",
-  SHARD_SIZE: 500,
-  READ_BLOCK: 1000,
-  DATASETS: [
-    { key: "ORDERS", sheet: "DonHang_Header", dateField: "NgayDat" },
-    { key: "PAYMENTS", sheet: "ChungTu_ThanhToan", dateField: "NgayThanhToan" },
-    { key: "VAT_REQUESTS", sheet: "YeuCau_XuatHoaDon", dateField: "NgayTao" },
-    { key: "HANDOVERS", sheet: "BanGiao_PhieuNo", dateField: "NgayPhieu" }
-  ]
-});
