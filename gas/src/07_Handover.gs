@@ -1,6 +1,16 @@
 /*
  * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
  * Phần: Nhập và đối soát phiếu bàn giao.
+ * Mục đích: Tiếp nhận phiếu bàn giao và đối chiếu với công nợ trong hệ thống.
+ * Lưu ý quan trọng: Không chạy đối soát hoặc nhập phiếu thật trên môi trường thử nghiệm có dữ liệu đang dùng.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Nhập và đối soát phiếu bàn giao.
  * Mục đích: Tiếp nhận dữ liệu phiếu bàn giao và đối chiếu với công nợ trong hệ thống.
  * Lưu ý quan trọng: Không chạy đối soát hoặc nhập phiếu thật trên môi trường thử nghiệm có dữ liệu đang dùng.
  * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
