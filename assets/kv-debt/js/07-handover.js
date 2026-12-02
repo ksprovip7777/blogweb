@@ -1,3 +1,5 @@
+"use strict";
+
   function renderHandover() {
     const container = document.getElementById("hoListContainer");
     if (!container) return;
