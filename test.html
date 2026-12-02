@@ -972,7 +972,7 @@
       const res = await apiGet({ action: "getDashboard", q, filter: "ALL", offset: 0, limit: 100 });
       if (requestSeq !== loadRequestSeq) return;
       if (!res || !res.success) throw new Error((res && res.error) || "Máy chủ phản hồi lỗi");
-      state.orders = res.orders || []; state.pagination = res.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = res.vatRequests || [];
+      state.orders = res.orders || []; state.localSearchIds = null; state.pagination = res.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = res.vatRequests || [];
       state.handovers = res.handovers || []; state.stats = res.stats || {};
       state.visibleOrderCount = 100;
       renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
