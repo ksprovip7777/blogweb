@@ -1701,8 +1701,9 @@
       createdAt: Date.now(), enqueuedIndexes: [],
       sourceLabel: document.getElementById("importSourceLabel").value.trim() || "KiotViet_Import_V2"
     };
-    const chunkSize = Math.min(250, Math.max(50, number(document.getElementById("importChunkSize").value) || 150));
-    const totalChunks = Math.ceil(rows.length / chunkSize);
+    const selectedChunkSize = Math.min(250, Math.max(50, number(document.getElementById("importChunkSize").value) || 150));
+    const chunkSize = Number(batchMeta.chunkSize) || selectedChunkSize;
+    const totalChunks = Number(batchMeta.totalChunks) || Math.ceil(rows.length / chunkSize);
     batchMeta.enqueuedIndexes = batchMeta.enqueuedIndexes || [];
     batchMeta.sourceLabel = document.getElementById("importSourceLabel").value.trim() || batchMeta.sourceLabel || "KiotViet_Import_V2";
     batchMeta.chunkSize = chunkSize;
@@ -1738,6 +1739,7 @@
         await importDBPut(batchMeta);
       }
 
+      await apiPost({ action: "retryImportBatch", batchId: batchMeta.batchId, requestId: "RETRY_" + batchMeta.batchId + "_" + Date.now() });
       setImportQueueUI("ĐÃ BÀN GIAO", totalChunks + " lô đang chờ GAS xử lý", 0,
         "Bạn có thể đóng trang. Trigger GAS sẽ tiếp tục xử lý độc lập với trình duyệt.");
       toast("Đã bàn giao toàn bộ " + totalChunks + " lô cho GAS. Đang theo dõi kết quả...", "success");
