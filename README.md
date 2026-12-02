@@ -954,3 +954,76 @@ Trước khi công bố template ra môi trường hoạt động chính thức,
 8. [ ] **Kiểm Tra Bản Quyền & Copy:** Thử chọn một đoạn văn bản trên bài viết và bấm `Ctrl + C`, dán vào Notepad để xác nhận nguồn và mã định danh bài viết đã được tiêm tự động mà không làm ảnh hưởng đến thao tác copy trong các ô nhập (`input`, `textarea`).
 9. [ ] **Bảo Mật Bộ Nhớ Trình Duyệt:** Mở tab ẩn danh (Incognito) để kiểm tra: chức năng `localStorage` có được bọc trong khối `try...catch` an toàn không bị văng Exception.
 10. [ ] **Thông Suốt Kết Nối Backend GAS:** Thử lưu một bản ghi hoặc bấm đồng bộ Cloud, xác nhận lệnh `fetch` trả về mã `200` với chuỗi JSON `status: 'success'` và không vấp phải lỗi `405 Method Not Allowed` hay lỗi CORS.
+
+
+---
+
+# PHỤ LỤC TRIỂN KHAI — KV DEBT & VAT V2.5 (IMPORT NỀN)
+
+> Phụ lục vận hành cho ứng dụng tại `test.html`, Blogger `theme.xml` và Google Apps Script `test.gs`. Kiến trúc sử dụng dịch vụ Google sẵn có; không yêu cầu máy chủ, database hay dịch vụ trả phí bổ sung.
+
+## 1. Kiến trúc runtime
+
+- **Blogger / trình duyệt:** giao diện responsive, đọc Excel trong Web Worker, chuẩn hóa dữ liệu và lưu tác vụ đang import trong IndexedDB.
+- **Google Apps Script:** API nhận chunk, kiểm tra idempotency và điều phối worker.
+- **Google Drive:** lưu payload JSON của từng chunk để worker có thể tiếp tục sau khi người dùng đóng trình duyệt.
+- **Google Sheets:** dữ liệu nghiệp vụ, bảng `KV_ImportQueue` theo dõi trạng thái, bảng `KV_Idempotency` chống xử lý request trùng.
+- **Time-driven trigger:** `processImportQueue` chạy mỗi phút; mỗi lượt worker xử lý nhiều chunk trong ngân sách thời gian khoảng 4 phút, tối đa 20 chunk, rồi nhường lượt tiếp theo.
+
+IndexedDB chỉ giúp khôi phục thao tác gửi từ trình duyệt. Sau khi server xác nhận đã nhận chunk, tiến trình thực thi nằm ở GAS/Drive/Sheets và không cần tab trình duyệt mở. Nếu người dùng đóng tab trước khi server xác nhận, mở lại ứng dụng và chọn **Tiếp tục import**; request chunk dùng khóa ổn định theo batch/chunk để tránh enqueue trùng.
+
+## 2. Cập nhật frontend và theme
+
+1. Lấy phiên bản mới nhất từ nhánh `main`.
+2. Nếu dùng trang HTML độc lập, cập nhật nội dung `test.html` theo hosting hiện tại.
+3. Nếu dùng Blogger, vào **Chủ đề → Chỉnh sửa HTML**, sao lưu theme hiện tại rồi thay bằng nội dung `theme.xml`.
+4. Không chỉnh sửa thủ công URL GAS nếu chưa xác nhận URL Web App đang hoạt động. Có thể cấu hình URL trong phần Cài đặt của ứng dụng.
+
+## 3. Cập nhật Apps Script
+
+1. Mở Apps Script project đang gắn với Google Sheets dữ liệu.
+2. Sao lưu mã hiện tại; thay nội dung file backend bằng `test.gs` (có thể đặt tên file trong Apps Script là `Code.gs`).
+3. Kiểm tra cấu hình Spreadsheet ID / Script Properties nếu dự án hiện tại đang dùng cấu hình riêng; không xóa các khóa cấu hình đang có.
+4. Chạy thủ công hàm **`setupSystem()`** một lần bằng đúng tài khoản sở hữu dữ liệu và cấp quyền Google Sheets, Drive, Trigger khi được hỏi.
+5. Xác nhận có các sheet `KV_ImportQueue`, `KV_Idempotency`, các sheet nghiệp vụ và chỉ có một trigger thời gian cho hàm `processImportQueue`.
+6. Vào **Deploy → Manage deployments → Edit → New version → Deploy**. Cập nhật deployment hiện có để giữ nguyên Web App URL nếu cấu hình hiện tại cho phép.
+7. Kiểm tra GET `?action=ping` và `?action=health` trước khi import dữ liệu thật.
+
+Không chạy `setupSystem()` bằng tài khoản Google khác với tài khoản có quyền truy cập Spreadsheet/Drive sản xuất. Trigger cài đặt chạy dưới quyền tài khoản đã tạo trigger.
+
+## 4. Nguyên tắc an toàn của hàng đợi
+
+- Mỗi chunk được nhận diện bằng cặp `BatchID + ChunkIndex`; gửi lại cùng chunk không tạo thêm job.
+- Request POST có `requestId` ổn định; server kiểm tra bảng idempotency trước khi chạy action.
+- Payload chunk được lưu ở Drive, không nhét dữ liệu lớn vào Script Properties.
+- Mỗi chunk tối đa 250 dòng và payload JSON tối đa 8MB; frontend tự giảm kích thước chunk theo dung lượng mẫu.
+- Worker dùng ScriptLock để tránh hai lượt ghi đồng thời vào dữ liệu nghiệp vụ.
+- Job lỗi tạm thời được chuyển `RETRY_WAIT` theo backoff; lỗi quá số lần cho phép thành `FAILED`.
+- Không xóa thủ công file payload Drive của job chưa `COMPLETED` hoặc `FAILED`.
+- Không xóa các sheet `KV_ImportQueue` và `KV_Idempotency` khi còn tác vụ chưa hoàn tất.
+- Chỉ đánh dấu hoàn tất khi trạng thái từ server báo đủ chunk `COMPLETED`.
+
+## 5. Kiểm thử nghiệm thu trước vận hành
+
+Thực hiện bằng bản sao dữ liệu hoặc tập dữ liệu thử; không dùng ngay dữ liệu công nợ thật.
+
+1. Import file nhỏ (dưới 500 dòng), đối chiếu số đơn tạo mới/cập nhật và tổng số dòng.
+2. Import file trung bình/lớn; xác nhận worker xử lý nhiều chunk trong mỗi lượt và trạng thái tiến triển.
+3. Ngắt mạng ngay sau khi gửi chunk, kết nối lại và bấm **Tiếp tục import**; kiểm tra không có job trùng theo BatchID/ChunkIndex.
+4. Đóng tab sau khi server đã nhận hết chunk; chờ trigger xử lý, mở lại ứng dụng và xác nhận trạng thái.
+5. Cố ý tạo một chunk lỗi; xác nhận `RETRY_WAIT`, backoff và trạng thái `FAILED` sau số lần retry.
+6. Gửi cùng requestId hai lần; xác nhận server trả lại kết quả idempotent, không tạo thêm dữ liệu.
+7. Upload hai chứng từ trong một thao tác; xác nhận cả hai file Drive được lưu và liên kết đúng đơn.
+8. Kiểm tra dashboard sau import, đối chiếu Sheets và thử tải lại trang trên desktop/mobile.
+
+## 6. Giới hạn và giám sát
+
+- Tốc độ thực tế phụ thuộc quota Apps Script, thời gian đọc/ghi Sheets, dung lượng file, số dòng và quyền Drive; không cam kết một tỷ lệ tăng tốc cố định khi chưa benchmark trên dữ liệu thực.
+- Trigger thời gian không phải hệ thống realtime; việc bắt đầu job có thể trễ theo lịch chạy của Google.
+- Nếu trigger bị xóa hoặc tài khoản tạo trigger mất quyền, job vẫn nằm trong Sheets/Drive nhưng sẽ không tự chạy. Cài lại bằng `setupSystem()`.
+- Nếu phiên trình duyệt hết thời gian theo dõi, job server vẫn tiếp tục; mở lại ứng dụng và bấm tiếp tục để truy vấn trạng thái.
+- Theo dõi **Apps Script → Executions**, **Triggers**, sheet `KV_ImportQueue`, dung lượng Drive và quota Sheets/Apps Script.
+
+## 7. Rollback
+
+Nếu phát hiện lỗi sau cập nhật, khôi phục phiên bản GitHub trước đó của `test.html`, `theme.xml`, `test.gs`; sau đó Deploy một phiên bản GAS mới từ mã đã khôi phục. Không xóa dữ liệu queue hoặc payload Drive trong quá trình rollback. Các job đã nhận cần được đối chiếu trạng thái trước khi tiếp tục xử lý.
