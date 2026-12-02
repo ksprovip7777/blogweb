@@ -128,6 +128,10 @@ Ngoài ra, dự án hiện chưa xác nhận có cấu hình clasp hay quy trìn
 
 ## 9. Tài liệu đi kèm
 
+- [Thiết kế đơn nguồn KiotViet và phân bổ cho nhiều khách hàng NPP](./ORDER-SPLITTING-DESIGN.md): mô hình đơn nguồn–đơn bán, phân bổ hàng, hai hệ giá, hai sổ công nợ và lộ trình kiểm thử.
+
+
+
 - [Bản đồ module và danh sách hàm](./MODULE-MAP.md): dùng khi cần biết hàm nằm ở đâu.
 - [Mã nguồn GAS chia module](./src): 13 file backend.
 - [Mã nguồn gốc test.gs](../test.gs): bản đối chiếu/rollback, không xóa.
