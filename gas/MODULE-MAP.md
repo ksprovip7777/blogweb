@@ -1,147 +1,184 @@
-# GAS Module Map — Baseline V2.5
+# BẢN ĐỒ BACKEND GAS – TÌM ĐÚNG FILE, ĐÚNG CHỨC NĂNG
 
-Nguồn kiểm kê: `test.gs` (2.762 dòng; 75 function declarations; SHA blob `4b6acfdce866c5d2517a37c723d27e55af484760`).
+Tài liệu này giống như mục lục của một cuốn sổ lớn. Khi muốn tìm một chức năng, hãy tra bảng dưới đây trước, sau đó mở file tương ứng trong [gas/src](./src).
 
-Các số dòng là vị trí trong baseline hiện tại; sẽ thay đổi sau khi tách file. Ranh giới cuối cùng phải được xác nhận bằng đọc thân hàm và call graph trước khi di chuyển.
+## 1. Tổng quan nhanh
 
-## Global declarations
+Bộ backend được chia thành 13 file. Mỗi file có ghi chú tiếng Việt ngay đầu file.
 
-| Dòng | Identifier | Loại | Ghi chú |
-|---:|---|---|---|
-| 11 | CONFIG | const | Cấu hình hệ thống, sheet names, giới hạn, AUTH_MODE |
-| 44 | __KV_SHEET_CACHE | var | Cache sheet |
-| 45 | __KV_HEADER_CACHE | var | Cache header map |
-| 46 | __KV_FOLDER_CACHE | var | Cache Drive folder |
-| 48 | SCHEMAS | const | Schema cột của các sheet |
-| 1591 | KV_SNAPSHOT | const | Cấu hình snapshot |
-
-## Entry points & bootstrap
-
-| Dòng | Hàm | Module đích |
+| Số | Tên file | Có thể hiểu là |
 |---:|---|---|
-| 143–191 | setupSystem | 12 Application |
-| 192–248 | doGet | 04 API Gateway |
-| 249–285 | doPost | 04 API Gateway |
-| 286–342 | dispatchPostAction_ | 04 API Gateway |
-| 2742–2762 | jsonpOrJsonResponse_ | 04 API Gateway |
+| 00 | `00_Config.gs` | Bảng cài đặt và quy ước dữ liệu |
+| 01 | `01_Core.gs` | Hộp công cụ dùng chung |
+| 02 | `02_Security.gs` | Kiểm tra và bảo vệ |
+| 03 | `03_Database.gs` | Bộ phận lưu trữ dữ liệu |
+| 04 | `04_ApiGateway.gs` | Quầy tiếp nhận yêu cầu website |
+| 05 | `05_Orders.gs` | Xử lý đơn hàng |
+| 06 | `06_Payments.gs` | Xử lý thanh toán |
+| 07 | `07_Handover.gs` | Bàn giao và đối soát |
+| 08 | `08_VAT.gs` | Hồ sơ và yêu cầu VAT |
+| 09 | `09_Import.gs` | Nhập dữ liệu và hàng đợi |
+| 10 | `10_Snapshots.gs` | Bản dữ liệu nhanh theo kỳ |
+| 11 | `11_Maintenance.gs` | Bảo trì và sao lưu |
+| 12 | `12_Application.gs` | Khởi động và điều phối |
 
-## Import, queue và upload
+## 2. Muốn sửa chức năng nào thì tìm ở đâu?
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 343–352 | installImportQueueTrigger_ | 09 Import |
-| 353–440 | enqueueImportChunk_ | 09 Import |
-| 441–458 | retryImportBatch_ | 09 Import |
-| 459–490 | getImportBatchStatus_ | 09 Import |
-| 491–584 | processImportQueue | 09 Import |
-| 585–878 | importKiotVietOrders_ | 09 Import |
-| 879–934 | processIdempotentUploadRequest_ | 09 Import |
-| 935–947 | uploadEvidence_ | 09 Import |
-| 948–959 | resolveUploadedFileUrl_ | 09 Import |
+| Bạn muốn tìm... | Mở file này | Lưu ý trước khi sửa |
+|---|---|---|
+| Tên sheet, tên cột, giới hạn dữ liệu | `00_Config.gs` | Đổi tên có thể làm mất kết nối với dữ liệu hiện tại. |
+| Chuẩn hóa mã đơn, tiền, ngày giờ | `01_Core.gs` | Một thay đổi nhỏ có thể ảnh hưởng nhiều chức năng. |
+| Kiểm tra dữ liệu/action | `02_Security.gs` và `04_ApiGateway.gs` | Không bỏ qua xác thực hoặc kiểm tra quyền. |
+| Đọc/ghi Google Sheets | `03_Database.gs` | Phải giữ đúng cấu trúc bảng hiện hành. |
+| Nhận yêu cầu từ website | `04_ApiGateway.gs` | Phải giữ tương thích với frontend Blogger. |
+| Đơn hàng và bảng tổng quan | `05_Orders.gs` | Kiểm tra số dư và trạng thái sau khi thay đổi. |
+| Thanh toán một hoặc nhiều đơn | `06_Payments.gs` và một phần `05_Orders.gs` | Đây là nhóm chức năng nhạy cảm về tiền. |
+| Phiếu bàn giao công nợ | `07_Handover.gs` | Cần đối chiếu mã phiếu và tổng tiền. |
+| Yêu cầu hóa đơn VAT | `08_VAT.gs` | Cần thử các trạng thái của quy trình kế toán. |
+| Nhập Excel, upload, xử lý theo lô | `09_Import.gs` | Cần thử chống nhập trùng và khôi phục khi gián đoạn. |
+| Dữ liệu snapshot tuần/tháng/quý | `10_Snapshots.gs` | Kiểm tra website có đang đọc đúng đường dẫn và kỳ dữ liệu. |
+| Sửa dữ liệu cũ, kiểm tra hệ thống, backup | `11_Maintenance.gs` | Không chạy thử trên dữ liệu thật. |
+| Khởi tạo hoặc cài đặt hệ thống | `12_Application.gs` | Cẩn thận với trigger và thao tác thiết lập lặp. |
 
-## Orders & payments
+## 3. Các hàm quan trọng – giải thích bằng ngôn ngữ thông thường
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 960–1125 | saveDeliveryAndPayment_ | 05 Orders / 06 Payments (cần xác định boundary nghiệp vụ) |
-| 1126–1246 | applyMultiOrderPayment_ | 06 Payments |
-| 1921–2092 | getDashboardData_, buildDashboardData_ | 05 Orders / Read Models |
-| 2093–2242 | getOrderDetail_ | 05 Orders |
-| 2352–2361 | getOrderHeader_, getOrderItems_ | 03 Database hoặc 05 Orders adapter |
-| 2362–2380 | getPaidAmount_ | 06 Payments (query qua Database) |
+Tên hàm là tên kỹ thuật trong mã nguồn. Người không lập trình chỉ cần nhận biết tên và ý nghĩa, không cần tự gọi hoặc chạy chúng.
 
-## VAT
+### Cửa tiếp nhận website – `04_ApiGateway.gs`
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 1247–1289 | saveTaxProfile_ | 08 VAT |
-| 1290–1363 | createVatRequest_ | 08 VAT |
-| 1364–1426 | accountantUpdateVat_ | 08 VAT |
-| 1427–1450 | clearNeedRecheck_ | 08 VAT |
+| Tên hàm | Ý nghĩa |
+|---|---|
+| `doGet` | Tiếp nhận yêu cầu đọc dữ liệu từ website. |
+| `doPost` | Tiếp nhận yêu cầu ghi/cập nhật dữ liệu từ website. |
+| `dispatchPostAction_` | Chọn đúng chức năng để xử lý dựa trên yêu cầu website gửi lên. |
+| `validateActionPayload_` | Kiểm tra dữ liệu yêu cầu có đúng định dạng cần thiết không. |
+| `jsonResponse_`, `jsonpOrJsonResponse_` | Đóng gói kết quả trả về cho website. |
 
-## Handover
+**Lưu ý:** Đây là hợp đồng kết nối giữa website và GAS. Đổi tên thao tác hoặc định dạng dữ liệu có thể khiến website không dùng được backend.
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 1451–1517 | importHandoverDebtSlips_ | 07 Handover |
-| 1518–1603 | reconcileHandoverSlip_ | 07 Handover |
+### Nhập dữ liệu – `09_Import.gs`
 
-## Snapshots & reporting
+| Tên hàm | Ý nghĩa |
+|---|---|
+| `installImportQueueTrigger_` | Cài lịch tự động xử lý hàng đợi nhập dữ liệu. |
+| `enqueueImportChunk_` | Đưa một phần dữ liệu vào hàng đợi. |
+| `retryImportBatch_` | Yêu cầu thử xử lý lại một lô bị lỗi. |
+| `getImportBatchStatus_` | Xem tình trạng một lô nhập. |
+| `processImportQueue` | Lấy công việc trong hàng đợi để xử lý. |
+| `importKiotVietOrders_` | Nhập/cập nhật đơn hàng từ dữ liệu KiotViet. |
+| `processIdempotentUploadRequest_` | Kiểm soát yêu cầu tải tệp để tránh xử lý lặp. |
+| `uploadEvidence_` | Tải tệp minh chứng lên nơi lưu trữ. |
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 1604–1613 | installSnapshotRefreshTrigger_ | 10 Snapshots |
-| 1614–1722 | buildJsonSnapshots | 10 Snapshots |
-| 1723–1737 | pruneSnapshotVersions_ | 10 Snapshots |
-| 1738–1743 | refreshJsonSnapshotsIfDirty | 10 Snapshots |
-| 1744–1755 | getSnapshotManifest_ | 10 Snapshots |
-| 1756–1776 | readSnapshotRecords_ | 10 Snapshots |
-| 1777–1815 | snapshotPeriodRange_ | 10 Snapshots |
-| 1816–1827 | readSnapshotRangeRecords_ | 10 Snapshots |
-| 1828–1910 | getSnapshotDashboard_ | 10 Snapshots |
+**Lưu ý:** Không chạy lại lô nhập thật chỉ vì không thấy kết quả ngay. Hãy kiểm tra trạng thái lô và nhật ký trước.
 
-## Database, Drive và audit
+### Đơn hàng và thanh toán – `05_Orders.gs`, `06_Payments.gs`
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 2243–2248 | getSS_ | 03 Database |
-| 2249–2256 | getSheet_ | 03 Database |
-| 2257–2271 | getHeaderMap_ | 03 Database |
-| 2272–2279 | objectFromRow_ | 03 Database |
-| 2280–2288 | rowFromObject_ | 03 Database |
-| 2289–2298 | readObjects_ | 03 Database |
-| 2299–2302 | updateObjectRow_ | 03 Database |
-| 2303–2333 | updateObjectRows_ | 03 Database |
-| 2334–2339 | findObjectByField_ | 03 Database |
-| 2340–2344 | readSheetData_ | 03 Database |
-| 2345–2351 | appendRows_ | 03 Database |
-| 2381–2390 | writeOrderLog_ | 03 Database / Audit |
-| 2391–2402 | writeItemLog_ | 03 Database / Audit |
-| 2403–2425 | auditLog_ | 03 Database / Audit |
-| 2426–2468 | processIdempotentRequest_ | 03 Database / Reliability |
-| 2469–2480 | getOrCreateFolder_ | 03 Drive Storage |
-| 2481–2492 | getRootFolder_ | 03 Drive Storage |
-| 2493–2501 | getOrderSubFolder_ | 03 Drive Storage |
-| 2502–2538 | saveBase64File_ | 03 Drive Storage |
+| Tên hàm | File | Ý nghĩa |
+|---|---|---|
+| `saveDeliveryAndPayment_` | Orders | Lưu thông tin giao hàng và phần thanh toán liên quan. |
+| `getDashboardData_`, `buildDashboardData_` | Orders | Lấy và tổng hợp dữ liệu cho màn hình tổng quan. |
+| `getOrderDetail_` | Orders | Lấy thông tin chi tiết một đơn. |
+| `applyMultiOrderPayment_` | Payments | Phân bổ một khoản thanh toán cho nhiều đơn. |
+| `getPaidAmount_` | Payments | Tính/tìm tổng số tiền đã thanh toán của đơn. |
 
-## Core, validation và maintenance
+**Lưu ý quan trọng:** `saveDeliveryAndPayment_` đang kết hợp thao tác giao hàng và thanh toán. Chưa tách nhỏ hàm này trong đợt đầu để tránh làm thay đổi quy tắc nghiệp vụ.
 
-| Dòng | Hàm | Module đích |
-|---:|---|---|
-| 1911–1920 | normalizeSearchText_ | 01 Core |
-| 2539–2542 | newId_ | 01 Core |
-| 2543–2546 | normalizeOrderId_ | 01 Core |
-| 2547–2560 | toNumber_ | 01 Core |
-| 2561–2564 | roundMoney_ | 01 Core |
-| 2565–2570 | assertPositiveMoney_ | 01 Core |
-| 2571–2576 | assertNonNegative_ | 01 Core |
-| 2577–2582 | requiredString_ | 01 Core |
-| 2583–2586 | safeErrorMessage_ | 01 Core |
-| 2587–2590 | nowString_ | 01 Core |
-| 2591–2619 | normalizeDateTime_ | 01 Core |
-| 2620–2629 | cleanPhonePlain_ | 01 Core |
-| 2630–2640 | parseNoteHints_ | 01 Core |
-| 2641–2644 | sanitizeName_ | 01 Core |
-| 2645–2648 | jsonResponse_ | 04 API Gateway (response helper) |
-| 2649–2662 | validateActionPayload_ | 04 API Gateway / 02 Security |
-| 2663–2709 | repairLegacySheetData | 11 Maintenance |
-| 2710–2726 | getSystemHealth_ | 11 Maintenance |
-| 2727–2741 | createDatabaseBackup | 11 Maintenance |
+### VAT – `08_VAT.gs`
 
-## Các điểm cần đọc sâu trước khi mechanical split
+| Tên hàm | Ý nghĩa |
+|---|---|
+| `saveTaxProfile_` | Lưu thông tin hồ sơ thuế/pháp nhân. |
+| `createVatRequest_` | Tạo yêu cầu hóa đơn VAT. |
+| `accountantUpdateVat_` | Cập nhật xử lý từ phía kế toán. |
+| `clearNeedRecheck_` | Xóa trạng thái cần kiểm tra lại khi đủ điều kiện. |
 
-1. `saveDeliveryAndPayment_` trộn cập nhật đơn/giao hàng và ghi nhận thanh toán; cần xác định chính xác side effects trước khi chia nhỏ.
-2. `importKiotVietOrders_` là hàm lớn (gần 300 dòng), chứa quy tắc mapping và upsert; đợt đầu phải giữ nguyên một khối.
-3. `buildDashboardData_` và `getOrderDetail_` tạo read models phụ thuộc nhiều repository helpers.
-4. `dispatchPostAction_` là hợp đồng API trung tâm; không đổi tên action hoặc response.
-5. `processIdempotentRequest_` và `processIdempotentUploadRequest_` cần phân biệt idempotency chung và upload.
-6. `KV_SNAPSHOT` nằm giữa file, nên chuyển cùng nhóm snapshot/config có đối chiếu, không chỉ dựa trên tên.
-7. `setupSystem`, trigger installers, `doGet`, `doPost` là điểm vận hành phải được test trong deployment GAS riêng.
-8. Chưa xác định repository hiện có clasp config hay quy trình push GAS. Phải chốt cách build/deploy trước khi coi thư mục `gas/src` là nguồn deploy chính thức.
+### Bàn giao – `07_Handover.gs`
 
-## Rủi ro cấu trúc cần xử lý
+| Tên hàm | Ý nghĩa |
+|---|---|
+| `importHandoverDebtSlips_` | Nhập phiếu bàn giao công nợ. |
+| `reconcileHandoverSlip_` | Đối chiếu phiếu bàn giao với dữ liệu hiện có. |
 
-- Các file `.gs` cùng Apps Script project dùng chung global scope; chia file không tạo namespace tự động.
-- Tránh khai báo trùng `const`/ `let` toàn cục; không dựa vào thứ tự file.
-- Giữ các global function names ở phase đầu để trigger/API dispatcher không bị gãy.
-- Không đổi `AUTH_MODE: LEGACY_COMPAT` trong đợt split. Audit security phải có phạm vi và nghiệm thu riêng.
+### Snapshot – `10_Snapshots.gs`
+
+| Tên hàm | Ý nghĩa |
+|---|---|
+| `installSnapshotRefreshTrigger_` | Cài lịch tự động làm mới snapshot. |
+| `buildJsonSnapshots` | Tạo các tệp snapshot JSON. |
+| `pruneSnapshotVersions_` | Dọn các phiên bản snapshot cũ theo quy tắc. |
+| `refreshJsonSnapshotsIfDirty` | Làm mới snapshot khi dữ liệu có thay đổi cần cập nhật. |
+| `getSnapshotManifest_` | Đọc danh mục các snapshot đang có. |
+| `readSnapshotRecords_` | Đọc các bản ghi từ snapshot. |
+| `snapshotPeriodRange_` | Xác định khoảng thời gian của một kỳ snapshot. |
+| `getSnapshotDashboard_` | Lấy dữ liệu dashboard từ snapshot. |
+
+### Lưu trữ – `03_Database.gs`
+
+Một số hàm tiêu biểu:
+
+- `getSS_`, `getSheet_`: mở bảng tính và trang tính.
+- `getHeaderMap_`: đọc vị trí các cột theo tên tiêu đề.
+- `readObjects_`, `readSheetData_`: đọc dữ liệu.
+- `appendRows_`: thêm các dòng mới.
+- `updateObjectRow_`, `updateObjectRows_`: cập nhật dữ liệu hiện có.
+- `findObjectByField_`: tìm dữ liệu theo một trường.
+- `auditLog_`, `writeOrderLog_`, `writeItemLog_`: ghi lại lịch sử thao tác.
+- `processIdempotentRequest_`: hạn chế xử lý một yêu cầu lặp lại nhiều lần.
+
+## 4. Sơ đồ phụ thuộc – các phần gọi nhau như thế nào?
+
+Sơ đồ khái quát:
+
+```text
+Website Blogger
+      |
+      v
+04_ApiGateway.gs  (nhận yêu cầu)
+      |
+      v
+Các phần nghiệp vụ
+  |       |        |
+  v       v        v
+Orders  Payments  VAT / Import / Handover
+  |       |        |
+  +-------+--------+
+          |
+          v
+03_Database.gs  (đọc/ghi Sheets và Drive)
+          |
+          v
+Google Sheets / Google Drive
+```
+
+Các file `01_Core.gs`, `00_Config.gs` được nhiều phần sử dụng. File `12_Application.gs` phụ trách khởi tạo và kết nối các thao tác thiết lập.
+
+Đây là sơ đồ giúp hình dung, không phải danh sách đầy đủ mọi lời gọi hàm trong mã nguồn.
+
+## 5. Các điểm cần đặc biệt thận trọng
+
+1. `saveDeliveryAndPayment_` vừa liên quan giao hàng vừa liên quan thanh toán.
+2. `importKiotVietOrders_` là hàm nhập lớn, chứa nhiều quy tắc ghép và cập nhật dữ liệu; không tách nhỏ tùy tiện.
+3. `dispatchPostAction_` là nơi kết nối tên thao tác frontend với backend.
+4. `processIdempotentRequest_` và `processIdempotentUploadRequest_` giúp tránh xử lý trùng; không được bỏ qua.
+5. `KV_SNAPSHOT` là cấu hình snapshot; thay đổi có thể ảnh hưởng dữ liệu website đang đọc.
+6. `setupSystem` và các hàm cài trigger có thể tạo thay đổi vận hành; không chạy lặp trên hệ thống thật.
+
+## 6. Thông tin kỹ thuật cho người phụ trách triển khai
+
+- Baseline ban đầu: `test.gs`, 2.762 dòng, 75 khai báo hàm.
+- Các hàm được phân bổ vào 13 module; đã đối chiếu 75/75 thân hàm và không phát hiện khác biệt sau khi chuẩn hóa khoảng trắng.
+- Các file GAS cùng dùng chung môi trường toàn cục; chia file không tự tạo vùng riêng biệt.
+- Các hàm entry point và tên hàm cũ được giữ nguyên trong giai đoạn mechanical split.
+- `test.gs` phải được giữ ngoài bộ 13 file chạy cùng nhau để tránh khai báo lặp.
+- Chưa xác nhận cấu hình clasp hoặc quy trình đóng gói; thư mục GitHub hiện là nguồn tổ chức mã, không phải bằng chứng đã triển khai lên GAS.
+
+## 7. Quy tắc dành cho người đề xuất thay đổi
+
+Khi muốn cải tiến một chức năng, hãy cung cấp 4 thông tin:
+
+1. **Đang ở đâu?** Ví dụ: màn hình thanh toán hoặc nhập dữ liệu.
+2. **Hiện tượng gì?** Mô tả lỗi hoặc bất tiện đang gặp.
+3. **Muốn kết quả ra sao?** Nêu kết quả mong đợi bằng ngôn ngữ thông thường.
+4. **Có ảnh hưởng dữ liệu thật không?** Ví dụ: có ghi tiền, thay đổi công nợ, nhập đơn hoặc xóa dữ liệu không.
+
+Người phụ trách kỹ thuật sẽ xác định file, hàm và kiểm thử cần thiết. Người dùng không cần tự sửa mã để gửi yêu cầu cải tiến.
