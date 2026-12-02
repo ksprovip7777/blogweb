@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Nhập dữ liệu, tải tệp và hàng đợi xử lý.
+ * Mục đích: Nhập dữ liệu từ tệp, chia công việc, lưu hàng đợi, thử lại khi lỗi và tải tệp minh chứng.
+ * Lưu ý quan trọng: Không chạy lại lô nhập thật tùy tiện; có thể gây nhập trùng dữ liệu.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Nhập dữ liệu, tải tệp và hàng đợi xử lý.
  * File này làm gì: Nhập dữ liệu từ tệp, chia công việc thành từng phần, lưu hàng đợi, thử lại khi lỗi và tải tệp minh chứng lên Drive.
