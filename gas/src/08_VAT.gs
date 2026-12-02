@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Quản lý hồ sơ và yêu cầu hóa đơn VAT.
+ * Mục đích: Quản lý thông tin pháp nhân, yêu cầu hóa đơn VAT và thao tác của kế toán.
+ * Lưu ý quan trọng: Không thay đổi trạng thái yêu cầu VAT hoặc quyền kế toán khi chưa kiểm thử.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Quản lý hồ sơ và yêu cầu hóa đơn VAT.
  * File này làm gì: Quản lý thông tin pháp nhân, yêu cầu hóa đơn VAT và các thao tác xử lý của kế toán.
