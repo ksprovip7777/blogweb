@@ -1,0 +1,121 @@
+/**
+ * KV Debt & VAT V2.5 — 01_Core
+ * Mechanical split from test.gs; business logic intentionally unchanged.
+ * Baseline: 4b6acfdce866c5d2517a37c723d27e55af484760
+ */
+
+function normalizeSearchText_(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\\s+/g, " ")
+    .trim();
+}
+
+function newId_(prefix) {
+  return prefix + "_" + Utilities.getUuid().replace(/-/g, "").substring(0, 16).toUpperCase();
+}
+
+function normalizeOrderId_(value) {
+  return String(value === undefined || value === null ? "" : value).trim();
+}
+
+function toNumber_(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (value === null || value === undefined || value === "") return 0;
+  if (typeof value === "string") {
+    let s = value.trim().replace(/[₫đ\s]/gi, "");
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+    else if (/^-?\d+,\d+$/.test(s)) s = s.replace(",", ".");
+    s = s.replace(/[^0-9.-]/g, "");
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function roundMoney_(value) {
+  return Math.round((toNumber_(value) + Number.EPSILON) * 100) / 100;
+}
+
+function assertPositiveMoney_(value, label) {
+  const n = toNumber_(value);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(label + " phải lớn hơn 0.");
+  return roundMoney_(n);
+}
+
+function assertNonNegative_(value, label) {
+  const n = toNumber_(value);
+  if (!Number.isFinite(n) || n < 0) throw new Error(label + " không được âm.");
+  return roundMoney_(n);
+}
+
+function requiredString_(value, message) {
+  const result = String(value === undefined || value === null ? "" : value).trim();
+  if (!result) throw new Error(message || "Thiếu dữ liệu bắt buộc.");
+  return result;
+}
+
+function safeErrorMessage_(err) {
+  return err && err.message ? String(err.message).slice(0, 1000) : "Có lỗi xảy ra khi xử lý.";
+}
+
+function nowString_() {
+  return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss");
+}
+
+function normalizeDateTime_(value) {
+  if (!value) return "";
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss");
+  }
+  const s = String(value).trim();
+  if (!s) return "";
+
+  const vn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
+  if (vn) {
+    const d = new Date(
+      Number(vn[3]), Number(vn[2]) - 1, Number(vn[1]),
+      Number(vn[4] || 0), Number(vn[5] || 0), Number(vn[6] || 0)
+    );
+    if (!isNaN(d.getTime())) return Utilities.formatDate(d, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss");
+  }
+
+  const excelNumber = Number(s.replace(/\./g, "").replace(",", "."));
+  if (Number.isFinite(excelNumber) && excelNumber > 20000 && excelNumber < 70000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + excelNumber * 86400000);
+    return Utilities.formatDate(d, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss");
+  }
+
+  const parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) return Utilities.formatDate(parsed, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss");
+
+  return s;
+}
+
+function cleanPhonePlain_(phone) {
+  if (phone === null || phone === undefined || phone === "") return "";
+  let s = String(phone).trim();
+  if (s.startsWith("'")) s = s.substring(1);
+  if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, "");
+  s = s.replace(/\D/g, "");
+  if (s.length === 9 && !s.startsWith("0")) s = "0" + s;
+  return s;
+}
+
+function parseNoteHints_(note) {
+  const txt = String(note || "");
+  const hints = [];
+  const voucherMatch = txt.match(/voucher\s*([0-9]+(?:[.,][0-9]+)?\s*[k|tr|l]?)/i);
+  if (voucherMatch) hints.push("Voucher: " + voucherMatch[1]);
+  const remainMatch = txt.match(/còn\s*([0-9]+(?:[.,][0-9]+)?\s*(?:tr|k|đ)?)/i);
+  if (remainMatch) hints.push("Ghi chú còn: " + remainMatch[1]);
+  if (/bù|bể|vỡ|trả hàng|thiếu/i.test(txt)) hints.push("Có phát sinh bù/trả/thiếu");
+  return hints.join(" | ");
+}
+
+function sanitizeName_(value) {
+  return String(value || "ITEM").replace(/[\\/:*?"<>|]/g, "_").trim().slice(0, 80);
+}
