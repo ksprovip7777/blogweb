@@ -252,13 +252,16 @@
         </div>
         <div class="small text-muted" id="kvSyncStatusText">Quản lý giao hàng · Công nợ · VAT</div>
       </div>
-      <div class="d-flex gap-1">
+      <div class="d-flex align-items-center gap-2">
+        <span id="kvNetworkStatus" class="badge rounded-pill text-bg-success">Trực tuyến</span>
+        <div class="d-flex gap-1">
         <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="KV.load()" title="Làm mới">
           <i class="bi bi-arrow-clockwise"></i>
         </button>
         <button type="button" class="btn btn-outline-primary btn-sm py-1 px-2" onclick="KV.openSettings()" title="Cài đặt">
           <i class="bi bi-gear-fill"></i>
         </button>
+        </div>
       </div>
     </div>
 
@@ -653,9 +656,23 @@
     }
   }
 
+  async function fetchWithTimeout(url, options, timeoutMs = 60000) {
+    if (typeof AbortController === "undefined") return fetch(url, options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === "AbortError") throw new Error("Kết nối quá thời gian chờ. Dữ liệu import vẫn được giữ để tiếp tục an toàn.");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function apiGet(params) {
     const url = gasUrl() + "?" + new URLSearchParams(params).toString();
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, { method: "GET" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return await res.json();
   }
@@ -666,7 +683,7 @@
       user: user(),
       requestId: payload.requestId || (crypto.randomUUID ? crypto.randomUUID() : "REQ_" + Date.now())
     };
-    const res = await fetch(gasUrl(), {
+    const res = await fetchWithTimeout(gasUrl(), {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(body)
@@ -1838,7 +1855,21 @@
     openSettings, saveSettings
   };
 
+  function updateNetworkStatus() {
+    const el = document.getElementById("kvNetworkStatus");
+    if (!el) return;
+    const online = navigator.onLine;
+    el.textContent = online ? "Trực tuyến" : "Ngoại tuyến";
+    el.classList.toggle("text-bg-success", online);
+    el.classList.toggle("text-bg-warning", !online);
+    el.title = online ? "Có kết nối mạng" : "Mất mạng; tác vụ đã lưu cục bộ sẽ được giữ lại";
+  }
+
+  window.addEventListener("online", updateNetworkStatus);
+  window.addEventListener("offline", updateNetworkStatus);
+
   document.addEventListener("DOMContentLoaded", () => {
+    updateNetworkStatus();
     if (!localStorage.getItem(KEY_URL)) {
       localStorage.setItem(KEY_URL, DEFAULT_GAS_URL);
     }
