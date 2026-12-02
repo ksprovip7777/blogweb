@@ -627,7 +627,9 @@
     selectedMultiIds: new Set(),
     parsedImportRows: [],
     pendingImportMeta: null,
-    visibleOrderCount: 40
+    visibleOrderCount: 40,
+    pagination: { offset: 0, limit: 100, total: 0, hasMore: false, nextOffset: 0 },
+    currentQuery: ""
   };
 
   const money = n => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
@@ -868,10 +870,10 @@
     if (!silent) showLoading("Đang đồng bộ dữ liệu...", "Kết nối Google Sheets & Google Drive");
     try {
       if (!navigator.onLine) throw new Error("OFFLINE");
-      const res = await apiGet({ action: "getDashboard", q, filter: "ALL" });
+      const res = await apiGet({ action: "getDashboard", q, filter: "ALL", offset: 0, limit: 100 });
       if (requestSeq !== loadRequestSeq) return;
       if (!res || !res.success) throw new Error((res && res.error) || "Máy chủ phản hồi lỗi");
-      state.orders = res.orders || []; state.vatRequests = res.vatRequests || [];
+      state.orders = res.orders || []; state.pagination = res.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = res.vatRequests || [];
       state.handovers = res.handovers || []; state.stats = res.stats || {};
       state.visibleOrderCount = 40;
       renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
@@ -883,7 +885,7 @@
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
         if (!cached || !cached.value) throw new Error("Chưa có dữ liệu offline được lưu cho từ khóa này.");
-        state.orders = cached.value.orders || []; state.vatRequests = cached.value.vatRequests || [];
+        state.orders = cached.value.orders || []; state.pagination = cached.value.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = cached.value.vatRequests || [];
         state.handovers = cached.value.handovers || []; state.stats = cached.value.stats || {};
         state.visibleOrderCount = 40;
         renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
@@ -951,7 +953,7 @@
     }
 
     const total = list.length;
-    const visible = list.slice(0, state.visibleOrderCount || 40);
+    const visible = list.slice(0, state.visibleOrderCount || 100);
     container.innerHTML = visible.map(o => `
       <div class="app-card clickable" onclick="KV.openOrder('${esc(o.orderId)}')">
         <div class="d-flex justify-content-between align-items-start mb-1">
@@ -983,7 +985,27 @@
     `).join("") + (total > visible.length ? '<div class="text-center py-2"><div class="small text-muted mb-2">Đang hiển thị ' + visible.length + ' / ' + total + ' đơn</div><button type="button" class="btn btn-outline-primary w-100" onclick="KV.loadMoreOrders()">Tải thêm 40 đơn</button></div>' : '<div class="small text-muted text-center py-2">Đã hiển thị ' + total + ' đơn</div>');
   }
 
-  function loadMoreOrders() { state.visibleOrderCount = (state.visibleOrderCount || 40) + 40; renderOrders(); }
+  async function loadMoreOrders() {
+    if (!state.pagination || !state.pagination.hasMore) return;
+    if (!navigator.onLine) { toast("Đang offline: chỉ xem được dữ liệu đã lưu.", "warning"); return; }
+    const button = document.querySelector("#kvOrdersContainer button[onclick*='loadMoreOrders']");
+    if (button) { button.disabled = true; button.textContent = "Đang tải..."; }
+    try {
+      const p = state.pagination;
+      const res = await apiGet({ action: "getDashboard", q: state.currentQuery || "", filter: "ALL", offset: p.nextOffset, limit: p.limit || 100 });
+      if (!res || !res.success) throw new Error((res && res.error) || "Không tải được trang tiếp theo.");
+      const existing = new Set(state.orders.map(o => String(o.orderId)));
+      (res.orders || []).forEach(o => { if (!existing.has(String(o.orderId))) state.orders.push(o); });
+      state.pagination = res.pagination || { offset: state.orders.length, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length };
+      state.visibleOrderCount = state.orders.length;
+      renderOrders();
+      try {
+        const cacheKey = "kv-dashboard:" + (state.currentQuery || "").toLowerCase();
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+        if (cached && cached.value) { cached.value.orders = state.orders; cached.value.pagination = state.pagination; localStorage.setItem(cacheKey, JSON.stringify(cached)); }
+      } catch (cacheError) { console.warn("Không cập nhật cache phân trang:", cacheError); }
+    } catch (err) { toast("Không tải thêm được: " + err.message, "danger"); renderOrders(); }
+  }
 
   /* ============================================================
      4. CHI TIẾT ĐƠN HÀNG (MODAL GIAO HÀNG, THANH TOÁN, VAT)
