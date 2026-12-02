@@ -599,8 +599,6 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
 
   let createdOrders = 0;
   let updatedOrders = 0;
-  let headerGridDirty = false;
-  let itemGridDirty = false;
 
   Object.keys(grouped).forEach(orderId => {
     const g = grouped[orderId];
@@ -695,7 +693,6 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
       r[headerMap["TongTienKV"]] = g.totalKV;
       r[headerMap["KhachDaTraKV"]] = g.paidKV;
       r[headerMap["LanCapNhatCuoi"]] = now;
-      headerGridDirty = true;
 
       if (!daXacNhanThucTe) {
         const curPaid = toNumber_(r[headerMap["TienKhachDaTra"]]);
@@ -746,7 +743,6 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
             ir[itemMap["GhiChuHangHoa"]] = it.itemNote;
           }
           itemPatches.push({ rowNumber: itExisting.rowIdx + 2, values: objectFromRow_(ir, itemMap) });
-          itemGridDirty = true;
         }
       });
 
