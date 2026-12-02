@@ -249,16 +249,16 @@ function doPost(e) {
     const action = requiredString_(body.action, "Thiếu action trong body.");
     validateActionPayload_(action, body);
 
-    // Drive upload độc lập với các giao dịch Sheets; không giữ ScriptLock toàn cục.
-    lock = action === "uploadEvidence" ? LockService.getUserLock() : LockService.getScriptLock();
+    // Upload dùng khóa ngắn chỉ để đăng ký idempotency; truyền file lên Drive ngoài khóa.
+    if (action === "uploadEvidence") {
+      return jsonResponse_(processIdempotentUploadRequest_(body));
+    }
+    lock = LockService.getScriptLock();
     lock.waitLock(CONFIG.LOCK_TIMEOUT);
-
     const result = processIdempotentRequest_(body, function() {
       return dispatchPostAction_(body);
     });
-    if (action !== "uploadEvidence") {
-      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
-    }
+    PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
     return jsonResponse_(result);
   } catch (err) {
     console.error("POST ERROR:", err.stack || err);
@@ -786,6 +786,63 @@ function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
  * 4. BUSINESS LOGIC: SAVE DELIVERY, INDIVIDUAL PAYMENT & FILES
  * ============================================================
  */
+
+
+function processIdempotentUploadRequest_(body) {
+  const requestId = String(body.requestId || body.idempotencyKey || "").trim();
+  if (!requestId) return uploadEvidence_(body);
+  if (requestId.length > 150) throw new Error("Request ID không hợp lệ.");
+
+  const lock = LockService.getScriptLock();
+  let rowNumber = 0;
+  lock.waitLock(CONFIG.LOCK_TIMEOUT);
+  try {
+    const sh = getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY);
+    const existing = findObjectByField_(sh, "RequestID", requestId);
+    if (existing) {
+      if (existing.Action !== body.action) throw new Error("Request ID đã được dùng cho action khác.");
+      if (existing.Status === "SUCCESS") return JSON.parse(existing.ResultJSON || "{}");
+      if (existing.Status === "PROCESSING") {
+        const age = Date.now() - new Date(existing.CreatedAt).getTime();
+        if (Number.isFinite(age) && age < 10 * 60 * 1000) {
+          throw new Error("File đang được upload. Vui lòng đợi hoặc kiểm tra lại.");
+        }
+      }
+      rowNumber = existing.__row;
+      updateObjectRow_(sh, rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "PROCESSING",
+        CreatedAt: nowString_(), ResultJSON: "{}"
+      });
+    } else {
+      const rec = { RequestID: requestId, Action: body.action, Status: "PROCESSING", CreatedAt: nowString_(), ResultJSON: "{}" };
+      appendRows_(sh, [rowFromObject_(rec, sh)]);
+      rowNumber = sh.getLastRow();
+    }
+  } finally {
+    lock.releaseLock();
+  }
+
+  try {
+    const result = uploadEvidence_(body);
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
+    try {
+      updateObjectRow_(getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY), rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "SUCCESS",
+        CreatedAt: nowString_(), ResultJSON: JSON.stringify(result || {})
+      });
+    } finally { lock.releaseLock(); }
+    return result;
+  } catch (err) {
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
+    try {
+      updateObjectRow_(getSheet_(CONFIG.SHEET_NAMES.IDEMPOTENCY), rowNumber, {
+        RequestID: requestId, Action: body.action, Status: "FAILED",
+        CreatedAt: nowString_(), ResultJSON: JSON.stringify({ error: safeErrorMessage_(err) })
+      });
+    } finally { lock.releaseLock(); }
+    throw err;
+  }
+}
 
 function uploadEvidence_(body) {
   const fileData = body.file;
