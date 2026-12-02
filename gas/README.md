@@ -128,6 +128,8 @@ Ngoài ra, dự án hiện chưa xác nhận có cấu hình clasp hay quy trìn
 
 ## 9. Tài liệu đi kèm
 
+- [Đặc tả nghiệp vụ tổng thể MN_PPTANSAIGON](./BUSINESS-REQUIREMENTS-MN-PPTANSAIGON.md): phạm vi hệ thống, khách hàng, Sales, website, email khôi phục mật khẩu, kho, giao hàng, công nợ, VAT và lộ trình.
+
 - [Thiết kế đơn nguồn KiotViet và phân bổ cho nhiều khách hàng NPP](./ORDER-SPLITTING-DESIGN.md): mô hình đơn nguồn–đơn bán, phân bổ hàng, hai hệ giá, hai sổ công nợ và lộ trình kiểm thử.
 
 
