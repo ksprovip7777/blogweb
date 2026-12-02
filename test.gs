@@ -552,9 +552,9 @@ function processImportQueue() {
       success: true, processed: processed, completed: completed,
       retryWait: retried, failed: failed,
       elapsedMs: Date.now() - startedAt,
-      remainingJobs: Math.max(0, jobs.filter(j =>
+      remainingJobs: readObjects_(sh).filter(j =>
         j.Status === "QUEUED" || j.Status === "RETRY_WAIT" || j.Status === "PROCESSING"
-      ).length - processed)
+      ).length
     };
   } finally {
     lock.releaseLock();
