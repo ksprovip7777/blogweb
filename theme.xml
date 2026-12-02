@@ -871,7 +871,7 @@
       if (!res || !res.success) throw new Error((res && res.error) || "Máy chủ phản hồi lỗi");
       state.orders = res.orders || []; state.pagination = res.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = res.vatRequests || [];
       state.handovers = res.handovers || []; state.stats = res.stats || {};
-      state.visibleOrderCount = 40;
+      state.visibleOrderCount = 100;
       renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
       try { localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), value: res })); } catch (cacheWriteError) { console.warn("Không lưu được dashboard offline:", cacheWriteError); }
       document.getElementById("kvSyncStatusText").textContent = "Đồng bộ lúc " + new Date().toLocaleTimeString("vi-VN");
@@ -883,7 +883,7 @@
         if (!cached || !cached.value) throw new Error("Chưa có dữ liệu offline được lưu cho từ khóa này.");
         state.orders = cached.value.orders || []; state.pagination = cached.value.pagination || { offset: 0, limit: 100, total: state.orders.length, hasMore: false, nextOffset: state.orders.length }; state.currentQuery = q; state.vatRequests = cached.value.vatRequests || [];
         state.handovers = cached.value.handovers || []; state.stats = cached.value.stats || {};
-        state.visibleOrderCount = 40;
+        state.visibleOrderCount = 100;
         renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
         const age = Math.max(0, Math.round((Date.now() - cached.savedAt) / 60000));
         document.getElementById("kvSyncStatusText").textContent = "Offline · dữ liệu lưu " + age + " phút trước";
@@ -978,7 +978,7 @@
           </div>
         </div>
       </div>
-    `).join("") + (total > visible.length ? '<div class="text-center py-2"><div class="small text-muted mb-2">Đang hiển thị ' + visible.length + ' / ' + total + ' đơn</div><button type="button" class="btn btn-outline-primary w-100" onclick="KV.loadMoreOrders()">Tải thêm 40 đơn</button></div>' : '<div class="small text-muted text-center py-2">Đã hiển thị ' + total + ' đơn</div>');
+    `).join("") + ((total > visible.length || (state.pagination && state.pagination.hasMore)) ? '<div class="text-center py-2"><div class="small text-muted mb-2">Đang hiển thị ' + visible.length + ' / ' + total + ' đơn</div><button type="button" class="btn btn-outline-primary w-100" onclick="KV.loadMoreOrders()">Tải thêm 100 đơn</button></div>' : '<div class="small text-muted text-center py-2">Đã hiển thị ' + total + ' đơn</div>');
   }
 
   async function loadMoreOrders() {
