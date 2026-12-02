@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Ghi nhận và phân bổ thanh toán.
+ * Mục đích: Xử lý việc ghi nhận tiền khách thanh toán và chia một khoản thanh toán cho nhiều đơn.
+ * Lưu ý quan trọng: Ghi nhận thanh toán ảnh hưởng trực tiếp đến số tiền còn nợ. Luôn thử trên dữ liệu mẫu.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Ghi nhận và phân bổ thanh toán.
  * File này làm gì: Xử lý việc ghi nhận tiền khách thanh toán và chia một khoản thanh toán cho nhiều đơn hàng.
