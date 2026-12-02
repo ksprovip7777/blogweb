@@ -1,3 +1,5 @@
+"use strict";
+
   async function load(silent = false) {
     const requestSeq = ++loadRequestSeq;
     const q = document.getElementById("kvSearchInput").value.trim();
