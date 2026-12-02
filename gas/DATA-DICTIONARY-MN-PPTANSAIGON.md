@@ -350,11 +350,13 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 
 #### KVSourceItems
 - `kv_item_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
-- `source_item_id: TEXT [REQ]`; `source_product_id: TEXT [OPT]`; `source_sku: TEXT [OPT]`; `source_product_name: TEXT [OPT]`.
+- `source_item_id: TEXT [REQ]` – identity ổn định nội bộ của dòng nguồn; ưu tiên ID dòng từ KV, nếu không có thì dùng fingerprint có version thuật toán và mapping đã xác minh.
+- `source_line_id_raw: TEXT [OPT]` – ID dòng nguyên bản nếu nguồn có; `identity_method: TEXT [REQ]` – SOURCE_ID/FINGERPRINT/MANUAL_MATCH; `identity_confidence: DECIMAL [OPT]`.
+- `source_product_id: TEXT [OPT]`; `source_sku: TEXT [OPT]`; `source_product_name: TEXT [OPT]`.
 - `source_quantity: DECIMAL [REQ]`; `source_unit: TEXT [OPT]`; `source_unit_price: DECIMAL(18,2) [OPT]`; `source_sell_price: DECIMAL(18,2) [OPT]`; `source_line_total: MONEY [OPT]`.
 - `raw_item_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
 - `order_line_uid: ID [UK, REQ]` – ID nội bộ bất biến, tái sử dụng khi nhận diện đúng dòng qua các lần nhập.
-- Unique composite `kv_order_id + source_item_id` khi nguồn có ID dòng ổn định. Nếu không có, dùng fingerprint/mapping được kiểm soát; không dùng tên hàng hoặc số dòng file làm khóa lâu dài.
+- Unique composite `kv_order_id + source_item_id` cho mọi dòng sau khi đã gán identity nội bộ ổn định. Nếu fingerprint không đủ phân biệt các dòng trùng SKU, đưa vào hàng chờ đối soát thủ công, không tự gộp.
 - Không tính lại thành tiền nguồn từ Qty × đơn giá; giữ nguyên giá trị nguồn.
 
 #### KVSourceOrderVersions
@@ -374,7 +376,8 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 
 #### KVFieldMappings
 - `field_mapping_id: ID [PK]`; `source_system: TEXT [REQ]`; `source_scope_code: TEXT [REQ]`.
-- `source_header_exact: TEXT [REQ]`; `target_field: TEXT [REQ]`; `target_data_type: TEXT [REQ]`.
+- `source_header_exact: TEXT [REQ]`; `source_column_position: INT [REQ]` – vị trí 1-based trong sheet, giúp phân biệt header trùng; `target_field: TEXT [REQ]`; `target_data_type: TEXT [REQ]`.
+- `created_by: ID [FK → Users.user_id, OPT]`; `updated_by: ID [FK → Users.user_id, OPT]`.
 - `transform_rule: TEXT [OPT]`; `validation_rule: TEXT [OPT]`; `is_required: BOOL [REQ]`.
 - `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `mapping_status: TEXT [REQ]` – DRAFT/VERIFIED/RETIRED.
 - Một source header chỉ có một mapping VERIFIED đang hiệu lực trong cùng source scope. Phải đối chiếu chính xác đủ 39 header thực tế; không đoán tên cột gốc.
@@ -696,7 +699,10 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | KVSourceFiles | captured_by | Users | Người lưu metadata file |
 | KVSourceItems | source_file_id | KVSourceFiles | File chứa dòng nguồn |
 | KVSourceItemVersions | kv_item_id | KVSourceItems | Phiên bản dòng nguồn |
-| KVSourceItemVersions | import_batch_id/source_file_id | KVImportBatches/KVSourceFiles | Batch và file tạo version |
+| KVSourceItemVersions | import_batch_id | KVImportBatches | Batch tạo version dòng |
+| KVSourceItemVersions | source_file_id | KVSourceFiles | File tạo version dòng |
+| KVSourceOrderVersions | captured_by | Users | Người import thủ công nếu có |
+| KVFieldMappings | created_by/updated_by | Users | Người quản lý mapping nếu có |
 | KVNoteReviews | kv_order_id/kv_item_id | KVSourceOrders/KVSourceItems | Ghi chú nguồn được rà soát |
 | KVNoteReviews | reviewed_by/supersedes_review_id | Users/KVNoteReviews | Người duyệt và bản review trước |
 | KVSourceOrderVersions | kv_order_id | KVSourceOrders | Đơn nguồn |
@@ -758,24 +764,31 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 ## 6. Ràng buộc UNIQUE, kiểm tra và tính nhất quán
 
 1. PK mọi bảng: duy nhất, không rỗng.
-2. `Users.username`, `Customers.customer_code`, `Products.sku`, mã chứng từ và mã cấu hình: unique.
+2. `Users.username`, `Customers.customer_code`, `Products.sku`, mã chứng từ và mã cấu hình: unique trong phạm vi nghiệp vụ tương ứng.
 3. KiotViet: unique composite `source_system + source_scope_code + source_order_id`.
-4. Dòng KiotViet: unique composite `kv_order_id + source_item_id`.
+4. Dòng KiotViet: unique composite `kv_order_id + source_item_id`; source_item_id là identity ổn định nội bộ của từng dòng.
 5. Phiên bản KV đơn: unique composite `kv_order_id + version_number`; version dòng: `kv_item_id + version_number`.
-6. File nguồn: `file_hash_sha256` phát hiện file trùng; không thay thế idempotency theo đơn/dòng.
+6. File nguồn: `file_hash_sha256` dùng phát hiện file trùng; không thay thế idempotency theo đơn/dòng và không bắt buộc unique toàn hệ thống.
 7. Ghi chú: lưu nhiều lượt review; chỉ hành động đã duyệt mới được áp dụng.
-6. Vai trò: không trùng cặp active `user_id + role_id`; quyền: không trùng cặp active `role_id + permission_id`.
-7. Sales owner: tối đa một assignment hiện hành/customer.
-8. Địa chỉ mặc định: tối đa một địa chỉ mặc định/customer.
-9. Giá: không có khoảng hiệu lực và khoảng số lượng chồng lấn ngoài chủ ý ở cùng độ ưu tiên.
-10. Số lượng: không âm, trừ movement/ledger có trường signed được định nghĩa rõ.
-11. Phân bổ: tổng allocation active không vượt số lượng tồn thực khả dụng; inbound commitment không được cộng vào tồn.
-12. Stock movement: không tạo tồn âm nếu không có quyền/quy trình điều chỉnh được duyệt.
-13. Thanh toán: tổng phân bổ receipt không vượt số tiền receipt còn hiệu lực; tổng đã thu không vượt nghĩa vụ nếu không có quy trình thu thừa/đặt cọc.
-14. Điểm: mỗi đơn chỉ có một sự kiện earn hợp lệ theo version chính sách; reversal tham chiếu giao dịch gốc.
-15. KPI: đơn chỉ thuộc một Sales owner snapshot; một đơn không xuất hiện trong nhiều batch đã gửi trừ adjustment được duyệt.
-16. Không hard-delete dữ liệu đã phát sinh giao dịch. Dùng status, reversal, cancellation và audit.
-17. Kiểm tra customer_id của default_address_id phải khớp customer_id của Customers; đây là cross-row constraint GAS phải kiểm tra.
+8. Vai trò: không trùng cặp active `user_id + role_id`; quyền: không trùng cặp active `role_id + permission_id`.
+9. Sales owner: tối đa một assignment hiện hành/customer.
+10. Địa chỉ mặc định: tối đa một địa chỉ mặc định/customer.
+11. Giá: không có khoảng hiệu lực và khoảng số lượng chồng lấn ngoài chủ ý ở cùng độ ưu tiên.
+12. Số lượng: không âm, trừ movement/ledger có trường signed được định nghĩa rõ.
+13. Phân bổ: tổng allocation active không vượt số lượng tồn thực khả dụng; inbound commitment không được cộng vào tồn.
+14. Stock movement: không tạo tồn âm nếu không có quyền/quy trình điều chỉnh được duyệt.
+15. Thanh toán: tổng phân bổ receipt không vượt số tiền receipt còn hiệu lực; tổng đã thu không vượt nghĩa vụ nếu không có quy trình thu thừa/đặt cọc.
+16. Điểm: mỗi đơn chỉ có một sự kiện earn hợp lệ theo version chính sách; reversal tham chiếu giao dịch gốc.
+17. KPI: đơn chỉ thuộc một Sales owner snapshot; một đơn không xuất hiện trong nhiều batch đã gửi trừ adjustment được duyệt.
+18. Không hard-delete dữ liệu đã phát sinh giao dịch. Dùng status, reversal, cancellation và audit.
+19. Kiểm tra customer_id của default_address_id phải khớp customer_id của Customers; đây là cross-row constraint GAS phải kiểm tra.
+20. `KVSourceOrders.current_version_id` phải tham chiếu version thuộc chính `kv_order_id`; GAS kiểm tra cross-row.
+21. `KVNoteReviews.kv_item_id` nếu có phải thuộc đúng `kv_order_id` trên review; GAS kiểm tra cross-row.
+22. `KVFieldMappings` unique theo `source_system + source_scope_code + source_column_position + valid_from`; không chỉ dựa vào header text vì có thể trùng tên cột.
+23. Hash payload dùng canonical serialization; loại metadata lần import/file khỏi payload nghiệp vụ để cùng dữ liệu cho cùng hash.
+24. Nếu một đơn có nhiều dòng cùng SKU, không gộp theo SKU/tên hàng; identity từng dòng phải được đối soát riêng.
+
+**Ghi chú triển khai:** Google Sheets không tự cưỡng chế FK/UNIQUE như RDBMS. Các ràng buộc trên phải được kiểm tra ở lớp GAS trước khi ghi, kèm audit log và cơ chế khóa/kiểm soát đồng thời phù hợp.
 
 ---
 
