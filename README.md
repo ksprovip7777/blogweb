@@ -1071,3 +1071,56 @@ Nếu phát hiện lỗi sau cập nhật, khôi phục phiên bản GitHub trư
 - Cache IndexedDB bị xóa vẫn có thể tải lại dữ liệu từ GAS.
 - Các chức năng import, giao nhận, thu tiền, đối soát và VAT giữ nguyên kết quả nghiệp vụ.
 - Đo thời gian tải trang đầu, tìm kiếm, tải trang tiếp theo và thời gian GAS thực thi trên bộ dữ liệu thật; không suy diễn hiệu năng từ kiểm tra cú pháp.
+
+
+---
+
+## PHỤ LỤC — JSON SNAPSHOT THEO THÁNG / QUÝ / TUẦN
+
+### Kiến trúc đã bổ sung trong mã nguồn
+
+- Google Sheets vẫn là nguồn dữ liệu gốc.
+- GAS tạo snapshot JSON bất biến theo phiên bản trong thư mục Drive `JSON_SNAPSHOTS/snapshot_<version>`.
+- Dữ liệu được phân vùng theo tháng nghiệp vụ:
+  - `ORDERS`: `DonHang_Header.NgayDat`
+  - `PAYMENTS`: `ChungTu_ThanhToan.NgayThanhToan`
+  - `VAT_REQUESTS`: `YeuCau_XuatHoaDon.NgayTao`
+  - `HANDOVERS`: `BanGiao_PhieuNo.NgayPhieu`
+- Mỗi shard tối đa 500 bản ghi; khi một tháng có nhiều dữ liệu, tháng đó có nhiều shard.
+- Manifest lưu file ID, số bản ghi, kích thước và SHA-256 checksum của từng shard.
+- `latest.json` chỉ được cập nhật sau khi hoàn thành snapshot. Nếu phát hiện nghiệp vụ ghi dữ liệu trong khi build, snapshot staging không được publish.
+- Frontend có thể tra cứu snapshot theo tháng, quý hoặc tuần. Quý đọc ba phân vùng tháng; tuần chỉ đọc các tháng giao với tuần rồi lọc theo ngày.
+- Khi không chọn kỳ snapshot, ứng dụng vẫn sử dụng API dashboard hiện tại như trước.
+- POST nghiệp vụ và worker import đánh dấu snapshot dirty. Trigger 6 giờ kiểm tra cờ dirty và tạo lại snapshot; đây là đồng bộ định kỳ, không phải realtime.
+- Snapshot Drive được tạo bằng quyền mặc định riêng tư; frontend chỉ đọc qua GAS, không cần công khai file Drive.
+
+### Triển khai lần đầu
+
+1. Cập nhật `test.gs` lên Apps Script và lưu mã.
+2. Cập nhật deployment Web App bằng **Deploy → Manage deployments → Edit → New version → Deploy**, giữ nguyên URL nếu deployment hiện tại cho phép.
+3. Chạy `setupSystem()` một lần nếu cần cài trigger snapshot. Không chạy lại tùy tiện trên hệ thống sản xuất nếu chưa sao lưu.
+4. Trong Apps Script, chọn hàm `buildJsonSnapshots` và chạy thủ công lần đầu; cấp quyền Google Drive/Sheets khi được hỏi.
+5. Chờ hàm hoàn tất. Kiểm tra Drive có `JSON_SNAPSHOTS/latest.json` và thư mục `snapshot_<version>`.
+6. Gọi endpoint `?action=getSnapshotManifest` để xác nhận `ready: true`.
+7. Cập nhật Blogger bằng `theme.xml` mới. Hoặc dùng `test.html` trên môi trường HTML độc lập.
+8. Chọn tháng, quý hoặc một ngày thuộc tuần trong bộ chọn Snapshot rồi bấm **Tra cứu**.
+
+### Kiểm thử đề nghị
+
+- Tạo snapshot trên bản sao dữ liệu trước, không thử lần đầu trên dữ liệu sản xuất.
+- Đối chiếu số bản ghi theo từng tháng giữa manifest và Google Sheets.
+- Chọn tháng có dữ liệu, kiểm tra tìm kiếm có dấu/không dấu, phân trang, KPI, VAT và bàn giao.
+- Chọn quý, xác nhận kết quả bằng tổng hợp ba tháng.
+- Chọn một ngày bất kỳ, xác nhận tuần được tính từ thứ Hai đến Chủ nhật.
+- Tạo một thay đổi nghiệp vụ sau snapshot; xác nhận cờ dirty được đặt và trigger refresh sẽ tạo phiên bản mới.
+- Thử xóa quyền đọc một shard hoặc tạo file lỗi trên bản sao để xác nhận API báo lỗi thay vì trả dữ liệu không đầy đủ.
+
+### Giới hạn cần biết
+
+- Snapshot hiện được tạo lại toàn bộ theo phiên bản, chưa phải incremental sync theo từng bản ghi. Trigger chạy mỗi 6 giờ nên độ trễ tối đa phụ thuộc lịch trigger và quota Google.
+- Thay đổi trực tiếp trong Google Sheets ngoài các API GAS của ứng dụng không tự động đánh dấu dirty. Cần chạy `buildJsonSnapshots()` thủ công sau chỉnh sửa trực tiếp, hoặc bổ sung cơ chế đối soát/onEdit phù hợp.
+- Snapshot orders được phân vùng theo ngày đặt đơn; VAT theo ngày tạo yêu cầu; thanh toán theo ngày thanh toán; bàn giao theo ngày phiếu. Đây là các trục thời gian khác nhau có chủ ý.
+- Các bản ghi không có ngày hợp lệ được lưu vào phân vùng `undated` và không xuất hiện trong truy vấn tháng/quý/tuần.
+- API snapshot vẫn cần được bảo vệ bằng xác thực/phân quyền phù hợp. Mã hiện tại còn chế độ tương thích cũ; không xem việc file Drive ở chế độ riêng tư là thay thế cho xác thực API.
+- Snapshot chỉ tối ưu dashboard theo kỳ. Chi tiết đơn hàng và một số nghiệp vụ vẫn đọc Google Sheets trực tiếp.
+- Chưa có kiểm thử quota/thời gian thực tế trên 100.000 dòng; cần đo thời gian build, dung lượng Drive, số shard và thời gian tải theo tháng trước khi nghiệm thu.
