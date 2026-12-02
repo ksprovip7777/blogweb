@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Nhập và đối soát phiếu bàn giao.
+ * File này làm gì: Tiếp nhận dữ liệu phiếu bàn giao và đối chiếu với các khoản công nợ trong hệ thống.
+ * Khi nào cần mở: Đối chiếu mã phiếu, đơn hàng và tổng công nợ trước khi xác nhận.
+ * CẢNH BÁO: Không chạy đối soát hoặc nhập phiếu thật trên môi trường thử nghiệm có kết nối dữ liệu đang sử dụng.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 07_Handover
  * Mechanical split from test.gs; business logic intentionally unchanged.
