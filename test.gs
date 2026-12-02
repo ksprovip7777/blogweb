@@ -1568,6 +1568,16 @@ function reconcileHandoverSlip_(payload) {
  * 8. DASHBOARD & ORDER DETAIL AGGREGATION
  * ============================================================
  */
+function normalizeSearchText_(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\\s+/g, " ")
+    .trim();
+}
+
 function getDashboardData_(query, filter, batchCode, offset, pageSize) {
   const cache = CacheService.getScriptCache();
   const version = PropertiesService.getScriptProperties().getProperty("KV_DASH_CACHE_VERSION") || "1";
@@ -1581,6 +1591,8 @@ function getDashboardData_(query, filter, batchCode, offset, pageSize) {
     if (cached) return JSON.parse(cached);
   } catch (err) { console.warn("Dashboard cache read skipped:", err); }
   const result = buildDashboardData_(query, filter, batchCode, safeOffset, safeLimit);
+  result.dataVersion = version;
+  result.generatedAt = Date.now();
   try {
     const json = JSON.stringify(result);
     if (json.length <= 90000) cache.put(cacheKey, json, CONFIG.DASH_CACHE_TTL);
@@ -1597,7 +1609,7 @@ function buildDashboardData_(query, filter, batchCode, offset, pageSize) {
   const vatRequests = readObjects_(shVat);
   const handovers = readObjects_(shHandover);
 
-  const q = String(query || "").trim().toLowerCase();
+  const q = normalizeSearchText_(query);
 
   let stats = {
     totalOrders: 0,
@@ -1663,13 +1675,9 @@ function buildDashboardData_(query, filter, batchCode, offset, pageSize) {
 
   let filtered = normalized;
   if (q) {
-    filtered = filtered.filter(o =>
-      o.orderId.toLowerCase().includes(q) ||
-      o.invoiceId.toLowerCase().includes(q) ||
-      o.customerName.toLowerCase().includes(q) ||
-      o.customerCode.toLowerCase().includes(q) ||
-      o.phone.toLowerCase().includes(q)
-    );
+    filtered = filtered.filter(o => normalizeSearchText_([
+      o.orderId, o.invoiceId, o.customerName, o.customerCode, o.phone
+    ].join(" ")).includes(q));
   }
 
   switch (String(filter || "ALL")) {
