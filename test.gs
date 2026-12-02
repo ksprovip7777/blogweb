@@ -476,54 +476,86 @@ function getImportBatchStatus_(batchId) {
 function processImportQueue() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return { skipped: true, reason: "LOCKED" };
+
+  const startedAt = Date.now();
+  const deadline = startedAt + 4 * 60 * 1000; // Chừa biên an toàn trước giới hạn runtime GAS.
+  const maxJobsPerRun = 20;
+  let processed = 0, completed = 0, retried = 0, failed = 0;
+  let cacheChanged = false;
+
   try {
     const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
     const jobs = readObjects_(sh);
-    const now = Date.now();
-    const job = jobs.find(j => {
-      if (j.Status === "QUEUED") return true;
-      if (j.Status === "RETRY_WAIT") return !j.NextRetryAt || new Date(j.NextRetryAt).getTime() <= now;
-      if (j.Status === "PROCESSING") {
-        const updated = new Date(j.UpdatedAt).getTime();
-        return !Number.isFinite(updated) || now - updated > 10 * 60 * 1000;
+    for (let i = 0; i < jobs.length; i++) {
+      if (Date.now() >= deadline || processed >= maxJobsPerRun) break;
+      const job = jobs[i];
+      const now = Date.now();
+      let eligible = job.Status === "QUEUED";
+      if (job.Status === "RETRY_WAIT") {
+        const retryAt = job.NextRetryAt ? new Date(job.NextRetryAt).getTime() : 0;
+        eligible = !retryAt || !Number.isFinite(retryAt) || retryAt <= now;
+      } else if (job.Status === "PROCESSING") {
+        const updated = new Date(job.UpdatedAt).getTime();
+        eligible = !Number.isFinite(updated) || now - updated > 10 * 60 * 1000;
       }
-      return false;
-    });
-    if (!job) return { success: true, idle: true };
+      if (!eligible) continue;
 
-    const row = job.__row;
-    const attempts = toNumber_(job.Attempts) + 1;
-    updateObjectRow_(sh, row, { Status: "PROCESSING", Attempts: attempts, UpdatedAt: nowString_(), Error: "" });
+      const row = job.__row;
+      const attempts = toNumber_(job.Attempts) + 1;
+      updateObjectRow_(sh, row, {
+        Status: "PROCESSING", Attempts: attempts,
+        UpdatedAt: nowString_(), Error: ""
+      });
+      processed++;
 
-    try {
-      const file = DriveApp.getFileById(String(job.FileID));
-      const payload = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
-      const result = importKiotVietOrders_(
-        payload.rows || [], payload.sourceLabel || job.SourceLabel || "KiotViet_Import_V2",
-        payload.user || job.User || "Admin", Boolean(payload.skipInitialLog)
-      );
-      if (!result || result.success !== true) throw new Error((result && result.error) || "Import chunk thất bại.");
-      updateObjectRow_(sh, row, {
-        Status: "COMPLETED", UpdatedAt: nowString_(),
-        CreatedOrders: toNumber_(result.createdOrders),
-        UpdatedOrders: toNumber_(result.updatedOrders),
-        Error: "", NextRetryAt: ""
-      });
-      try { file.setTrashed(true); } catch (cleanupErr) { console.warn("Queue payload cleanup:", cleanupErr); }
-      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
-      return { success: true, jobId: job.JobID, status: "COMPLETED" };
-    } catch (err) {
-      const message = safeErrorMessage_(err);
-      const retry = attempts < CONFIG.IMPORT_QUEUE_MAX_ATTEMPTS;
-      const next = retry ? new Date(Date.now() + Math.pow(2, attempts) * 60000) : null;
-      updateObjectRow_(sh, row, {
-        Status: retry ? "RETRY_WAIT" : "FAILED",
-        UpdatedAt: nowString_(), Error: message,
-        NextRetryAt: next ? next.toISOString() : ""
-      });
-      console.error("IMPORT QUEUE JOB ERROR:", job.JobID, err.stack || err);
-      return { success: false, jobId: job.JobID, status: retry ? "RETRY_WAIT" : "FAILED", error: message };
+      try {
+        const file = DriveApp.getFileById(String(job.FileID));
+        const payload = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+        const result = importKiotVietOrders_(
+          payload.rows || [],
+          payload.sourceLabel || job.SourceLabel || "KiotViet_Import_V2",
+          payload.user || job.User || "Admin",
+          Boolean(payload.skipInitialLog)
+        );
+        if (!result || result.success !== true) {
+          throw new Error((result && result.error) || "Import chunk thất bại.");
+        }
+
+        updateObjectRow_(sh, row, {
+          Status: "COMPLETED", UpdatedAt: nowString_(),
+          CreatedOrders: toNumber_(result.createdOrders),
+          UpdatedOrders: toNumber_(result.updatedOrders),
+          Error: "", NextRetryAt: ""
+        });
+        try { file.setTrashed(true); }
+        catch (cleanupErr) { console.warn("Queue payload cleanup:", cleanupErr); }
+        completed++;
+        cacheChanged = true;
+      } catch (err) {
+        const message = safeErrorMessage_(err);
+        const shouldRetry = attempts < CONFIG.IMPORT_QUEUE_MAX_ATTEMPTS;
+        const next = shouldRetry ? new Date(Date.now() + Math.pow(2, attempts) * 60000) : null;
+        updateObjectRow_(sh, row, {
+          Status: shouldRetry ? "RETRY_WAIT" : "FAILED",
+          UpdatedAt: nowString_(), Error: message,
+          NextRetryAt: next ? next.toISOString() : ""
+        });
+        if (shouldRetry) retried++; else failed++;
+        console.error("IMPORT QUEUE JOB ERROR:", job.JobID, err.stack || err);
+      }
     }
+
+    if (cacheChanged) {
+      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
+    }
+    return {
+      success: true, processed: processed, completed: completed,
+      retryWait: retried, failed: failed,
+      elapsedMs: Date.now() - startedAt,
+      remainingJobs: Math.max(0, jobs.filter(j =>
+        j.Status === "QUEUED" || j.Status === "RETRY_WAIT" || j.Status === "PROCESSING"
+      ).length - processed)
+    };
   } finally {
     lock.releaseLock();
   }
