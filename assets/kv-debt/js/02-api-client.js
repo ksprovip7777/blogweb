@@ -1,3 +1,5 @@
+"use strict";
+
   async function apiPost(payload) {
     const body = {
       ...payload,
