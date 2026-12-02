@@ -1087,9 +1087,10 @@ Nếu phát hiện lỗi sau cập nhật, khôi phục phiên bản GitHub trư
   - `VAT_REQUESTS`: `YeuCau_XuatHoaDon.NgayTao`
   - `HANDOVERS`: `BanGiao_PhieuNo.NgayPhieu`
 - Mỗi shard tối đa 500 bản ghi; khi một tháng có nhiều dữ liệu, tháng đó có nhiều shard.
-- Manifest lưu file ID, số bản ghi, kích thước và SHA-256 checksum của từng shard.
+- Manifest lưu file ID, số bản ghi, kích thước và SHA-256 checksum của từng shard; checksum được xác minh khi đọc.
+- Chỉ giữ tối đa ba phiên bản snapshot gần nhất sau khi publish thành công.
 - `latest.json` chỉ được cập nhật sau khi hoàn thành snapshot. Nếu phát hiện nghiệp vụ ghi dữ liệu trong khi build, snapshot staging không được publish.
-- Frontend có thể tra cứu snapshot theo tháng, quý hoặc tuần. Quý đọc ba phân vùng tháng; tuần chỉ đọc các tháng giao với tuần rồi lọc theo ngày.
+- Frontend có thể tra cứu snapshot theo tháng, quý hoặc tuần. Quý đọc tối đa ba phân vùng tháng; tuần đọc một hoặc hai phân vùng tháng giao với tuần rồi lọc từ thứ Hai đến Chủ nhật.
 - Khi không chọn kỳ snapshot, ứng dụng vẫn sử dụng API dashboard hiện tại như trước.
 - POST nghiệp vụ và worker import đánh dấu snapshot dirty. Trigger 6 giờ kiểm tra cờ dirty và tạo lại snapshot; đây là đồng bộ định kỳ, không phải realtime.
 - Snapshot Drive được tạo bằng quyền mặc định riêng tư; frontend chỉ đọc qua GAS, không cần công khai file Drive.
