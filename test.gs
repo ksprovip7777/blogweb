@@ -19,6 +19,8 @@ const CONFIG = Object.freeze({
   MAX_SEARCH_RESULTS: 200,
   LOCK_TIMEOUT: 30000,
   DASH_CACHE_TTL: 20,
+  IMPORT_QUEUE_MAX_ROWS: 250,
+  IMPORT_QUEUE_MAX_ATTEMPTS: 3,
 
   SHEET_NAMES: {
     HEADER: "DonHang_Header",
@@ -31,6 +33,7 @@ const CONFIG = Object.freeze({
     HANDOVER: "BanGiao_PhieuNo",
     ALLOCATIONS: "PhanBo_ThanhToan",
     IDEMPOTENCY: "KV_Idempotency",
+    IMPORT_QUEUE: "KV_ImportQueue",
     AUDIT: "KV_Audit"
   },
 
@@ -118,6 +121,12 @@ const SCHEMAS = Object.freeze({
     "CreatedAt", "ResultJSON"
   ],
 
+  KV_ImportQueue: [
+    "BatchID", "JobID", "ChunkIndex", "TotalChunks", "Status",
+    "FileID", "RowsCount", "CreatedAt", "UpdatedAt", "Attempts",
+    "CreatedOrders", "UpdatedOrders", "Error", "User", "SourceLabel", "NextRetryAt"
+  ],
+
   KV_Audit: [
     "AuditID", "Timestamp", "Action",
     "TargetID", "Actor", "Result",
@@ -158,7 +167,8 @@ function setupSystem() {
       }
     });
 
-    auditLog_("SYSTEM_SETUP", "SYSTEM", "SYSTEM", "SUCCESS", JSON.stringify({ created, checked }));
+    installImportQueueTrigger_();
+    auditLog_("SYSTEM_SETUP", "SYSTEM", "SYSTEM", "SUCCESS", JSON.stringify({ created, checked, importQueueTrigger: true }));
 
     return {
       success: true,
@@ -203,6 +213,10 @@ function doGet(e) {
 
       case "health":
         result = getSystemHealth_();
+        break;
+
+      case "getImportBatchStatus":
+        result = getImportBatchStatus_(requiredString_(params.batchId, "Thiếu mã import batch."));
         break;
 
       default:
@@ -257,6 +271,9 @@ function doPost(e) {
 
 function dispatchPostAction_(body) {
   switch (body.action) {
+    case "enqueueImportChunk":
+      return enqueueImportChunk_(body);
+
     case "importOrders":
       return importKiotVietOrders_(
         body.rows || [],
@@ -291,6 +308,160 @@ function dispatchPostAction_(body) {
 
     default:
       throw new Error("Action không được hỗ trợ: " + body.action);
+  }
+}
+
+
+/**
+ * ============================================================
+ * BACKGROUND IMPORT QUEUE
+ * Each browser chunk is persisted as a Drive JSON file, then
+ * processed by a single time-driven trigger. Sheets remains source
+ * of truth; job checkpoints live in KV_ImportQueue.
+ * ============================================================
+ */
+function installImportQueueTrigger_() {
+  const triggers = ScriptApp.getProjectTriggers();
+  const exists = triggers.some(t => t.getHandlerFunction() === "processImportQueue");
+  if (!exists) {
+    ScriptApp.newTrigger("processImportQueue").timeBased().everyMinutes(1).create();
+  }
+}
+
+function enqueueImportChunk_(body) {
+  const rows = body.rows;
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Lô import không có dữ liệu.");
+  if (rows.length > CONFIG.IMPORT_QUEUE_MAX_ROWS) {
+    throw new Error("Mỗi lô hàng đợi tối đa " + CONFIG.IMPORT_QUEUE_MAX_ROWS + " dòng.");
+  }
+  const batchId = requiredString_(body.batchId, "Thiếu Batch ID.");
+  const chunkIndex = Math.max(0, Number(body.chunkIndex) || 0);
+  const totalChunks = Math.max(1, Number(body.totalChunks) || 1);
+  if (batchId.length > 100 || totalChunks > 10000 || chunkIndex >= totalChunks) {
+    throw new Error("Thông tin lô import không hợp lệ.");
+  }
+
+  const jobId = newId_("IMP");
+  const folder = getOrCreateFolder_(getRootFolder_(), "IMPORT_QUEUE");
+  const payload = {
+    batchId: batchId,
+    jobId: jobId,
+    rows: rows,
+    sourceLabel: String(body.sourceLabel || "KiotViet_Import_V2").substring(0, 120),
+    user: String(body.user || "Admin").substring(0, 120),
+    skipInitialLog: Boolean(body.skipInitialLog)
+  };
+  const file = folder.createFile(
+    "IMPORT_" + batchId + "_" + chunkIndex + ".json",
+    JSON.stringify(payload),
+    MimeType.PLAIN_TEXT
+  );
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const now = nowString_();
+  const rec = {
+    BatchID: batchId,
+    JobID: jobId,
+    ChunkIndex: chunkIndex,
+    TotalChunks: totalChunks,
+    Status: "QUEUED",
+    FileID: file.getId(),
+    RowsCount: rows.length,
+    CreatedAt: now,
+    UpdatedAt: now,
+    Attempts: 0,
+    CreatedOrders: 0,
+    UpdatedOrders: 0,
+    Error: "",
+    User: payload.user,
+    SourceLabel: payload.sourceLabel,
+    NextRetryAt: ""
+  };
+  appendRows_(sh, [rowFromObject_(rec, sh)]);
+  return { success: true, queued: true, batchId: batchId, jobId: jobId, chunkIndex: chunkIndex, rows: rows.length };
+}
+
+function getImportBatchStatus_(batchId) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+  const jobs = readObjects_(sh).filter(x => String(x.BatchID) === String(batchId));
+  if (!jobs.length) return { success: false, error: "Không tìm thấy batch import." };
+  const counts = { QUEUED: 0, PROCESSING: 0, COMPLETED: 0, RETRY_WAIT: 0, FAILED: 0 };
+  let createdOrders = 0, updatedOrders = 0, rows = 0;
+  jobs.forEach(j => {
+    counts[j.Status] = (counts[j.Status] || 0) + 1;
+    createdOrders += toNumber_(j.CreatedOrders);
+    updatedOrders += toNumber_(j.UpdatedOrders);
+    rows += toNumber_(j.RowsCount);
+  });
+  return {
+    success: true, batchId: batchId, totalChunks: jobs.length,
+    totalRows: rows, counts: counts,
+    completedChunks: counts.COMPLETED || 0,
+    failedChunks: counts.FAILED || 0,
+    pendingChunks: (counts.QUEUED || 0) + (counts.PROCESSING || 0) + (counts.RETRY_WAIT || 0),
+    createdOrders: createdOrders, updatedOrders: updatedOrders,
+    status: counts.FAILED ? "FAILED" : ((counts.COMPLETED === jobs.length) ? "COMPLETED" : "PROCESSING"),
+    jobs: jobs.map(j => ({
+      chunkIndex: Number(j.ChunkIndex), status: j.Status,
+      rows: Number(j.RowsCount), error: j.Error || ""
+    }))
+  };
+}
+
+/**
+ * Trigger worker: one chunk per invocation to stay well below GAS runtime.
+ * A stale PROCESSING job is safe to replay because importOrders is an upsert
+ * keyed by order ID and item RowKey.
+ */
+function processImportQueue() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return { skipped: true, reason: "LOCKED" };
+  try {
+    const sh = getSheet_(CONFIG.SHEET_NAMES.IMPORT_QUEUE);
+    const jobs = readObjects_(sh);
+    const now = Date.now();
+    const job = jobs.find(j => {
+      if (j.Status === "QUEUED") return true;
+      if (j.Status === "RETRY_WAIT") return !j.NextRetryAt || new Date(j.NextRetryAt).getTime() <= now;
+      if (j.Status === "PROCESSING") return now - new Date(j.UpdatedAt).getTime() > 10 * 60 * 1000;
+      return false;
+    });
+    if (!job) return { success: true, idle: true };
+
+    const row = job.__row;
+    const attempts = toNumber_(job.Attempts) + 1;
+    updateObjectRow_(sh, row, { Status: "PROCESSING", Attempts: attempts, UpdatedAt: nowString_(), Error: "" });
+
+    try {
+      const file = DriveApp.getFileById(String(job.FileID));
+      const payload = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+      const result = importKiotVietOrders_(
+        payload.rows || [], payload.sourceLabel || job.SourceLabel || "KiotViet_Import_V2",
+        payload.user || job.User || "Admin", Boolean(payload.skipInitialLog)
+      );
+      if (!result || result.success !== true) throw new Error((result && result.error) || "Import chunk thất bại.");
+      updateObjectRow_(sh, row, {
+        Status: "COMPLETED", UpdatedAt: nowString_(),
+        CreatedOrders: toNumber_(result.createdOrders),
+        UpdatedOrders: toNumber_(result.updatedOrders),
+        Error: "", NextRetryAt: ""
+      });
+      try { file.setTrashed(true); } catch (cleanupErr) { console.warn("Queue payload cleanup:", cleanupErr); }
+      PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
+      return { success: true, jobId: job.JobID, status: "COMPLETED" };
+    } catch (err) {
+      const message = safeErrorMessage_(err);
+      const retry = attempts < CONFIG.IMPORT_QUEUE_MAX_ATTEMPTS;
+      const next = retry ? new Date(Date.now() + Math.pow(2, attempts) * 60000) : null;
+      updateObjectRow_(sh, row, {
+        Status: retry ? "RETRY_WAIT" : "FAILED",
+        UpdatedAt: nowString_(), Error: message,
+        NextRetryAt: next ? next.toISOString() : ""
+      });
+      console.error("IMPORT QUEUE JOB ERROR:", job.JobID, err.stack || err);
+      return { success: false, jobId: job.JobID, status: retry ? "RETRY_WAIT" : "FAILED", error: message };
+    }
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -1950,7 +2121,7 @@ function jsonResponse_(obj) {
 
 function validateActionPayload_(action, body) {
   const supported = [
-    "importOrders", "saveDeliveryAndPayment", "saveTaxProfile",
+    "importOrders", "enqueueImportChunk", "saveDeliveryAndPayment", "saveTaxProfile",
     "createVatRequest", "accountantUpdateVat", "clearNeedRecheck",
     "importHandoverDebtSlips", "reconcileHandoverSlip", "applyMultiOrderPayment"
   ];
