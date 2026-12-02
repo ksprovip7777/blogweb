@@ -1,3 +1,5 @@
+"use strict";
+
   function renderMultiPicker() {
     const picker = document.getElementById("mpOrderPicker");
     if (!picker) return;
