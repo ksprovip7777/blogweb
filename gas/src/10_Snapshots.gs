@@ -1,3 +1,13 @@
+/*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Dữ liệu JSON snapshot theo kỳ.
+ * Mục đích: Tạo, lưu, đọc và quản lý bản dữ liệu JSON theo tuần, tháng hoặc quý.
+ * Lưu ý quan trọng: Không xóa snapshot hoặc đổi cách chia kỳ nếu website vẫn đang đọc các tệp cũ.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 10_Snapshots
  * Mechanical split from test.gs; business logic intentionally unchanged.
