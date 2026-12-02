@@ -1,0 +1,827 @@
+# DATA DICTIONARY – MN_PPTANSAIGON
+## Thiết kế dữ liệu Google Sheets → GAS → Supabase
+
+> **Phiên bản:** 1.0-draft  
+> **Ngày chuẩn hóa:** 02/12/2026  
+> **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
+> **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
+> **Phạm vi:** Một NPP `MN_PPTANSAIGON`.
+
+---
+
+## 1. Các quyết định nghiệp vụ đã khóa
+
+| Mã | Quyết định | Quy tắc dữ liệu |
+|---|---|---|
+| DD-01 | Một file Google Sheets chính, nhiều tab | Mỗi tab là một bảng logic; tên/cột ổn định |
+| DD-02 | KiotViet lưu nguyên bản | Lưu payload hiện hành và toàn bộ phiên bản thay đổi; import idempotent |
+| DD-03 | Lịch sử đầy đủ | Sự kiện, điều chỉnh, đảo giao dịch được append-only |
+| DD-04 | Điểm thưởng | Chỉ phát sinh khi giao thành công **và** thanh toán đủ |
+| DD-05 | Hàng chờ về | Giữ cam kết riêng; không phải tồn kho vật lý/khả dụng |
+| DD-06 | Phân bổ tồn thực | Chỉ phân bổ từ hàng đã nhận thực tế vào tồn kho |
+| DD-07 | KiotViet một chiều | Chỉ KV → hệ thống; không có outbound sync |
+| DD-08 | Hai sổ công nợ | Công ty ↔ NPP tách khỏi NPP ↔ khách hàng |
+
+### 1.1. Phân biệt hai loại giữ chỗ
+
+Đây là quy tắc quan trọng nhất của mô hình kho:
+
+1. **InboundReservations**: cam kết hàng chờ về theo đơn nguồn KiotViet cho một dòng đơn bán. Không làm tăng tồn kho, không được xuất hàng.
+2. **StockReservations**: giữ chỗ từ tồn kho thực nhận tại kho cho một dòng đơn bán. Chỉ loại này mới làm giảm lượng tồn thực có thể phân bổ cho đơn khác.
+
+Khi hàng về, thủ kho xác nhận thực nhận bằng phiếu nhập. Hệ thống mới tạo/ghi nhận tồn vật lý, sau đó có thể chuyển nhu cầu từ cam kết hàng chờ về sang giữ chỗ tồn thực theo quy tắc và lịch sử. Không được cộng đồng thời hai loại giữ chỗ vào một số dư tồn.
+
+---
+
+## 2. Quy chuẩn đặt tên và kiểu dữ liệu
+
+- Tên tab và cột dùng tiếng Anh `snake_case`, không dấu, không khoảng trắng.
+- Tên hiển thị/nhãn tiếng Việt được đặt ở giao diện hoặc tài liệu; không đổi tên cột tùy tiện.
+- Mỗi bảng có khóa chính ID dạng UUID/ULID do GAS tạo; tuyệt đối không dùng số dòng Sheets làm ID.
+- ID là chuỗi; SKU, barcode, số điện thoại, mã đơn nguồn và mã số thuế là TEXT để giữ số 0 đầu.
+- Ngày giờ lưu ISO-8601 UTC; ngày nghiệp vụ không có giờ dùng `YYYY-MM-DD`.
+- Tiền VND lưu số nguyên; số lượng có thể là DECIMAL nếu đơn vị cho phép phần lẻ. Không dùng số dấu phẩy động nhị phân cho tiền trong tính toán nghiệp vụ.
+- JSON lưu chuỗi JSON hợp lệ; không dùng JSON thay cho quan hệ có thể chuẩn hóa.
+- Giá, VAT, phí giao, tên/SKU sản phẩm tại thời điểm bán phải được snapshot vào chứng từ.
+- Mọi bảng giao dịch phải có mã chứng từ, thời điểm, tác nhân và trạng thái phù hợp.
+- Các bảng lịch sử/event/ledger là append-only; sửa sai bằng reversal/adjustment event.
+
+### 2.1. Ký hiệu trong từ điển
+
+| Ký hiệu | Nghĩa |
+|---|---|
+| `ID` | Chuỗi UUID/ULID |
+| `TEXT` | Chuỗi ký tự |
+| `INT` | Số nguyên |
+| `DECIMAL` | Số thập phân chính xác |
+| `MONEY` | Số nguyên VND |
+| `BOOL` | TRUE/FALSE |
+| `DATE` | Ngày `YYYY-MM-DD` |
+| `TS` | Timestamp ISO-8601 UTC |
+| `JSON` | Chuỗi JSON |
+| `URL` | URL/đường dẫn lưu trữ |
+| `PK` | Khóa chính |
+| `FK → Table.column` | Khóa ngoại |
+| `UK` | Unique |
+| `REQ` / `OPT` | Bắt buộc / tùy chọn |
+
+### 2.2. Trường quản trị chuẩn
+
+Áp dụng cho bảng dữ liệu chủ và bảng nghiệp vụ có thể cập nhật:
+
+- `created_at: TS [REQ]`
+- `created_by: ID [FK → Users.user_id, OPT]`
+- `updated_at: TS [REQ]`
+- `updated_by: ID [FK → Users.user_id, OPT]`
+- `record_status: TEXT/ENUM [REQ]` nếu bảng cần bật/tắt/lưu trữ.
+
+Không tự động thêm các cột này vào bảng event, audit, ledger hoặc snapshot bất biến. Các bảng đó có `occurred_at/event_at/captured_at` và `actor_user_id` riêng. Không tạo cột quản trị trùng nghĩa.
+
+---
+
+## 3. Danh mục tab và thứ tự triển khai
+
+Dự kiến có **55 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 57. Không tạo tab chỉ để trang trí.
+
+| Đợt | Thứ tự | Tab | Mục đích |
+|---|---:|---|---|
+| Nền tảng | 01 | Users | Tài khoản |
+| Nền tảng | 02 | Roles | Vai trò |
+| Nền tảng | 03 | Permissions | Quyền |
+| Nền tảng | 04 | UserRoles | Gán vai trò |
+| Nền tảng | 05 | RolePermissions | Gán quyền cho vai trò |
+| Nền tảng | 06 | SystemSettings | Cấu hình hệ thống |
+| CRM | 07 | Customers | Hồ sơ khách |
+| CRM | 08 | CustomerContacts | Liên hệ |
+| CRM | 09 | CustomerAddresses | Địa chỉ |
+| CRM | 10 | SalesAssignments | Lịch sử Sales owner |
+| CRM | 11 | CustomerTierRules | Quy tắc hạng |
+| Catalog | 12 | Categories | Danh mục |
+| Catalog | 13 | Units | Đơn vị |
+| Catalog | 14 | Products | Sản phẩm |
+| Catalog | 15 | PriceLists | Bảng giá |
+| Catalog | 16 | PriceListItems | Chi tiết giá |
+| Catalog | 17 | TaxRules | Quy tắc VAT |
+| Catalog | 18 | DeliveryFeeRules | Quy tắc phí giao |
+| Đơn hàng | 19 | SalesOrders | Đơn bán nội bộ |
+| Đơn hàng | 20 | SalesOrderItems | Dòng đơn |
+| Đơn hàng | 21 | SalesOrderEvents | Lịch sử đơn |
+| KiotViet | 22 | KVImportBatches | Đợt nhập |
+| KiotViet | 23 | KVSourceOrders | Đơn nguồn hiện hành |
+| KiotViet | 24 | KVSourceItems | Dòng nguồn hiện hành |
+| KiotViet | 25 | KVSourceOrderVersions | Phiên bản đơn nguồn |
+| Phân bổ | 26 | InboundReservations | Cam kết hàng chờ về |
+| Phân bổ | 27 | Allocations | Liên kết hàng thực nhận với dòng đơn |
+| Phân bổ | 28 | AllocationEvents | Lịch sử phân bổ |
+| Kho | 29 | Warehouses | Kho |
+| Kho | 30 | StockReceipts | Phiếu nhập |
+| Kho | 31 | StockReceiptItems | Dòng nhập |
+| Kho | 32 | StockMovements | Sổ biến động kho |
+| Kho | 33 | StockReservations | Giữ chỗ tồn thực |
+| Giao hàng | 34 | Vehicles | Phương tiện |
+| Giao hàng | 35 | Shipments | Chuyến giao |
+| Giao hàng | 36 | ShipmentItems | Dòng giao |
+| Giao hàng | 37 | DeliveryProofs | Bằng chứng giao |
+| Giao hàng | 38 | DriverLocationLogs | GPS theo nhiệm vụ |
+| Tài chính | 39 | Receipts | Phiếu thu |
+| Tài chính | 40 | ReceiptAllocations | Phân bổ tiền thu |
+| Tài chính | 41 | PaymentEvents | Lịch sử thu/hoàn/đảo |
+| Tài chính | 42 | CustomerLedger | Công nợ khách |
+| Tài chính | 43 | SupplierLedger | Công nợ công ty |
+| VAT | 44 | VATRequests | Yêu cầu hóa đơn |
+| VAT | 45 | EInvoices | Hóa đơn điện tử |
+| Loyalty | 46 | PointTransactions | Sổ điểm |
+| Loyalty | 47 | RewardCatalog | Danh mục đổi thưởng |
+| Loyalty | 48 | RewardRedemptions | Lịch sử đổi thưởng |
+| KPI | 49 | WorkSchedules | Lịch làm |
+| KPI | 50 | SalesBacklog | Đơn tích lũy |
+| KPI | 51 | SubmissionBatches | Đợt gửi công ty |
+| KPI | 52 | SubmissionBatchItems | Đơn thuộc đợt gửi |
+| Hệ thống | 53 | AuditLogs | Nhật ký kiểm toán |
+| Hệ thống | 54 | Notifications | Thông báo |
+| Hệ thống | 55 | Files | Metadata tệp |
+| Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
+
+**Lưu ý đếm:** 55 tab dữ liệu ở trên đã bao gồm các bảng bổ sung và hai loại giữ chỗ tách biệt. README là tab hướng dẫn, không phải bảng nghiệp vụ. DATA_DICTIONARY có thể được duy trì trong tài liệu này hoặc thêm thành tab tra cứu riêng.
+
+---
+
+## 4. Data Dictionary – định nghĩa cột
+
+Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo mục 2.2 khi phù hợp. Cột `status` là trạng thái nghiệp vụ; không đồng nhất với `record_status`.
+
+### 4.1. Nền tảng, người dùng và phân quyền
+
+#### Users
+- `user_id: ID [PK]` – mã người dùng.
+- `username: TEXT [UK, REQ]` – tên đăng nhập.
+- `phone: TEXT [OPT]` – số điện thoại; unique có điều kiện nếu áp dụng.
+- `email: TEXT [OPT]` – email; unique có điều kiện nếu áp dụng.
+- `password_hash: TEXT [REQ]` – hash mật khẩu; tuyệt đối không lưu mật khẩu rõ.
+- `password_salt: TEXT [OPT]` – salt nếu thuật toán yêu cầu.
+- `user_type: TEXT [REQ]` – ADMIN/STAFF/CUSTOMER.
+- `full_name: TEXT [REQ]`; `avatar_url: URL [OPT]`.
+- `phone_verified_at: TS [OPT]`; `email_verified_at: TS [OPT]`.
+- `last_login_at: TS [OPT]`; `status: TEXT [REQ]` – PENDING/ACTIVE/LOCKED/DISABLED.
+
+#### Roles
+- `role_id: ID [PK]`; `role_code: TEXT [UK, REQ]`; `role_name: TEXT [REQ]`.
+- `description: TEXT [OPT]`; `is_system_role: BOOL [REQ]`; `status: TEXT [REQ]`.
+
+#### Permissions
+- `permission_id: ID [PK]`; `permission_code: TEXT [UK, REQ]`.
+- `module_code: TEXT [REQ]`; `action_code: TEXT [REQ]` – VIEW/CREATE/UPDATE/DELETE/APPROVE/EXPORT.
+- `description: TEXT [OPT]`; `status: TEXT [REQ]`.
+
+#### UserRoles
+- `user_role_id: ID [PK]`; `user_id: ID [FK → Users.user_id, REQ]`.
+- `role_id: ID [FK → Roles.role_id, REQ]`; `assigned_at: TS [REQ]`.
+- `assigned_by: ID [FK → Users.user_id, OPT]`; `revoked_at: TS [OPT]`.
+- `revoked_by: ID [FK → Users.user_id, OPT]`; `status: TEXT [REQ]` – ACTIVE/REVOKED.
+
+#### RolePermissions
+- `role_permission_id: ID [PK]`; `role_id: ID [FK → Roles.role_id, REQ]`.
+- `permission_id: ID [FK → Permissions.permission_id, REQ]`.
+- `granted_at: TS [REQ]`; `granted_by: ID [FK → Users.user_id, OPT]`; `status: TEXT [REQ]`.
+- Unique active pair: `role_id + permission_id`.
+
+#### SystemSettings
+- `setting_id: ID [PK]`; `setting_key: TEXT [UK, REQ]`.
+- `setting_value: JSON [REQ]`; `setting_group: TEXT [REQ]`; `description: TEXT [OPT]`.
+- `updated_by: ID [FK → Users.user_id, OPT]`; `updated_at: TS [REQ]`; `version: INT [REQ]`.
+- Không lưu password, token, API secret ở tab này; secret phải ở Script Properties/secret store phù hợp.
+
+### 4.2. CRM và khách hàng
+
+#### Customers
+- `customer_id: ID [PK]`; `customer_code: TEXT [UK, REQ]`; `customer_name: TEXT [REQ]`.
+- `customer_type: TEXT [REQ]` – AGENT/WHOLESALE/RETAIL/COLLABORATOR/HORECA/MEMBER.
+- `user_id: ID [FK → Users.user_id, OPT]`; `tax_code: TEXT [OPT]`; `company_name: TEXT [OPT]`.
+- `default_address_id: ID [FK → CustomerAddresses.address_id, OPT]` – nullable; kiểm tra địa chỉ thuộc cùng customer.
+- `customer_source: TEXT [REQ]` – WEBSITE/SALES/ADMIN/IMPORT.
+- `tier_code: TEXT [OPT]`; `tier_approved_at: TS [OPT]`.
+- `total_eligible_purchase: MONEY [REQ, default 0]` – cache tổng hợp, không phải sổ gốc.
+- `status: TEXT [REQ]` – ACTIVE/INACTIVE/BLOCKED; `notes: TEXT [OPT]`.
+- Unique có điều kiện: một user không gắn vào nhiều hồ sơ khách đang hoạt động, trừ luồng liên kết được Admin duyệt.
+
+#### CustomerContacts
+- `contact_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `contact_name: TEXT [REQ]`; `phone: TEXT [REQ]`; `email: TEXT [OPT]`.
+- `contact_role: TEXT [OPT]`; `is_primary: BOOL [REQ]`; `verified_at: TS [OPT]`; `status: TEXT [REQ]`.
+
+#### CustomerAddresses
+- `address_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `recipient_name: TEXT [REQ]`; `recipient_phone: TEXT [REQ]`.
+- `province: TEXT [REQ]`; `district: TEXT [OPT]`; `ward: TEXT [OPT]`; `address_line: TEXT [REQ]`.
+- `latitude: DECIMAL [OPT]`; `longitude: DECIMAL [OPT]`.
+- `access_instructions: TEXT [OPT]`; `truck_access: BOOL [OPT]`; `parking_notes: TEXT [OPT]`.
+- `delivery_time_note: TEXT [OPT]`; `fragile_handling_note: TEXT [OPT]`.
+- `is_default: BOOL [REQ]`; `status: TEXT [REQ]`.
+- Khi tạo đơn, chụp snapshot địa chỉ/người nhận vào đơn; không phụ thuộc địa chỉ có thể sửa sau này.
+
+#### SalesAssignments
+- `assignment_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `sales_user_id: ID [FK → Users.user_id, REQ]`; `assigned_at: TS [REQ]`; `assigned_by: ID [FK → Users.user_id, OPT]`.
+- `ended_at: TS [OPT]`; `ended_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [REQ]`; `is_current: BOOL [REQ]`.
+- Ràng buộc: mỗi customer tối đa một assignment hiện hành; lịch sử cũ không xóa.
+
+#### CustomerTierRules
+- `tier_rule_id: ID [PK]`; `tier_code: TEXT [REQ]`; `tier_name: TEXT [REQ]`.
+- `min_purchase_amount: MONEY [REQ]`; `evaluation_period: TEXT [REQ]`.
+- `benefits_json: JSON [OPT]`; `retention_rules_json: JSON [OPT]`; `downgrade_rules_json: JSON [OPT]`.
+- `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
+
+### 4.3. Danh mục, sản phẩm, giá và thuế
+
+#### Categories
+- `category_id: ID [PK]`; `category_code: TEXT [UK, REQ]`; `category_name: TEXT [REQ]`.
+- `parent_category_id: ID [FK → Categories.category_id, OPT]`; `description: TEXT [OPT]`.
+- `sort_order: INT [REQ]`; `image_url: URL [OPT]`; `status: TEXT [REQ]`.
+
+#### Units
+- `unit_id: ID [PK]`; `unit_code: TEXT [UK, REQ]`; `unit_name: TEXT [REQ]`.
+- `description: TEXT [OPT]`; `status: TEXT [REQ]`.
+
+#### Products
+- `product_id: ID [PK]`; `sku: TEXT [UK, REQ]`; `barcode: TEXT [OPT]`; `product_name: TEXT [REQ]`.
+- `category_id: ID [FK → Categories.category_id, REQ]`; `unit_id: ID [FK → Units.unit_id, REQ]`.
+- `brand: TEXT [OPT]`; `material: TEXT [OPT]`; `volume_ml: DECIMAL [OPT]`.
+- `length_mm: DECIMAL [OPT]`; `width_mm: DECIMAL [OPT]`; `height_mm: DECIMAL [OPT]`.
+- `weight_gram: DECIMAL [OPT]`; `carton_quantity: DECIMAL [OPT]`; `carton_weight_kg: DECIMAL [OPT]`.
+- `description: TEXT [OPT]`; `specifications_json: JSON [OPT]`; `main_image_url: URL [OPT]`; `gallery_json: JSON [OPT]`.
+- `is_featured: BOOL [REQ]`; `status: TEXT [REQ]`.
+- SKU là mã nội bộ; mapping với mã sản phẩm KiotViet phải lưu riêng ở bảng mapping nếu mã không đồng nhất, không tự ghép theo tên.
+
+#### PriceLists
+- `price_list_id: ID [PK]`; `price_list_code: TEXT [UK, REQ]`; `price_list_name: TEXT [REQ]`.
+- `customer_type: TEXT [OPT]`; `currency: TEXT [REQ, default VND]`.
+- `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `priority: INT [REQ]`; `status: TEXT [REQ]`.
+
+#### PriceListItems
+- `price_item_id: ID [PK]`; `price_list_id: ID [FK → PriceLists.price_list_id, REQ]`.
+- `product_id: ID [FK → Products.product_id, REQ]`; `unit_id: ID [FK → Units.unit_id, REQ]`.
+- `unit_price: MONEY [REQ]`; `min_quantity: DECIMAL [OPT]`; `max_quantity: DECIMAL [OPT]`.
+- `valid_from: TS [OPT]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
+- Kiểm tra không có hai mức giá cùng hiệu lực, cùng độ ưu tiên và cùng khoảng số lượng bị chồng lấn ngoài chủ ý.
+
+#### TaxRules
+- `tax_rule_id: ID [PK]`; `rule_name: TEXT [REQ]`; `customer_type: TEXT [OPT]`.
+- `product_id: ID [FK → Products.product_id, OPT]`; `tax_rate: DECIMAL [REQ]`.
+- `tax_included: BOOL [REQ]`; `priority: INT [REQ]`; `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
+- Phải có quy tắc giải quyết xung đột. Đề xuất mặc định: quy tắc product-specific ưu tiên quy tắc customer_type chung; Admin có thể cấu hình priority rõ ràng.
+
+#### DeliveryFeeRules
+- `fee_rule_id: ID [PK]`; `rule_name: TEXT [REQ]`; `delivery_type: TEXT [REQ]`.
+- `zone_code: TEXT [OPT]`; `min_distance_km: DECIMAL [OPT]`; `max_distance_km: DECIMAL [OPT]`.
+- `base_fee: MONEY [REQ]`; `fee_per_km: MONEY [OPT]`; `min_fee: MONEY [OPT]`.
+- `free_shipping_threshold: MONEY [OPT]`; `surcharge_json: JSON [OPT]`; `priority: INT [REQ]`.
+- `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
+- Đơn hàng lưu phí cuối cùng và snapshot rule đã áp dụng.
+
+### 4.4. Đơn bán nội bộ
+
+#### SalesOrders
+- `sales_order_id: ID [PK]`; `order_code: TEXT [UK, REQ]`.
+- `customer_id: ID [FK → Customers.customer_id, REQ]`; `sales_user_id: ID [FK → Users.user_id, OPT]`.
+- `created_by: ID [FK → Users.user_id, REQ]`; `address_id: ID [FK → CustomerAddresses.address_id, OPT]`.
+- `order_source: TEXT [REQ]` – WEBSITE/SALES/NPP_DIRECT/INTERNAL.
+- `order_date: TS [REQ]`; `requested_delivery_at: TS [OPT]`; `confirmed_at: TS [OPT]`.
+- `recipient_snapshot_json: JSON [REQ]`; `pricing_snapshot_json: JSON [REQ]`; `tax_snapshot_json: JSON [REQ]`; `delivery_fee_snapshot_json: JSON [OPT]`.
+- `subtotal: MONEY [REQ]`; `discount_amount: MONEY [REQ]`; `tax_amount: MONEY [REQ]`.
+- `delivery_fee: MONEY [REQ]`; `grand_total: MONEY [REQ]`; `paid_amount_cache: MONEY [REQ]`.
+- `payment_status: TEXT [REQ]`; `fulfillment_status: TEXT [REQ]`; `delivery_status: TEXT [REQ]`.
+- `customer_note: TEXT [OPT]`; `internal_note: TEXT [OPT]`.
+- `cancelled_at: TS [OPT]`; `cancelled_by: ID [FK → Users.user_id, OPT]`; `cancel_reason: TEXT [OPT]`.
+- `sales_user_id` là owner snapshot tại thời điểm đơn được ghi nhận; không tự đổi khi khách đổi Sales.
+- `paid_amount_cache` là số tổng hợp, nguồn đối chiếu là Receipts/ReceiptAllocations/PaymentEvents.
+
+#### SalesOrderItems
+- `order_item_id: ID [PK]`; `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`.
+- `product_id: ID [FK → Products.product_id, OPT]`; `sku_snapshot: TEXT [REQ]`; `product_name_snapshot: TEXT [REQ]`.
+- `unit_id: ID [FK → Units.unit_id, OPT]`; `unit_snapshot: TEXT [REQ]`.
+- `quantity_ordered: DECIMAL [REQ]`; `quantity_confirmed: DECIMAL [REQ]`.
+- `quantity_delivered: DECIMAL [REQ]`; `quantity_returned: DECIMAL [REQ]`.
+- `unit_price: MONEY [REQ]`; `discount_amount: MONEY [REQ]`; `tax_rate: DECIMAL [REQ]`; `tax_amount: MONEY [REQ]`; `line_total: MONEY [REQ]`.
+- `kv_reference_sku: TEXT [OPT]` – tham chiếu nếu đối chiếu nguồn; không phải FK nếu chưa có mapping.
+- `line_status: TEXT [REQ]`.
+
+#### SalesOrderEvents
+- `order_event_id: ID [PK]`; `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`.
+- `event_type: TEXT [REQ]`; `old_value_json: JSON [OPT]`; `new_value_json: JSON [OPT]`.
+- `event_at: TS [REQ]`; `event_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [OPT]`.
+
+### 4.5. KiotViet – dữ liệu nguồn bất biến theo phiên bản
+
+#### KVImportBatches
+- `import_batch_id: ID [PK]`; `source_system: TEXT [REQ, default KIOTVIET]`.
+- `source_branch_code: TEXT [OPT]`; `source_scope_code: TEXT [REQ, default MN_PPTANSAIGON]`.
+- `import_method: TEXT [REQ]` – API/FILE/MANUAL.
+- `started_at: TS [REQ]`; `completed_at: TS [OPT]`.
+- `total_records: INT [REQ]`; `success_count: INT [REQ]`; `error_count: INT [REQ]`.
+- `batch_status: TEXT [REQ]`; `error_details_json: JSON [OPT]`; `initiated_by: ID [FK → Users.user_id, OPT]`.
+
+#### KVSourceOrders
+- `kv_order_id: ID [PK]`; `source_system: TEXT [REQ]`; `source_scope_code: TEXT [REQ]`.
+- `source_order_id: TEXT [REQ]`; `source_order_code: TEXT [OPT]`.
+- `current_version_id: ID [FK → KVSourceOrderVersions.version_id, OPT]`.
+- `source_created_at: TS [OPT]`; `source_updated_at: TS [OPT]`; `source_status: TEXT [OPT]`.
+- `source_customer_id: TEXT [OPT]`; `source_customer_name: TEXT [OPT]`.
+- `source_total_amount: MONEY [OPT]`; `source_paid_amount: MONEY [OPT]`.
+- `current_payload_json: JSON [REQ]`; `current_payload_hash: TEXT [REQ]`.
+- `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`.
+- Unique composite: `source_system + source_scope_code + source_order_id`. Không dùng source customer làm hồ sơ CRM.
+
+#### KVSourceItems
+- `kv_item_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
+- `source_item_id: TEXT [REQ]`; `source_product_id: TEXT [OPT]`; `source_sku: TEXT [OPT]`; `source_product_name: TEXT [OPT]`.
+- `source_quantity: DECIMAL [REQ]`; `source_unit: TEXT [OPT]`; `source_unit_price: MONEY [OPT]`; `source_line_total: MONEY [OPT]`.
+- `raw_item_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`.
+- Unique composite: `kv_order_id + source_item_id`. Khi nguồn không cung cấp dòng ID ổn định, phải tạo fingerprint có kiểm soát và đánh dấu mức tin cậy; không dùng product name đơn độc.
+
+#### KVSourceOrderVersions
+- `version_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
+- `version_number: INT [REQ]`; `payload_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`.
+- `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE/REIMPORT.
+- `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `captured_by: ID [FK → Users.user_id, OPT]`.
+- Unique composite: `kv_order_id + version_number`.
+- Khi hash không đổi: chỉ cập nhật last-seen/import batch theo chính sách, không tạo version trùng. Khi hash đổi: append version, cập nhật current pointer và các trường current snapshot. Không xóa version cũ.
+
+### 4.6. Cam kết hàng chờ về, phân bổ và tồn kho
+
+#### InboundReservations
+- `inbound_reservation_id: ID [PK]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, REQ]`.
+- `order_item_id: ID [FK → SalesOrderItems.order_item_id, REQ]`.
+- `quantity_committed: DECIMAL [REQ]`; `quantity_received_linked: DECIMAL [REQ, default 0]`.
+- `reservation_status: TEXT [REQ]` – ACTIVE/PARTIAL/CONVERTED/RELEASED/CANCELLED.
+- `created_at: TS [REQ]`; `created_by: ID [FK → Users.user_id, OPT]`; `released_at: TS [OPT]`; `reason: TEXT [OPT]`.
+- Chỉ biểu diễn cam kết hàng chờ về. Không được đưa vào tồn kho khả dụng hoặc shipment.
+
+#### Allocations
+- `allocation_id: ID [PK]`; `receipt_item_id: ID [FK → StockReceiptItems.receipt_item_id, REQ]`.
+- `order_item_id: ID [FK → SalesOrderItems.order_item_id, REQ]`.
+- `quantity_allocated: DECIMAL [REQ]`; `quantity_fulfilled: DECIMAL [REQ, default 0]`; `quantity_released: DECIMAL [REQ, default 0]`.
+- `allocation_status: TEXT [REQ]` – RESERVED/PARTIAL/FULFILLED/RELEASED/REVERSED.
+- `allocated_at: TS [REQ]`; `allocated_by: ID [FK → Users.user_id, OPT]`; `notes: TEXT [OPT]`.
+- Chỉ liên kết tồn thực nhận qua receipt item. Không FK trực tiếp đến KVSourceItems để tránh nhầm hàng chờ về với tồn vật lý. Nguồn KiotViet truy vết qua StockReceiptItems.source_kv_item_id.
+
+#### AllocationEvents
+- `allocation_event_id: ID [PK]`; `allocation_id: ID [FK → Allocations.allocation_id, REQ]`.
+- `event_type: TEXT [REQ]` – ALLOCATE/RECEIVE/FULFILL/RELEASE/REVERSE/ADJUST.
+- `quantity_change: DECIMAL [REQ]`; `quantity_before: DECIMAL [REQ]`; `quantity_after: DECIMAL [REQ]`.
+- `reference_type: TEXT [OPT]`; `reference_id: ID [OPT]`; `reason: TEXT [OPT]`.
+- `event_at: TS [REQ]`; `event_by: ID [FK → Users.user_id, OPT]`; `event_payload_json: JSON [OPT]`.
+
+#### Warehouses
+- `warehouse_id: ID [PK]`; `warehouse_code: TEXT [UK, REQ]`; `warehouse_name: TEXT [REQ]`.
+- `address_text: TEXT [REQ]`; `latitude: DECIMAL [OPT]`; `longitude: DECIMAL [OPT]`.
+- `manager_user_id: ID [FK → Users.user_id, OPT]`; `status: TEXT [REQ]`.
+
+#### StockReceipts
+- `receipt_id: ID [PK]`; `receipt_code: TEXT [UK, REQ]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`.
+- `source_type: TEXT [REQ]` – KV_ORDER/PURCHASE/RETURN/ADJUSTMENT.
+- `source_reference_id: TEXT [OPT]`; `received_at: TS [OPT]`; `received_by: ID [FK → Users.user_id, OPT]`.
+- `checked_by: ID [FK → Users.user_id, OPT]`; `receipt_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+
+#### StockReceiptItems
+- `receipt_item_id: ID [PK]`; `receipt_id: ID [FK → StockReceipts.receipt_id, REQ]`.
+- `product_id: ID [FK → Products.product_id, REQ]`; `source_kv_item_id: ID [FK → KVSourceItems.kv_item_id, OPT]`.
+- `quantity_expected: DECIMAL [REQ]`; `quantity_received: DECIMAL [REQ]`; `quantity_damaged: DECIMAL [REQ]`; `quantity_rejected: DECIMAL [REQ]`.
+- `unit_id: ID [FK → Units.unit_id, REQ]`; `notes: TEXT [OPT]`.
+- Chỉ quantity_received được chấp nhận sau xác nhận mới tạo movement tăng tồn; damaged/rejected không tăng tồn khả dụng.
+
+#### StockMovements
+- `movement_id: ID [PK]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`; `product_id: ID [FK → Products.product_id, REQ]`.
+- `movement_type: TEXT [REQ]` – RECEIPT/ISSUE/RETURN/DAMAGE/ADJUSTMENT.
+- `quantity_change: DECIMAL [REQ, signed]`; `quantity_before: DECIMAL [REQ]`; `quantity_after: DECIMAL [REQ]`.
+- `reference_type: TEXT [REQ]`; `reference_id: ID [REQ]`; `movement_at: TS [REQ]`; `performed_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [OPT]`.
+- Reserve/release không làm thay đổi tồn vật lý; số lượng giữ chỗ được tính từ StockReservations. Không ghi movement giả cho cam kết hàng chờ về.
+
+#### StockReservations
+- `stock_reservation_id: ID [PK]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`.
+- `product_id: ID [FK → Products.product_id, REQ]`; `order_item_id: ID [FK → SalesOrderItems.order_item_id, REQ]`.
+- `quantity_reserved: DECIMAL [REQ]`; `quantity_fulfilled: DECIMAL [REQ, default 0]`; `quantity_released: DECIMAL [REQ, default 0]`.
+- `reserved_at: TS [REQ]`; `reserved_by: ID [FK → Users.user_id, OPT]`; `released_at: TS [OPT]`.
+- `reservation_status: TEXT [REQ]` – ACTIVE/PARTIAL/RELEASED/FULFILLED.
+- Tổng giữ chỗ đang hiệu lực không được vượt tồn thực khả dụng tại thời điểm commit; cần kiểm tra đồng thời bằng LockService ở GAS.
+
+### 4.7. Phương tiện, chuyến giao và GPS
+
+#### Vehicles
+- `vehicle_id: ID [PK]`; `vehicle_code: TEXT [UK, REQ]`; `license_plate: TEXT [OPT]`.
+- `vehicle_type: TEXT [REQ]`; `payload_capacity_kg: DECIMAL [REQ]`; `volume_capacity_m3: DECIMAL [OPT]`.
+- `status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+
+#### Shipments
+- `shipment_id: ID [PK]`; `shipment_code: TEXT [UK, REQ]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`.
+- `vehicle_id: ID [FK → Vehicles.vehicle_id, REQ]`; `driver_user_id: ID [FK → Users.user_id, REQ]`.
+- `planned_departure_at: TS [OPT]`; `actual_departure_at: TS [OPT]`; `planned_return_at: TS [OPT]`; `actual_return_at: TS [OPT]`.
+- `total_weight_kg: DECIMAL [REQ]`; `route_json: JSON [OPT]`; `shipment_status: TEXT [REQ]`.
+- `gps_share_started_at: TS [OPT]`; `gps_share_ended_at: TS [OPT]`; `created_by: ID [FK → Users.user_id, REQ]`.
+
+#### ShipmentItems
+- `shipment_item_id: ID [PK]`; `shipment_id: ID [FK → Shipments.shipment_id, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`; `order_item_id: ID [FK → SalesOrderItems.order_item_id, REQ]`.
+- `quantity_loaded: DECIMAL [REQ]`; `quantity_delivered: DECIMAL [REQ]`; `quantity_failed: DECIMAL [REQ]`; `quantity_returned: DECIMAL [REQ]`.
+- `delivery_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+
+#### DeliveryProofs
+- `proof_id: ID [PK]`; `shipment_item_id: ID [FK → ShipmentItems.shipment_item_id, REQ]`.
+- `proof_type: TEXT [REQ]` – PHOTO/SIGNATURE/GPS/CASH_CONFIRMATION/CREDIT_ACKNOWLEDGEMENT.
+- `file_id: ID [FK → Files.file_id, OPT]`; `latitude: DECIMAL [OPT]`; `longitude: DECIMAL [OPT]`.
+- `captured_at: TS [REQ]`; `captured_by: ID [FK → Users.user_id, OPT]`; `customer_confirmed_by: TEXT [OPT]`; `note: TEXT [OPT]`.
+
+#### DriverLocationLogs
+- `location_log_id: ID [PK]`; `shipment_id: ID [FK → Shipments.shipment_id, REQ]`.
+- `driver_user_id: ID [FK → Users.user_id, REQ]`; `latitude: DECIMAL [REQ]`; `longitude: DECIMAL [REQ]`.
+- `accuracy_m: DECIMAL [OPT]`; `recorded_at: TS [REQ]`.
+- Chỉ thu trong thời gian chia sẻ được cho phép; áp dụng thời hạn lưu và quyền truy cập hạn chế.
+
+### 4.8. Thu tiền, công nợ, VAT và loyalty
+
+#### Receipts
+- `receipt_id: ID [PK]`; `receipt_code: TEXT [UK, REQ]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `received_by: ID [FK → Users.user_id, REQ]`; `received_at: TS [REQ]`; `payment_method: TEXT [REQ]`.
+- `amount: MONEY [REQ]`; `transaction_reference: TEXT [OPT]`; `receipt_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+
+#### ReceiptAllocations
+- `receipt_allocation_id: ID [PK]`; `receipt_id: ID [FK → Receipts.receipt_id, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`; `allocated_amount: MONEY [REQ]`.
+- `allocated_at: TS [REQ]`; `allocated_by: ID [FK → Users.user_id, OPT]`; `status: TEXT [REQ]`.
+
+#### PaymentEvents
+- `payment_event_id: ID [PK]`; `receipt_id: ID [FK → Receipts.receipt_id, REQ]`.
+- `event_type: TEXT [REQ]` – RECEIVED/CONFIRMED/REVERSED/REFUNDED/ADJUSTED.
+- `amount_change: MONEY [REQ]`; `old_value_json: JSON [OPT]`; `new_value_json: JSON [OPT]`.
+- `event_at: TS [REQ]`; `event_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [OPT]`.
+
+#### CustomerLedger
+- `customer_ledger_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, OPT]`; `receipt_id: ID [FK → Receipts.receipt_id, OPT]`.
+- `entry_type: TEXT [REQ]` – DEBIT/CREDIT/ADJUSTMENT/REVERSAL.
+- `amount: MONEY [REQ]`; `balance_effect: MONEY [REQ, signed]`; `entry_at: TS [REQ]`.
+- `reference_type: TEXT [OPT]`; `reference_id: ID [OPT]`; `description: TEXT [OPT]`; `created_by: ID [FK → Users.user_id, OPT]`.
+
+#### SupplierLedger
+- `supplier_ledger_id: ID [PK]`; `counterparty_code: TEXT [REQ]`.
+- `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, OPT]`; `entry_type: TEXT [REQ]`.
+- `amount: MONEY [REQ]`; `balance_effect: MONEY [REQ, signed]`; `entry_at: TS [REQ]`.
+- `reference_code: TEXT [OPT]`; `description: TEXT [OPT]`; `created_by: ID [FK → Users.user_id, OPT]`.
+- Chỉ ghi nhận nghĩa vụ/công nợ công ty–NPP đã được đối chiếu; không suy ra từ trạng thái thanh toán nguồn một cách mù quáng.
+
+#### VATRequests
+- `vat_request_id: ID [PK]`; `request_code: TEXT [UK, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `requested_by: ID [FK → Users.user_id, OPT]`; `requested_at: TS [REQ]`.
+- `tax_name: TEXT [REQ]`; `tax_code: TEXT [REQ]`; `tax_address: TEXT [REQ]`; `tax_email: TEXT [REQ]`.
+- `invoice_amount: MONEY [REQ]`; `request_status: TEXT [REQ]`.
+- `reviewed_by: ID [FK → Users.user_id, OPT]`; `reviewed_at: TS [OPT]`; `rejection_reason: TEXT [OPT]`.
+
+#### EInvoices
+- `e_invoice_id: ID [PK]`; `vat_request_id: ID [FK → VATRequests.vat_request_id, REQ]`.
+- `provider_code: TEXT [REQ]`; `provider_invoice_id: TEXT [OPT]`; `invoice_number: TEXT [OPT]`; `invoice_series: TEXT [OPT]`.
+- `issued_at: TS [OPT]`; `invoice_amount: MONEY [REQ]`; `invoice_status: TEXT [REQ]`.
+- `invoice_url: URL [OPT]`; `sent_to_email_at: TS [OPT]`; `created_by: ID [FK → Users.user_id, OPT]`.
+
+#### PointTransactions
+- `point_transaction_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, OPT]`; `transaction_type: TEXT [REQ]` – EARN/REDEEM/EXPIRE/REVERSAL/ADJUSTMENT.
+- `points_change: INT [REQ, signed]`; `points_before: INT [REQ]`; `points_after: INT [REQ]`.
+- `eligible_amount: MONEY [OPT]`; `transaction_at: TS [REQ]`; `reference_id: ID [OPT]`; `reason: TEXT [OPT]`.
+- Unique idempotency key theo `sales_order_id + transaction_type + earning_rule_version` cho sự kiện cộng điểm; một đơn không được cộng trùng.
+- Chỉ tạo EARN khi giao thành công và đã thanh toán đủ; hoàn/trả sau đó tạo REVERSAL/ADJUSTMENT liên kết giao dịch gốc.
+
+#### RewardCatalog
+- `reward_id: ID [PK]`; `reward_code: TEXT [UK, REQ]`; `reward_name: TEXT [REQ]`.
+- `reward_type: TEXT [REQ]` – GIFT/VOUCHER/DISCOUNT; `points_required: INT [REQ]`.
+- `reward_value: MONEY [REQ]`; `stock_quantity: INT [OPT]`; `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
+
+#### RewardRedemptions
+- `redemption_id: ID [PK]`; `redemption_code: TEXT [UK, REQ]`.
+- `customer_id: ID [FK → Customers.customer_id, REQ]`; `reward_id: ID [FK → RewardCatalog.reward_id, REQ]`.
+- `points_used: INT [REQ]`; `reward_value: MONEY [REQ]`; `redeemed_at: TS [REQ]`.
+- `processed_by: ID [FK → Users.user_id, OPT]`; `redemption_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+- Đổi điểm phải tạo PointTransactions loại REDEEM trong cùng quy trình nghiệp vụ; không chỉ trừ số dư cache.
+
+### 4.9. KPI, kiểm toán, thông báo và tệp
+
+#### WorkSchedules
+- `schedule_id: ID [PK]`; `user_id: ID [FK → Users.user_id, REQ]`; `work_date: DATE [REQ]`.
+- `shift_code: TEXT [OPT]`; `is_working_day: BOOL [REQ]`; `start_time: TEXT [OPT]`; `end_time: TEXT [OPT]`.
+- `approved_by: ID [FK → Users.user_id, OPT]`; `schedule_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+- Unique theo `user_id + work_date + shift_code` theo quy tắc ca.
+
+#### SalesBacklog
+- `backlog_id: ID [PK]`; `sales_order_id: ID [FK → SalesOrders.sales_order_id, UK, REQ]`.
+- `sales_user_id: ID [FK → Users.user_id, REQ]`; `eligible_quantity: DECIMAL [REQ]`; `eligible_cartons: DECIMAL [REQ]`.
+- `backlog_status: TEXT [REQ]`; `eligible_at: TS [REQ]`; `submitted_at: TS [OPT]`.
+- `submission_batch_id: ID [FK → SubmissionBatches.submission_batch_id, OPT]`.
+- Một đơn thực tế chỉ có một backlog record hiện hành; thay đổi số lượng ghi event/audit, không tạo bản ghi backlog trùng.
+
+#### SubmissionBatches
+- `submission_batch_id: ID [PK]`; `batch_code: TEXT [UK, REQ]`; `submission_date: DATE [REQ]`.
+- `sales_user_id: ID [FK → Users.user_id, OPT]`; `submission_mode: TEXT [REQ]` – INDIVIDUAL/CONSOLIDATED.
+- `total_orders: INT [REQ]`; `total_cartons: DECIMAL [REQ]`; `total_quantity: DECIMAL [REQ]`.
+- `created_by: ID [FK → Users.user_id, REQ]`; `approved_by: ID [FK → Users.user_id, OPT]`.
+- `submitted_at: TS [OPT]`; `batch_status: TEXT [REQ]`; `export_file_url: URL [OPT]`; `notes: TEXT [OPT]`.
+
+#### SubmissionBatchItems
+- `submission_item_id: ID [PK]`; `submission_batch_id: ID [FK → SubmissionBatches.submission_batch_id, REQ]`.
+- `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`; `sales_user_id: ID [FK → Users.user_id, REQ]`.
+- `quantity_submitted: DECIMAL [REQ]`; `cartons_submitted: DECIMAL [REQ]`; `created_at: TS [REQ]`.
+- Unique `sales_order_id` trong các batch đã SUBMITTED, trừ adjustment có phê duyệt riêng. Với batch consolidated vẫn lưu Sales gốc từng dòng.
+
+#### AuditLogs
+- `audit_log_id: ID [PK]`; `actor_user_id: ID [FK → Users.user_id, OPT]`.
+- `module_code: TEXT [REQ]`; `entity_type: TEXT [REQ]`; `entity_id: ID/TEXT [REQ]`.
+- `action_code: TEXT [REQ]`; `before_json: JSON [OPT]`; `after_json: JSON [OPT]`.
+- `ip_address: TEXT [OPT]`; `user_agent: TEXT [OPT]`; `occurred_at: TS [REQ]`; `reason: TEXT [OPT]`.
+- Append-only; hạn chế dữ liệu cá nhân/secret trong before/after payload.
+
+#### Notifications
+- `notification_id: ID [PK]`; `user_id: ID [FK → Users.user_id, REQ]`.
+- `notification_type: TEXT [REQ]`; `title: TEXT [REQ]`; `message: TEXT [REQ]`.
+- `entity_type: TEXT [OPT]`; `entity_id: ID/TEXT [OPT]`.
+- `created_at: TS [REQ]`; `read_at: TS [OPT]`; `notification_status: TEXT [REQ]`.
+
+#### Files
+- `file_id: ID [PK]`; `file_name: TEXT [REQ]`; `mime_type: TEXT [REQ]`.
+- `storage_provider: TEXT [REQ]`; `storage_file_id: TEXT [REQ]`; `file_url: URL [OPT]`.
+- `file_size_bytes: INT [OPT]`; `uploaded_by: ID [FK → Users.user_id, OPT]`; `uploaded_at: TS [REQ]`.
+- Sheets chỉ lưu metadata; ảnh/chữ ký/tài liệu lưu ở Drive hoặc storage phù hợp, có quyền truy cập hạn chế.
+
+---
+
+## 5. Ma trận quan hệ khóa ngoại
+
+| Bảng con | Cột FK | Bảng cha | Quy tắc |
+|---|---|---|---|
+| UserRoles | user_id | Users | Người được gán vai trò |
+| UserRoles | role_id | Roles | Vai trò được gán |
+| UserRoles | assigned_by/revoked_by | Users | Người cấp/thu hồi |
+| RolePermissions | role_id | Roles | Vai trò |
+| RolePermissions | permission_id | Permissions | Quyền |
+| SystemSettings | updated_by | Users | Người cập nhật |
+| Customers | user_id | Users | Tài khoản khách |
+| Customers | default_address_id | CustomerAddresses | Địa chỉ mặc định; kiểm tra cùng customer |
+| CustomerContacts | customer_id | Customers | Liên hệ thuộc khách |
+| CustomerAddresses | customer_id | Customers | Địa chỉ thuộc khách |
+| SalesAssignments | customer_id | Customers | Khách được phân công |
+| SalesAssignments | sales_user_id/assigned_by/ended_by | Users | Sales/người thao tác |
+| Categories | parent_category_id | Categories | Danh mục cha |
+| Products | category_id | Categories | Danh mục |
+| Products | unit_id | Units | Đơn vị cơ sở |
+| PriceListItems | price_list_id | PriceLists | Bảng giá |
+| PriceListItems | product_id | Products | Sản phẩm |
+| PriceListItems | unit_id | Units | Đơn vị |
+| TaxRules | product_id | Products | Quy tắc theo sản phẩm |
+| SalesOrders | customer_id | Customers | Khách mua |
+| SalesOrders | sales_user_id/created_by/cancelled_by | Users | Owner/người tạo/người hủy |
+| SalesOrders | address_id | CustomerAddresses | Địa chỉ nguồn; đơn vẫn lưu snapshot |
+| SalesOrderItems | sales_order_id | SalesOrders | Dòng thuộc đơn |
+| SalesOrderItems | product_id | Products | Sản phẩm nếu còn mapping |
+| SalesOrderItems | unit_id | Units | Đơn vị |
+| SalesOrderEvents | sales_order_id | SalesOrders | Lịch sử đơn |
+| KVSourceOrders | current_version_id | KVSourceOrderVersions | Phiên bản hiện hành |
+| KVSourceOrderVersions | kv_order_id | KVSourceOrders | Đơn nguồn |
+| KVSourceOrderVersions | import_batch_id | KVImportBatches | Batch tạo version |
+| KVSourceItems | kv_order_id | KVSourceOrders | Dòng nguồn |
+| InboundReservations | kv_item_id | KVSourceItems | Hàng chờ về nguồn |
+| InboundReservations | order_item_id | SalesOrderItems | Nhu cầu đơn bán |
+| StockReceipts | warehouse_id | Warehouses | Kho nhận |
+| StockReceiptItems | receipt_id | StockReceipts | Phiếu nhập |
+| StockReceiptItems | product_id/unit_id | Products/Units | Hàng nhận |
+| StockReceiptItems | source_kv_item_id | KVSourceItems | Nguồn KV nếu có |
+| Allocations | receipt_item_id | StockReceiptItems | Hàng thực nhận |
+| Allocations | order_item_id | SalesOrderItems | Dòng đơn được cấp |
+| AllocationEvents | allocation_id | Allocations | Lịch sử phân bổ |
+| StockMovements | warehouse_id/product_id | Warehouses/Products | Biến động |
+| StockReservations | warehouse_id/product_id | Warehouses/Products | Giữ tồn thực |
+| StockReservations | order_item_id | SalesOrderItems | Dòng đơn |
+| Shipments | warehouse_id | Warehouses | Kho xuất |
+| Shipments | vehicle_id | Vehicles | Xe |
+| Shipments | driver_user_id/created_by | Users | Tài xế/người tạo |
+| ShipmentItems | shipment_id | Shipments | Chuyến |
+| ShipmentItems | sales_order_id/order_item_id | SalesOrders/SalesOrderItems | Đơn/dòng đơn |
+| DeliveryProofs | shipment_item_id | ShipmentItems | Bằng chứng giao |
+| DeliveryProofs | file_id | Files | Tệp |
+| DriverLocationLogs | shipment_id | Shipments | Chuyến |
+| DriverLocationLogs | driver_user_id | Users | Tài xế |
+| Receipts | customer_id | Customers | Người trả |
+| Receipts | received_by | Users | Người nhận tiền |
+| ReceiptAllocations | receipt_id | Receipts | Phiếu thu |
+| ReceiptAllocations | sales_order_id | SalesOrders | Đơn được thanh toán |
+| PaymentEvents | receipt_id | Receipts | Lịch sử thanh toán |
+| CustomerLedger | customer_id | Customers | Sổ khách |
+| CustomerLedger | sales_order_id/receipt_id | SalesOrders/Receipts | Chứng từ |
+| SupplierLedger | kv_order_id | KVSourceOrders | Đơn nguồn công ty |
+| VATRequests | sales_order_id | SalesOrders | Đơn xuất VAT |
+| VATRequests | customer_id | Customers | Khách yêu cầu |
+| VATRequests | requested_by/reviewed_by | Users | Người yêu cầu/duyệt |
+| EInvoices | vat_request_id | VATRequests | Yêu cầu VAT |
+| PointTransactions | customer_id | Customers | Chủ điểm |
+| PointTransactions | sales_order_id | SalesOrders | Đơn phát sinh |
+| RewardRedemptions | customer_id | Customers | Khách đổi |
+| RewardRedemptions | reward_id | RewardCatalog | Quà |
+| WorkSchedules | user_id/approved_by | Users | Sales/người duyệt |
+| SalesBacklog | sales_order_id | SalesOrders | Đơn tích lũy |
+| SalesBacklog | sales_user_id | Users | Sales gốc |
+| SalesBacklog | submission_batch_id | SubmissionBatches | Đợt gửi |
+| SubmissionBatches | sales_user_id/created_by/approved_by | Users | Sales/người lập/duyệt |
+| SubmissionBatchItems | submission_batch_id | SubmissionBatches | Đợt gửi |
+| SubmissionBatchItems | sales_order_id | SalesOrders | Đơn gửi |
+| SubmissionBatchItems | sales_user_id | Users | Sales gốc |
+| AuditLogs | actor_user_id | Users | Người thao tác |
+| Notifications | user_id | Users | Người nhận |
+| Files | uploaded_by | Users | Người tải |
+
+**Ràng buộc tham chiếu bổ sung:** với các cột `reference_type + reference_id` hoặc `entity_type + entity_id`, đây là polymorphic reference nên không thể khai báo FK vật lý duy nhất. GAS phải kiểm tra bảng đích theo loại đối tượng. Không xem chúng là FK đã được bảo đảm tự động.
+
+---
+
+## 6. Ràng buộc UNIQUE, kiểm tra và tính nhất quán
+
+1. PK mọi bảng: duy nhất, không rỗng.
+2. `Users.username`, `Customers.customer_code`, `Products.sku`, mã chứng từ và mã cấu hình: unique.
+3. KiotViet: unique composite `source_system + source_scope_code + source_order_id`.
+4. Dòng KiotViet: unique composite `kv_order_id + source_item_id`.
+5. Phiên bản KV: unique composite `kv_order_id + version_number`.
+6. Vai trò: không trùng cặp active `user_id + role_id`; quyền: không trùng cặp active `role_id + permission_id`.
+7. Sales owner: tối đa một assignment hiện hành/customer.
+8. Địa chỉ mặc định: tối đa một địa chỉ mặc định/customer.
+9. Giá: không có khoảng hiệu lực và khoảng số lượng chồng lấn ngoài chủ ý ở cùng độ ưu tiên.
+10. Số lượng: không âm, trừ movement/ledger có trường signed được định nghĩa rõ.
+11. Phân bổ: tổng allocation active không vượt số lượng tồn thực khả dụng; inbound commitment không được cộng vào tồn.
+12. Stock movement: không tạo tồn âm nếu không có quyền/quy trình điều chỉnh được duyệt.
+13. Thanh toán: tổng phân bổ receipt không vượt số tiền receipt còn hiệu lực; tổng đã thu không vượt nghĩa vụ nếu không có quy trình thu thừa/đặt cọc.
+14. Điểm: mỗi đơn chỉ có một sự kiện earn hợp lệ theo version chính sách; reversal tham chiếu giao dịch gốc.
+15. KPI: đơn chỉ thuộc một Sales owner snapshot; một đơn không xuất hiện trong nhiều batch đã gửi trừ adjustment được duyệt.
+16. Không hard-delete dữ liệu đã phát sinh giao dịch. Dùng status, reversal, cancellation và audit.
+17. Kiểm tra customer_id của default_address_id phải khớp customer_id của Customers; đây là cross-row constraint GAS phải kiểm tra.
+
+---
+
+## 7. State machine và quy tắc nghiệp vụ dữ liệu
+
+### 7.1. Đơn bán
+`DRAFT → PENDING → CONFIRMED → PROCESSING → PARTIALLY_FULFILLED/FULFILLED → DELIVERED → COMPLETED`; có nhánh `CANCELLED`, `RETURN_REQUESTED`, `RETURNED`. Không được nhảy trạng thái nếu thiếu điều kiện và quyền.
+
+### 7.2. Hàng chờ về và tồn thực
+- Inbound reservation tạo cam kết từ dòng KV sang dòng đơn; không làm tăng tồn.
+- Phiếu nhập ghi số lượng expected/received/damaged/rejected.
+- Chỉ số lượng nhận hợp lệ mới tạo StockMovement RECEIPT.
+- StockReservation chỉ giữ hàng trong tồn thực.
+- Allocation ghi mối liên hệ giữa receipt item thực nhận và order item.
+- Khi xuất giao, tạo movement ISSUE và cập nhật số đã fulfill; không xóa reservation/event.
+
+### 7.3. KiotViet import
+- Mỗi batch có trạng thái và số lượng xử lý.
+- Dữ liệu thô phải được giữ nguyên; chuẩn hóa ở các cột riêng.
+- Hash không đổi: không tạo version trùng.
+- Hash đổi: thêm version mới, cập nhật current snapshot.
+- Import chạy lại phải idempotent; lỗi một đơn không làm mất các đơn hợp lệ khác.
+- Không import danh sách khách KV thành Customers; không ghi ngược KV.
+
+### 7.4. Điểm thưởng
+Chỉ tạo EARN khi cả hai điều kiện đúng: trạng thái giao hàng là DELIVERED/hoàn tất theo định nghĩa vận hành và số tiền đã thanh toán phân bổ đủ cho nghĩa vụ của đơn. Giao thành công nhưng còn nợ: chưa cộng. Đã trả đủ nhưng chưa giao: chưa cộng. Trả hàng/hoàn tiền sau cộng: tạo reversal/adjustment.
+
+### 7.5. Hai sổ công nợ
+- CustomerLedger chỉ phản ánh NPP ↔ khách.
+- SupplierLedger chỉ phản ánh NPP ↔ công ty.
+- Không tự động lấy KV paid amount để ghi có CustomerLedger.
+- Mọi bút toán phải có chứng từ nguồn, người tạo và thời điểm; điều chỉnh có lý do.
+
+---
+
+## 8. Thiết kế kỹ thuật riêng cho Google Sheets và GAS
+
+Google Sheets không có FK, unique constraint, transaction hay row-level locking như PostgreSQL. Vì vậy:
+
+- GAS là cổng đọc/ghi duy nhất; trình duyệt không gọi Sheets API trực tiếp.
+- Tạo lớp repository/database adapter với các hàm CRUD/query theo bảng; nghiệp vụ không gọi SpreadsheetApp rải rác.
+- Dùng LockService cho thao tác có nguy cơ tranh chấp: cấp mã, phân bổ hàng, giữ tồn, thu tiền, cộng điểm, gửi batch.
+- Kiểm tra FK, unique, trạng thái và số lượng trong GAS trước khi ghi.
+- Ghi event/audit cùng quy trình nghiệp vụ; với thao tác nhiều bảng phải có transaction giả lập: validate → lock → ghi các bản ghi → xác minh → commit marker; nếu lỗi phải rollback bù hoặc đánh dấu cần đối soát.
+- Mỗi thao tác ghi quan trọng có `request_id/idempotency_key` để chống double-click/retry.
+- Header row là dòng 1; không merge cell, không chèn dòng tiêu đề trước header.
+- Không xóa dòng; đánh dấu status hoặc ghi reversal.
+- Không lưu mật khẩu rõ, API token, ảnh nhị phân hoặc GPS vượt nhu cầu trong Sheets.
+- Tệp ảnh/chữ ký lưu ngoài Sheets; chỉ lưu file ID/URL và quyền truy cập.
+- Tạo cache/index/snapshot để đọc nhanh nhưng luôn có thể đối chiếu dữ liệu gốc.
+- Có schema_version và migration log trước khi thay đổi tên/cột.
+
+### 8.1. Cột kỹ thuật nên bổ sung trước khi code
+Các bảng có thể được thêm `request_id`, `idempotency_key`, `schema_version` khi triển khai adapter. Không thêm đại trà nếu không cần; phải định nghĩa phạm vi unique và retention cho từng loại request.
+
+---
+
+## 9. Chỉ mục và truy vấn dự kiến
+
+Google Sheets không có index database truyền thống. GAS cần tổ chức truy vấn theo khóa và có thể xây dựng index/cache:
+
+- Customers: customer_id, customer_code, phone chuẩn hóa, customer_type, sales owner.
+- SalesOrders: sales_order_id, order_code, customer_id, sales_user_id, order_date, fulfillment_status, payment_status.
+- SalesOrderItems: sales_order_id, product_id, SKU snapshot.
+- KVSourceOrders: source composite key, source_updated_at, payload_hash.
+- KVSourceItems: kv_order_id, source_item_id, source_sku.
+- Allocations/Reservations: order_item_id, receipt_item_id, status.
+- StockMovements: warehouse_id + product_id + movement_at.
+- Receipts/Ledger: customer_id, sales_order_id, entry_at.
+- Shipments: driver_user_id, shipment_status, planned_departure_at.
+- PointTransactions: customer_id, sales_order_id, transaction_at.
+- AuditLogs: entity_type + entity_id + occurred_at.
+
+Không tải toàn bộ 55 tab vào trình duyệt. API phải phân trang, lọc ở server và trả đúng tập dữ liệu cần dùng.
+
+---
+
+## 10. Lộ trình tạo workbook và triển khai tab
+
+### Đợt 0 – Chuẩn bị schema
+1. Chốt tài liệu Data Dictionary.
+2. Chốt enum/status và mã nghiệp vụ.
+3. Chốt các unique key và FK.
+4. Chốt timezone nghiệp vụ, quy tắc làm tròn tiền/số lượng.
+5. Xác định dữ liệu nguồn KiotViet thực tế để map field, không đoán cấu trúc API.
+
+### Đợt 1 – Nền tảng và CRM
+Tạo Users → Roles → Permissions → UserRoles → RolePermissions → SystemSettings → Customers → Contacts → Addresses → SalesAssignments → CustomerTierRules.
+
+Nghiệm thu: tài khoản, quyền server-side, hồ sơ khách, địa chỉ, Sales owner và lịch sử chuyển Sales.
+
+### Đợt 2 – Catalog và đơn bán
+Tạo Categories → Units → Products → PriceLists → PriceListItems → TaxRules → DeliveryFeeRules → SalesOrders → SalesOrderItems → SalesOrderEvents.
+
+Nghiệm thu: SKU, bảng giá, snapshot giá/VAT/phí, đơn website/Sales/NPP trực tiếp.
+
+### Đợt 3 – KiotViet và hàng chờ về
+Tạo KVImportBatches → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → InboundReservations.
+
+Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, không import khách thật, không ghi ngược.
+
+### Đợt 4 – Nhận hàng và phân bổ tồn thực
+Tạo Warehouses → StockReceipts → StockReceiptItems → StockMovements → StockReservations → Allocations → AllocationEvents.
+
+Nghiệm thu: hàng chờ về không thành tồn; chỉ hàng nhận hợp lệ mới tăng tồn; phân bổ không vượt khả dụng; có lịch sử đảo.
+
+### Đợt 5 – Giao nhận
+Tạo Vehicles → Shipments → ShipmentItems → Files → DeliveryProofs → DriverLocationLogs.
+
+Nghiệm thu: tải trọng, phân công, giao đủ/một phần/thất bại, bằng chứng và GPS có thời hạn.
+
+### Đợt 6 – Tài chính và khách hàng
+Tạo Receipts → ReceiptAllocations → PaymentEvents → CustomerLedger → SupplierLedger → VATRequests → EInvoices → PointTransactions → RewardCatalog → RewardRedemptions.
+
+Nghiệm thu: hai sổ công nợ độc lập; thu/hoàn; VAT; điểm chỉ cộng khi giao thành công và thanh toán đủ.
+
+### Đợt 7 – KPI và hệ thống
+Tạo WorkSchedules → SalesBacklog → SubmissionBatches → SubmissionBatchItems → AuditLogs → Notifications.
+
+Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit và thông báo đúng người.
+
+### Đợt 8 – Kiểm thử và chuyển đổi
+- Kiểm thử FK, unique, import trùng, import thay đổi, chạy lại batch.
+- Kiểm thử hai người cùng phân bổ/giữ hàng/thu tiền.
+- Kiểm thử nhận thiếu, hàng hỏng, trả hàng, hủy đơn, đảo giao dịch.
+- Kiểm thử điểm, công nợ, VAT, KPI và phân quyền.
+- Backup/restore, migration test và đối chiếu tổng.
+- Chỉ tạo dữ liệu thật/triển khai production khi được duyệt riêng.
+
+---
+
+## 11. Các điểm cần xác nhận từ dữ liệu thực tế trước khi code
+
+1. Mẫu payload/export KiotViet thực tế: ID đơn, ID dòng, SKU, đơn vị, số lượng, giá, trạng thái, timestamp và cơ chế phân trang.
+2. Quy tắc mapping SKU KiotViet ↔ SKU nội bộ.
+3. Quy tắc tính thùng khi sản phẩm có nhiều quy cách/đơn vị.
+4. Quy tắc tiền cọc/thu thừa/đơn nhiều lần thanh toán và thời điểm xác định “thanh toán đủ”.
+5. Quy tắc giao một phần: điểm chỉ cộng khi đơn được xem là giao hoàn tất theo chính sách; nếu nhiều lần giao, cần xác định thời điểm đơn đạt điều kiện.
+6. Quy trình hàng công ty giao thiếu/thừa và cách liên kết phiếu nhận với từng đơn nguồn.
+7. Nhà cung cấp hóa đơn điện tử và thông tin tích hợp.
+8. Địa chỉ/GPS kho chính xác và thông số xe thực tế.
+
+---
+
+## 12. Kiểm tra chất lượng thiết kế – kết quả rà soát
+
+### Đã xử lý trong bản 1.0-draft
+- Tách rõ hàng chờ về (`InboundReservations`) và giữ chỗ tồn thực (`StockReservations`).
+- `Allocations` chỉ liên kết dòng hàng đã nhập kho thực tế với dòng đơn bán.
+- Bổ sung `StockReceiptItems.source_kv_item_id` để truy nguyên từ hàng nhận về đơn nguồn.
+- Tách payload hiện hành và lịch sử phiên bản KiotViet; dùng hash và version number.
+- Tách Sales owner snapshot trong đơn khỏi phân công hiện tại của khách.
+- Bổ sung snapshot địa chỉ, giá, thuế và phí giao trên đơn.
+- Bổ sung PaymentEvents và SalesOrderEvents để có lịch sử nghiệp vụ.
+- Bổ sung RolePermissions, SubmissionBatchItems, Files và DriverLocationLogs.
+- Không dùng KV customer/payment làm CRM hoặc công nợ khách nội bộ.
+- Tách CustomerLedger và SupplierLedger.
+- Chốt điều kiện cộng điểm giao thành công + thanh toán đủ.
+
+### Các điểm còn phải kiểm chứng khi triển khai
+- Google Sheets không enforce FK/unique/transaction; cần kiểm tra bằng GAS và LockService.
+- Polymorphic references cần validator riêng.
+- FK vòng Customers.default_address_id ↔ CustomerAddresses.customer_id cần kiểm tra cùng customer trong GAS.
+- Cơ chế lưu nhiều phiên bản payload lớn cần giới hạn dung lượng ô Sheets; có thể lưu JSON lớn ở Drive và giữ file ID/hash trong tab.
+- Dữ liệu dòng KiotViet cần source_item_id ổn định; nếu không có, phải thiết kế fingerprint/mapping và quy trình xử lý thay đổi.
+- Quy tắc chuyển trạng thái chi tiết phải thành state machine trước khi viết code.
+
+**Kết luận:** Đây là Data Dictionary bản 1.0-draft đã chuẩn hóa theo các quyết định người dùng chốt. Bản này là thiết kế, không phải workbook đã tạo, không phải dữ liệu đã nhập, không phải code đã triển khai hay kiểm thử runtime. Chỉ chuyển trạng thái sang bản 1.0 chính thức sau khi rà soát mẫu dữ liệu KiotViet và xác nhận các điểm nghiệp vụ còn cần cấu hình.
