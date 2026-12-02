@@ -1,3 +1,5 @@
+"use strict";
+
   async function openOrder(orderId) {
     showLoading("Đang tải chi tiết đơn...", "Mã đơn: " + orderId);
     try {
