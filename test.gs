@@ -18,6 +18,7 @@ const CONFIG = Object.freeze({
   MAX_FILE_SIZE: 10 * 1024 * 1024, // 10MB
   MAX_SEARCH_RESULTS: 200,
   LOCK_TIMEOUT: 30000,
+  DASH_CACHE_TTL: 20,
 
   SHEET_NAMES: {
     HEADER: "DonHang_Header",
@@ -35,6 +36,10 @@ const CONFIG = Object.freeze({
 
   AUTH_MODE: "LEGACY_COMPAT"
 });
+
+var __KV_SHEET_CACHE = Object.create(null);
+var __KV_HEADER_CACHE = Object.create(null);
+var __KV_FOLDER_CACHE = Object.create(null);
 
 const SCHEMAS = Object.freeze({
   DonHang_Header: [
@@ -240,6 +245,7 @@ function doPost(e) {
       return dispatchPostAction_(body);
     });
 
+    PropertiesService.getScriptProperties().setProperty("KV_DASH_CACHE_VERSION", String(Date.now()));
     return jsonResponse_(result);
   } catch (err) {
     console.error("POST ERROR:", err.stack || err);
@@ -622,6 +628,8 @@ function saveDeliveryAndPayment_(payload) {
   }
 
   const items = getOrderItems_(orderId);
+  const itemPatches = [];
+  const itemLogRows = [];
   const updatedItemsMap = {};
   (payload.items || []).forEach(it => {
     const key = String(it.rowKey || it.RowKey || it.MaHang || "").trim();
@@ -661,19 +669,23 @@ function saveDeliveryAndPayment_(payload) {
     }
 
     if (oldDeliv !== newDeliv || oldLineActual !== lineTotal) {
-      writeItemLog_(orderId, it, oldDeliv, newDeliv, user, deliveryPhotoUrl);
+      itemLogRows.push([
+        newId_("ITEMLOG"), now, "DELIVERY", orderId,
+        it.MaHang || "", it.TenHang || "", "CHANGE_DELIVERY",
+        oldDeliv, newDeliv, roundMoney_(oldDeliv * unitPrice), lineTotal,
+        deliveryPhotoUrl || "", user || "SYSTEM"
+      ]);
     }
-
-    updateObjectRow_(shItems, it.__row, {
-      SoLuongThucGiao: newDeliv,
-      SoLuongChuaGiao: chuaGiao,
-      ThanhTienThucTe: lineTotal,
-      TrangThaiMon: itemStatus,
-      GhiChuHangHoa: itemNote
-    });
+    itemPatches.push({ rowNumber: it.__row, values: {
+      SoLuongThucGiao: newDeliv, SoLuongChuaGiao: chuaGiao,
+      ThanhTienThucTe: lineTotal, TrangThaiMon: itemStatus, GhiChuHangHoa: itemNote
+    }});
 
     sumCalculatedActual += lineTotal;
   });
+
+  updateObjectRows_(shItems, itemPatches);
+  if (itemLogRows.length) appendRows_(shLogItem, itemLogRows);
 
   const finalTotalActual = payload.overrideTotalActual !== undefined &&
     payload.overrideTotalActual !== "" && payload.overrideTotalActual !== null
@@ -1216,6 +1228,24 @@ function reconcileHandoverSlip_(payload) {
  * ============================================================
  */
 function getDashboardData_(query, filter, batchCode) {
+  const cache = CacheService.getScriptCache();
+  const version = PropertiesService.getScriptProperties().getProperty("KV_DASH_CACHE_VERSION") || "1";
+  const cacheInput = [version, String(query || "").trim().toLowerCase(), String(filter || "ALL"), String(batchCode || "").trim()].join("|");
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, cacheInput);
+  const cacheKey = "KV_DASH_" + Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "");
+  try {
+    const cached = cache.get(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (err) { console.warn("Dashboard cache read skipped:", err); }
+  const result = buildDashboardData_(query, filter, batchCode);
+  try {
+    const json = JSON.stringify(result);
+    if (json.length <= 90000) cache.put(cacheKey, json, CONFIG.DASH_CACHE_TTL);
+  } catch (err) { console.warn("Dashboard cache write skipped:", err); }
+  return result;
+}
+
+function buildDashboardData_(query, filter, batchCode) {
   const shHeader = getSheet_(CONFIG.SHEET_NAMES.HEADER);
   const shVat = getSheet_(CONFIG.SHEET_NAMES.VAT_REQUESTS);
   const shHandover = getSheet_(CONFIG.SHEET_NAMES.HANDOVER);
@@ -1519,12 +1549,16 @@ function getSS_() {
 }
 
 function getSheet_(name) {
+  if (__KV_SHEET_CACHE[name]) return __KV_SHEET_CACHE[name];
   const sh = getSS_().getSheetByName(name);
   if (!sh) throw new Error("Không tìm thấy Sheet: " + name);
+  __KV_SHEET_CACHE[name] = sh;
   return sh;
 }
 
 function getHeaderMap_(sheet) {
+  const cacheKey = sheet.getSheetId();
+  if (__KV_HEADER_CACHE[cacheKey]) return __KV_HEADER_CACHE[cacheKey];
   const lastCol = sheet.getLastColumn();
   if (lastCol < 1) throw new Error("Sheet chưa có header: " + sheet.getName());
   const headers = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
@@ -1533,6 +1567,7 @@ function getHeaderMap_(sheet) {
     const key = String(h || "").trim();
     if (key) map[key] = i;
   });
+  __KV_HEADER_CACHE[cacheKey] = map;
   return map;
 }
 
@@ -1564,13 +1599,23 @@ function readObjects_(sheet) {
 }
 
 function updateObjectRow_(sheet, rowNumber, obj) {
-  const map = getHeaderMap_(sheet);
-  const range = sheet.getRange(rowNumber, 1, 1, sheet.getLastColumn());
-  const row = range.getValues()[0];
-  Object.keys(obj).forEach(key => {
-    if (map[key] !== undefined) row[map[key]] = obj[key];
+  updateObjectRows_(sheet, [{ rowNumber: rowNumber, values: obj }]);
+}
+
+function updateObjectRows_(sheet, patches) {
+  if (!patches || !patches.length) return;
+  const map = getHeaderMap_(sheet), lastCol = sheet.getLastColumn();
+  const valid = patches.filter(p => p && Number(p.rowNumber) >= 2 && p.values);
+  if (!valid.length || lastCol < 1) return;
+  const firstRow = Math.min.apply(null, valid.map(p => Number(p.rowNumber)));
+  const lastRow = Math.max.apply(null, valid.map(p => Number(p.rowNumber)));
+  const range = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, lastCol);
+  const grid = range.getValues();
+  valid.forEach(p => {
+    const row = grid[Number(p.rowNumber) - firstRow];
+    Object.keys(p.values).forEach(key => { if (map[key] !== undefined) row[map[key]] = p.values[key]; });
   });
-  range.setValues([row]);
+  range.setValues(grid);
 }
 
 function findObjectByField_(sheet, field, value) {
@@ -1604,9 +1649,20 @@ function getOrderItems_(orderId) {
 function getPaidAmount_(orderId) {
   const sh = getSheet_(CONFIG.SHEET_NAMES.PAYMENTS);
   const norm = normalizeOrderId_(orderId);
-  return readObjects_(sh)
-    .filter(x => String(x.MaDonHang || "").includes(norm))
-    .reduce((sum, x) => sum + toNumber_(x.SoTien), 0);
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return 0;
+  const map = getHeaderMap_(sh);
+  const orderCol = map["MaDonHang"], amountCol = map["SoTien"];
+  if (orderCol === undefined || amountCol === undefined) return 0;
+  const width = Math.abs(amountCol - orderCol) + 1;
+  const startCol = Math.min(orderCol, amountCol) + 1;
+  const values = sh.getRange(2, startCol, lastRow - 1, width).getValues();
+  let total = 0;
+  values.forEach(row => {
+    const id = String(row[orderCol - (startCol - 1)] || "").trim();
+    if (normalizeOrderId_(id) === norm) total += toNumber_(row[amountCol - (startCol - 1)]);
+  });
+  return roundMoney_(total);
 }
 
 function writeOrderLog_(orderId, field, oldValue, newValue, actor, source, evidence) {
@@ -1698,8 +1754,15 @@ function processIdempotentRequest_(body, handler) {
  * ============================================================
  */
 function getOrCreateFolder_(parent, folderName) {
+  const key = parent.getId() + "::" + String(folderName);
+  const cachedId = __KV_FOLDER_CACHE[key];
+  if (cachedId) {
+    try { return DriveApp.getFolderById(cachedId); } catch (_) { delete __KV_FOLDER_CACHE[key]; }
+  }
   const folders = parent.getFoldersByName(folderName);
-  return folders.hasNext() ? folders.next() : parent.createFolder(folderName);
+  const folder = folders.hasNext() ? folders.next() : parent.createFolder(folderName);
+  __KV_FOLDER_CACHE[key] = folder.getId();
+  return folder;
 }
 
 function getRootFolder_() {
@@ -1741,6 +1804,8 @@ function saveBase64File_(fileData, category, referenceId) {
     throw new Error("Không thể giải mã base64 file.");
   }
   if (!bytes.length) throw new Error("File giải mã ra 0 bytes.");
+
+  if (bytes.length > CONFIG.MAX_FILE_SIZE) throw new Error("Dung lượng file giải mã vượt quá 10MB.");
 
   const folder = getOrderSubFolder_(category, referenceId);
   const blob = Utilities.newBlob(bytes, mimeType, fileName);
