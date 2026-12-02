@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f8fafc">
   <title>KV DEBT V2.5 - Quản Lý Công Nợ & Hóa Đơn</title>
 
@@ -64,6 +64,7 @@
     .clickable:active { transform: scale(0.99); background-color: #f8fafc; }
 
     /* Inputs, Buttons & Controls */
+    .clickable:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
     input, select, textarea {
       font-size: 15px !important;
       border-radius: 10px !important;
@@ -612,6 +613,7 @@
   const KEY_URL = "KV_DEBT_GAS_URL";
   const KEY_USER = "KV_DEBT_USER_NAME";
 
+  let searchDebounceTimer = null;
   let state = {
     orders: [],
     vatRequests: [],
@@ -623,7 +625,8 @@
     currentSlip: null,
     selectedMultiIds: new Set(),
     parsedImportRows: [],
-    pendingImportMeta: null
+    pendingImportMeta: null,
+    visibleOrderCount: 40
   };
 
   const money = n => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
@@ -857,31 +860,34 @@
   /* ============================================================
      1. TẢI DỮ LIỆU DASHBOARD & RENDER KPI
      ============================================================ */
-  async function load() {
-    showLoading("Đang đồng bộ dữ liệu...", "Kết nối Google Sheets & Google Drive");
+  async function load(silent = false) {
+    const q = document.getElementById("kvSearchInput").value.trim();
+    const cacheKey = "kv-dashboard:" + q.toLowerCase();
+    if (!silent) showLoading("Đang đồng bộ dữ liệu...", "Kết nối Google Sheets & Google Drive");
     try {
-      const q = document.getElementById("kvSearchInput").value.trim();
+      if (!navigator.onLine) throw new Error("OFFLINE");
       const res = await apiGet({ action: "getDashboard", q, filter: "ALL" });
       if (!res || !res.success) throw new Error((res && res.error) || "Máy chủ phản hồi lỗi");
-
-      state.orders = res.orders || [];
-      state.vatRequests = res.vatRequests || [];
-      state.handovers = res.handovers || [];
-      state.stats = res.stats || {};
-
-      renderKPI();
-      renderOrders();
-      renderMultiPicker();
-      renderHandover();
-      renderVAT();
-
-      document.getElementById("kvSyncStatusText").textContent = `Cập nhật lúc ${new Date().toLocaleTimeString("vi-VN")}`;
-      toast(`Đã tải ${state.orders.length} đơn hàng thành công!`, "success");
+      state.orders = res.orders || []; state.vatRequests = res.vatRequests || [];
+      state.handovers = res.handovers || []; state.stats = res.stats || {};
+      state.visibleOrderCount = 40;
+      renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
+      localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), value: res }));
+      document.getElementById("kvSyncStatusText").textContent = "Đồng bộ lúc " + new Date().toLocaleTimeString("vi-VN");
+      if (!silent) toast("Đã tải " + state.orders.length + " đơn hàng thành công!", "success");
     } catch (err) {
-      toast("Lỗi tải dữ liệu: " + err.message, "danger");
-    } finally {
-      hideLoading();
-    }
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+        if (!cached || !cached.value) throw new Error("Chưa có dữ liệu offline được lưu cho từ khóa này.");
+        state.orders = cached.value.orders || []; state.vatRequests = cached.value.vatRequests || [];
+        state.handovers = cached.value.handovers || []; state.stats = cached.value.stats || {};
+        state.visibleOrderCount = 40;
+        renderKPI(); renderOrders(); renderMultiPicker(); renderHandover(); renderVAT();
+        const age = Math.max(0, Math.round((Date.now() - cached.savedAt) / 60000));
+        document.getElementById("kvSyncStatusText").textContent = "Offline · dữ liệu lưu " + age + " phút trước";
+        if (!silent) toast("Đang ngoại tuyến: hiển thị dữ liệu đã lưu trên thiết bị.", "warning");
+      } catch (cacheErr) { if (!silent) toast("Lỗi tải dữ liệu: " + err.message, "danger"); }
+    } finally { if (!silent) hideLoading(); }
   }
 
   function renderKPI() {
@@ -940,7 +946,9 @@
       return;
     }
 
-    container.innerHTML = list.map(o => `
+    const total = list.length;
+    const visible = list.slice(0, state.visibleOrderCount || 40);
+    container.innerHTML = visible.map(o => `
       <div class="app-card clickable" onclick="KV.openOrder('${esc(o.orderId)}')">
         <div class="d-flex justify-content-between align-items-start mb-1">
           <div>
@@ -968,8 +976,10 @@
           </div>
         </div>
       </div>
-    `).join("");
+    `).join("") + (total > visible.length ? '<div class="text-center py-2"><div class="small text-muted mb-2">Đang hiển thị ' + visible.length + ' / ' + total + ' đơn</div><button type="button" class="btn btn-outline-primary w-100" onclick="KV.loadMoreOrders()">Tải thêm 40 đơn</button></div>' : '<div class="small text-muted text-center py-2">Đã hiển thị ' + total + ' đơn</div>');
   }
+
+  function loadMoreOrders() { state.visibleOrderCount = (state.visibleOrderCount || 40) + 40; renderOrders(); }
 
   /* ============================================================
      4. CHI TIẾT ĐƠN HÀNG (MODAL GIAO HÀNG, THANH TOÁN, VAT)
@@ -1860,7 +1870,7 @@
 
   /* Public Namespace */
   window.KV = {
-    load, switchTab, setFilter, filterHandover,
+    load, loadMoreOrders, switchTab, setFilter, filterHandover,
     openOrder, stepItemQty, recalculateTotals, recalcDebtOnly,
     setDeliverAll, quickPay, addQuickPay, previewFile, applyProfile,
     saveOrder, clearRecheck, createVAT,
@@ -1886,6 +1896,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     updateNetworkStatus();
+    const searchBox = document.getElementById("kvSearchInput");
+    if (searchBox) searchBox.addEventListener("input", () => { clearTimeout(searchDebounceTimer); searchDebounceTimer = setTimeout(() => load(true), 300); });
     if (!localStorage.getItem(KEY_URL)) {
       localStorage.setItem(KEY_URL, DEFAULT_GAS_URL);
     }
