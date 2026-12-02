@@ -1,0 +1,1937 @@
+<div id="kv-debt-app">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.js"></script>
+
+  <style>
+    #kv-debt-app {
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --bg: #f1f5f9;
+      --card-bg: #ffffff;
+      --border: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: #0f172a;
+      padding: 12px;
+      padding-bottom: 76px;
+      border-radius: 12px;
+    }
+    #kv-debt-app .mobile-header {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      border: 1px solid var(--border);
+    }
+    #kv-debt-app .quick-filters {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-top: 8px;
+      scrollbar-width: none;
+    }
+    #kv-debt-app .quick-filters::-webkit-scrollbar { display: none; }
+    #kv-debt-app .filter-chip {
+      white-space: nowrap;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      user-select: none;
+    }
+    #kv-debt-app .filter-chip.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    #kv-debt-app .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (min-width: 768px) {
+      #kv-debt-app .kpi-strip { grid-template-columns: repeat(4, 1fr); }
+    }
+    #kv-debt-app .kpi-mini-card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+    }
+    #kv-debt-app .kpi-mini-title { font-size: 11px; color: #64748b; font-weight: 700; text-transform: uppercase; }
+    #kv-debt-app .kpi-mini-val { font-size: 16px; font-weight: 800; margin-top: 2px; }
+    #kv-debt-app .order-card {
+      background: #fff;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      padding: 12px;
+      margin-bottom: 10px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    #kv-debt-app .order-card.clickable { cursor: pointer; }
+    #kv-debt-app .order-card.clickable:active { transform: scale(0.99); }
+    #kv-debt-app .order-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 6px;
+      gap: 8px;
+    }
+    #kv-debt-app .order-id-badge { font-weight: 800; color: var(--primary); font-size: 15px; }
+    #kv-debt-app .debt-badge { font-size: 14px; font-weight: 800; white-space: nowrap; }
+    .kv-item-row-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+    }
+    .kv-qty-control { display: flex; align-items: center; gap: 4px; }
+    .kv-qty-btn {
+      width: 32px; height: 32px; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; border-radius: 6px;
+    }
+    .kv-sticky-bottom-bar {
+      position: sticky;
+      bottom: 0;
+      background: #fff;
+      border-top: 1px solid #e2e8f0;
+      padding: 10px;
+      margin: 12px -16px -16px -16px;
+      box-shadow: 0 -4px 12px rgba(0,0,0,0.06);
+      z-index: 100;
+      display: flex;
+      gap: 8px;
+    }
+    .kv-toast-box {
+      position: fixed;
+      top: 12px; right: 12px; left: 12px;
+      z-index: 3000;
+      pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    @media (min-width: 640px) {
+      .kv-toast-box { left: auto; max-width: 380px; width: 100%; }
+    }
+    .kv-toast-msg {
+      background: #0f172a; color: #fff;
+      padding: 10px 14px; border-radius: 10px;
+      font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+      pointer-events: auto; display: flex;
+      align-items: center; justify-content: space-between;
+    }
+    .kv-toast-msg.success { background: #15803d; }
+    .kv-toast-msg.warning { background: #b45309; }
+    .kv-toast-msg.danger { background: #b91c1c; }
+    .kv-photo-drop-box {
+      border: 2px dashed #cbd5e1; border-radius: 10px;
+      padding: 12px; text-align: center; background: #f8fafc;
+      cursor: pointer; display: block;
+    }
+    .kv-photo-preview {
+      width: 100%; max-height: 180px;
+      object-fit: cover; border-radius: 8px; margin-top: 6px;
+    }
+    .kv-btn-quick-val {
+      font-size: 11px; padding: 4px 9px; border-radius: 14px;
+      background: #e2e8f0; border: none; color: #334155; font-weight: 600;
+    }
+    
+/* =========================================
+   KV DEBT APP - RESPONSIVE PERFORMANCE UI
+   Mobile first - Desktop adaptive
+========================================= */
+
+#kv-debt-app {
+  --primary: #0284c7;
+  --primary-dark: #0369a1;
+  --success: #16a34a;
+  --danger: #dc2626;
+  --warning: #d97706;
+  --bg: #f1f5f9;
+  --card-bg: #ffffff;
+  --border: #e2e8f0;
+
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#kv-debt-app *,
+#kv-debt-app *::before,
+#kv-debt-app *::after {
+  box-sizing: border-box;
+}
+
+#kv-debt-app button,
+#kv-debt-app .filter-chip,
+#kv-debt-app input,
+#kv-debt-app select,
+#kv-debt-app textarea {
+  touch-action: manipulation;
+}
+
+#kv-debt-app button {
+  min-height: 38px;
+}
+
+#kv-debt-app input:not([type="checkbox"]):not([type="radio"]),
+#kv-debt-app select,
+#kv-debt-app textarea {
+  min-height: 40px;
+  font-size: 16px;
+}
+
+/* HEADER */
+
+#kv-debt-app .mobile-header {
+  position: relative;
+  padding: 12px;
+  border-radius: 14px;
+  margin-bottom: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(15,23,42,.04);
+}
+
+#kv-debt-app .quick-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  padding: 8px 1px 5px;
+  margin-right: -4px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+#kv-debt-app .quick-filters::-webkit-scrollbar {
+  display: none;
+}
+
+#kv-debt-app .filter-chip {
+  flex: 0 0 auto;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 13px;
+  border-radius: 30px;
+  font-size: 13px;
+  transition: background .15s ease, color .15s ease;
+}
+
+/* KPI */
+
+#kv-debt-app .kpi-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+#kv-debt-app .kpi-mini-card {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(15,23,42,.035);
+}
+
+#kv-debt-app .kpi-mini-title {
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: .25px;
+}
+
+#kv-debt-app .kpi-mini-val {
+  font-size: clamp(15px, 4vw, 19px);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ORDER CARDS */
+
+#kv-debt-app .order-card {
+  padding: 13px;
+  margin-bottom: 9px;
+  border-radius: 13px;
+  box-shadow: 0 2px 5px rgba(15,23,42,.035);
+  min-width: 0;
+}
+
+#kv-debt-app .order-card.clickable {
+  cursor: pointer;
+  transition: border-color .15s ease,
+              background .15s ease;
+}
+
+#kv-debt-app .order-card.clickable:active {
+  transform: scale(.995);
+  background: #f8fafc;
+}
+
+#kv-debt-app .order-id-badge {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+#kv-debt-app .debt-badge {
+  font-size: 13px;
+  text-align: right;
+}
+
+#kv-debt-app .order-card-header {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+/* PRODUCT DETAIL */
+
+#kv-debt-app .kv-item-row-card {
+  padding: 11px;
+  margin-bottom: 9px;
+  border-radius: 11px;
+}
+
+#kv-debt-app .kv-qty-control {
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+#kv-debt-app .kv-qty-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 9px;
+}
+
+#kv-debt-app .kv-photo-drop-box {
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  border-radius: 12px;
+  padding: 12px 6px;
+}
+
+#kv-debt-app .kv-photo-preview {
+  max-height: 140px;
+  object-fit: contain;
+}
+
+/* STICKY SAVE BAR */
+
+#kv-debt-app .kv-sticky-bottom-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  margin: 14px -12px -12px;
+  padding: 11px 12px;
+  padding-bottom: calc(11px + env(safe-area-inset-bottom));
+  background: rgba(255,255,255,.97);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border);
+}
+
+#kv-debt-app .kv-sticky-bottom-bar button {
+  min-height: 46px;
+}
+
+/* MODALS */
+
+#kv-debt-app .modal-content {
+  border: 0;
+  border-radius: 15px;
+  overflow: hidden;
+}
+
+#kv-debt-app .modal-body {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+#kv-debt-app .modal-header {
+  padding: 12px 14px;
+}
+
+#kv-debt-app .modal-footer {
+  padding: 10px 12px;
+}
+
+#kv-debt-app .form-control,
+#kv-debt-app .form-select {
+  border-radius: 9px;
+}
+
+#kv-debt-app .form-control:focus,
+#kv-debt-app .form-select:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 .2rem rgba(2,132,199,.12);
+}
+
+/* MULTI PAYMENT */
+
+#kv-debt-app #kvMultiOrderPicker {
+  max-height: 35vh !important;
+  overscroll-behavior: contain;
+}
+
+#kv-debt-app .kv-mp-amt {
+  width: 120px !important;
+  min-width: 105px;
+}
+
+/* TOAST */
+
+#kv-debt-app .kv-toast-box {
+  top: max(10px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  z-index: 4000;
+}
+
+#kv-debt-app .kv-toast-msg {
+  border-radius: 12px;
+  min-height: 44px;
+}
+
+/* LOADING */
+
+#kv-debt-app #kvLoadingBackdrop {
+  padding:
+    max(16px, env(safe-area-inset-top))
+    16px
+    max(16px, env(safe-area-inset-bottom));
+}
+
+/* TABLET */
+
+@media (min-width: 576px) {
+  #kv-debt-app {
+    padding: 14px;
+  }
+
+  #kv-debt-app .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* DESKTOP */
+
+@media (min-width: 768px) {
+  #kv-debt-app {
+    max-width: 1500px;
+    margin-inline: auto;
+    padding: 18px;
+  }
+
+  #kv-debt-app .kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #kv-debt-app .order-card {
+    padding: 16px;
+  }
+}
+
+/* LARGE SCREEN */
+
+@media (min-width: 1200px) {
+  #kv-debt-app {
+    padding: 22px;
+  }
+}
+
+/* REDUCE ANIMATION */
+
+@media (prefers-reduced-motion: reduce) {
+  #kv-debt-app *,
+  #kv-debt-app *::before,
+  #kv-debt-app *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* SMALL PHONE */
+
+@media (max-width: 380px) {
+  #kv-debt-app {
+    padding: 7px;
+  }
+
+  #kv-debt-app .mobile-header {
+    padding: 9px;
+  }
+
+  #kv-debt-app .kpi-mini-card {
+    padding: 9px;
+  }
+
+  #kv-debt-app .order-card {
+    padding: 10px;
+  }
+
+  #kv-debt-app .order-card-header {
+    gap: 5px;
+  }
+
+  #kv-debt-app .kv-qty-btn {
+    width: 36px;
+    min-width: 36px;
+  }
+}
+
+  </style>
+
+  <!-- Toast -->
+  <div id="kvToastBox" class="kv-toast-box"></div>
+
+  <!-- Loading Backdrop -->
+  <div id="kvLoadingBackdrop" style="position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:3500;display:none;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#fff;border-radius:12px;padding:20px;text-align:center;max-width:340px;width:100%;box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+      <div class="spinner-border text-primary mb-2"></div>
+      <div id="kvLoadingTitle" class="fw-bold fs-6">Đang xử lý...</div>
+      <div id="kvLoadingDesc" class="small text-muted mt-1">Vui lòng chờ trong giây lát.</div>
+    </div>
+  </div>
+
+  <!-- Header & Tìm kiếm -->
+  <div class="mobile-header">
+    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-box2-heart-fill text-primary fs-5"></i>
+        <span class="fw-bold">Giao Hàng, Công Nợ &amp; VAT</span>
+        <span id="kvLastSyncBadge" class="badge bg-light text-muted border" style="font-size:11px;">Chưa đồng bộ</span>
+      </div>
+      <div class="d-flex gap-1">
+        <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" onclick="kvLoadDashboard()" title="Làm mới">
+          <i class="bi bi-arrow-clockwise"></i>
+        </button>
+        <button type="button" class="btn btn-outline-primary btn-sm py-1 px-2" onclick="kvToggleConfigModal()" title="Cài đặt">
+          <i class="bi bi-gear-fill"></i>
+        </button>
+        <button type="button" class="btn btn-success btn-sm py-1 px-2 fw-semibold" onclick="kvOpenImportModal()">
+          <i class="bi bi-plus-lg me-1"></i>Nạp KiotViet
+        </button>
+      </div>
+    </div>
+
+    <div class="input-group input-group-sm">
+      <span class="input-group-text bg-light border-end-0"><i class="bi bi-search"></i></span>
+      <input type="text" id="kvSearchInput" class="form-control border-start-0 ps-0" placeholder="Mã DH..., Mã HĐ..., Tên khách, SĐT..." onkeyup="if(event.key==='Enter') kvLoadDashboard()">
+      <button type="button" class="btn btn-primary" onclick="kvLoadDashboard()">Tìm</button>
+    </div>
+
+    <!-- Thanh điều hướng & lọc nhanh -->
+    <div class="quick-filters" id="kvQuickFilters">
+      <div class="filter-chip active" data-tab="orders" data-filter="ALL" onclick="kvSelectOrderFilter('ALL', this)">Tất cả đơn</div>
+      <div class="filter-chip" data-tab="orders" data-filter="DEBT" onclick="kvSelectOrderFilter('DEBT', this)">🔴 Còn nợ</div>
+      <div class="filter-chip" data-tab="orders" data-filter="PARTIAL_DELIVERY" onclick="kvSelectOrderFilter('PARTIAL_DELIVERY', this)">📦 Chưa giao đủ</div>
+      <div class="filter-chip" data-tab="orders" data-filter="NEED_RECHECK" onclick="kvSelectOrderFilter('NEED_RECHECK', this)">⚠️ Phiếu tạm đổi</div>
+      <div class="filter-chip" data-tab="orders" data-filter="VAT_PENDING" onclick="kvSelectOrderFilter('VAT_PENDING', this)">📄 Chờ VAT</div>
+      <div class="filter-chip" id="kvChipMultiPay" onclick="kvSwitchMainTab('multipay', this)">💳 Thu gộp HĐ</div>
+      <div class="filter-chip" id="kvChipHandover" onclick="kvSwitchMainTab('handover', this)">📋 Bàn giao NPP <span id="kvHandoverBadge" class="badge bg-warning text-dark ms-1">0</span></div>
+      <div class="filter-chip" id="kvChipAccountant" onclick="kvSwitchMainTab('accountant', this)">💼 Kế toán VAT <span id="kvVatBadge" class="badge bg-info text-dark ms-1">0</span></div>
+    </div>
+  </div>
+
+  <!-- KPI Tổng quan -->
+  <div class="kpi-strip">
+    <div class="kpi-mini-card">
+      <div class="kpi-mini-title">Thực giao</div>
+      <div class="kpi-mini-val text-primary" id="kvKpiRevenue">0đ</div>
+    </div>
+    <div class="kpi-mini-card">
+      <div class="kpi-mini-title">Đã thu</div>
+      <div class="kpi-mini-val text-success" id="kvKpiPaid">0đ</div>
+    </div>
+    <div class="kpi-mini-card">
+      <div class="kpi-mini-title">Còn thiếu (Nợ)</div>
+      <div class="kpi-mini-val text-danger" id="kvKpiDebt">0đ</div>
+    </div>
+    <div class="kpi-mini-card">
+      <div class="kpi-mini-title">Chờ VAT / Phiếu tạm đổi</div>
+      <div class="kpi-mini-val text-warning" id="kvKpiNeedAction">0 / 0</div>
+    </div>
+  </div>
+
+  <!-- Khối Thu tiền 1 chứng từ cho nhiều hóa đơn -->
+  <div id="kvViewMultiPayment" style="display:none;">
+    <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+      <span class="fw-bold small"><i class="bi bi-wallet2 text-success me-1"></i>Thu tiền 1 chứng từ cho nhiều hóa đơn</span>
+      <button type="button" class="btn btn-link btn-sm text-decoration-none p-0" onclick="kvSelectOrderFilter('ALL', document.querySelector('#kvQuickFilters .filter-chip'))">
+        <i class="bi bi-arrow-left me-1"></i>Về danh sách đơn
+      </button>
+    </div>
+
+    <div class="order-card" style="cursor:default;">
+      <div class="row g-2 mb-2">
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold mb-1">Tổng tiền chuyển khoản / thu</label>
+          <input type="number" id="kvMultiTotalAmt" class="form-control form-control-sm fw-bold" placeholder="VD: 10000000" oninput="kvAutoAllocateMulti()">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold mb-1">Hình thức</label>
+          <select id="kvMultiMethod" class="form-select form-select-sm">
+            <option value="ChuyenKhoan" selected>Chuyển khoản</option>
+            <option value="KetHop">Kết hợp</option>
+            <option value="TienMat">Tiền mặt</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold mb-1">Ảnh chứng từ chung</label>
+          <input type="file" id="kvMultiProofFile" class="form-control form-control-sm" accept="image/*,application/pdf">
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">Chọn các đơn / hóa đơn cần phân bổ (nhấn để chọn)</label>
+        <div id="kvMultiOrderPicker" style="max-height:200px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px;background:#f8fafc;"></div>
+      </div>
+
+      <div id="kvMultiAllocationRows" class="mb-2"></div>
+
+      <div class="d-flex justify-content-between align-items-center small mb-2 pt-2 border-top">
+        <span>Đã phân bổ: <b id="kvMultiAllocatedSum" class="text-primary">0đ</b></span>
+        <button type="button" class="btn btn-outline-primary btn-sm py-0" onclick="kvAutoAllocateMulti()">Tự phân bổ theo công nợ</button>
+      </div>
+
+      <input type="text" id="kvMultiNote" class="form-control form-control-sm mb-2" placeholder="Ghi chú chuyển khoản chung (VD: KH chuyển 1 lần 5 hóa đơn)...">
+
+      <button type="button" class="btn btn-success btn-sm w-100 fw-bold" onclick="kvSubmitMultiPayment()">
+        <i class="bi bi-check2-all me-1"></i>Đồng bộ chứng từ vào các hóa đơn đã chọn
+      </button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: DANH SÁCH ĐƠN HÀNG -->
+  <div id="kvViewOrdersList">
+    <div id="kvOrdersContainer">
+      <div class="text-center text-muted py-5">
+        <div class="spinner-border spinner-border-sm text-primary mb-2"></div>
+        <div>Đang tải dữ liệu đơn hàng...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: BÀN GIAO PHIẾU NỢ NPP (NHẬP THỦ CÔNG & ĐỐI SOÁT) -->
+  <div id="kvViewHandoverList" style="display:none;">
+    <div class="order-card" style="cursor:default;">
+      <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+        <span class="fw-bold small"><i class="bi bi-clipboard-plus text-primary me-1"></i>Nạp danh sách bàn giao thủ công</span>
+        <span class="small text-muted">Mỗi dòng: Ngày | Khách hàng | Mã phiếu | Số tiền | Người giao | Ngày giao</span>
+      </div>
+      <div class="row g-2 mb-2">
+        <div class="col-md-4">
+          <input type="text" id="kvHandoverBatchInput" class="form-control form-control-sm" value="BanGiao_2026_10_W4" placeholder="Mã đợt bàn giao">
+        </div>
+        <div class="col-md-8">
+          <textarea id="kvHandoverPasteArea" class="form-control form-control-sm" rows="3" placeholder="27/10/2026&#9;Kim Thu&#9;63045&#9;1,706,760&#9;Hiếu&#9;28/10/2026"></textarea>
+        </div>
+      </div>
+      <div class="d-flex justify-content-end">
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" onclick="kvImportHandoverManual()">
+          <i class="bi bi-cloud-upload me-1"></i>Nạp danh sách bàn giao
+        </button>
+      </div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-2 px-1 flex-wrap gap-2">
+      <div class="d-flex gap-1 flex-wrap" id="kvHandoverFilterGroup">
+        <button type="button" class="btn btn-sm btn-dark py-1 px-2 active" onclick="kvSetHandoverFilter('ALL', this)">Tất cả</button>
+        <button type="button" class="btn btn-sm btn-outline-warning text-dark py-1 px-2" onclick="kvSetHandoverFilter('ChuaDoiSoat', this)">Chưa đối soát</button>
+        <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2" onclick="kvSetHandoverFilter('DaDieuChinh', this)">Đã điều chỉnh (Lệch)</button>
+        <button type="button" class="btn btn-sm btn-outline-success py-1 px-2" onclick="kvSetHandoverFilter('DaKhop', this)">Đã khớp</button>
+      </div>
+      <button type="button" class="btn btn-link btn-sm text-decoration-none p-0" onclick="kvSelectOrderFilter('ALL', document.querySelector('#kvQuickFilters .filter-chip'))">
+        <i class="bi bi-arrow-left me-1"></i>Về danh sách đơn
+      </button>
+    </div>
+
+    <div id="kvHandoverContainer"></div>
+  </div>
+
+  <!-- VIEW 3: KẾ TOÁN XỬ LÝ VAT -->
+  <div id="kvViewAccountantList" style="display:none;">
+    <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+      <span class="fw-bold">Hàng đợi yêu cầu xuất Hóa đơn VAT</span>
+      <button type="button" class="btn btn-link btn-sm text-decoration-none p-0" onclick="kvSelectOrderFilter('ALL', document.querySelector('#kvQuickFilters .filter-chip'))">
+        <i class="bi bi-arrow-left me-1"></i>Về danh sách đơn
+      </button>
+    </div>
+    <div id="kvVatQueueContainer"></div>
+  </div>
+
+  <!-- MODAL CHI TIẾT ĐƠN HÀNG -->
+  <div class="modal fade" id="kvOrderDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen-sm-down modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header py-2 bg-primary text-white">
+          <div class="fw-bold" id="kvDetailModalTitle">Chi tiết đơn</div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3" id="kvDetailModalBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ĐỐI SOÁT PHIẾU NỢ & LƯU CHỨNG TỪ -->
+  <div class="modal fade" id="kvReconcileSlipModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2 bg-warning text-dark">
+          <div class="fw-bold" id="kvRecModalTitle">Đối soát phiếu nợ bàn giao</div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div id="kvRecSlipSummary" class="p-2 bg-light border rounded small mb-2"></div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">Số tiền thực tế sau kiểm tra (VNĐ)</label>
+            <input type="number" id="kvRecActualAmount" class="form-control form-control-sm fw-bold">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">Lý do điều chỉnh / Ghi chú đối soát</label>
+            <input type="text" id="kvRecReason" class="form-control form-control-sm" placeholder="VD: Khách đã CK / Bù bể / Trừ voucher...">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1">Giấy chứng từ chứng minh (Ảnh / PDF lưu Drive)</label>
+            <input type="file" id="kvRecProofFile" class="form-control form-control-sm" accept="image/*,application/pdf" onchange="kvPreviewThumb(this, 'kvRecProofThumb')">
+            <div id="kvRecProofThumb"></div>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="kvSubmitSlipReconcileModal()">
+            <i class="bi bi-check2-circle me-1"></i>Lưu giá tiền &amp; chứng từ
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL KẾ TOÁN XỬ LÝ VAT -->
+  <div class="modal fade" id="kvAccVatModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2 bg-dark text-white">
+          <div class="fw-bold">Kế toán xử lý VAT</div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <input type="hidden" id="kvAccReqId">
+          <div id="kvAccInfoBox" class="p-2 bg-light border rounded small mb-2"></div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">Thao tác</label>
+            <select id="kvAccAction" class="form-select form-select-sm" onchange="kvToggleAccBox()">
+              <option value="2_DaXuat">Đã xuất hóa đơn thành công</option>
+              <option value="3_TuChoi_SuaLai">Từ chối / Yêu cầu sửa</option>
+            </select>
+          </div>
+          <div id="kvAccSuccessBox">
+            <div class="row g-2 mb-2">
+              <div class="col-6">
+                <input type="text" id="kvAccInvNum" class="form-control form-control-sm" placeholder="Số HĐ (0012345)">
+              </div>
+              <div class="col-6">
+                <input type="text" id="kvAccInvSerial" class="form-control form-control-sm" placeholder="Ký hiệu (1C26TLL)">
+              </div>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">Ngày xuất hóa đơn</label>
+              <input type="date" id="kvAccInvDate" class="form-control form-control-sm">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">File Hóa đơn VAT (PDF/Ảnh)</label>
+              <input type="file" id="kvAccVatFile" class="form-control form-control-sm" accept="application/pdf,image/*">
+            </div>
+          </div>
+          <div id="kvAccRejectBox" style="display:none;">
+            <textarea id="kvAccReason" class="form-control form-control-sm" rows="2" placeholder="Lý do từ chối..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="kvSubmitAccVat()">Xác nhận</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CẤU HÌNH NHANH -->
+  <div class="modal fade" id="kvConfigModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2">
+          <h6 class="modal-title fw-bold">Cài đặt kết nối</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">GAS Web App URL</label>
+            <input type="text" id="kvCfgGasUrl" class="form-control form-control-sm">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">Tên bạn (Người thao tác)</label>
+            <input type="text" id="kvCfgUser" class="form-control form-control-sm" value="Võ Quang Hiếu">
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-primary btn-sm w-100" onclick="kvSaveConfig()">Lưu cấu hình</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL NẠP KIOTVIET (THEO LÔ) -->
+  <div class="modal fade" id="kvImportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2 bg-success text-white">
+          <h6 class="modal-title fw-bold">Nạp file KiotViet</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold">Chọn file Excel chi tiết (.xlsx / .csv)</label>
+            <input type="file" id="kvImportFile" class="form-control form-control-sm" accept=".xlsx,.xls,.csv" onchange="kvParseImportFile(event)">
+            <div id="kvImportFileNote" class="small text-muted mt-1"></div>
+          </div>
+          <div class="row g-2 mt-1">
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Nhãn nguồn</label>
+              <input type="text" id="kvImportSource" class="form-control form-control-sm" value="Manual_KiotViet_Import">
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold mb-1">Số dòng / lô</label>
+              <select id="kvImportChunkSize" class="form-select form-select-sm">
+                <option value="250">250 dòng</option>
+                <option value="400" selected>400 dòng</option>
+                <option value="600">600 dòng</option>
+              </select>
+            </div>
+          </div>
+          <div id="kvImportBatchProgress" style="display:none;" class="p-2 bg-light border rounded mt-2">
+            <div class="d-flex justify-content-between small fw-bold mb-1">
+              <span id="kvBatchStatusText">Đang nạp...</span>
+              <span id="kvBatchPercentText">0%</span>
+            </div>
+            <div class="progress" style="height: 8px;">
+              <div id="kvBatchProgressBar" class="progress-bar bg-success progress-bar-striped progress-bar-animated" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" id="kvBtnStartImport" class="btn btn-success btn-sm fw-semibold" onclick="kvStartBatchImport()" disabled>Bắt đầu nạp</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    (function() {
+      const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbxNTvHe8C9fBzgLQe49rRt1X36PBEJQULFy2KQjYeZkJMuvJn0vW-T--gm8Eyy8uLMUqw/exec";
+      const KEY_URL = "KV_DEBT_GAS_URL";
+      const KEY_USER = "KV_DEBT_USER_NAME";
+      let cachedData = { orders: [], vatRequests: [], handovers: [], stats: {} };
+      let currentDetail = null;
+      let currentReconcileSlip = null;
+      let parsedImportRows = [];
+      let currentFilter = "ALL";
+      let currentHandoverFilter = "ALL";
+      let selectedMultiIds = new Set();
+
+      function escHtml(str) {
+        return String(str === null || str === undefined ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function getUrl() {
+        const saved = (localStorage.getItem(KEY_URL) || "").trim();
+        return saved || DEFAULT_GAS_URL;
+      }
+      function getUser() { return (localStorage.getItem(KEY_USER) || "Võ Quang Hiếu").trim(); }
+      function fmtMoney(n) { return (Number(n) || 0).toLocaleString("vi-VN") + "đ"; }
+
+      function showModalById(id) {
+        const el = document.getElementById(id);
+        if (!el) throw new Error("Không tìm thấy modal #" + id);
+        if (window.bootstrap && bootstrap.Modal) {
+          bootstrap.Modal.getOrCreateInstance(el).show();
+        } else {
+          el.classList.add("show");
+          el.style.display = "block";
+        }
+      }
+
+      function hideModalById(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (window.bootstrap && bootstrap.Modal) {
+          const inst = bootstrap.Modal.getInstance(el);
+          if (inst) inst.hide();
+        } else {
+          el.classList.remove("show");
+          el.style.display = "none";
+        }
+      }
+
+      window.kvShowToast = function(msg, type = "info") {
+        const box = document.getElementById("kvToastBox");
+        if (!box) return;
+        const el = document.createElement("div");
+        el.className = `kv-toast-msg ${type}`;
+        el.innerHTML = `<span>${escHtml(msg)}</span><span style="cursor:pointer;margin-left:10px;font-weight:bold;" onclick="this.parentElement.remove()">✕</span>`;
+        box.appendChild(el);
+        setTimeout(() => { if (el.parentElement) el.remove(); }, 3500);
+      };
+
+      window.kvShowLoading = function(title, desc = "") {
+        document.getElementById("kvLoadingTitle").textContent = title;
+        document.getElementById("kvLoadingDesc").textContent = desc;
+        document.getElementById("kvLoadingBackdrop").style.display = "flex";
+      };
+      window.kvHideLoading = function() {
+        document.getElementById("kvLoadingBackdrop").style.display = "none";
+      };
+
+      window.kvToggleConfigModal = function() {
+        document.getElementById("kvCfgGasUrl").value = getUrl();
+        document.getElementById("kvCfgUser").value = getUser();
+        showModalById("kvConfigModal");
+      };
+      window.kvOpenImportModal = function() {
+        showModalById("kvImportModal");
+      };
+      window.kvSaveConfig = function() {
+        const url = document.getElementById("kvCfgGasUrl").value.trim();
+        const user = document.getElementById("kvCfgUser").value.trim();
+        if (!url) return kvShowToast("Vui lòng điền GAS Web App URL!", "danger");
+        localStorage.setItem(KEY_URL, url);
+        localStorage.setItem(KEY_USER, user);
+        hideModalById("kvConfigModal");
+        kvLoadDashboard();
+      };
+
+      async function apiGet(params) {
+        const base = getUrl();
+        if (!base) throw new Error("Chưa cấu hình URL GAS!");
+        const qs = new URLSearchParams(params).toString();
+        const res = await fetch(`${base}?${qs}`);
+        return await res.json();
+      }
+
+      async function apiPost(payload) {
+        const base = getUrl();
+        if (!base) throw new Error("Chưa cấu hình URL GAS!");
+        payload.user = getUser();
+        const res = await fetch(base, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+        return await res.json();
+      }
+
+      async function compressAndEncode(fileInput) {
+        if (!fileInput || !fileInput.files || !fileInput.files[0]) return null;
+        let file = fileInput.files[0];
+        if (file.type.startsWith("image/") && typeof imageCompression === "function") {
+          try {
+            file = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1600, useWebWorker: true });
+          } catch (_) {}
+        }
+        const base64 = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(r.result);
+          r.onerror = rej;
+          r.readAsDataURL(file);
+        });
+        return { fileName: file.name, mimeType: file.type || "application/octet-stream", base64 };
+      }
+
+      window.kvSwitchMainTab = function(tab, chipEl) {
+        document.querySelectorAll("#kvQuickFilters .filter-chip").forEach(c => c.classList.remove("active"));
+        if (chipEl) chipEl.classList.add("active");
+
+        document.getElementById("kvViewOrdersList").style.display = tab === "orders" ? "block" : "none";
+        document.getElementById("kvViewMultiPayment").style.display = tab === "multipay" ? "block" : "none";
+        document.getElementById("kvViewHandoverList").style.display = tab === "handover" ? "block" : "none";
+        document.getElementById("kvViewAccountantList").style.display = tab === "accountant" ? "block" : "none";
+
+        if (tab === "multipay") renderMultiOrderPicker();
+        if (tab === "handover") renderHandoverList();
+        if (tab === "accountant") renderVatQueueList();
+      };
+
+      window.kvSelectOrderFilter = function(f, btn) {
+        currentFilter = f;
+        document.querySelectorAll("#kvQuickFilters .filter-chip").forEach(c => c.classList.remove("active"));
+        if (btn) btn.classList.add("active");
+        kvSwitchMainTab("orders", btn);
+        renderOrdersCards();
+      };
+
+      window.kvSetHandoverFilter = function(f, btn) {
+        currentHandoverFilter = f;
+        document.querySelectorAll("#kvHandoverFilterGroup button").forEach(b => b.classList.remove("active"));
+        if (btn) btn.classList.add("active");
+        renderHandoverList();
+      };
+
+      window.kvLoadDashboard = async function() {
+        kvShowLoading("Đang tải dữ liệu...", "Đồng bộ đơn hàng, công nợ, bàn giao & VAT");
+        try {
+          const q = document.getElementById("kvSearchInput").value.trim();
+          const data = await apiGet({ action: "getDashboard", q, filter: "ALL" });
+          if (!data || !data.success) throw new Error((data && data.error) || "Lỗi tải dữ liệu");
+
+          cachedData = data;
+          const st = data.stats || {};
+          document.getElementById("kvKpiRevenue").textContent = fmtMoney(st.totalActualRevenue);
+          document.getElementById("kvKpiPaid").textContent = fmtMoney(st.totalPaid);
+          document.getElementById("kvKpiDebt").textContent = fmtMoney(st.totalDebt);
+          document.getElementById("kvKpiNeedAction").textContent = `${st.pendingVatCount || 0} / ${st.recheckFlagCount || 0}`;
+          document.getElementById("kvVatBadge").textContent = st.pendingVatCount || 0;
+          document.getElementById("kvHandoverBadge").textContent = st.handoverPending || 0;
+          document.getElementById("kvLastSyncBadge").textContent = "Sync: " + new Date().toLocaleTimeString("vi-VN");
+
+          renderOrdersCards();
+          renderMultiOrderPicker();
+          renderHandoverList();
+          renderVatQueueList();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      function renderOrdersCards() {
+        const container = document.getElementById("kvOrdersContainer");
+        let list = cachedData.orders || [];
+
+        if (currentFilter === "DEBT") list = list.filter(o => Number(o.debtRemaining) > 0);
+        else if (currentFilter === "PARTIAL_DELIVERY") list = list.filter(o => o.deliveryStatus === "GiaoMotPhan" || o.deliveryStatus === "ChuaGiao");
+        else if (currentFilter === "NEED_RECHECK") list = list.filter(o => Boolean(o.needRecheck));
+        else if (currentFilter === "VAT_PENDING") list = list.filter(o => o.vatStatus === "1_ChoXuat");
+
+        if (!list.length) {
+          container.innerHTML = `<div class="text-center text-muted py-5">Không có đơn hàng nào thỏa điều kiện lọc.</div>`;
+          return;
+        }
+
+        container.innerHTML = list.map(o => `
+          <div class="order-card clickable" onclick="kvOpenOrder('${escHtml(o.orderId)}')">
+            <div class="order-card-header">
+              <div>
+                <span class="order-id-badge">${escHtml(o.orderId)}</span>
+                ${o.invoiceId ? `<span class="badge bg-light text-dark border ms-1">${escHtml(o.invoiceId)}</span>` : ""}
+                ${o.needRecheck ? `<span class="badge bg-danger ms-1">Đổi phiếu tạm</span>` : ""}
+              </div>
+              <div class="debt-badge ${Number(o.debtRemaining) > 0 ? "text-danger" : "text-success"}">
+                ${Number(o.debtRemaining) > 0 ? "Nợ: " + fmtMoney(o.debtRemaining) : "Đã thu đủ"}
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold">${escHtml(o.customerName)}</span>
+              <span class="small text-muted">${escHtml(o.orderDate ? String(o.orderDate).slice(0, 16) : "")}</span>
+            </div>
+
+            ${o.noteKV ? `<div class="small text-danger text-truncate mb-1"><i class="bi bi-sticky me-1"></i>${escHtml(o.noteKV)}</div>` : ""}
+
+            <div class="d-flex justify-content-between align-items-center small text-muted pt-1 border-top">
+              <span>Thực giao: <b>${fmtMoney(o.totalActual)}</b> | Đã trả: <b>${fmtMoney(o.totalPaid)}</b></span>
+              <span>
+                <span class="badge ${o.deliveryStatus === "DaGiaoDu" ? "bg-success" : (o.deliveryStatus === "GiaoMotPhan" ? "bg-warning text-dark" : "bg-secondary")}">${escHtml(o.deliveryStatus)}</span>
+                ${o.vatStatus === "2_DaXuat" ? `<span class="badge bg-success ms-1">VAT</span>` : (o.vatStatus === "1_ChoXuat" ? `<span class="badge bg-warning text-dark ms-1">Chờ VAT</span>` : "")}
+              </span>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      /* THU TIỀN 1 CHỨNG TỪ CHO NHIỀU HÓA ĐƠN */
+      function renderMultiOrderPicker() {
+        const picker = document.getElementById("kvMultiOrderPicker");
+        if (!picker) return;
+        const orders = cachedData.orders || [];
+        if (!orders.length) {
+          picker.innerHTML = `<div class="small text-muted text-center py-2">Chưa có danh sách đơn hàng.</div>`;
+          return;
+        }
+        picker.innerHTML = orders.slice(0, 80).map(o => {
+          const id = String(o.orderId || "");
+          const checked = selectedMultiIds.has(id) ? "checked" : "";
+          const debt = Math.max(0, Number(o.debtRemaining) || 0);
+          return `
+            <div class="form-check small py-1 border-bottom">
+              <input class="form-check-input" type="checkbox" id="kvMpChk_${escHtml(id)}" value="${escHtml(id)}" ${checked} onchange="kvToggleMultiOrder('${escHtml(id)}', this.checked)">
+              <label class="form-check-label w-100 d-flex justify-content-between" for="kvMpChk_${escHtml(id)}">
+                <span><b>${escHtml(id)}</b> ${o.invoiceId ? "(" + escHtml(o.invoiceId) + ")" : ""} — ${escHtml(o.customerName || "")}</span>
+                <span class="text-danger fw-semibold">Nợ: ${fmtMoney(debt)}</span>
+              </label>
+            </div>
+          `;
+        }).join("");
+      }
+
+      window.kvToggleMultiOrder = function(orderId, isChecked) {
+        if (isChecked) selectedMultiIds.add(orderId);
+        else selectedMultiIds.delete(orderId);
+        kvAutoAllocateMulti();
+      };
+
+      window.kvAutoAllocateMulti = function() {
+        const box = document.getElementById("kvMultiAllocationRows");
+        if (!box) return;
+        const orders = cachedData.orders || [];
+        const totalReceipt = Number(document.getElementById("kvMultiTotalAmt").value) || 0;
+        let remainingPool = totalReceipt;
+
+        const chosen = Array.from(selectedMultiIds)
+          .map(id => orders.find(o => String(o.orderId) === id))
+          .filter(Boolean);
+
+        if (!chosen.length) {
+          box.innerHTML = "";
+          document.getElementById("kvMultiAllocatedSum").textContent = "0đ";
+          return;
+        }
+
+        box.innerHTML = chosen.map(o => {
+          const debt = Math.max(0, Number(o.debtRemaining) || 0);
+          let suggested = 0;
+          if (totalReceipt > 0 && remainingPool > 0) {
+            suggested = debt > 0 ? Math.min(debt, remainingPool) : remainingPool;
+            remainingPool -= suggested;
+          }
+          return `
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-1 small bg-light p-2 rounded border">
+              <div style="flex:1;">
+                <b>${escHtml(o.orderId)}</b> — ${escHtml(o.customerName || "")}
+                <div class="text-muted">Còn nợ: ${fmtMoney(debt)}</div>
+              </div>
+              <input type="number" class="form-control form-control-sm fw-bold kv-mp-amt" data-order="${escHtml(o.orderId)}" style="width:125px;" value="${suggested}" oninput="kvRecalcMultiSum()">
+            </div>
+          `;
+        }).join("");
+
+        kvRecalcMultiSum();
+      };
+
+      window.kvRecalcMultiSum = function() {
+        let sum = 0;
+        document.querySelectorAll(".kv-mp-amt").forEach(inp => {
+          sum += Number(inp.value) || 0;
+        });
+        document.getElementById("kvMultiAllocatedSum").textContent = fmtMoney(sum);
+      };
+
+      window.kvSubmitMultiPayment = async function() {
+        const allocations = [];
+        document.querySelectorAll(".kv-mp-amt").forEach(inp => {
+          const amt = Number(inp.value) || 0;
+          if (amt > 0) allocations.push({ orderId: inp.dataset.order, amount: amt });
+        });
+        if (!allocations.length) return kvShowToast("Chưa có đơn nào được phân bổ số tiền > 0!", "warning");
+
+        kvShowLoading("Đang đồng bộ chứng từ vào nhiều hóa đơn...", `Cập nhật ${allocations.length} đơn hàng`);
+        try {
+          const proofFile = await compressAndEncode(document.getElementById("kvMultiProofFile"));
+          const totalAmt = Number(document.getElementById("kvMultiTotalAmt").value) || allocations.reduce((s, x) => s + x.amount, 0);
+          const res = await apiPost({
+            action: "applyMultiOrderPayment",
+            totalAmount: totalAmt,
+            method: document.getElementById("kvMultiMethod").value,
+            note: document.getElementById("kvMultiNote").value.trim(),
+            proofFile: proofFile,
+            allocations: allocations
+          });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi đồng bộ chứng từ");
+
+          selectedMultiIds.clear();
+          document.getElementById("kvMultiAllocationRows").innerHTML = "";
+          document.getElementById("kvMultiTotalAmt").value = "";
+          document.getElementById("kvMultiNote").value = "";
+          document.getElementById("kvMultiProofFile").value = "";
+          kvShowToast(`Đã đồng bộ chứng từ ${res.txId} vào ${res.processedCount} hóa đơn!`, "success");
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      /* BÀN GIAO PHIẾU NỢ NPP */
+      window.kvImportHandoverManual = async function() {
+        const batchCode = (document.getElementById("kvHandoverBatchInput").value || "BAN_GIAO_TUAN").trim();
+        const raw = (document.getElementById("kvHandoverPasteArea").value || "").trim();
+        if (!raw) return kvShowToast("Vui lòng dán danh sách phiếu nợ bàn giao!", "warning");
+
+        const items = raw.split(/\r?\n/).map(line => {
+          const parts = line.includes("\t") ? line.split("\t") : line.split("|");
+          return {
+            batchCode: batchCode,
+            date: (parts[0] || "").trim(),
+            customerName: (parts[1] || "").trim(),
+            slipCode: (parts[2] || "").trim(),
+            amountNPP: (parts[3] || "0").trim(),
+            deliverer: (parts[4] || "").trim(),
+            deliveryDate: (parts[5] || "").trim()
+          };
+        }).filter(x => x.slipCode);
+
+        if (!items.length) return kvShowToast("Không tìm thấy mã phiếu hợp lệ!", "danger");
+
+        kvShowLoading("Đang nạp danh sách bàn giao...", `Đang xử lý ${items.length} phiếu`);
+        try {
+          const res = await apiPost({ action: "importHandoverDebtSlips", items: items });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi nạp phiếu nợ");
+          kvShowToast(`Đã nạp xong! Thêm mới: ${res.added}, Cập nhật: ${res.updated}`, "success");
+          document.getElementById("kvHandoverPasteArea").value = "";
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      function renderHandoverList() {
+        const container = document.getElementById("kvHandoverContainer");
+        if (!container) return;
+        let list = cachedData.handovers || [];
+        const q = (document.getElementById("kvSearchInput").value || "").trim().toLowerCase();
+
+        if (currentHandoverFilter !== "ALL") {
+          list = list.filter(h => h.status === currentHandoverFilter);
+        }
+        if (q) {
+          list = list.filter(h =>
+            String(h.slipCode).toLowerCase().includes(q) ||
+            String(h.customerName).toLowerCase().includes(q) ||
+            String(h.batchCode).toLowerCase().includes(q)
+          );
+        }
+
+        if (!list.length) {
+          container.innerHTML = `<div class="text-center text-muted py-4">Chưa có phiếu bàn giao nào phù hợp.</div>`;
+          return;
+        }
+
+        container.innerHTML = list.map(h => {
+          const diff = Number(h.diff) || 0;
+          const badgeClass = h.status === "DaDieuChinh" ? "bg-danger" : (h.status === "DaKhop" ? "bg-success" : "bg-warning text-dark");
+          return `
+            <div class="order-card">
+              <div class="order-card-header">
+                <div>
+                  <span class="order-id-badge">Phiếu #${escHtml(h.slipCode)}</span>
+                  <span class="badge bg-light text-dark border ms-1">${escHtml(h.batchCode)}</span>
+                  <span class="badge ${badgeClass} ms-1">${escHtml(h.status)}</span>
+                </div>
+                <div class="debt-badge ${diff !== 0 ? "text-danger" : "text-dark"}">
+                  TT: ${fmtMoney(h.actualAmount)}
+                </div>
+              </div>
+              <div class="d-flex justify-content-between small mb-1">
+                <span class="fw-bold">${escHtml(h.customerName)}</span>
+                <span class="text-muted">Ngày phiếu: ${escHtml(h.date || "—")}</span>
+              </div>
+              <div class="small text-muted">
+                Tiền NPP giao: <b>${fmtMoney(h.amountNPP)}</b> | Chênh lệch: <b class="${diff !== 0 ? "text-danger" : "text-success"}">${diff > 0 ? "+" : ""}${fmtMoney(diff)}</b>
+              </div>
+              ${h.reason ? `<div class="small text-danger mt-1"><i class="bi bi-info-circle me-1"></i>Lý do: ${escHtml(h.reason)}</div>` : ""}
+              <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                <div>
+                  ${h.proofUrl ? `<a href="${escHtml(h.proofUrl)}" target="_blank" class="btn btn-sm btn-outline-info py-0"><i class="bi bi-paperclip me-1"></i>Chứng từ Drive</a>` : `<span class="small text-muted">Chưa có chứng từ</span>`}
+                </div>
+                <button type="button" class="btn btn-sm btn-warning fw-semibold py-1 px-2" onclick="kvOpenReconcileModalByKey('${escHtml(h.batchCode)}', '${escHtml(h.slipCode)}')">
+                  <i class="bi bi-pencil me-1"></i>Đối soát / Sửa tiền
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      window.kvOpenReconcileModalByKey = function(batchCode, slipCode) {
+        const found = (cachedData.handovers || []).find(h => h.batchCode === batchCode && h.slipCode === slipCode);
+        if (!found) return kvShowToast("Không tìm thấy phiếu " + slipCode, "danger");
+        currentReconcileSlip = found;
+        document.getElementById("kvRecModalTitle").textContent = `Đối soát phiếu #${found.slipCode}`;
+        document.getElementById("kvRecSlipSummary").innerHTML = `
+          <div><b>Khách hàng:</b> ${escHtml(found.customerName)} (${escHtml(found.date || "")})</div>
+          <div><b>Đợt bàn giao:</b> ${escHtml(found.batchCode)} | <b>Tiền NPP:</b> <b>${fmtMoney(found.amountNPP)}</b></div>
+        `;
+        document.getElementById("kvRecActualAmount").value = found.actualAmount !== undefined ? found.actualAmount : found.amountNPP;
+        document.getElementById("kvRecReason").value = found.reason || "";
+        document.getElementById("kvRecProofFile").value = "";
+        document.getElementById("kvRecProofThumb").innerHTML = found.proofUrl
+          ? `<div class="mt-1"><a href="${escHtml(found.proofUrl)}" target="_blank" class="small">Xem chứng từ hiện tại</a></div>`
+          : "";
+        showModalById("kvReconcileSlipModal");
+      };
+
+      window.kvSubmitSlipReconcileModal = async function() {
+        if (!currentReconcileSlip) return;
+        kvShowLoading("Đang lưu đối soát & chứng từ...", "Tải chứng từ lên Google Drive và cập nhật số liệu");
+        try {
+          const proofFile = await compressAndEncode(document.getElementById("kvRecProofFile"));
+          const res = await apiPost({
+            action: "reconcileHandoverSlip",
+            batchCode: currentReconcileSlip.batchCode,
+            slipCode: currentReconcileSlip.slipCode,
+            actualAmount: document.getElementById("kvRecActualAmount").value,
+            reason: document.getElementById("kvRecReason").value.trim(),
+            proofFile: proofFile
+          });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi cập nhật phiếu");
+          hideModalById("kvReconcileSlipModal");
+          kvShowToast(`Đã cập nhật phiếu #${res.slipCode} (Chênh lệch: ${fmtMoney(res.diff)})!`, "success");
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      /* KẾ TOÁN VAT QUEUE */
+      function renderVatQueueList() {
+        const container = document.getElementById("kvVatQueueContainer");
+        if (!container) return;
+        const list = cachedData.vatRequests || [];
+        if (!list.length) {
+          container.innerHTML = `<div class="text-center text-muted py-4">Chưa có yêu cầu xuất hóa đơn VAT nào.</div>`;
+          return;
+        }
+        container.innerHTML = list.map((v, i) => `
+          <div class="order-card">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold text-primary">${escHtml(v.orderId)} <span class="text-muted small">(${escHtml(v.reqId)})</span></span>
+              <span class="badge ${v.status === "2_DaXuat" ? "bg-success" : (v.status === "3_TuChoi_SuaLai" ? "bg-danger" : "bg-warning text-dark")}">${escHtml(v.status)}</span>
+            </div>
+            <div class="small fw-bold">${escHtml(v.companyName)}</div>
+            <div class="small text-muted">MST/CCCD: ${escHtml(v.taxCode)} | ${escHtml(v.address)}</div>
+            ${v.rejectReason ? `<div class="small text-danger mt-1">Lý do từ chối: ${escHtml(v.rejectReason)}</div>` : ""}
+            <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top flex-wrap gap-2">
+              <span class="fw-bold text-danger">${fmtMoney(v.vatAmount)}</span>
+              <div class="d-flex gap-2">
+                ${v.paymentProofUrl ? `<a href="${escHtml(v.paymentProofUrl)}" target="_blank" class="btn btn-sm btn-outline-info py-0">Chứng từ</a>` : ""}
+                ${v.vatFileUrl ? `<a href="${escHtml(v.vatFileUrl)}" target="_blank" class="btn btn-sm btn-outline-success py-0">File VAT</a>` : ""}
+                <button type="button" class="btn btn-sm btn-dark py-0" onclick="kvOpenAccVatModal(${i})">Xử lý</button>
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      /* CHI TIẾT ĐƠN HÀNG */
+      window.kvOpenOrder = async function(orderId) {
+        kvShowLoading("Đang tải chi tiết đơn...", "Mã đơn: " + orderId);
+        try {
+          const res = await apiGet({ action: "getOrderDetail", orderId });
+          if (!res || !res.success || !res.order) {
+            throw new Error((res && res.error) || "Không nhận được dữ liệu chi tiết đơn.");
+          }
+          currentDetail = res;
+          renderDetailModal();
+          showModalById("kvOrderDetailModal");
+        } catch (err) {
+          kvShowToast("Lỗi hiển thị chi tiết đơn: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      function renderDetailModal() {
+        const o = currentDetail.order;
+        document.getElementById("kvDetailModalTitle").textContent = `Đơn hàng: ${o.orderId}${o.invoiceId ? " — " + o.invoiceId : ""}`;
+        const modalBody = document.getElementById("kvDetailModalBody");
+        const items = Array.isArray(currentDetail.items) ? currentDetail.items : [];
+        const profiles = Array.isArray(currentDetail.taxProfiles) ? currentDetail.taxProfiles : [];
+        const payments = Array.isArray(currentDetail.payments) ? currentDetail.payments : [];
+        const vatReqs = Array.isArray(currentDetail.vatRequests) ? currentDetail.vatRequests : [];
+        const logs = Array.isArray(currentDetail.logs) ? currentDetail.logs : [];
+
+        const recheckAlert = o.needRecheck ? `
+          <div class="alert alert-warning d-flex justify-content-between align-items-center py-2 px-3 mb-2">
+            <div class="small"><b>Phiếu tạm KV đã đổi</b> sau khi xác nhận thực tế.</div>
+            <button type="button" class="btn btn-sm btn-warning fw-bold" onclick="kvClearNeedRecheck('${escHtml(o.orderId)}')">Đã kiểm tra khớp</button>
+          </div>
+        ` : "";
+
+        const itemsHtml = items.length
+          ? items.map((it, idx) => {
+              const ordered = Number(it.orderedQty) || 0;
+              const delivered = Number(it.deliveredQty) || 0;
+              const unitPrice = Number(it.unitPrice) || 0;
+              const chuaGiao = Math.max(0, ordered - delivered);
+              const lineTotal = delivered * unitPrice;
+              return `
+                <div class="kv-item-row-card">
+                  <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div style="flex:1;padding-right:6px;">
+                      <div class="fw-bold small">${escHtml(it.sku)} - ${escHtml(it.itemName)}</div>
+                      <div class="small text-muted">Đặt: <b>${ordered}</b> ${escHtml(it.unit || "Chiếc")} | Đơn giá: ${fmtMoney(unitPrice)}</div>
+                    </div>
+                    <div class="kv-qty-control">
+                      <button type="button" class="btn btn-outline-secondary kv-qty-btn" onclick="kvStepItemQty(${idx}, -1)">-</button>
+                      <input type="number" id="kvItemQty_${idx}" class="form-control form-control-sm text-center fw-bold" style="width:58px;" value="${delivered}" onchange="kvRecalcMobileTotals()">
+                      <button type="button" class="btn btn-outline-primary kv-qty-btn" onclick="kvStepItemQty(${idx}, 1)">+</button>
+                    </div>
+                  </div>
+                  <input type="text" id="kvItemNote_${idx}" class="form-control form-control-sm mt-1" value="${escHtml(it.note || "")}" placeholder="Ghi chú món (thiếu, bể, bù...)">
+                  <div class="d-flex justify-content-between align-items-center small mt-1 pt-1 border-top">
+                    <span class="text-muted">Chưa giao: <b id="kvItemChuaGiao_${idx}" class="${chuaGiao > 0 ? "text-warning" : "text-success"}">${chuaGiao}</b></span>
+                    <span class="fw-bold text-primary" id="kvItemTotal_${idx}">${fmtMoney(lineTotal)}</span>
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : `<div class="text-center text-muted small py-3">Đơn hàng không có dòng chi tiết.</div>`;
+
+        const profilesHtml = [`<option value="">-- Chọn pháp nhân đã lưu của khách --</option>`]
+          .concat(
+            profiles.map(p =>
+              `<option value="${escHtml(p.id)}" data-type="${escHtml(p.entityType)}" data-tax="${escHtml(p.taxCode)}" data-name="${escHtml(p.companyName)}" data-addr="${escHtml(p.address)}" data-email="${escHtml(p.email)}">${escHtml(p.taxCode)} - ${escHtml(p.companyName)}</option>`
+            )
+          )
+          .join("");
+
+        const paymentsHtml = payments.length
+          ? payments.map(p => `<li class="list-group-item d-flex justify-content-between align-items-center py-1 small">
+              <span><b>${escHtml(p.method)}</b>: ${fmtMoney(p.amount)} <span class="text-muted">(${escHtml(p.date)} - ${escHtml(p.collector)})</span> ${p.note ? "— " + escHtml(p.note) : ""}</span>
+              ${p.proofUrl ? `<a href="${escHtml(p.proofUrl)}" target="_blank">Chứng từ</a>` : ""}
+            </li>`).join("")
+          : `<li class="list-group-item py-1 small text-muted">Chưa có đợt thanh toán bổ sung.</li>`;
+
+        const vatReqsHtml = vatReqs.length
+          ? vatReqs.map(v => `<li class="list-group-item d-flex justify-content-between align-items-center py-1 small">
+              <span><b>${escHtml(v.taxCode)}</b> - ${escHtml(v.companyName)} (${fmtMoney(v.vatAmount)}) — <span class="badge bg-info text-dark">${escHtml(v.status)}</span> ${v.invoiceNumber ? "| HĐ: <b>" + escHtml(v.invoiceNumber) + "</b>" : ""}</span>
+              <span>
+                ${v.paymentProofUrl ? `<a href="${escHtml(v.paymentProofUrl)}" target="_blank" class="me-2">Chứng từ</a>` : ""}
+                ${v.vatFileUrl ? `<a href="${escHtml(v.vatFileUrl)}" target="_blank" class="text-success fw-bold">File VAT</a>` : ""}
+              </span>
+            </li>`).join("")
+          : `<li class="list-group-item py-1 small text-muted">Chưa có yêu cầu xuất VAT nào.</li>`;
+
+        const logsHtml = logs.length
+          ? logs.slice(0, 25).map(l => `<li class="list-group-item py-1 small">
+              <div><b>[${escHtml(l.source)}]</b> ${escHtml(l.target)} ${l.diff ? "(" + escHtml(l.diff) + ")" : ""} — <span class="text-muted">${escHtml(l.time)}</span></div>
+              <div class="text-muted">Cũ: ${escHtml(l.oldVal)} → <span class="text-primary fw-semibold">Mới: ${escHtml(l.newVal)}</span> ${l.proofUrl ? `| <a href="${escHtml(l.proofUrl)}" target="_blank">Bằng chứng</a>` : ""}</div>
+            </li>`).join("")
+          : `<li class="list-group-item py-1 small text-muted">Chưa có lịch sử biến động.</li>`;
+
+        modalBody.innerHTML = `
+          ${recheckAlert}
+          <div class="p-2 bg-light border rounded mb-2 small">
+            <div class="d-flex justify-content-between">
+              <span class="fw-bold">${escHtml(o.customerName)} (${escHtml(o.customerCode)})</span>
+              ${o.phone ? `<a href="tel:${escHtml(o.phone)}" class="fw-bold text-primary text-decoration-none"><i class="bi bi-telephone-fill me-1"></i>${escHtml(o.phone)}</a>` : ""}
+            </div>
+            <div class="text-muted text-truncate">${escHtml(o.address || "Không có địa chỉ")}</div>
+            ${o.noteKV ? `<div class="text-danger fw-bold mt-1"><i class="bi bi-exclamation-circle me-1"></i>${escHtml(o.noteKV)}</div>` : ""}
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="fw-bold small">1. Mặt hàng giao thực tế (${items.length} món)</span>
+            <button type="button" class="btn btn-sm btn-outline-success fw-bold py-1 px-2" onclick="kvSetDeliverAll()">
+              <i class="bi bi-lightning-charge-fill me-1"></i>⚡ Giao đủ tất cả
+            </button>
+          </div>
+
+          <div class="mb-3">${itemsHtml}</div>
+
+          <div class="p-3 bg-light border rounded mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold">Tổng tiền thực giao:</span>
+              <span class="fs-5 fw-bold text-primary" id="kvMTotalActual">${fmtMoney(o.totalActual)}</span>
+            </div>
+            <div class="small text-muted mb-2">Đã thanh toán tích lũy: <b class="text-success" id="kvMPaidAccum">${fmtMoney(o.totalPaid)}</b></div>
+
+            <div class="mb-2">
+              <label class="form-label small fw-semibold mb-1">Thu thêm đợt này (VNĐ)</label>
+              <div class="input-group input-group-sm mb-1">
+                <input type="number" id="kvMPaymentAmount" class="form-control fw-bold fs-6" value="0" oninput="kvRecalcDebtOnly()">
+                <select id="kvMPaymentMethod" class="form-select" style="max-width:130px;">
+                  <option value="TienMat" ${o.paymentMethod === "TienMat" ? "selected" : ""}>Tiền mặt</option>
+                  <option value="ChuyenKhoan" ${o.paymentMethod === "ChuyenKhoan" ? "selected" : ""}>Chuyển khoản</option>
+                  <option value="KetHop" ${o.paymentMethod === "KetHop" ? "selected" : ""}>Kết hợp</option>
+                </select>
+              </div>
+
+              <div class="d-flex flex-wrap gap-1 mt-1">
+                <button type="button" class="kv-btn-quick-val" onclick="kvSetQuickPay('FULL')">Trả hết phần còn thiếu</button>
+                <button type="button" class="kv-btn-quick-val" onclick="kvSetQuickPay('ZERO')">Không thu thêm</button>
+                <button type="button" class="kv-btn-quick-val" onclick="kvAddQuickPay(500000)">+500k</button>
+                <button type="button" class="kv-btn-quick-val" onclick="kvAddQuickPay(1000000)">+1tr</button>
+                <button type="button" class="kv-btn-quick-val" onclick="kvAddQuickPay(2000000)">+2tr</button>
+              </div>
+            </div>
+
+            <input type="text" id="kvMPaymentNote" class="form-control form-control-sm mb-2" placeholder="Ghi chú đợt thu tiền...">
+
+            <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+              <span class="fw-bold text-muted small">Công nợ còn thiếu (dự kiến):</span>
+              <span class="fs-5 fw-bold text-danger" id="kvMDebtRemaining">${fmtMoney(o.debtRemaining)}</span>
+            </div>
+
+            <ul class="list-group mt-2">${paymentsHtml}</ul>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="kv-photo-drop-box w-100" for="kvMPhotoDelivery">
+                <i class="bi bi-camera-fill fs-3 text-primary"></i>
+                <div class="small fw-bold mt-1">Ảnh HĐ giao</div>
+                <input type="file" id="kvMPhotoDelivery" accept="image/*" capture="environment" style="display:none;" onchange="kvPreviewThumb(this, 'kvMDeliveryThumb')">
+                <div id="kvMDeliveryThumb">
+                  ${o.deliveryPhotoUrl ? `<img src="${escHtml(o.deliveryPhotoUrl)}" class="kv-photo-preview">` : ""}
+                </div>
+              </label>
+            </div>
+            <div class="col-6">
+              <label class="kv-photo-drop-box w-100" for="kvMPhotoPayment">
+                <i class="bi bi-receipt fs-3 text-success"></i>
+                <div class="small fw-bold mt-1">Ảnh CK / Phiếu thu</div>
+                <input type="file" id="kvMPhotoPayment" accept="image/*" capture="environment" style="display:none;" onchange="kvPreviewThumb(this, 'kvMPaymentThumb')">
+                <div id="kvMPaymentThumb"></div>
+              </label>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <input type="text" id="kvMDeliveryNote" class="form-control form-control-sm" placeholder="Ghi chú giao hàng / đối chiếu..." value="${escHtml(o.deliveryNote || "")}">
+          </div>
+
+          <div class="accordion mb-2">
+            <div class="accordion-item border rounded">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed py-2 small fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#kvVatCollapse">
+                  <i class="bi bi-file-earmark-text me-1 text-warning"></i>
+                  2. Yêu cầu xuất Hóa đơn VAT (${escHtml(o.vatStatus)})
+                </button>
+              </h2>
+              <div id="kvVatCollapse" class="accordion-collapse collapse p-2 bg-light">
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="kvMReqVat" ${o.requireVat ? "checked" : ""}>
+                  <label class="form-check-label small fw-bold" for="kvMReqVat">Đơn này có yêu cầu xuất hóa đơn VAT</label>
+                </div>
+
+                <select id="kvMTaxProfileSel" class="form-select form-select-sm mb-2" onchange="kvApplyTaxProfile(this)">
+                  ${profilesHtml}
+                </select>
+
+                <div class="row g-2 mb-2">
+                  <div class="col-4">
+                    <select id="kvMTaxEntityType" class="form-select form-select-sm">
+                      <option value="DoanhNghiep">Doanh nghiệp</option>
+                      <option value="HoKinhDoanh">Hộ KD</option>
+                      <option value="CaNhan_CCCD">CCCD</option>
+                    </select>
+                  </div>
+                  <div class="col-4">
+                    <input type="text" id="kvMTaxCode" class="form-control form-control-sm" placeholder="MST / CCCD">
+                  </div>
+                  <div class="col-4">
+                    <input type="number" id="kvMVatAmount" class="form-control form-control-sm" value="${o.totalActual}" placeholder="Tiền VAT">
+                  </div>
+                </div>
+
+                <input type="text" id="kvMTaxName" class="form-control form-control-sm mb-2" placeholder="Tên Công ty / Hộ KD / Cá nhân xuất HĐ">
+                <input type="text" id="kvMTaxAddr" class="form-control form-control-sm mb-2" placeholder="Địa chỉ đăng ký thuế">
+                <input type="email" id="kvMTaxEmail" class="form-control form-control-sm mb-2" placeholder="Email nhận hóa đơn điện tử">
+
+                <div class="mb-2">
+                  <label class="form-label small fw-semibold mb-1">Chứng từ thanh toán đính kèm VAT</label>
+                  <input type="file" id="kvMVatProof" class="form-control form-control-sm" accept="image/*,application/pdf">
+                </div>
+
+                <button type="button" class="btn btn-warning btn-sm w-100 fw-bold mb-2" onclick="kvSendVatRequest('${escHtml(o.orderId)}')">
+                  Gửi yêu cầu VAT cho Kế toán
+                </button>
+
+                <ul class="list-group">${vatReqsHtml}</ul>
+              </div>
+            </div>
+
+            <div class="accordion-item border rounded mt-2">
+              <h2 class="accordion-header">
+                <button class="accordion-button collapsed py-2 small fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#kvLogsCollapse">
+                  <i class="bi bi-clock-history me-1 text-secondary"></i>
+                  3. Lịch sử từng sự khác biệt (${logs.length})
+                </button>
+              </h2>
+              <div id="kvLogsCollapse" class="accordion-collapse collapse p-2 bg-light">
+                <ul class="list-group">${logsHtml}</ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="kv-sticky-bottom-bar">
+            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+            <button type="button" class="btn btn-success btn-sm flex-grow-1 fw-bold fs-6 py-2" onclick="kvSaveOrderMobile('${escHtml(o.orderId)}')">
+              <i class="bi bi-check-circle-fill me-1"></i>LƯU GIAO HÀNG &amp; CÔNG NỢ
+            </button>
+          </div>
+        `;
+      }
+
+      window.kvSetDeliverAll = function() {
+        if (!currentDetail) return;
+        currentDetail.items.forEach((it, i) => {
+          const inp = document.getElementById(`kvItemQty_${i}`);
+          if (inp) inp.value = it.orderedQty;
+        });
+        kvRecalcMobileTotals();
+        kvSetQuickPay("FULL");
+        kvShowToast("Đã chọn giao đủ tất cả!", "success");
+      };
+
+      window.kvStepItemQty = function(idx, step) {
+        const inp = document.getElementById(`kvItemQty_${idx}`);
+        if (!inp) return;
+        let val = (Number(inp.value) || 0) + step;
+        if (val < 0) val = 0;
+        inp.value = val;
+        kvRecalcMobileTotals();
+      };
+
+      window.kvRecalcMobileTotals = function() {
+        if (!currentDetail) return;
+        let totalActual = 0;
+        currentDetail.items.forEach((it, i) => {
+          const inp = document.getElementById(`kvItemQty_${i}`);
+          const val = Math.max(0, Number(inp.value) || 0);
+          const chuaGiao = Math.max(0, it.orderedQty - val);
+          const line = val * it.unitPrice;
+          totalActual += line;
+
+          const cgEl = document.getElementById(`kvItemChuaGiao_${i}`);
+          if (cgEl) {
+            cgEl.textContent = chuaGiao;
+            cgEl.className = chuaGiao > 0 ? "text-warning" : "text-success";
+          }
+          const totEl = document.getElementById(`kvItemTotal_${i}`);
+          if (totEl) totEl.textContent = fmtMoney(line);
+        });
+
+        document.getElementById("kvMTotalActual").textContent = fmtMoney(totalActual);
+        const vatAmtInp = document.getElementById("kvMVatAmount");
+        if (vatAmtInp) vatAmtInp.value = totalActual;
+        kvRecalcDebtOnly();
+      };
+
+      window.kvRecalcDebtOnly = function() {
+        const totalActualStr = document.getElementById("kvMTotalActual").textContent;
+        const totalActual = Number(totalActualStr.replace(/[^0-9.-]/g, "")) || 0;
+        const alreadyPaid = Number(currentDetail && currentDetail.order ? currentDetail.order.totalPaid : 0) || 0;
+        const payNow = Number(document.getElementById("kvMPaymentAmount").value) || 0;
+        const debt = totalActual - (alreadyPaid + payNow);
+        const debtEl = document.getElementById("kvMDebtRemaining");
+        debtEl.textContent = fmtMoney(debt);
+        debtEl.className = `fs-5 fw-bold ${debt > 0 ? "text-danger" : "text-success"}`;
+      };
+
+      window.kvSetQuickPay = function(mode) {
+        const totalActualStr = document.getElementById("kvMTotalActual").textContent;
+        const totalActual = Number(totalActualStr.replace(/[^0-9.-]/g, "")) || 0;
+        const alreadyPaid = Number(currentDetail && currentDetail.order ? currentDetail.order.totalPaid : 0) || 0;
+        const payInp = document.getElementById("kvMPaymentAmount");
+        if (mode === "FULL") payInp.value = Math.max(0, totalActual - alreadyPaid);
+        else if (mode === "ZERO") payInp.value = 0;
+        kvRecalcDebtOnly();
+      };
+
+      window.kvAddQuickPay = function(amt) {
+        const payInp = document.getElementById("kvMPaymentAmount");
+        payInp.value = (Number(payInp.value) || 0) + amt;
+        kvRecalcDebtOnly();
+      };
+
+      window.kvPreviewThumb = function(input, boxId) {
+        const box = document.getElementById(boxId);
+        box.innerHTML = "";
+        if (input.files && input.files[0]) {
+          const url = URL.createObjectURL(input.files[0]);
+          box.innerHTML = `<img src="${url}" class="kv-photo-preview">`;
+        }
+      };
+
+      window.kvApplyTaxProfile = function(sel) {
+        const opt = sel.options[sel.selectedIndex];
+        if (!opt || !opt.value) return;
+        if (opt.dataset.type) document.getElementById("kvMTaxEntityType").value = opt.dataset.type;
+        document.getElementById("kvMTaxCode").value = opt.dataset.tax || "";
+        document.getElementById("kvMTaxName").value = opt.dataset.name || "";
+        document.getElementById("kvMTaxAddr").value = opt.dataset.addr || "";
+        document.getElementById("kvMTaxEmail").value = opt.dataset.email || "";
+      };
+
+      window.kvSaveOrderMobile = async function(orderId) {
+        kvShowLoading("Đang lưu đơn hàng...", "Nén ảnh và cập nhật công nợ");
+        try {
+          const itemsPayload = currentDetail.items.map((it, i) => {
+            const noteEl = document.getElementById(`kvItemNote_${i}`);
+            return {
+              rowKey: it.rowKey,
+              deliveredQty: Number(document.getElementById(`kvItemQty_${i}`).value) || 0,
+              note: noteEl ? noteEl.value : (it.note || "")
+            };
+          });
+
+          const deliveryPhoto = await compressAndEncode(document.getElementById("kvMPhotoDelivery"));
+          const paymentProof = await compressAndEncode(document.getElementById("kvMPhotoPayment"));
+          const reqVatEl = document.getElementById("kvMReqVat");
+
+          const res = await apiPost({
+            action: "saveDeliveryAndPayment",
+            orderId: orderId,
+            items: itemsPayload,
+            deliveryPhoto: deliveryPhoto,
+            deliveryNote: document.getElementById("kvMDeliveryNote").value,
+            paymentAmount: Number(document.getElementById("kvMPaymentAmount").value) || 0,
+            paymentMethod: document.getElementById("kvMPaymentMethod").value,
+            paymentProof: paymentProof,
+            paymentNote: document.getElementById("kvMPaymentNote").value || "",
+            requireVat: reqVatEl ? reqVatEl.checked : Boolean(currentDetail.order.requireVat)
+          });
+
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi lưu đơn");
+          hideModalById("kvOrderDetailModal");
+          kvShowToast("Đã lưu giao hàng & cập nhật công nợ thành công!", "success");
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi lưu đơn: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      window.kvClearNeedRecheck = async function(orderId) {
+        kvShowLoading("Đang xác nhận đối soát...");
+        try {
+          const res = await apiPost({ action: "clearNeedRecheck", orderId: orderId });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi xác nhận");
+          kvShowToast("Đã xác nhận khớp phiếu tạm!", "success");
+          kvOpenOrder(orderId);
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      window.kvSendVatRequest = async function(orderId) {
+        kvShowLoading("Đang gửi yêu cầu VAT...", "Lưu pháp nhân & chứng từ đính kèm");
+        try {
+          const proof = await compressAndEncode(document.getElementById("kvMVatProof"));
+          const vatAmtVal = Number(document.getElementById("kvMVatAmount").value) || 0;
+          const res = await apiPost({
+            action: "createVatRequest",
+            orderId: orderId,
+            entityType: document.getElementById("kvMTaxEntityType").value,
+            taxCode: document.getElementById("kvMTaxCode").value.trim(),
+            companyName: document.getElementById("kvMTaxName").value.trim(),
+            address: document.getElementById("kvMTaxAddr").value.trim(),
+            email: document.getElementById("kvMTaxEmail").value.trim(),
+            vatAmount: vatAmtVal,
+            paymentProof: proof
+          });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi tạo yêu cầu VAT");
+          kvShowToast("Đã gửi yêu cầu hóa đơn VAT!", "success");
+          kvOpenOrder(orderId);
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi VAT: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      /* KẾ TOÁN MODAL */
+      window.kvOpenAccVatModal = function(idx) {
+        const v = cachedData.vatRequests[idx];
+        if (!v) return;
+        document.getElementById("kvAccReqId").value = v.reqId;
+        document.getElementById("kvAccInvNum").value = v.invoiceNumber || "";
+        document.getElementById("kvAccInvSerial").value = v.invoiceSerial || "";
+        document.getElementById("kvAccInvDate").value = new Date().toISOString().slice(0, 10);
+        document.getElementById("kvAccReason").value = v.rejectReason || "";
+        document.getElementById("kvAccVatFile").value = "";
+        document.getElementById("kvAccInfoBox").innerHTML = `
+          <div><b>Đơn:</b> ${escHtml(v.orderId)} | <b>MST/CCCD:</b> ${escHtml(v.taxCode)}</div>
+          <div><b>Cty/Đơn vị:</b> ${escHtml(v.companyName)}</div>
+          <div><b>Địa chỉ:</b> ${escHtml(v.address)}</div>
+          <div><b>Tiền VAT:</b> <b class="text-danger">${fmtMoney(v.vatAmount)}</b></div>
+        `;
+        showModalById("kvAccVatModal");
+      };
+
+      window.kvToggleAccBox = function() {
+        const isRej = document.getElementById("kvAccAction").value === "3_TuChoi_SuaLai";
+        document.getElementById("kvAccSuccessBox").style.display = isRej ? "none" : "block";
+        document.getElementById("kvAccRejectBox").style.display = isRej ? "block" : "none";
+      };
+
+      window.kvSubmitAccVat = async function() {
+        kvShowLoading("Đang cập nhật VAT...");
+        try {
+          const status = document.getElementById("kvAccAction").value;
+          const vatFile = status === "2_DaXuat" ? await compressAndEncode(document.getElementById("kvAccVatFile")) : null;
+          const res = await apiPost({
+            action: "accountantUpdateVat",
+            reqId: document.getElementById("kvAccReqId").value,
+            status: status,
+            accountantName: getUser(),
+            invoiceNumber: document.getElementById("kvAccInvNum").value.trim(),
+            invoiceSerial: document.getElementById("kvAccInvSerial").value.trim(),
+            invoiceDate: document.getElementById("kvAccInvDate").value,
+            rejectReason: document.getElementById("kvAccReason").value.trim(),
+            vatFile: vatFile
+          });
+          if (!res || !res.success) throw new Error((res && res.error) || "Lỗi cập nhật VAT");
+          hideModalById("kvAccVatModal");
+          kvShowToast("Đã cập nhật trạng thái hóa đơn VAT!", "success");
+          kvLoadDashboard();
+        } catch (err) {
+          kvShowToast("Lỗi: " + err.message, "danger");
+        } finally {
+          kvHideLoading();
+        }
+      };
+
+      /* NẠP FILE KIOTVIET THEO LÔ */
+      window.kvParseImportFile = function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        kvShowLoading("Đang phân tích file Excel...");
+        const reader = new FileReader();
+        reader.onload = evt => {
+          try {
+            const wb = XLSX.read(new Uint8Array(evt.target.result), { type: "array", cellDates: true });
+            const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+            parsedImportRows = raw.map(r => {
+              let phone = String(r["Điện thoại"] || "").replace(/[^0-9]/g, "");
+              if (phone.length === 9 && !phone.startsWith("0")) phone = "0" + phone;
+              return {
+                "Mã đặt hàng": r["Mã đặt hàng"] || "",
+                "Mã hóa đơn": r["Mã hóa đơn"] || "",
+                "Thời gian": r["Thời gian"] || "",
+                "Thời gian tạo": r["Thời gian tạo"] || "",
+                "Ngày cập nhật": r["Ngày cập nhật"] || "",
+                "Mã khách hàng": r["Mã khách hàng"] || "",
+                "Tên khách hàng": r["Tên khách hàng"] || "",
+                "Điện thoại": phone,
+                "Địa chỉ (Khách hàng)": r["Địa chỉ (Khách hàng)"] || "",
+                "Người nhận đặt": r["Người nhận đặt"] || "",
+                "Người tạo": r["Người tạo"] || "",
+                "Kênh bán": r["Kênh bán"] || "Bán trực tiếp",
+                "Trạng thái": r["Trạng thái"] || "",
+                "Ghi chú": r["Ghi chú"] || "",
+                "Khách cần trả": r["Khách cần trả"] || r["Tổng tiền hàng"] || "",
+                "Khách đã trả": r["Khách đã trả"] || "",
+                "Tiền mặt": r["Tiền mặt"] || "",
+                "Chuyển khoản": r["Chuyển khoản"] || "",
+                "Mã hàng": r["Mã hàng"] || "",
+                "Tên hàng": r["Tên hàng"] || "",
+                "ĐVT": r["ĐVT"] || "Chiếc",
+                "Số lượng": r["Số lượng"] || 0,
+                "Giá bán": r["Giá bán"] || r["Đơn giá"] || "",
+                "Thành tiền": r["Thành tiền"] || "",
+                "Ghi chú hàng hóa": r["Ghi chú hàng hóa"] || ""
+              };
+            });
+            document.getElementById("kvImportFileNote").textContent = `Đã nhận dạng ${parsedImportRows.length} dòng hàng.`;
+            document.getElementById("kvBtnStartImport").disabled = false;
+          } catch (err) {
+            kvShowToast("Lỗi đọc file: " + err.message, "danger");
+          } finally {
+            kvHideLoading();
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      };
+
+      window.kvStartBatchImport = async function() {
+        if (!parsedImportRows.length) return;
+        const chunkSize = Number(document.getElementById("kvImportChunkSize").value) || 400;
+        const chunks = Math.ceil(parsedImportRows.length / chunkSize);
+        const sourceLabel = (document.getElementById("kvImportSource").value || "Manual_KiotViet_Import").trim();
+        const progBox = document.getElementById("kvImportBatchProgress");
+        const progBar = document.getElementById("kvBatchProgressBar");
+        const progText = document.getElementById("kvBatchStatusText");
+        const progPct = document.getElementById("kvBatchPercentText");
+        progBox.style.display = "block";
+
+        for (let i = 0; i < chunks; i++) {
+          const batch = parsedImportRows.slice(i * chunkSize, (i + 1) * chunkSize);
+          const pct = Math.round(((i + 1) / chunks) * 100);
+          progText.textContent = `Đang gửi lô ${i + 1} / ${chunks}...`;
+          progPct.textContent = pct + "%";
+          progBar.style.width = pct + "%";
+
+          const res = await apiPost({
+            action: "importOrders",
+            rows: batch,
+            sourceLabel: sourceLabel,
+            skipInitialLog: parsedImportRows.length > 800
+          });
+          if (!res || !res.success) {
+            kvShowToast(`Lỗi ở lô ${i + 1}: ${(res && res.error) || "Thất bại"}`, "danger");
+            return;
+          }
+        }
+
+        kvShowToast("Nạp toàn bộ dữ liệu thành công!", "success");
+        hideModalById("kvImportModal");
+        progBox.style.display = "none";
+        kvLoadDashboard();
+      };
+
+      document.addEventListener("DOMContentLoaded", () => {
+        const url = getUrl();
+        if (!localStorage.getItem(KEY_URL)) {
+          localStorage.setItem(KEY_URL, DEFAULT_GAS_URL);
+        }
+        if (url) kvLoadDashboard();
+        else kvToggleConfigModal();
+      });
+    })();
+  </script>
+</div>
