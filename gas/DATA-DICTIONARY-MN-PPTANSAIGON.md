@@ -462,7 +462,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | W | `ĐVT` | `kv_uom` | TEXT | 9/9 |
 | X | `Chuyển khoản` | `kv_pay_transfer` | MONEY VND | 9/9 |
 | Y | `Ví` | `kv_pay_wallet` | MONEY VND | 9/9 |
-| Z | `Điểm` | `kv_pay_points` | MONEY/đơn vị điểm theo nguồn; giữ raw số | 9/9 |
+| Z | `Điểm` | `kv_pay_points` | INT nguồn; ý nghĩa là số điểm hay giá trị tiền quy đổi cần xác nhận | 9/9 |
 | AA | `Thời gian giao hàng` | `kv_delivery_time` | DATETIME/TEXT raw | 0/9 |
 | AB | `Trạng thái` | `kv_order_status` | TEXT | 9/9 |
 | AC | `Mã hàng` | `kv_sku_code` | TEXT | 9/9 |
@@ -477,7 +477,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | AL | `Giá bán` | `kv_sell_price` | DECIMAL(18,2) | 9/9 |
 | AM | `Thành tiền` | `kv_line_total` | MONEY VND | 9/9 |
 
-Trạng thái mapping: **VERIFIED cho đúng workbook và sheet đã kiểm tra**. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
+Trạng thái mapping: **VERIFIED về header, vị trí cột và quan hệ nguồn → trường đích cho đúng workbook/sheet đã kiểm tra**. Riêng ý nghĩa nghiệp vụ/kiểu đích của `kv_pay_points` (cột Z `Điểm`) vẫn cần xác nhận trước khi chốt mapping datatype. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
 
 **Kết quả kiểm tra workbook mẫu**
 - File: `DanhSachChiTietDatHang_KV01122026-090258-777.xlsx`; sheet `DanhSachChiTietDatHang_KV011220`; vùng dữ liệu A1:AM10; 39 header duy nhất, không có header trùng; 9 dòng chi tiết; 6 mã đặt hàng; không có công thức trong vùng dữ liệu.
@@ -490,7 +490,7 @@ Trạng thái mapping: **VERIFIED cho đúng workbook và sheet đã kiểm tra*
 - `Đơn giá` và `Giá bán` có giá trị nguyên hoặc thập phân, độ chính xác quan sát tối đa 2 chữ số; `Thành tiền` là số nguyên VND. Giữ đúng giá trị nguồn và kiểu canonical tương ứng.
 - 9/9 giá trị `Tên hàng` có khoảng trắng ở cuối. Giữ nguyên `kv_product_name` và `raw_item_json`; chỉ tạo trường chuẩn hóa riêng phục vụ tìm kiếm.
 - 7/9 dòng có nội dung ở cột `Ghi chú` (P), mapping vào `kv_order_note` và chuyển qua `KVNoteReviews` với `note_scope=ORDER_NOTE`. Cột `Ghi chú hàng hóa` (AG) hiện trống; nếu có dữ liệu ở file khác, mapping vào `kv_item_note` với `note_scope=ITEM_NOTE`. Không nhầm hai phạm vi ghi chú.
-- Các cột tiền thanh toán T–Z hiện đều bằng 0 trong mẫu; điều này không cho phép suy luận mọi đơn hàng tương lai đều chưa thanh toán.
+- Các cột thanh toán T–Z hiện đều bằng 0 trong mẫu; điều này không cho phép suy luận mọi đơn hàng tương lai đều chưa thanh toán. Riêng cột Z `Điểm` cần xác nhận đây là số điểm đã dùng hay giá trị tiền quy đổi trước khi quyết định kiểu đích cuối cùng cho `kv_pay_points`.
 - `kv_customer_area` ánh xạ chính xác từ header `Khu vực (Khách hàng)`, không tự diễn giải thành tỉnh/quận. `kv_customer_ward` ánh xạ từ `Phường/Xã (Khách hàng)` và được phép null.
 - Các giá trị datetime trong workbook được đọc là datetime Excel; khi nhập phải giữ giá trị raw và chỉ chuẩn hóa timestamp sau khi xác định múi giờ/ý nghĩa thời gian nguồn.
 
