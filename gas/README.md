@@ -8,7 +8,7 @@ Chuẩn hóa backend KV Debt & VAT V2.5 theo hướng module hóa, dễ bảo tr
 
 - Baseline: `test.gs` tại nhánh `feature/blogger-cdn-assets`.
 - SHA blob baseline: `4b6acfdce866c5d2517a37c723d27e55af484760`.
-- Kích thước: 2.762 dòng, 76 hàm function declaration.
+- Kích thước: 2.762 dòng, 75 hàm function declaration.
 - Cấu hình toàn cục: `CONFIG`, `SCHEMAS`; cache toàn cục: `__KV_SHEET_CACHE`, `__KV_HEADER_CACHE`, `__KV_FOLDER_CACHE`; cấu hình snapshot: `KV_SNAPSHOT`.
 - Chưa thay đổi logic backend, API, schema Sheets, Drive hoặc cơ chế xác thực trong giai đoạn kiểm kê.
 - `test.gs` tiếp tục là baseline nguyên bản; chưa xóa hoặc ghi đè.
@@ -81,15 +81,26 @@ gas/
 
 ## Kế hoạch triển khai
 
-### Phase A — Inventory (đang thực hiện)
+### Phase A — Inventory (hoàn thành)
+- Đã kiểm kê 2.762 dòng và 75 function declarations.
+- Đã lập bản đồ module và global declarations trong `MODULE-MAP.md`.
+
+### Phase B — Mechanical split (đã tạo source modules; chờ nghiệm thu đầy đủ)
+- Đã tạo 13 file nguồn trong `gas/src/`.
+- Đã phân bổ đủ 75/75 hàm; không có hàm thiếu, thừa hoặc trùng tên giữa các module.
+- Đã gom toàn bộ global declarations vào `00_Config.gs`; không có khai báo global trùng tên.
+- Cú pháp từng file và bundle ghép 13 file đều parse thành công bằng JavaScript parser.
+- `test.gs` vẫn nguyên vẹn làm baseline.
+- Chưa đồng bộ lên Apps Script, chưa chạy runtime test trên GAS và chưa xác nhận quy trình clasp/deploy.
 - Lập bản đồ hàm, biến toàn cục, vùng nghiệp vụ và điểm vào.
 - Chốt ranh giới module, phụ thuộc và rủi ro.
 - Không thay đổi code runtime.
 
-### Phase B — Mechanical split
-- Tách code theo ranh giới đã kiểm tra, giữ nguyên nội dung từng hàm.
-- Giữ nguyên entry points và tên hàm.
-- So sánh nội dung trước/sau bằng hash hoặc chuẩn hóa whitespace; kiểm tra không thiếu/trùng hàm.
+### Phase B — Mechanical split (hoàn tất phần tách nguồn; còn bước kiểm chứng nội dung)
+- Tách code theo ranh giới đã kiểm tra, giữ nguyên tên hàm và entry points.
+- Kiểm tra danh sách hàm: 75/75, không thiếu hoặc trùng.
+- Kiểm tra cú pháp từng file và bundle: đạt.
+- Cần hoàn tất đối chiếu nội dung thân hàm trước khi chuyển sang runtime test.
 - Không chỉnh thuật toán hoặc format dữ liệu.
 
 ### Phase C — Compatibility & tests
@@ -108,7 +119,7 @@ gas/
 - Không mất hoặc đổi tên bất kỳ action API nào.
 - Không thay đổi cấu trúc Sheets/Drive hoặc dữ liệu.
 - Không thay đổi auth behavior ngoài một thay đổi được duyệt riêng.
-- Tất cả 76 hàm baseline được bảo toàn hoặc có mapping tương đương được phê duyệt.
+- Tất cả 75 hàm baseline được bảo toàn hoặc có mapping tương đương được phê duyệt.
 - Không có identifier toàn cục trùng lặp ngoài các alias có chủ đích.
 - Trigger và web app entry points hoạt động trong deployment thử nghiệm.
 - Có hướng dẫn rollback rõ ràng về baseline.
