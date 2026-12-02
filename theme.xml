@@ -606,7 +606,7 @@
 (function() {
   "use strict";
 
-  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbxNTvHe8C9fBzgLQe49rRt1X36PBEJQULFy2KQjYeZkJMuvJn0vW-T--gm8Eyy8uLMUqw/exec";
+  const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwQw5yE0jAwnNUG4KrUMvX5i9tr9iCc5CZYWrx1MsNzJ2UXQKK2AqWRUp0h5o0ev4OhOg/exec";
   const KEY_URL = "KV_DEBT_GAS_URL";
   const KEY_USER = "KV_DEBT_USER_NAME";
 
