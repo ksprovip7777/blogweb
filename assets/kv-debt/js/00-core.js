@@ -1,5 +1,4 @@
-(function() {
-  "use strict";
+"use strict";
 
   const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwQw5yE0jAwnNUG4KrUMvX5i9tr9iCc5CZYWrx1MsNzJ2UXQKK2AqWRUp0h5o0ev4OhOg/exec";
   const KEY_URL = "KV_DEBT_GAS_URL";
