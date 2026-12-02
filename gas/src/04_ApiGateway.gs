@@ -1,5 +1,15 @@
 /*
  * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Cổng tiếp nhận yêu cầu từ website.
+ * Mục đích: Nhận yêu cầu, xác định thao tác và chuyển đến đúng phần xử lý.
+ * Lưu ý quan trọng: Không đổi tên doGet/doPost, tên action hoặc định dạng dữ liệu trao đổi với website.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
  * Phần: Cổng tiếp nhận và phân luồng yêu cầu từ giao diện.
  * Mục đích: Tiếp nhận yêu cầu từ website, nhận biết thao tác và chuyển yêu cầu đến đúng phần xử lý.
  * Lưu ý quan trọng: Không đổi tên doGet/doPost, tên action hoặc định dạng dữ liệu trao đổi với website.
