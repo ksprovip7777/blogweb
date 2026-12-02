@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Làm việc với Google Sheets và Google Drive.
+ * File này làm gì: Đọc, ghi và tìm dữ liệu trong Google Sheets; làm việc với thư mục, tệp trên Google Drive; ghi nhật ký và chống xử lý lặp.
+ * Khi nào cần mở: Kiểm tra kỹ mọi thao tác đọc/ghi, số dòng cập nhật và dữ liệu mẫu trước khi áp dụng.
+ * CẢNH BÁO: Không đổi tên sheet, cột, cách lưu dữ liệu hoặc cơ chế chống ghi trùng nếu chưa có kế hoạch chuyển đổi dữ liệu.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 03_Database
  * Mechanical split from test.gs; business logic intentionally unchanged.
