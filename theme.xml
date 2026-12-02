@@ -790,8 +790,31 @@
     return {
       fileName: f.name,
       mimeType: f.type || "application/octet-stream",
+      size: f.size || 0,
+      lastModified: file.lastModified || 0,
       base64: base64
     };
+  }
+
+  async function uploadEvidence(fileData, category, referenceId) {
+    if (!fileData) return null;
+    if (Number(fileData.size || 0) > 10 * 1024 * 1024) throw new Error("File sau nén vượt giới hạn 10MB.");
+    const key = [category, referenceId, fileData.fileName, fileData.size, fileData.lastModified].join("|");
+    let digest = "";
+    try {
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+      digest = Array.from(new Uint8Array(bytes)).map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
+    } catch (_) {
+      let hash = 2166136261;
+      for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+      digest = (hash >>> 0).toString(16);
+    }
+    const res = await apiPost({
+      action: "uploadEvidence", file: fileData, category: category,
+      referenceId: referenceId, requestId: "UPLOAD_" + digest
+    });
+    if (!res || !res.success || !res.uploadedFile) throw new Error((res && res.error) || "Upload chứng từ thất bại.");
+    return { fileId: res.uploadedFile.fileId, fileName: res.uploadedFile.fileName, mimeType: res.uploadedFile.mimeType, size: res.uploadedFile.size };
   }
 
   /* ============================================================
@@ -1218,8 +1241,12 @@
         note: document.getElementById("itemNote_" + i)?.value || ""
       }));
 
-      const deliveryPhoto = await encodeFile(document.getElementById("dPhotoDelivery"));
-      const paymentProof = await encodeFile(document.getElementById("dPhotoPayment"));
+      const deliveryPhotoRaw = await encodeFile(document.getElementById("dPhotoDelivery"));
+      const paymentProofRaw = await encodeFile(document.getElementById("dPhotoPayment"));
+      const detailOrder = state.detail && state.detail.order ? state.detail.order : {};
+      const uploadRef = `${orderId}_${detailOrder.customerCode || "KH"}_${detailOrder.customerName || "KhachLe"}`;
+      const deliveryPhoto = await uploadEvidence(deliveryPhotoRaw, "01_HoaDonGiao_KyNhan", uploadRef);
+      const paymentProof = await uploadEvidence(paymentProofRaw, "02_ChungTu_ThanhToan", uploadRef);
       const reqVatEl = document.getElementById("dVatRequired");
 
       const res = await apiPost({
@@ -1373,7 +1400,8 @@
 
     showLoading("Đang đồng bộ thanh toán gộp...", `Ghi nhận ${allocations.length} hóa đơn`);
     try {
-      const file = await encodeFile(document.getElementById("mpProofFile"));
+      const fileRaw = await encodeFile(document.getElementById("mpProofFile"));
+      const file = await uploadEvidence(fileRaw, "02_ChungTu_ThanhToan", "MULTI_PAYMENT_" + allocations.map(x => x.orderId).join("_"));
       const totalAmt = number(document.getElementById("mpTotalAmount").value) || allocations.reduce((s, x) => s + x.amount, 0);
 
       const res = await apiPost({
@@ -1505,7 +1533,8 @@
     if (!state.currentSlip) return;
     showLoading("Đang lưu đối soát & chứng từ...");
     try {
-      const file = await encodeFile(document.getElementById("recProofFile"));
+      const fileRaw = await encodeFile(document.getElementById("recProofFile"));
+      const file = fileRaw ? await uploadEvidence(fileRaw, "04_ChungTu_DoiSoat_PhieuNo", "PHIEU_" + state.currentSlip.slipCode) : null;
       const res = await apiPost({
         action: "reconcileHandoverSlip",
         batchCode: state.currentSlip.batchCode,
@@ -1587,7 +1616,8 @@
     showLoading("Đang lưu quyết định VAT...");
     try {
       const status = document.getElementById("accStatus").value;
-      const file = status === "2_DaXuat" ? await encodeFile(document.getElementById("accFile")) : null;
+      const fileRaw = status === "2_DaXuat" ? await encodeFile(document.getElementById("accFile")) : null;
+      const file = fileRaw ? await uploadEvidence(fileRaw, "03_HoaDonDienTu_VAT", "VAT_" + document.getElementById("accReqId").value) : null;
 
       const res = await apiPost({
         action: "accountantUpdateVat",
