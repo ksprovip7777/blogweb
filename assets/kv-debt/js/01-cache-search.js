@@ -1,3 +1,5 @@
+"use strict";
+
   const DASH_DB_NAME = "KV_DEBT_LOCAL_CACHE";
   const DASH_DB_VERSION = 1;
   const DASH_STORE = "dashboards";
