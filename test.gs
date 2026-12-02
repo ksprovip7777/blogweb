@@ -1605,17 +1605,32 @@ function updateObjectRow_(sheet, rowNumber, obj) {
 function updateObjectRows_(sheet, patches) {
   if (!patches || !patches.length) return;
   const map = getHeaderMap_(sheet), lastCol = sheet.getLastColumn();
-  const valid = patches.filter(p => p && Number(p.rowNumber) >= 2 && p.values);
+  const valid = patches
+    .filter(p => p && Number(p.rowNumber) >= 2 && p.values)
+    .sort((a, b) => Number(a.rowNumber) - Number(b.rowNumber));
   if (!valid.length || lastCol < 1) return;
-  const firstRow = Math.min.apply(null, valid.map(p => Number(p.rowNumber)));
-  const lastRow = Math.max.apply(null, valid.map(p => Number(p.rowNumber)));
-  const range = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, lastCol);
-  const grid = range.getValues();
+
+  // Chia thành các đoạn liên tiếp; tránh ghi lại hàng nghìn dòng trung gian
+  // nếu các mặt hàng của một đơn nằm rải rác trong bảng.
+  let group = [];
+  const flush = () => {
+    if (!group.length) return;
+    const firstRow = Number(group[0].rowNumber);
+    const lastRow = Number(group[group.length - 1].rowNumber);
+    const range = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, lastCol);
+    const grid = range.getValues();
+    group.forEach(p => {
+      const row = grid[Number(p.rowNumber) - firstRow];
+      Object.keys(p.values).forEach(key => { if (map[key] !== undefined) row[map[key]] = p.values[key]; });
+    });
+    range.setValues(grid);
+    group = [];
+  };
   valid.forEach(p => {
-    const row = grid[Number(p.rowNumber) - firstRow];
-    Object.keys(p.values).forEach(key => { if (map[key] !== undefined) row[map[key]] = p.values[key]; });
+    if (group.length && Number(p.rowNumber) > Number(group[group.length - 1].rowNumber) + 1) flush();
+    group.push(p);
   });
-  range.setValues(grid);
+  flush();
 }
 
 function findObjectByField_(sheet, field, value) {
