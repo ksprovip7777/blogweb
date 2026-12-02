@@ -212,6 +212,13 @@
       box-shadow: 0 20px 40px rgba(0,0,0,0.15);
     }
 
+    .import-status-card { background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .import-progress-track { height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+    .import-progress-fill { height: 100%; width: 0; background: linear-gradient(90deg,#2563eb,#16a34a); transition: width .25s ease; }
+    .import-metric { font-size: 12px; color: var(--muted); }
+    @media (min-width: 900px) { #kv-debt-app { padding: 22px; } .app-card { padding: 20px; } }
+    @media (max-width: 575.98px) { #kv-debt-app { padding: 8px; padding-bottom: calc(88px + env(safe-area-inset-bottom)); } .app-card { padding: 12px; border-radius: 13px; } }
+
     .sticky-bar {
       position: sticky; bottom: 0;
       background: #ffffff;
@@ -405,11 +412,21 @@
         <div class="col-6">
           <label class="form-label small fw-bold mb-1">Dòng / lô</label>
           <select id="importChunkSize" class="form-select form-select-sm">
-            <option value="250">250 dòng</option>
-            <option value="400" selected>400 dòng (Khuyên dùng)</option>
-            <option value="600">600 dòng</option>
+            <option value="100">100 dòng (ổn định)</option>
+            <option value="150" selected>150 dòng (khuyên dùng)</option>
+            <option value="250">250 dòng (nhanh)</option>
           </select>
         </div>
+      </div>
+
+      <div class="import-status-card mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="small fw-bold"><i class="bi bi-cloud-check text-success me-1"></i>Trạng thái xử lý nền</span>
+          <span id="importQueueStatus" class="badge text-bg-secondary">Chưa có tác vụ</span>
+        </div>
+        <div class="import-progress-track"><div id="importQueueProgress" class="import-progress-fill"></div></div>
+        <div class="d-flex justify-content-between mt-2 import-metric"><span id="importQueueDetail">Dữ liệu được lưu cục bộ trước khi gửi.</span><span id="importQueuePct">0%</span></div>
+        <div id="importQueueHint" class="small text-muted mt-1">Sau khi GAS nhận các lô, bạn có thể đóng trình duyệt; trigger sẽ tiếp tục xử lý.</div>
       </div>
 
       <div id="importProgressBox" class="mb-3" style="display:none;">
@@ -588,7 +605,8 @@
     handoverFilter: "ALL",
     currentSlip: null,
     selectedMultiIds: new Set(),
-    parsedImportRows: []
+    parsedImportRows: [],
+    pendingImportMeta: null
   };
 
   const money = n => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
@@ -655,6 +673,103 @@
     });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return await res.json();
+  }
+
+
+  const IMPORT_DB_NAME = "KV_DEBT_IMPORT_QUEUE";
+  const IMPORT_DB_STORE = "pending";
+  function openImportDB() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) return reject(new Error("Trình duyệt không hỗ trợ IndexedDB."));
+      const req = indexedDB.open(IMPORT_DB_NAME, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(IMPORT_DB_STORE)) req.result.createObjectStore(IMPORT_DB_STORE); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Không mở được IndexedDB."));
+    });
+  }
+  async function importDBPut(value) {
+    const db = await openImportDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IMPORT_DB_STORE, "readwrite");
+      tx.objectStore(IMPORT_DB_STORE).put(value, "active");
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  }
+  async function importDBGet() {
+    const db = await openImportDB();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(IMPORT_DB_STORE, "readonly").objectStore(IMPORT_DB_STORE).get("active");
+      req.onsuccess = () => { const value = req.result || null; db.close(); resolve(value); };
+      req.onerror = () => { db.close(); reject(req.error); };
+    });
+  }
+  async function importDBClear() {
+    const db = await openImportDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IMPORT_DB_STORE, "readwrite");
+      tx.objectStore(IMPORT_DB_STORE).delete("active");
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  }
+  function makeImportId() {
+    return (crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, "") : ("IMP" + Date.now() + Math.random().toString(36).slice(2, 10));
+  }
+  function setImportQueueUI(status, detail, pct, hint) {
+    const el = id => document.getElementById(id);
+    if (el("importQueueStatus")) el("importQueueStatus").textContent = status || "";
+    if (el("importQueueDetail")) el("importQueueDetail").textContent = detail || "";
+    if (el("importQueuePct")) el("importQueuePct").textContent = Math.max(0, Math.min(100, pct || 0)) + "%";
+    if (el("importQueueProgress")) el("importQueueProgress").style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
+    if (el("importQueueHint") && hint) el("importQueueHint").textContent = hint;
+  }
+  function normalizeImportRows(raw) {
+    return raw.map(r => {
+      let phone = String(r["Điện thoại"] || "").replace(/\\D/g, "");
+      if (phone.length === 9 && !phone.startsWith("0")) phone = "0" + phone;
+      return {
+        "Mã đặt hàng": r["Mã đặt hàng"] || "", "Mã hóa đơn": r["Mã hóa đơn"] || "",
+        "Thời gian": r["Thời gian"] || "", "Thời gian tạo": r["Thời gian tạo"] || "",
+        "Ngày cập nhật": r["Ngày cập nhật"] || "", "Mã khách hàng": r["Mã khách hàng"] || "",
+        "Tên khách hàng": r["Tên khách hàng"] || "", "Điện thoại": phone,
+        "Địa chỉ (Khách hàng)": r["Địa chỉ (Khách hàng)"] || "",
+        "Người nhận đặt": r["Người nhận đặt"] || "", "Người tạo": r["Người tạo"] || "",
+        "Kênh bán": r["Kênh bán"] || "Bán trực tiếp", "Trạng thái": r["Trạng thái"] || "",
+        "Ghi chú": r["Ghi chú"] || "",
+        "Khách cần trả": r["Khách cần trả"] || r["Tổng tiền hàng"] || "",
+        "Khách đã trả": r["Khách đã trả"] || "", "Tiền mặt": r["Tiền mặt"] || "",
+        "Chuyển khoản": r["Chuyển khoản"] || "", "Mã hàng": r["Mã hàng"] || "",
+        "Tên hàng": r["Tên hàng"] || "", "ĐVT": r["ĐVT"] || "Chiếc",
+        "Số lượng": r["Số lượng"] || 0, "Giá bán": r["Giá bán"] || r["Đơn giá"] || "",
+        "Thành tiền": r["Thành tiền"] || "", "Ghi chú hàng hóa": r["Ghi chú hàng hóa"] || ""
+      };
+    });
+  }
+  async function parseWorkbookOffMainThread(buffer) {
+    if (typeof Worker === "undefined" || typeof Blob === "undefined") {
+      const wb = XLSX.read(new Uint8Array(buffer), { type: "array", cellDates: true });
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+    }
+    const workerSource = `
+      importScripts("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js");
+      self.onmessage = function(e) {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.data), { type: "array", cellDates: true });
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+          self.postMessage({ ok: true, rows: rows });
+        } catch (err) { self.postMessage({ ok: false, error: err && err.message ? err.message : String(err) }); }
+      };
+    `;
+    const url = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    try {
+      return await new Promise((resolve, reject) => {
+        worker.onmessage = e => e.data && e.data.ok ? resolve(e.data.rows) : reject(new Error((e.data && e.data.error) || "Không phân tích được Excel."));
+        worker.onerror = e => reject(new Error(e.message || "Excel Worker gặp lỗi."));
+        worker.postMessage(buffer, [buffer]);
+      });
+    } finally { worker.terminate(); URL.revokeObjectURL(url); }
   }
 
   async function encodeFile(input) {
@@ -1502,113 +1617,141 @@
   /* ============================================================
      8. IMPORT FILE EXCEL KIOTVIET THEO LÔ
      ============================================================ */
-  function parseExcelFile(event) {
-    const file = event.target.files[0];
+
+  async function parseExcelFile(event) {
+    const file = event.target.files && event.target.files[0];
     if (!file) return;
-
-    showLoading("Đang phân tích file KiotViet...");
-    const reader = new FileReader();
-    reader.onload = e => {
-      try {
-        const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array", cellDates: true });
-        const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
-
-        state.parsedImportRows = raw.map(r => {
-          let phone = String(r["Điện thoại"] || "").replace(/\D/g, "");
-          if (phone.length === 9 && !phone.startsWith("0")) phone = "0" + phone;
-          return {
-            "Mã đặt hàng": r["Mã đặt hàng"] || "",
-            "Mã hóa đơn": r["Mã hóa đơn"] || "",
-            "Thời gian": r["Thời gian"] || "",
-            "Thời gian tạo": r["Thời gian tạo"] || "",
-            "Ngày cập nhật": r["Ngày cập nhật"] || "",
-            "Mã khách hàng": r["Mã khách hàng"] || "",
-            "Tên khách hàng": r["Tên khách hàng"] || "",
-            "Điện thoại": phone,
-            "Địa chỉ (Khách hàng)": r["Địa chỉ (Khách hàng)"] || "",
-            "Người nhận đặt": r["Người nhận đặt"] || "",
-            "Người tạo": r["Người tạo"] || "",
-            "Kênh bán": r["Kênh bán"] || "Bán trực tiếp",
-            "Trạng thái": r["Trạng thái"] || "",
-            "Ghi chú": r["Ghi chú"] || "",
-            "Khách cần trả": r["Khách cần trả"] || r["Tổng tiền hàng"] || "",
-            "Khách đã trả": r["Khách đã trả"] || "",
-            "Tiền mặt": r["Tiền mặt"] || "",
-            "Chuyển khoản": r["Chuyển khoản"] || "",
-            "Mã hàng": r["Mã hàng"] || "",
-            "Tên hàng": r["Tên hàng"] || "",
-            "ĐVT": r["ĐVT"] || "Chiếc",
-            "Số lượng": r["Số lượng"] || 0,
-            "Giá bán": r["Giá bán"] || r["Đơn giá"] || "",
-            "Thành tiền": r["Thành tiền"] || "",
-            "Ghi chú hàng hóa": r["Ghi chú hàng hóa"] || ""
-          };
-        });
-
-        document.getElementById("importParseSummary").textContent = `Đã đọc ${state.parsedImportRows.length} dòng hàng từ "${file.name}". Sẵn sàng import.`;
-        document.getElementById("btnStartImport").disabled = false;
-        toast(`Đã đọc ${state.parsedImportRows.length} dòng dữ liệu.`, "info");
-      } catch (err) {
-        toast("Lỗi đọc file: " + err.message, "danger");
-      } finally {
-        hideLoading();
-      }
-    };
-    reader.readAsArrayBuffer(file);
+    const btn = document.getElementById("btnStartImport");
+    btn.disabled = true;
+    setImportQueueUI("ĐANG PHÂN TÍCH", "Đang đọc " + file.name, 0, "Excel được phân tích trong Web Worker để hạn chế treo giao diện.");
+    try {
+      const buffer = await file.arrayBuffer();
+      const raw = await parseWorkbookOffMainThread(buffer);
+      state.parsedImportRows = normalizeImportRows(raw);
+      if (!state.parsedImportRows.length) throw new Error("File không có dòng dữ liệu.");
+      const meta = {
+        batchId: makeImportId(), rows: state.parsedImportRows,
+        fileName: file.name, createdAt: Date.now(), enqueuedIndexes: [],
+        sourceLabel: document.getElementById("importSourceLabel").value.trim() || "KiotViet_Import_V2"
+      };
+      await importDBPut(meta);
+      state.pendingImportMeta = meta;
+      document.getElementById("importParseSummary").textContent =
+        "Đã đọc " + state.parsedImportRows.length.toLocaleString("vi-VN") + " dòng từ " + file.name + ". Đã lưu an toàn trong bộ nhớ trình duyệt.";
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-cloud-arrow-up me-1"></i>Bắt đầu xử lý nền';
+      setImportQueueUI("SẴN SÀNG", state.parsedImportRows.length.toLocaleString("vi-VN") + " dòng đã lưu cục bộ", 0, "Bấm bắt đầu để bàn giao các lô cho Google Apps Script.");
+      toast("Đã phân tích và lưu dữ liệu import.", "success");
+    } catch (err) {
+      toast("Lỗi đọc file: " + err.message, "danger");
+      setImportQueueUI("LỖI", err.message, 0, "Kiểm tra file Excel/CSV rồi thử lại.");
+    }
   }
 
+  async function restorePendingImport() {
+    try {
+      const meta = await importDBGet();
+      if (!meta || !Array.isArray(meta.rows) || !meta.rows.length) return;
+      state.pendingImportMeta = meta;
+      state.parsedImportRows = meta.rows;
+      document.getElementById("importParseSummary").textContent =
+        "Đã khôi phục " + meta.rows.length.toLocaleString("vi-VN") + " dòng từ tác vụ " + meta.fileName + ".";
+      document.getElementById("btnStartImport").disabled = false;
+      document.getElementById("btnStartImport").innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Tiếp tục import';
+      setImportQueueUI("ĐÃ KHÔI PHỤC", "Tác vụ " + meta.batchId, 0, "Các lô đã bàn giao sẽ tiếp tục xử lý ở GAS; bấm tiếp tục để gửi các lô còn thiếu và theo dõi.");
+    } catch (err) {
+      console.warn("Không thể khôi phục import cục bộ:", err);
+    }
+  }
+
+  const waitImport = ms => new Promise(resolve => setTimeout(resolve, ms));
+
   async function startImportBatch() {
-    const rows = state.parsedImportRows;
-    if (!rows.length) return;
-
-    const chunkSize = number(document.getElementById("importChunkSize").value) || 400;
+    const meta = state.pendingImportMeta || await importDBGet();
+    const rows = state.parsedImportRows.length ? state.parsedImportRows : (meta && meta.rows) || [];
+    if (!rows.length) return toast("Vui lòng chọn file import trước.", "warning");
+    const batchMeta = meta || {
+      batchId: makeImportId(), rows: rows, fileName: "Import",
+      createdAt: Date.now(), enqueuedIndexes: [],
+      sourceLabel: document.getElementById("importSourceLabel").value.trim() || "KiotViet_Import_V2"
+    };
+    const chunkSize = Math.min(250, Math.max(50, number(document.getElementById("importChunkSize").value) || 150));
     const totalChunks = Math.ceil(rows.length / chunkSize);
-    const sourceLabel = document.getElementById("importSourceLabel").value.trim() || "KiotViet_Import_V2";
-
-    const progBox = document.getElementById("importProgressBox");
+    batchMeta.enqueuedIndexes = batchMeta.enqueuedIndexes || [];
+    batchMeta.sourceLabel = document.getElementById("importSourceLabel").value.trim() || batchMeta.sourceLabel || "KiotViet_Import_V2";
+    batchMeta.chunkSize = chunkSize;
+    batchMeta.totalChunks = totalChunks;
+    await importDBPut(batchMeta);
+    state.pendingImportMeta = batchMeta;
+    const btn = document.getElementById("btnStartImport");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang bàn giao...';
+    document.getElementById("importProgressBox").style.display = "block";
     const progBar = document.getElementById("importProgressBar");
     const progStage = document.getElementById("importProgressStage");
     const progPct = document.getElementById("importProgressPct");
-    progBox.style.display = "block";
-    document.getElementById("btnStartImport").disabled = true;
-
-    let totalCreated = 0;
-    let totalUpdated = 0;
 
     try {
       for (let i = 0; i < totalChunks; i++) {
+        if (batchMeta.enqueuedIndexes.includes(i)) continue;
         const batch = rows.slice(i * chunkSize, (i + 1) * chunkSize);
-        const currentStep = i + 1;
-        const pct = Math.round((currentStep / totalChunks) * 100);
-
-        progStage.textContent = `Đang import lô ${currentStep} / ${totalChunks}...`;
+        progStage.textContent = "Đang bàn giao lô " + (i + 1) + " / " + totalChunks;
+        const pct = Math.round((batchMeta.enqueuedIndexes.length / totalChunks) * 100);
         progPct.textContent = pct + "%";
         progBar.style.width = pct + "%";
-
+        setImportQueueUI("ĐANG GỬI", "Đã bàn giao " + batchMeta.enqueuedIndexes.length + "/" + totalChunks + " lô", pct,
+          "GAS sẽ xử lý nền sau khi nhận từng lô. Có thể tiếp tục gửi nếu mạng bị ngắt.");
         const res = await apiPost({
-          action: "importOrders",
-          rows: batch,
-          sourceLabel: sourceLabel,
-          skipInitialLog: rows.length > 800
+          action: "enqueueImportChunk", batchId: batchMeta.batchId,
+          chunkIndex: i, totalChunks: totalChunks, rows: batch,
+          sourceLabel: batchMeta.sourceLabel, skipInitialLog: rows.length > 800,
+          requestId: "IMPQ_" + batchMeta.batchId + "_" + i
         });
-
-        if (!res || !res.success) throw new Error((res && res.error) || `Lỗi tại lô ${currentStep}`);
-        totalCreated += number(res.createdOrders);
-        totalUpdated += number(res.updatedOrders);
+        if (!res || !res.success) throw new Error((res && res.error) || ("Không thể bàn giao lô " + (i + 1)));
+        batchMeta.enqueuedIndexes.push(i);
+        await importDBPut(batchMeta);
       }
 
-      toast(`Hoàn tất import! Tạo mới: ${totalCreated}, Cập nhật: ${totalUpdated}.`, "success");
-      state.parsedImportRows = [];
-      document.getElementById("importFileInput").value = "";
-      document.getElementById("importParseSummary").textContent = "Đã hoàn tất.";
-      progBox.style.display = "none";
-      await load();
-      switchTab("orders", document.querySelector('.bottom-nav [data-tab="orders"]'));
+      setImportQueueUI("ĐÃ BÀN GIAO", totalChunks + " lô đang chờ GAS xử lý", 0,
+        "Bạn có thể đóng trang. Trigger GAS sẽ tiếp tục xử lý độc lập với trình duyệt.");
+      toast("Đã bàn giao toàn bộ " + totalChunks + " lô cho GAS. Đang theo dõi kết quả...", "success");
+      let finished = false;
+      while (!finished) {
+        const status = await apiGet({ action: "getImportBatchStatus", batchId: batchMeta.batchId });
+        if (!status || !status.success) throw new Error((status && status.error) || "Không đọc được trạng thái import.");
+        const done = Number(status.completedChunks || 0);
+        const failed = Number(status.failedChunks || 0);
+        const pct = Math.round((done / totalChunks) * 100);
+        setImportQueueUI(failed ? "CÓ LỖI" : (done === totalChunks ? "HOÀN TẤT" : "GAS ĐANG XỬ LÝ"),
+          "Hoàn tất " + done + "/" + totalChunks + " lô · Tạo " + status.createdOrders + " đơn · Cập nhật " + status.updatedOrders + " đơn",
+          pct, failed ? "Có lô lỗi. Dữ liệu cục bộ được giữ lại để kiểm tra và xử lý lại." : "Tiến độ được cập nhật từ hàng đợi GAS, không phụ thuộc tab trình duyệt.");
+        progStage.textContent = "GAS xử lý " + done + " / " + totalChunks + " lô";
+        progPct.textContent = pct + "%";
+        progBar.style.width = pct + "%";
+        if (failed) throw new Error("Có " + failed + " lô import thất bại. Mã tác vụ: " + batchMeta.batchId);
+        if (done === totalChunks) {
+          finished = true;
+          toast("Import hoàn tất! Tạo mới: " + status.createdOrders + ", cập nhật: " + status.updatedOrders + ".", "success");
+          await importDBClear();
+          state.pendingImportMeta = null;
+          state.parsedImportRows = [];
+          document.getElementById("importFileInput").value = "";
+          document.getElementById("importParseSummary").textContent = "Đã hoàn tất và đồng bộ thành công.";
+          btn.innerHTML = '<i class="bi bi-cloud-upload me-1"></i>Bắt đầu xử lý nền';
+          setImportQueueUI("HOÀN TẤT", "Đã xử lý " + status.totalRows + " dòng", 100, "Tác vụ đã hoàn tất; dữ liệu được ghi vào Google Sheets.");
+          await load();
+          switchTab("orders", document.querySelector('.bottom-nav [data-tab="orders"]'));
+        } else {
+          await waitImport(5000);
+        }
+      }
     } catch (err) {
-      toast("Lỗi import: " + err.message, "danger");
+      toast("Import đang tạm dừng: " + err.message, "danger");
+      setImportQueueUI("TẠM DỪNG / CẦN KIỂM TRA", err.message, 0,
+        "Dữ liệu vẫn được giữ trong IndexedDB. Bấm Tiếp tục import để khôi phục.");
     } finally {
-      document.getElementById("btnStartImport").disabled = false;
-      hideLoading();
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Tiếp tục import';
     }
   }
 
@@ -1650,6 +1793,7 @@
       localStorage.setItem(KEY_URL, DEFAULT_GAS_URL);
     }
     load();
+    restorePendingImport();
   });
 })();
 </script>
