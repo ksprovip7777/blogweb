@@ -1,8 +1,8 @@
 # DATA DICTIONARY – MN_PPTANSAIGON
 ## Thiết kế dữ liệu Google Sheets → GAS → Supabase
 
-> **Phiên bản:** 1.0-draft  
-> **Ngày chuẩn hóa:** 02/12/2026  
+> **Phiên bản:** 1.1-draft  
+> **Ngày chuẩn hóa:** 03/12/2026  
 > **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
 > **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
 > **Phạm vi:** Một NPP `MN_PPTANSAIGON`.
@@ -21,6 +21,8 @@
 | DD-06 | Phân bổ tồn thực | Chỉ phân bổ từ hàng đã nhận thực tế vào tồn kho |
 | DD-07 | KiotViet một chiều | Chỉ KV → hệ thống; không có outbound sync |
 | DD-08 | Hai sổ công nợ | Công ty ↔ NPP tách khỏi NPP ↔ khách hàng |
+| DD-09 | Versioning KiotViet | Chỉ tạo version khi payload chuẩn hóa thay đổi; import không đổi chỉ cập nhật dấu vết nhập |
+| DD-10 | Ghi chú KiotViet | Tự nhận diện và đề xuất; quản lý xác nhận trước khi ảnh hưởng nghiệp vụ |
 
 ### 1.1. Phân biệt hai loại giữ chỗ
 
@@ -81,7 +83,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **55 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 57. Không tạo tab chỉ để trang trí.
+Dự kiến có **59 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 61. Không tạo tab chỉ để trang trí.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -107,42 +109,46 @@ Dự kiến có **55 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `D
 | Đơn hàng | 20 | SalesOrderItems | Dòng đơn |
 | Đơn hàng | 21 | SalesOrderEvents | Lịch sử đơn |
 | KiotViet | 22 | KVImportBatches | Đợt nhập |
-| KiotViet | 23 | KVSourceOrders | Đơn nguồn hiện hành |
-| KiotViet | 24 | KVSourceItems | Dòng nguồn hiện hành |
-| KiotViet | 25 | KVSourceOrderVersions | Phiên bản đơn nguồn |
-| Phân bổ | 26 | InboundReservations | Cam kết hàng chờ về |
-| Phân bổ | 27 | Allocations | Liên kết hàng thực nhận với dòng đơn |
-| Phân bổ | 28 | AllocationEvents | Lịch sử phân bổ |
-| Kho | 29 | Warehouses | Kho |
-| Kho | 30 | StockReceipts | Phiếu nhập |
-| Kho | 31 | StockReceiptItems | Dòng nhập |
-| Kho | 32 | StockMovements | Sổ biến động kho |
-| Kho | 33 | StockReservations | Giữ chỗ tồn thực |
-| Giao hàng | 34 | Vehicles | Phương tiện |
-| Giao hàng | 35 | Shipments | Chuyến giao |
-| Giao hàng | 36 | ShipmentItems | Dòng giao |
-| Giao hàng | 37 | DeliveryProofs | Bằng chứng giao |
-| Giao hàng | 38 | DriverLocationLogs | GPS theo nhiệm vụ |
-| Tài chính | 39 | Receipts | Phiếu thu |
-| Tài chính | 40 | ReceiptAllocations | Phân bổ tiền thu |
-| Tài chính | 41 | PaymentEvents | Lịch sử thu/hoàn/đảo |
-| Tài chính | 42 | CustomerLedger | Công nợ khách |
-| Tài chính | 43 | SupplierLedger | Công nợ công ty |
-| VAT | 44 | VATRequests | Yêu cầu hóa đơn |
-| VAT | 45 | EInvoices | Hóa đơn điện tử |
-| Loyalty | 46 | PointTransactions | Sổ điểm |
-| Loyalty | 47 | RewardCatalog | Danh mục đổi thưởng |
-| Loyalty | 48 | RewardRedemptions | Lịch sử đổi thưởng |
-| KPI | 49 | WorkSchedules | Lịch làm |
-| KPI | 50 | SalesBacklog | Đơn tích lũy |
-| KPI | 51 | SubmissionBatches | Đợt gửi công ty |
-| KPI | 52 | SubmissionBatchItems | Đơn thuộc đợt gửi |
-| Hệ thống | 53 | AuditLogs | Nhật ký kiểm toán |
-| Hệ thống | 54 | Notifications | Thông báo |
-| Hệ thống | 55 | Files | Metadata tệp |
+| KiotViet | 23 | KVSourceFiles | Metadata file nguồn, hash và dòng dữ liệu |
+| KiotViet | 24 | KVSourceItemVersions | Lịch sử thay đổi từng dòng hàng nguồn |
+| KiotViet | 25 | KVFieldMappings | Ánh xạ trường nguồn sang schema chuẩn |
+| KiotViet | 26 | KVNoteReviews | Nhận diện và duyệt ghi chú nghiệp vụ |
+| KiotViet | 27 | KVSourceOrders | Đơn nguồn hiện hành |
+| KiotViet | 28 | KVSourceItems | Dòng nguồn hiện hành |
+| KiotViet | 29 | KVSourceOrderVersions | Phiên bản đơn nguồn |
+| Phân bổ | 30 | InboundReservations | Cam kết hàng chờ về |
+| Phân bổ | 31 | Allocations | Liên kết hàng thực nhận với dòng đơn |
+| Phân bổ | 32 | AllocationEvents | Lịch sử phân bổ |
+| Kho | 33 | Warehouses | Kho |
+| Kho | 34 | StockReceipts | Phiếu nhập |
+| Kho | 35 | StockReceiptItems | Dòng nhập |
+| Kho | 36 | StockMovements | Sổ biến động kho |
+| Kho | 37 | StockReservations | Giữ chỗ tồn thực |
+| Giao hàng | 38 | Vehicles | Phương tiện |
+| Giao hàng | 39 | Shipments | Chuyến giao |
+| Giao hàng | 40 | ShipmentItems | Dòng giao |
+| Giao hàng | 41 | DeliveryProofs | Bằng chứng giao |
+| Giao hàng | 42 | DriverLocationLogs | GPS theo nhiệm vụ |
+| Tài chính | 43 | Receipts | Phiếu thu |
+| Tài chính | 44 | ReceiptAllocations | Phân bổ tiền thu |
+| Tài chính | 45 | PaymentEvents | Lịch sử thu/hoàn/đảo |
+| Tài chính | 46 | CustomerLedger | Công nợ khách |
+| Tài chính | 47 | SupplierLedger | Công nợ công ty |
+| VAT | 48 | VATRequests | Yêu cầu hóa đơn |
+| VAT | 49 | EInvoices | Hóa đơn điện tử |
+| Loyalty | 50 | PointTransactions | Sổ điểm |
+| Loyalty | 51 | RewardCatalog | Danh mục đổi thưởng |
+| Loyalty | 52 | RewardRedemptions | Lịch sử đổi thưởng |
+| KPI | 53 | WorkSchedules | Lịch làm |
+| KPI | 54 | SalesBacklog | Đơn tích lũy |
+| KPI | 55 | SubmissionBatches | Đợt gửi công ty |
+| KPI | 56 | SubmissionBatchItems | Đơn thuộc đợt gửi |
+| Hệ thống | 57 | AuditLogs | Nhật ký kiểm toán |
+| Hệ thống | 58 | Notifications | Thông báo |
+| Hệ thống | 59 | Files | Metadata tệp |
 | Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
 
-**Lưu ý đếm:** 55 tab dữ liệu ở trên đã bao gồm các bảng bổ sung và hai loại giữ chỗ tách biệt. README là tab hướng dẫn, không phải bảng nghiệp vụ. DATA_DICTIONARY có thể được duy trì trong tài liệu này hoặc thêm thành tab tra cứu riêng.
+**Lưu ý đếm:** 59 tab dữ liệu ở trên đã bao gồm các bảng bổ sung và hai loại giữ chỗ tách biệt. README là tab hướng dẫn, không phải bảng nghiệp vụ. DATA_DICTIONARY có thể được duy trì trong tài liệu này hoặc thêm thành tab tra cứu riêng.
 
 ---
 
@@ -316,9 +322,18 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `import_batch_id: ID [PK]`; `source_system: TEXT [REQ, default KIOTVIET]`.
 - `source_branch_code: TEXT [OPT]`; `source_scope_code: TEXT [REQ, default MN_PPTANSAIGON]`.
 - `import_method: TEXT [REQ]` – API/FILE/MANUAL.
-- `started_at: TS [REQ]`; `completed_at: TS [OPT]`.
-- `total_records: INT [REQ]`; `success_count: INT [REQ]`; `error_count: INT [REQ]`.
+- `started_at: TS [REQ]`; `completed_at: TS [OPT]`; `source_timezone: TEXT [OPT]` – chỉ điền khi xác minh.
+- `total_records: INT [REQ]`; `success_count: INT [REQ]`; `unchanged_count: INT [REQ]`; `changed_count: INT [REQ]`; `error_count: INT [REQ]`.
 - `batch_status: TEXT [REQ]`; `error_details_json: JSON [OPT]`; `initiated_by: ID [FK → Users.user_id, OPT]`.
+
+#### KVSourceFiles
+- `source_file_id: ID [PK]`; `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`.
+- `source_file_name: TEXT [REQ]`; `file_format: TEXT [REQ]` – XLSX/CSV/JSON/API_PAYLOAD.
+- `storage_provider: TEXT [OPT]`; `storage_file_id: TEXT [OPT]`; `file_url: URL [OPT]`.
+- `file_size_bytes: INT [OPT]`; `file_hash_sha256: TEXT [REQ]`; `source_sheet_name: TEXT [OPT]`.
+- `header_row_number: INT [OPT]`; `first_data_row_number: INT [OPT]`; `last_data_row_number: INT [OPT]`; `row_count: INT [REQ]`.
+- `captured_at: TS [REQ]`; `captured_by: ID [FK → Users.user_id, OPT]`.
+- Chỉ lưu metadata/tham chiếu storage; hash file không thay thế hash từng đơn/dòng.
 
 #### KVSourceOrders
 - `kv_order_id: ID [PK]`; `source_system: TEXT [REQ]`; `source_scope_code: TEXT [REQ]`.
@@ -327,24 +342,52 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `source_created_at: TS [OPT]`; `source_updated_at: TS [OPT]`; `source_status: TEXT [OPT]`.
 - `source_customer_id: TEXT [OPT]`; `source_customer_name: TEXT [OPT]`.
 - `source_total_amount: MONEY [OPT]`; `source_paid_amount: MONEY [OPT]`.
-- `current_payload_json: JSON [REQ]`; `current_payload_hash: TEXT [REQ]`.
-- `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`.
+- `current_payload_json: JSON [REQ]`; `current_payload_hash: TEXT [REQ]` – hash payload chuẩn hóa ổn định.
+- `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`; `last_seen_batch_id: ID [FK → KVImportBatches.import_batch_id, OPT]`.
+- `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
 - Unique composite: `source_system + source_scope_code + source_order_id`. Không dùng source customer làm hồ sơ CRM.
+- Mã đơn nguồn lưu TEXT nguyên dạng, không parse theo độ dài/prefix. Thời gian đơn và thời gian tạo giữ riêng.
 
 #### KVSourceItems
 - `kv_item_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
 - `source_item_id: TEXT [REQ]`; `source_product_id: TEXT [OPT]`; `source_sku: TEXT [OPT]`; `source_product_name: TEXT [OPT]`.
-- `source_quantity: DECIMAL [REQ]`; `source_unit: TEXT [OPT]`; `source_unit_price: MONEY [OPT]`; `source_line_total: MONEY [OPT]`.
-- `raw_item_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`.
-- Unique composite: `kv_order_id + source_item_id`. Khi nguồn không cung cấp dòng ID ổn định, phải tạo fingerprint có kiểm soát và đánh dấu mức tin cậy; không dùng product name đơn độc.
+- `source_quantity: DECIMAL [REQ]`; `source_unit: TEXT [OPT]`; `source_unit_price: DECIMAL(18,2) [OPT]`; `source_sell_price: DECIMAL(18,2) [OPT]`; `source_line_total: MONEY [OPT]`.
+- `raw_item_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
+- `order_line_uid: ID [UK, REQ]` – ID nội bộ bất biến, tái sử dụng khi nhận diện đúng dòng qua các lần nhập.
+- Unique composite `kv_order_id + source_item_id` khi nguồn có ID dòng ổn định. Nếu không có, dùng fingerprint/mapping được kiểm soát; không dùng tên hàng hoặc số dòng file làm khóa lâu dài.
+- Không tính lại thành tiền nguồn từ Qty × đơn giá; giữ nguyên giá trị nguồn.
 
 #### KVSourceOrderVersions
 - `version_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
 - `version_number: INT [REQ]`; `payload_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`.
-- `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE/REIMPORT.
-- `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `captured_by: ID [FK → Users.user_id, OPT]`.
+- `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE.
+- `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `captured_by: ID [FK → Users.user_id, OPT]`.
 - Unique composite: `kv_order_id + version_number`.
-- Khi hash không đổi: chỉ cập nhật last-seen/import batch theo chính sách, không tạo version trùng. Khi hash đổi: append version, cập nhật current pointer và các trường current snapshot. Không xóa version cũ.
+- Tạo version đầu ở lần import đầu; sau đó chỉ append khi hash payload chuẩn hóa thay đổi. Hash không đổi: cập nhật last_seen_batch_id/last_imported_at, không tạo version REIMPORT. Không xóa version cũ.
+
+#### KVSourceItemVersions
+- `item_version_id: ID [PK]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, REQ]`.
+- `version_number: INT [REQ]`; `payload_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`.
+- `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE.
+- `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`.
+- Unique composite `kv_item_id + version_number`; chỉ tạo khi hash dòng thay đổi.
+
+#### KVFieldMappings
+- `field_mapping_id: ID [PK]`; `source_system: TEXT [REQ]`; `source_scope_code: TEXT [REQ]`.
+- `source_header_exact: TEXT [REQ]`; `target_field: TEXT [REQ]`; `target_data_type: TEXT [REQ]`.
+- `transform_rule: TEXT [OPT]`; `validation_rule: TEXT [OPT]`; `is_required: BOOL [REQ]`.
+- `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `mapping_status: TEXT [REQ]` – DRAFT/VERIFIED/RETIRED.
+- Một source header chỉ có một mapping VERIFIED đang hiệu lực trong cùng source scope. Phải đối chiếu chính xác đủ 39 header thực tế; không đoán tên cột gốc.
+
+#### KVNoteReviews
+- `note_review_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`; `kv_item_id: ID [FK → KVSourceItems.kv_item_id, OPT]`.
+- `note_scope: TEXT [REQ]` – ORDER_NOTE/ITEM_NOTE; `raw_note_text: TEXT [REQ]`.
+- `suggested_category: TEXT [OPT]`; `suggested_entities_json: JSON [OPT]`; `classifier_version: TEXT [OPT]`; `confidence_score: DECIMAL [OPT]`.
+- `review_status: TEXT [REQ]` – PENDING/APPROVED/REJECTED/NEEDS_CLARIFICATION.
+- `reviewed_by: ID [FK → Users.user_id, OPT]`; `reviewed_at: TS [OPT]`; `review_note: TEXT [OPT]`.
+- `approved_action_json: JSON [OPT]`; `applied_at: TS [OPT]`; `applied_reference_type: TEXT [OPT]`; `applied_reference_id: ID/TEXT [OPT]`.
+- `supersedes_review_id: ID [FK → KVNoteReviews.note_review_id, OPT]`.
+- Classifier chỉ tạo gợi ý. Chỉ APPROVED mới được chuyển thành lệnh nghiệp vụ; ghi chú đổi thì tạo review mới, không ghi đè quyết định cũ.
 
 ### 4.6. Cam kết hàng chờ về, phân bổ và tồn kho
 
@@ -582,6 +625,15 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 | SalesOrderItems | unit_id | Units | Đơn vị |
 | SalesOrderEvents | sales_order_id | SalesOrders | Lịch sử đơn |
 | KVSourceOrders | current_version_id | KVSourceOrderVersions | Phiên bản hiện hành |
+| KVSourceOrders | last_seen_batch_id | KVImportBatches | Batch nhập gần nhất |
+| KVSourceOrders | source_file_id | KVSourceFiles | File nguồn gần nhất |
+| KVSourceFiles | import_batch_id | KVImportBatches | File thuộc batch |
+| KVSourceFiles | captured_by | Users | Người lưu metadata file |
+| KVSourceItems | source_file_id | KVSourceFiles | File chứa dòng nguồn |
+| KVSourceItemVersions | kv_item_id | KVSourceItems | Phiên bản dòng nguồn |
+| KVSourceItemVersions | import_batch_id/source_file_id | KVImportBatches/KVSourceFiles | Batch và file tạo version |
+| KVNoteReviews | kv_order_id/kv_item_id | KVSourceOrders/KVSourceItems | Ghi chú nguồn được rà soát |
+| KVNoteReviews | reviewed_by/supersedes_review_id | Users/KVNoteReviews | Người duyệt và bản review trước |
 | KVSourceOrderVersions | kv_order_id | KVSourceOrders | Đơn nguồn |
 | KVSourceOrderVersions | import_batch_id | KVImportBatches | Batch tạo version |
 | KVSourceItems | kv_order_id | KVSourceOrders | Dòng nguồn |
@@ -644,7 +696,9 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 2. `Users.username`, `Customers.customer_code`, `Products.sku`, mã chứng từ và mã cấu hình: unique.
 3. KiotViet: unique composite `source_system + source_scope_code + source_order_id`.
 4. Dòng KiotViet: unique composite `kv_order_id + source_item_id`.
-5. Phiên bản KV: unique composite `kv_order_id + version_number`.
+5. Phiên bản KV đơn: unique composite `kv_order_id + version_number`; version dòng: `kv_item_id + version_number`.
+6. File nguồn: `file_hash_sha256` phát hiện file trùng; không thay thế idempotency theo đơn/dòng.
+7. Ghi chú: lưu nhiều lượt review; chỉ hành động đã duyệt mới được áp dụng.
 6. Vai trò: không trùng cặp active `user_id + role_id`; quyền: không trùng cặp active `role_id + permission_id`.
 7. Sales owner: tối đa một assignment hiện hành/customer.
 8. Địa chỉ mặc định: tối đa một địa chỉ mặc định/customer.
@@ -674,12 +728,23 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - Khi xuất giao, tạo movement ISSUE và cập nhật số đã fulfill; không xóa reservation/event.
 
 ### 7.3. KiotViet import
-- Mỗi batch có trạng thái và số lượng xử lý.
-- Dữ liệu thô phải được giữ nguyên; chuẩn hóa ở các cột riêng.
-- Hash không đổi: không tạo version trùng.
-- Hash đổi: thêm version mới, cập nhật current snapshot.
+- Mỗi batch có trạng thái và số lượng xử lý; file nguồn có metadata, SHA-256, sheet, số dòng và thời điểm nhập.
+- Giữ nguyên payload/file nguồn; chuẩn hóa ở cột riêng. Không sửa raw; có thể tạo tên hàng đã trim cho tìm kiếm.
+- So sánh hash chuẩn hóa theo từng đơn và dòng. Hash không đổi: không tạo version, chỉ cập nhật dấu vết nhập gần nhất. Hash đổi: append version tương ứng.
+- Chỉ tạo version khi dữ liệu thực sự thay đổi; đổi tên file/thời điểm nhập/số dòng không tự tạo version.
+- Mã đơn nguồn lưu TEXT, không giả định độ dài/prefix; thời gian đơn và thời gian tạo giữ riêng.
+- Giữ nguyên giá/đơn giá/chiết khấu/thành tiền nguồn; không tính lại thành tiền từ Qty × giá.
+- Điện thoại nguồn lưu chuỗi nguyên trạng; không tự thêm số 0 đầu khi nguồn đã mất.
 - Import chạy lại phải idempotent; lỗi một đơn không làm mất các đơn hợp lệ khác.
-- Không import danh sách khách KV thành Customers; không ghi ngược KV.
+- Không import khách KV thành Customers; không dùng payment fields KV để ghi công nợ khách nội bộ; không ghi ngược KV.
+
+### 7.3.1. Quy tắc nhận diện ghi chú
+- Phân loại riêng ghi chú dòng hàng và ghi chú cấp đơn; giữ raw text đầy đủ.
+- Nhãn gợi ý có thể gồm VOUCHER/PROMOTION/RETURN_OR_EXCHANGE/COMPENSATION/DELIVERY_INSTRUCTION/OTHER.
+- Lưu classifier version, độ tin cậy và nội dung nhận diện; không tự suy ra số lượng/giá trị nếu câu chữ không đủ rõ.
+- Người quản lý xác nhận APPROVED/REJECTED/NEEDS_CLARIFICATION.
+- Chỉ khi APPROVED backend mới tạo nghiệp vụ tương ứng; cần idempotency key, actor, timestamp và audit log.
+- Nếu nội dung nguồn đổi, tạo review mới; không tự đảo nghiệp vụ đã phát sinh. Đảo cần thao tác riêng được duyệt.
 
 ### 7.4. Điểm thưởng
 Chỉ tạo EARN khi cả hai điều kiện đúng: trạng thái giao hàng là DELIVERED/hoàn tất theo định nghĩa vận hành và số tiền đã thanh toán phân bổ đủ cho nghĩa vụ của đơn. Giao thành công nhưng còn nợ: chưa cộng. Đã trả đủ nhưng chưa giao: chưa cộng. Trả hàng/hoàn tiền sau cộng: tạo reversal/adjustment.
@@ -722,7 +787,11 @@ Google Sheets không có index database truyền thống. GAS cần tổ chức 
 - SalesOrders: sales_order_id, order_code, customer_id, sales_user_id, order_date, fulfillment_status, payment_status.
 - SalesOrderItems: sales_order_id, product_id, SKU snapshot.
 - KVSourceOrders: source composite key, source_updated_at, payload_hash.
-- KVSourceItems: kv_order_id, source_item_id, source_sku.
+- KVSourceItems: kv_order_id, source_item_id, source_sku, order_line_uid.
+- KVSourceFiles: file_hash_sha256, import_batch_id, captured_at.
+- KVSourceItemVersions: kv_item_id + version_number.
+- KVNoteReviews: kv_order_id/kv_item_id, review_status, reviewed_at.
+- KVFieldMappings: source_scope_code + source_header_exact + mapping_status.
 - Allocations/Reservations: order_item_id, receipt_item_id, status.
 - StockMovements: warehouse_id + product_id + movement_at.
 - Receipts/Ledger: customer_id, sales_order_id, entry_at.
@@ -754,7 +823,7 @@ Tạo Categories → Units → Products → PriceLists → PriceListItems → Ta
 Nghiệm thu: SKU, bảng giá, snapshot giá/VAT/phí, đơn website/Sales/NPP trực tiếp.
 
 ### Đợt 3 – KiotViet và hàng chờ về
-Tạo KVImportBatches → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → InboundReservations.
+Tạo KVImportBatches → KVSourceFiles → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → KVSourceItemVersions → KVFieldMappings → KVNoteReviews → InboundReservations.
 
 Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, không import khách thật, không ghi ngược.
 
@@ -803,11 +872,16 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 
 ## 12. Kiểm tra chất lượng thiết kế – kết quả rà soát
 
-### Đã xử lý trong bản 1.0-draft
+### Đã xử lý trong bản 1.1-draft
 - Tách rõ hàng chờ về (`InboundReservations`) và giữ chỗ tồn thực (`StockReservations`).
 - `Allocations` chỉ liên kết dòng hàng đã nhập kho thực tế với dòng đơn bán.
 - Bổ sung `StockReceiptItems.source_kv_item_id` để truy nguyên từ hàng nhận về đơn nguồn.
 - Tách payload hiện hành và lịch sử phiên bản KiotViet; dùng hash và version number.
+- Chốt versioning theo thay đổi thực; import không đổi không tạo version mới.
+- Bổ sung metadata file nguồn, lịch sử phiên bản từng dòng và ID dòng nội bộ bất biến.
+- Bổ sung mapping header nguồn sang trường chuẩn; không suy đoán 39 header gốc.
+- Bổ sung hàng đợi review ghi chú; classifier chỉ gợi ý, quản lý duyệt trước khi ảnh hưởng nghiệp vụ.
+- Ghi nhận workbook: mã đơn khác độ dài; hai mốc thời gian riêng; tên hàng có trailing space; điện thoại có nguy cơ mất số 0 đầu; đơn giá decimal và thành tiền giữ nguyên theo nguồn.
 - Tách Sales owner snapshot trong đơn khỏi phân công hiện tại của khách.
 - Bổ sung snapshot địa chỉ, giá, thuế và phí giao trên đơn.
 - Bổ sung PaymentEvents và SalesOrderEvents để có lịch sử nghiệp vụ.
@@ -824,4 +898,4 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 - Dữ liệu dòng KiotViet cần source_item_id ổn định; nếu không có, phải thiết kế fingerprint/mapping và quy trình xử lý thay đổi.
 - Quy tắc chuyển trạng thái chi tiết phải thành state machine trước khi viết code.
 
-**Kết luận:** Đây là Data Dictionary bản 1.0-draft đã chuẩn hóa theo các quyết định người dùng chốt. Bản này là thiết kế, không phải workbook đã tạo, không phải dữ liệu đã nhập, không phải code đã triển khai hay kiểm thử runtime. Chỉ chuyển trạng thái sang bản 1.0 chính thức sau khi rà soát mẫu dữ liệu KiotViet và xác nhận các điểm nghiệp vụ còn cần cấu hình.
+**Kết luận:** Đây là Data Dictionary bản 1.1-draft đã cập nhật quyết định versioning và review ghi chú KiotViet. Bản này là thiết kế, không phải workbook đã tạo, không phải dữ liệu đã nhập, không phải code đã triển khai hay kiểm thử runtime. Chỉ chuyển trạng thái sang bản 1.0 chính thức sau khi rà soát mẫu dữ liệu KiotViet và xác nhận các điểm nghiệp vụ còn cần cấu hình.
