@@ -1,4 +1,14 @@
 /*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Cấu hình hệ thống.
+ * Mục đích: Chứa thông số vận hành, tên trang tính, giới hạn xử lý và cấu trúc cột.
+ * Lưu ý quan trọng: Đổi tên trang tính hoặc cột có thể làm nhiều chức năng ngừng hoạt động.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
  * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
  * Tên phần: Cấu hình hệ thống.
  * File này làm gì: Chứa các thông số vận hành như tên trang tính, giới hạn xử lý và cấu trúc cột. Đây là nơi định nghĩa hệ thống dùng những bảng dữ liệu nào.
