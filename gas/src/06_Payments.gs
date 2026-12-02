@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Ghi nhận và phân bổ thanh toán.
+ * File này làm gì: Xử lý việc ghi nhận tiền khách thanh toán và chia một khoản thanh toán cho nhiều đơn hàng.
+ * Khi nào cần mở: Đối chiếu tổng tiền trước và sau thao tác; bảo đảm không ghi nhận trùng.
+ * CẢNH BÁO: Đặc biệt cẩn thận: ghi nhận thanh toán ảnh hưởng trực tiếp đến số tiền còn nợ. Luôn thử trên bản sao dữ liệu.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 06_Payments
  * Mechanical split from test.gs; business logic intentionally unchanged.
