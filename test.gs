@@ -17,6 +17,7 @@ const CONFIG = Object.freeze({
   MAX_MULTI_PAYMENT_ORDERS: 80,
   MAX_FILE_SIZE: 10 * 1024 * 1024, // 10MB
   MAX_SEARCH_RESULTS: 200,
+  DEFAULT_PAGE_SIZE: 100,
   LOCK_TIMEOUT: 30000,
   DASH_CACHE_TTL: 20,
   IMPORT_QUEUE_MAX_ROWS: 250,
@@ -204,7 +205,7 @@ function doGet(e) {
         break;
 
       case "getDashboard":
-        result = getDashboardData_(params.q || "", params.filter || "ALL", params.batchCode || "");
+        result = getDashboardData_(params.q || "", params.filter || "ALL", params.batchCode || "", params.offset || 0, params.limit || CONFIG.DEFAULT_PAGE_SIZE);
         break;
 
       case "getOrderDetail":
@@ -1567,17 +1568,19 @@ function reconcileHandoverSlip_(payload) {
  * 8. DASHBOARD & ORDER DETAIL AGGREGATION
  * ============================================================
  */
-function getDashboardData_(query, filter, batchCode) {
+function getDashboardData_(query, filter, batchCode, offset, pageSize) {
   const cache = CacheService.getScriptCache();
   const version = PropertiesService.getScriptProperties().getProperty("KV_DASH_CACHE_VERSION") || "1";
-  const cacheInput = [version, String(query || "").trim().toLowerCase(), String(filter || "ALL"), String(batchCode || "").trim()].join("|");
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const safeLimit = Math.min(CONFIG.MAX_SEARCH_RESULTS, Math.max(1, Math.floor(Number(pageSize) || CONFIG.DEFAULT_PAGE_SIZE)));
+  const cacheInput = [version, String(query || "").trim().toLowerCase(), String(filter || "ALL"), String(batchCode || "").trim(), safeOffset, safeLimit].join("|");
   const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, cacheInput);
   const cacheKey = "KV_DASH_" + Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "");
   try {
     const cached = cache.get(cacheKey);
     if (cached) return JSON.parse(cached);
   } catch (err) { console.warn("Dashboard cache read skipped:", err); }
-  const result = buildDashboardData_(query, filter, batchCode);
+  const result = buildDashboardData_(query, filter, batchCode, safeOffset, safeLimit);
   try {
     const json = JSON.stringify(result);
     if (json.length <= 90000) cache.put(cacheKey, json, CONFIG.DASH_CACHE_TTL);
@@ -1585,7 +1588,7 @@ function getDashboardData_(query, filter, batchCode) {
   return result;
 }
 
-function buildDashboardData_(query, filter, batchCode) {
+function buildDashboardData_(query, filter, batchCode, offset, pageSize) {
   const shHeader = getSheet_(CONFIG.SHEET_NAMES.HEADER);
   const shVat = getSheet_(CONFIG.SHEET_NAMES.VAT_REQUESTS);
   const shHandover = getSheet_(CONFIG.SHEET_NAMES.HANDOVER);
@@ -1726,7 +1729,14 @@ function buildDashboardData_(query, filter, batchCode) {
   return {
     success: true,
     stats: stats,
-    orders: filtered.slice(0, CONFIG.MAX_SEARCH_RESULTS),
+    orders: filtered.slice(offset, offset + pageSize),
+    pagination: {
+      offset: offset,
+      limit: pageSize,
+      total: filtered.length,
+      hasMore: offset + pageSize < filtered.length,
+      nextOffset: Math.min(offset + pageSize, filtered.length)
+    },
     vatRequests: vatList.reverse(),
     handovers: filteredHandovers.reverse()
   };
