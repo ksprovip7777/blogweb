@@ -1,3 +1,5 @@
+"use strict";
+
   async function parseExcelFile(event) {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
