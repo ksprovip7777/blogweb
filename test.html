@@ -1249,8 +1249,11 @@
       const paymentProofRaw = await encodeFile(document.getElementById("dPhotoPayment"));
       const detailOrder = state.detail && state.detail.order ? state.detail.order : {};
       const uploadRef = `${orderId}_${detailOrder.customerCode || "KH"}_${detailOrder.customerName || "KhachLe"}`;
-      const deliveryPhoto = await uploadEvidence(deliveryPhotoRaw, "01_HoaDonGiao_KyNhan", uploadRef);
-      const paymentProof = await uploadEvidence(paymentProofRaw, "02_ChungTu_ThanhToan", uploadRef);
+      // Hai chứng từ độc lập: tải song song để giảm thời gian chờ trên mạng.
+      const [deliveryPhoto, paymentProof] = await Promise.all([
+        uploadEvidence(deliveryPhotoRaw, "01_HoaDonGiao_KyNhan", uploadRef),
+        uploadEvidence(paymentProofRaw, "02_ChungTu_ThanhToan", uploadRef)
+      ]);
       const reqVatEl = document.getElementById("dVatRequired");
 
       const res = await apiPost({
@@ -1706,8 +1709,16 @@
       createdAt: Date.now(), enqueuedIndexes: [],
       sourceLabel: document.getElementById("importSourceLabel").value.trim() || "KiotViet_Import_V2"
     };
-    const selectedChunkSize = Math.min(250, Math.max(50, number(document.getElementById("importChunkSize").value) || 150));
-    const chunkSize = Number(batchMeta.chunkSize) || selectedChunkSize;
+    const selectedChunkSize = Math.min(250, Math.max(25, number(document.getElementById("importChunkSize").value) || 150));
+    let chunkSize = Number(batchMeta.chunkSize) || selectedChunkSize;
+    // Tự giảm số dòng/lô nếu từng dòng có nhiều cột hoặc nội dung dài.
+    // Mục tiêu giữ payload mỗi request quanh 1.5MB, thấp hơn đáng kể ngưỡng backend.
+    if (!Number(batchMeta.chunkSize)) {
+      const sample = rows.slice(0, Math.min(20, rows.length));
+      const avgBytes = Math.max(1, Math.ceil(sample.reduce((n, row) =>
+        n + new Blob([JSON.stringify(row)]).size, 0) / Math.max(1, sample.length)));
+      chunkSize = Math.max(25, Math.min(selectedChunkSize, Math.floor((1.5 * 1024 * 1024) / avgBytes)));
+    }
     const totalChunks = Number(batchMeta.totalChunks) || Math.ceil(rows.length / chunkSize);
     batchMeta.enqueuedIndexes = batchMeta.enqueuedIndexes || [];
     batchMeta.sourceLabel = document.getElementById("importSourceLabel").value.trim() || batchMeta.sourceLabel || "KiotViet_Import_V2";
@@ -1749,7 +1760,12 @@
         "Bạn có thể đóng trang. Trigger GAS sẽ tiếp tục xử lý độc lập với trình duyệt.");
       toast("Đã bàn giao toàn bộ " + totalChunks + " lô cho GAS. Đang theo dõi kết quả...", "success");
       let finished = false;
+      const monitorStartedAt = Date.now();
+      let pollDelay = 5000;
       while (!finished) {
+        if (Date.now() - monitorStartedAt > 4 * 60 * 60 * 1000) {
+          throw new Error("Đã hết thời gian theo dõi phiên này. Tác vụ vẫn nằm trong hàng đợi GAS; hãy mở lại và bấm Tiếp tục import để xem trạng thái.");
+        }
         const status = await apiGet({ action: "getImportBatchStatus", batchId: batchMeta.batchId });
         if (!status || !status.success) throw new Error((status && status.error) || "Không đọc được trạng thái import.");
         const done = Number(status.completedChunks || 0);
@@ -1775,7 +1791,8 @@
           await load();
           switchTab("orders", document.querySelector('.bottom-nav [data-tab="orders"]'));
         } else {
-          await waitImport(5000);
+          await waitImport(pollDelay);
+          pollDelay = Math.min(30000, Math.round(pollDelay * 1.4));
         }
       }
     } catch (err) {
