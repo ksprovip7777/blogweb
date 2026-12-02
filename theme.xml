@@ -318,7 +318,7 @@
                 <div class="col-md-4">
                   <label class="form-label small fw-bold mb-1">Phương thức</label>
                   <select id="mpPaymentMethod" class="form-select">
-                    <option value="ChuyenKhoan" selected>Chuyển khoản</option>
+                    <option value="ChuyenKhoan" selected="selected">Chuyển khoản</option>
                     <option value="TienMat">Tiền mặt</option>
                     <option value="KetHop">Kết hợp</option>
                   </select>
@@ -404,7 +404,7 @@
                   <label class="form-label small fw-bold mb-1">Dòng / lô</label>
                   <select id="importChunkSize" class="form-select form-select-sm">
                     <option value="250">250 dòng</option>
-                    <option value="400" selected>400 dòng (Khuyên dùng)</option>
+                    <option value="400" selected="selected">400 dòng (Khuyên dùng)</option>
                     <option value="600">600 dòng</option>
                   </select>
                 </div>
@@ -420,7 +420,7 @@
                 </div>
               </div>
         
-              <button type="button" id="btnStartImport" class="btn btn-success w-100 fw-bold py-2" onclick="KV.startImportBatch()" disabled>
+              <button type="button" id="btnStartImport" class="btn btn-success w-100 fw-bold py-2" onclick="KV.startImportBatch()" disabled="disabled">
                 <i class="bi bi-cloud-upload me-1"></i>Bắt đầu import theo lô
               </button>
             </div>
