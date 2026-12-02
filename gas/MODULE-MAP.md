@@ -1,6 +1,6 @@
 # GAS Module Map — Baseline V2.5
 
-Nguồn kiểm kê: `test.gs` (2.762 dòng; 76 function declarations; SHA blob `4b6acfdce866c5d2517a37c723d27e55af484760`).
+Nguồn kiểm kê: `test.gs` (2.762 dòng; 75 function declarations; SHA blob `4b6acfdce866c5d2517a37c723d27e55af484760`).
 
 Các số dòng là vị trí trong baseline hiện tại; sẽ thay đổi sau khi tách file. Ranh giới cuối cùng phải được xác nhận bằng đọc thân hàm và call graph trước khi di chuyển.
 
