@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE html>
-<!DOCTYPE html>
 <html b:css="false" b:defaultwidgetversion="2" b:js="false" b:layoutsVersion="3" b:responsive="true" expr:dir="data:blog.languageDirection" expr:lang="data:blog.locale" xmlns="http://www.w3.org/1999/xhtml" xmlns:b="http://www.google.com/2005/gml/b" xmlns:data="http://www.google.com/2005/gml/data" xmlns:expr="http://www.google.com/2005/gml/expr">
 <head>
   <meta charset="UTF-8" />
@@ -414,19 +413,19 @@
   <section id="tab-import" style="display:none;">
     <div class="app-card">
       <h6 class="fw-bold mb-2"><i class="bi bi-file-earmark-spreadsheet text-success me-1"></i>Import dữ liệu KiotViet (.xlsx / .csv)</h6>
-      <input type="file" id="importFileInput" class="form-control mb-2" accept=".xlsx,.xls,.csv" onchange="KV.parseExcelFile(event)">
+      <input type="file" id="importFileInput" class="form-control mb-2" accept=".xlsx,.xls,.csv" onchange="KV.parseExcelFile(event)"/>
       <div id="importParseSummary" class="small text-muted mb-2">Chưa chọn file.</div>
 
       <div class="row g-2 mb-3">
         <div class="col-6">
           <label class="form-label small fw-bold mb-1">Nhãn nguồn</label>
-          <input type="text" id="importSourceLabel" class="form-control form-control-sm" value="KiotViet_Import_V2">
+          <input type="text" id="importSourceLabel" class="form-control form-control-sm" value="KiotViet_Import_V2"/>
         </div>
         <div class="col-6">
           <label class="form-label small fw-bold mb-1">Dòng / lô</label>
           <select id="importChunkSize" class="form-select form-select-sm">
             <option value="100">100 dòng (ổn định)</option>
-            <option value="150" selected>150 dòng (khuyên dùng)</option>
+            <option value="150" selected='selected'>150 dòng (khuyên dùng)</option>
             <option value="250">250 dòng (nhanh)</option>
           </select>
         </div>
@@ -452,7 +451,7 @@
         </div>
       </div>
 
-      <button type="button" id="btnStartImport" class="btn btn-success w-100 fw-bold py-2" onclick="KV.startImportBatch()" disabled>
+      <button type="button" id="btnStartImport" class="btn btn-success w-100 fw-bold py-2" onclick="KV.startImportBatch()" disabled='disabled'>
         <i class="bi bi-cloud-upload me-1"></i>Bắt đầu import theo lô
       </button>
     </div>
