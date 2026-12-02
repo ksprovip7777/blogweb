@@ -1,6 +1,16 @@
 /*
  * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
  * Phần: Quản lý đơn hàng và dữ liệu tổng quan.
+ * Mục đích: Xử lý thông tin đơn hàng, giao hàng và dữ liệu bảng điều khiển.
+ * Lưu ý quan trọng: Không thay đổi quy tắc tính công nợ hoặc trạng thái đơn nếu chưa kiểm thử.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
+/*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Quản lý đơn hàng và dữ liệu tổng quan.
  * Mục đích: Xử lý thông tin đơn hàng, giao hàng và dữ liệu tổng quan hiển thị trên bảng điều khiển.
  * Lưu ý quan trọng: Không thay đổi quy tắc tính công nợ hoặc trạng thái đơn nếu chưa kiểm thử.
  * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
