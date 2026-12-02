@@ -1,3 +1,13 @@
+/*
+ * GHI CHÚ TIẾNG VIỆT DÀNH CHO NGƯỜI MỚI
+ * Phần: Khởi tạo hệ thống và kết nối các phần backend.
+ * Mục đích: Khởi tạo hệ thống và kết nối các phần backend.
+ * Lưu ý quan trọng: Không tạo trigger lặp đi lặp lại trên hệ thống thật.
+ * Cách sử dụng an toàn: File này là một phần của bộ 13 file GAS, không chạy độc lập.
+ * Không xóa hoặc thay thế test.gs gốc. Không sửa nếu chưa hiểu tác động của thay đổi.
+ * Trước khi triển khai, phải kiểm tra cả bộ file trên dự án GAS thử nghiệm và dữ liệu bản sao.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 12_Application
  * Mechanical split from test.gs; business logic intentionally unchanged.
