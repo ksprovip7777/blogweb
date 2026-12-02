@@ -1,3 +1,5 @@
+"use strict";
+
   function renderVAT() {
     const container = document.getElementById("vatQueueContainer");
     if (!container) return;
