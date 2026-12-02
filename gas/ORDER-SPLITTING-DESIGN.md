@@ -169,6 +169,17 @@ Giá bán cần được lưu tại dòng đơn bán để lịch sử đơn kh�
 
 ## 8. Quy tắc nhập KiotViet một chiều
 
+### 8.1. Xác định NPP sở hữu đơn nguồn
+
+Đã được người dùng xác nhận: giá trị `MN_PPTANSAIGON` trong cột `Chi nhánh xử lý` là **mã NPP sở hữu đơn hàng**, đồng thời là chủ thể chịu trách nhiệm quản lý và đối soát công nợ với công ty. Trong dữ liệu mẫu, `Chi nhánh tạo` cũng mang giá trị này; tuy nhiên, khóa định danh NPP được chốt theo `Chi nhánh xử lý` vì đây là trường đã được xác nhận.
+
+Quy tắc triển khai:
+- Chuẩn hóa `Chi nhánh xử lý` thành `NPP_ID` của đơn nguồn; lưu nguyên giá trị nguồn để đối chiếu.
+- Không suy ra NPP từ tên khách hàng, mã khách hàng, số điện thoại hoặc người nhận đặt.
+- Nếu thiếu mã chi nhánh xử lý, mã không ánh xạ được hoặc ánh xạ mơ hồ, đưa đơn vào trạng thái chờ đối soát; không tự gán NPP mặc định.
+- Mã NPP xác định chủ thể công nợ **Công ty ↔ NPP**. Nó không biến khách hàng đại diện trên KiotViet thành khách hàng nội bộ của NPP.
+- Việc nhập vẫn chỉ một chiều từ KiotViet vào hệ thống; tuyệt đối không ghi ngược thay đổi sang KiotViet.
+
 1. Nhập file vào vùng tiếp nhận/tạm.
 2. Lưu batch ID, tên file, thời điểm, người nhập, fingerprint file và số dòng.
 3. Chuẩn hóa mã đơn, mã hàng, số lượng, giá, tổng tiền và trạng thái.
