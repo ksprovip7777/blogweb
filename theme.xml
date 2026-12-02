@@ -695,11 +695,13 @@
       user: user(),
       requestId: payload.requestId || (crypto.randomUUID ? crypto.randomUUID() : "REQ_" + Date.now())
     };
+    const timeoutMs = body.action === "uploadEvidence" ? 210000 :
+      (body.action === "enqueueImportChunk" ? 120000 : 60000);
     const res = await fetchWithTimeout(gasUrl(), {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(body)
-    });
+    }, timeoutMs);
     if (!res.ok) throw new Error("HTTP " + res.status);
     return await res.json();
   }
@@ -1746,7 +1748,7 @@
       const sample = rows.slice(0, Math.min(20, rows.length));
       const avgBytes = Math.max(1, Math.ceil(sample.reduce((n, row) =>
         n + new Blob([JSON.stringify(row)]).size, 0) / Math.max(1, sample.length)));
-      chunkSize = Math.max(25, Math.min(selectedChunkSize, Math.floor((1.5 * 1024 * 1024) / avgBytes)));
+      chunkSize = Math.max(1, Math.min(selectedChunkSize, Math.floor((1.5 * 1024 * 1024) / avgBytes)));
     }
     const totalChunks = Number(batchMeta.totalChunks) || Math.ceil(rows.length / chunkSize);
     batchMeta.enqueuedIndexes = batchMeta.enqueuedIndexes || [];
