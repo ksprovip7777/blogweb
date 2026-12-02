@@ -1,8 +1,34 @@
+
 /**
- * CẤU HÌNH HỆ THỐNG
+ * ============================================================
+ * KV DEBT APP V2
+ * FILE: test.gs
+ * PART 1/4 - CORE, CONFIG, API, DATABASE, VALIDATION
+ * ============================================================
+ *
+ * Timezone: Asia/Ho_Chi_Minh
+ * Database: Google Sheets
+ * Storage: Google Drive
+ *
+ * IMPORTANT:
+ * - Preserve legacy sheet names and column positions.
+ * - Do not delete existing business data.
+ * - Frontend compatibility is maintained.
+ * - Authentication must be completed together with frontend.
  */
-const CONFIG = {
+
+const CONFIG = Object.freeze({
+  VERSION: "2.0.0",
+  TIMEZONE: "Asia/Ho_Chi_Minh",
+
   ROOT_FOLDER_NAME: "KV_QuanLy_CongNo_HoaDon_VAT",
+
+  MAX_IMPORT_ROWS: 600,
+  MAX_MULTI_PAYMENT_ORDERS: 80,
+  MAX_FILE_SIZE: 5 * 1024 * 1024,
+  MAX_SEARCH_RESULTS: 200,
+  LOCK_TIMEOUT: 30000,
+
   SHEET_NAMES: {
     HEADER: "DonHang_Header",
     ITEMS: "DonHang_Items",
@@ -11,1787 +37,3124 @@ const CONFIG = {
     VAT_REQUESTS: "YeuCau_XuatHoaDon",
     LOG_ORDER: "LichSu_BienDong_Don",
     LOG_ITEM: "LichSu_BienDong_MatHang",
-    HANDOVER: "BanGiao_PhieuNo"
-  }
-};
+    HANDOVER: "BanGiao_PhieuNo",
+
+    ALLOCATIONS: "PhanBo_ThanhToan",
+    IDEMPOTENCY: "KV_Idempotency",
+    AUDIT: "KV_Audit"
+  },
+
+  // Chế độ tương thích frontend cũ.
+  // Không được coi payload.user là danh tính đã xác thực.
+  AUTH_MODE: "LEGACY_COMPAT"
+});
+
+const SCHEMAS = Object.freeze({
+  DonHang_Header: [
+    "MaDonHang", "MaHoaDon", "NgayDat", "NgayCapNhatKV",
+    "MaKhachHang", "TenKhachHang", "DienThoai", "DiaChi",
+    "NguoiBan", "KenhBan", "TrangThaiKV", "GhiChuKV",
+    "TongTienKV", "KhachDaTraKV", "TongTienThucTe",
+    "TienKhachDaTra", "TienConThieu", "HinhThucThanhToan",
+    "TrangThaiGiaoHang", "DaXacNhanThucTe", "CanDoiSoatLai",
+    "YeuCauXuatHD", "TrangThaiXuatHD",
+    "LinkAnhHoaDonGiao", "LinkHoaDonVAT",
+    "GhiChuGiaoHang", "LanCapNhatCuoi"
+  ],
+
+  DonHang_Items: [
+    "RowKey", "MaDonHang", "MaHang", "TenHang", "DVT",
+    "SoLuongDat", "SoLuongThucGiao", "SoLuongChuaGiao",
+    "DonGia", "ThanhTienKV", "ThanhTienThucTe",
+    "TrangThaiMon", "GhiChuHangHoa"
+  ],
+
+  ChungTu_ThanhToan: [
+    "MaGiaoDich", "MaDonHang", "NgayThanhToan",
+    "SoTien", "PhuongThuc", "LinkAnhChungTu",
+    "GhiChu", "NguoiThu"
+  ],
+
+  DanhMuc_PhapNhanVAT: [
+    "ID_PhapNhan", "MaKhachHang", "LoaiDoiTuong",
+    "MaSoThue_CCCD", "TenDonVi", "DiaChiHoaDon",
+    "EmailNhanHD", "NguoiLienHe", "GhiChu", "NgayTao"
+  ],
+
+  YeuCau_XuatHoaDon: [
+    "MaYeuCau", "MaDonHang", "ID_PhapNhan",
+    "LoaiDoiTuong", "MaSoThue_CCCD", "TenDonVi",
+    "DiaChiHoaDon", "EmailNhanHD", "GiaTriXuatVAT",
+    "TrangThai", "LyDoTuChoi", "SoHoaDonVAT",
+    "KyHieuHD", "NgayXuatHD", "LinkFileHD_Drive",
+    "LinkChungTuThanhToan", "NgayTao",
+    "NguoiYeuCau", "KetoanXuLy"
+  ],
+
+  LichSu_BienDong_Don: [
+    "LogID", "ThoiGianGhi", "NguonCapNhat",
+    "MaDonHang", "MaHoaDon", "TruongThayDoi",
+    "GiaTriCu", "GiaTriMoi", "ChenhLech",
+    "LinkBangChung", "NguoiThaoTac"
+  ],
+
+  LichSu_BienDong_MatHang: [
+    "LogID", "ThoiGianGhi", "NguonCapNhat",
+    "MaDonHang", "MaHang", "TenHang",
+    "LoaiBienDong", "SL_Cu", "SL_Moi",
+    "ThanhTien_Cu", "ThanhTien_Moi",
+    "LinkAnhXacNhan", "NguoiThaoTac"
+  ],
+
+  BanGiao_PhieuNo: [
+    "MaBanGiao", "NgayPhieu", "MaPhieu",
+    "KhachHang", "SoTienNPP", "SoTienThucTe",
+    "ChenhLech", "TrangThaiDoiSoat",
+    "LyDoDieuChinh", "LinkChungTuDrive",
+    "NguoiGiao", "NgayGiao", "NguoiDoiSoat",
+    "NgayDoiSoat"
+  ],
+
+  PhanBo_ThanhToan: [
+    "MaPhanBo", "MaGiaoDich", "MaDonHang",
+    "MaHoaDon", "SoTienPhanBo", "PhuongThuc",
+    "LinkAnhChungTu", "NgayPhanBo", "NguoiThaoTac"
+  ],
+
+  KV_Idempotency: [
+    "RequestID", "Action", "Status",
+    "CreatedAt", "ResultJSON"
+  ],
+
+  KV_Audit: [
+    "AuditID", "Timestamp", "Action",
+    "TargetID", "Actor", "Result",
+    "Details"
+  ]
+});
 
 /**
- * KHỞI TẠO CẤU TRÚC SHEET VÀ THƯ MỤC DRIVE
+ * ============================================================
+ * 1. INITIALIZATION
+ * ============================================================
  */
+
 function setupSystem() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const rootFolder = getOrCreateFolder_(DriveApp.getRootFolder(), CONFIG.ROOT_FOLDER_NAME);
-  PropertiesService.getScriptProperties().setProperty("ROOT_FOLDER_ID", rootFolder.getId());
 
-  const schemas = {
-    [CONFIG.SHEET_NAMES.HEADER]: [
-      "MaDonHang", "MaHoaDon", "NgayDat", "NgayCapNhatKV", "MaKhachHang", "TenKhachHang",
-      "DienThoai", "DiaChi", "NguoiBan", "KenhBan", "TrangThaiKV", "GhiChuKV",
-      "TongTienKV", "KhachDaTraKV", "TongTienThucTe", "TienKhachDaTra", "TienConThieu",
-      "HinhThucThanhToan", "TrangThaiGiaoHang", "DaXacNhanThucTe", "CanDoiSoatLai",
-      "YeuCauXuatHD", "TrangThaiXuatHD", "LinkAnhHoaDonGiao", "LinkHoaDonVAT",
-      "GhiChuGiaoHang", "LanCapNhatCuoi"
-    ],
-    [CONFIG.SHEET_NAMES.ITEMS]: [
-      "RowKey", "MaDonHang", "MaHang", "TenHang", "DVT",
-      "SoLuongDat", "SoLuongThucGiao", "SoLuongChuaGiao",
-      "DonGia", "ThanhTienKV", "ThanhTienThucTe", "TrangThaiMon", "GhiChuHangHoa"
-    ],
-    [CONFIG.SHEET_NAMES.PAYMENTS]: [
-      "MaGiaoDich", "MaDonHang", "NgayThanhToan", "SoTien", "PhuongThuc",
-      "LinkAnhChungTu", "GhiChu", "NguoiThu"
-    ],
-    [CONFIG.SHEET_NAMES.TAX_PROFILES]: [
-      "ID_PhapNhan", "MaKhachHang", "LoaiDoiTuong", "MaSoThue_CCCD",
-      "TenDonVi", "DiaChiHoaDon", "EmailNhanHD", "NguoiLienHe", "GhiChu", "NgayTao"
-    ],
-    [CONFIG.SHEET_NAMES.VAT_REQUESTS]: [
-      "MaYeuCau", "MaDonHang", "ID_PhapNhan", "LoaiDoiTuong", "MaSoThue_CCCD",
-      "TenDonVi", "DiaChiHoaDon", "EmailNhanHD", "GiaTriXuatVAT",
-      "TrangThai", "LyDoTuChoi", "SoHoaDonVAT", "KyHieuHD", "NgayXuatHD",
-      "LinkFileHD_Drive", "LinkChungTuThanhToan", "NgayTao", "NguoiYeuCau", "KetoanXuLy"
-    ],
-    [CONFIG.SHEET_NAMES.LOG_ORDER]: [
-      "LogID", "ThoiGianGhi", "NguonCapNhat", "MaDonHang", "MaHoaDon",
-      "TruongThayDoi", "GiaTriCu", "GiaTriMoi", "ChenhLech", "LinkBangChung", "NguoiThaoTac"
-    ],
-    [CONFIG.SHEET_NAMES.LOG_ITEM]: [
-      "LogID", "ThoiGianGhi", "NguonCapNhat", "MaDonHang", "MaHang", "TenHang",
-      "LoaiBienDong", "SL_Cu", "SL_Moi", "ThanhTien_Cu", "ThanhTien_Moi",
-      "LinkAnhXacNhan", "NguoiThaoTac"
-    ],
-    [CONFIG.SHEET_NAMES.HANDOVER]: [
-      "MaBanGiao", "NgayPhieu", "MaPhieu", "KhachHang", "SoTienNPP",
-      "SoTienThucTe", "ChenhLech", "TrangThaiDoiSoat", "LyDoDieuChinh",
-      "LinkChungTuDrive", "NguoiGiao", "NgayGiao", "NguoiDoiSoat", "NgayDoiSoat"
-    ]
-  };
-
-  Object.keys(schemas).forEach(name => {
-    let sh = ss.getSheetByName(name);
-    if (!sh) {
-      sh = ss.insertSheet(name);
-    }
-    if (sh.getLastRow() === 0) {
-      sh.appendRow(schemas[name]);
-      sh.setFrozenRows(1);
-    }
-  });
-
-  return { success: true, rootFolderId: rootFolder.getId() };
-}
-
-/**
- * ENTRY POINT GET & POST
- */
-function doGet(e) {
-  const params = (e && e.parameter) || {};
-  const action = params.action || "ping";
-  try {
-    let result;
-    if (action === "ping") {
-      result = { success: true, message: "GAS API ready", time: new Date().toISOString() };
-    } else if (action === "getDashboard") {
-      result = getDashboardData_(params.q || "", params.filter || "ALL", params.batchCode || "");
-    } else if (action === "getOrderDetail") {
-      result = getOrderDetail_(params.orderId || "");
-    } else {
-      result = { success: false, error: "Unknown GET action: " + action };
-    }
-    return jsonResponse_(result);
-  } catch (err) {
-    return jsonResponse_({ success: false, error: err.message });
+  if (!ss) {
+    throw new Error("Không tìm thấy Google Spreadsheet.");
   }
-}
 
-function doPost(e) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(CONFIG.LOCK_TIMEOUT);
+
   try {
-    const raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
-    const body = JSON.parse(raw);
-    const action = body.action || "";
-    let result;
+    const root = getOrCreateFolder_(
+      DriveApp.getRootFolder(),
+      CONFIG.ROOT_FOLDER_NAME
+    );
 
-    if (action === "importOrders") {
-      result = importKiotVietOrders_(
-        body.rows || [],
-        body.sourceLabel || "Manual_KiotViet_Import",
-        body.user || "Admin",
-        Boolean(body.skipInitialLog)
-      );
-    } else if (action === "saveDeliveryAndPayment") {
-      result = saveDeliveryAndPayment_(body);
-    } else if (action === "saveTaxProfile") {
-      result = saveTaxProfile_(body);
-    } else if (action === "createVatRequest") {
-      result = createVatRequest_(body);
-    } else if (action === "accountantUpdateVat") {
-      result = accountantUpdateVat_(body);
-    } else if (action === "clearNeedRecheck") {
-      result = clearNeedRecheck_(body);
-    } else if (action === "importHandoverDebtSlips") {
-      result = importHandoverDebtSlips_(body.items || [], body.user || "Admin");
-    } else if (action === "reconcileHandoverSlip") {
-      result = reconcileHandoverSlip_(body);
-    } else if (action === "applyMultiOrderPayment") {
-      result = applyMultiOrderPayment_(body);
-    } else {
-      result = { success: false, error: "Unknown POST action: " + action };
-    }
+    PropertiesService.getScriptProperties()
+      .setProperty("ROOT_FOLDER_ID", root.getId());
 
-    return jsonResponse_(result);
-  } catch (err) {
-    return jsonResponse_({ success: false, error: err.message });
+    const created = [];
+    const checked = [];
+
+    Object.keys(SCHEMAS).forEach(name => {
+      let sh = ss.getSheetByName(name);
+
+      if (!sh) {
+        sh = ss.insertSheet(name);
+        sh.getRange(1, 1, 1, SCHEMAS[name].length)
+          .setValues([SCHEMAS[name]]);
+
+        sh.setFrozenRows(1);
+        created.push(name);
+      } else {
+        if (sh.getLastRow() === 0) {
+          sh.getRange(1, 1, 1, SCHEMAS[name].length)
+            .setValues([SCHEMAS[name]]);
+
+          sh.setFrozenRows(1);
+        }
+
+        // Không ghi đè header hoặc dữ liệu cũ.
+        checked.push(name);
+      }
+    });
+
+    auditLog_(
+      "SYSTEM_SETUP",
+      "SYSTEM",
+      "SYSTEM",
+      "SUCCESS",
+      JSON.stringify({ created, checked })
+    );
+
+    return {
+      success: true,
+      version: CONFIG.VERSION,
+      createdSheets: created,
+      checkedSheets: checked,
+      rootFolderId: root.getId()
+    };
+
   } finally {
     lock.releaseLock();
   }
 }
 
 /**
- * 1. ĐỐI SOÁT PHIẾU NỢ DO CHỦ NPP BÀN GIAO
+ * Kiểm tra cấu trúc Sheet mà không thay đổi dữ liệu.
  */
-function importHandoverDebtSlips_(items, user) {
-  if (!Array.isArray(items) || !items.length) {
-    throw new Error("Danh sách phiếu nợ bàn giao trống.");
-  }
-
+function validateSystemStructure() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(CONFIG.SHEET_NAMES.HANDOVER);
-  if (!sh) {
-    sh = ss.insertSheet(CONFIG.SHEET_NAMES.HANDOVER);
-    sh.appendRow([
-      "MaBanGiao", "NgayPhieu", "MaPhieu", "KhachHang", "SoTienNPP",
-      "SoTienThucTe", "ChenhLech", "TrangThaiDoiSoat", "LyDoDieuChinh",
-      "LinkChungTuDrive", "NguoiGiao", "NgayGiao", "NguoiDoiSoat", "NgayDoiSoat"
-    ]);
-    sh.setFrozenRows(1);
-  }
+  const result = [];
 
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const lastRow = sh.getLastRow();
-  const lastCol = sh.getLastColumn();
-  const data = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+  Object.keys(SCHEMAS).forEach(name => {
+    const sh = ss.getSheetByName(name);
 
-  const keyToIndex = {};
-  data.forEach((r, idx) => {
-    const batch = String(r[0] || "").trim();
-    const slip = String(r[2] || "").trim();
-    if (batch && slip) {
-      keyToIndex[batch + "__" + slip] = idx;
-    }
-  });
-
-  const toAppend = [];
-  let added = 0;
-  let updated = 0;
-  let hasUpdate = false;
-
-  items.forEach(it => {
-    if (!it || typeof it !== "object") return;
-
-    const batchCode = String(it.batchCode || "BAN_GIAO_TUAN").trim();
-    const slipCode = String(it.slipCode || "").trim();
-    if (!batchCode || !slipCode) return;
-
-    const amountNPP = toNumber_(it.amountNPP);
-    const normDate = it.date ? (normalizeDateTime_(it.date) || String(it.date).trim()) : "";
-    const normDelivDate = it.deliveryDate
-      ? (normalizeDateTime_(it.deliveryDate) || String(it.deliveryDate).trim())
-      : "";
-    const k = batchCode + "__" + slipCode;
-
-    if (Object.prototype.hasOwnProperty.call(keyToIndex, k)) {
-      const idx = keyToIndex[k];
-      const curRow = data[idx];
-      const curActual = (curRow[5] !== "" && curRow[5] !== null && curRow[5] !== undefined)
-        ? toNumber_(curRow[5])
-        : amountNPP;
-
-      curRow[1] = normDate || curRow[1] || "";
-      curRow[3] = String(it.customerName || curRow[3] || "").trim();
-      curRow[4] = amountNPP;
-      curRow[6] = curActual - amountNPP;
-      curRow[10] = String(it.deliverer || curRow[10] || "").trim();
-      curRow[11] = normDelivDate || curRow[11] || "";
-
-      hasUpdate = true;
-      updated++;
-    } else {
-      toAppend.push([
-        batchCode,
-        normDate,
-        slipCode,
-        String(it.customerName || "").trim(),
-        amountNPP,
-        amountNPP,
-        0,
-        "ChuaDoiSoat",
-        "",
-        "",
-        String(it.deliverer || "").trim(),
-        normDelivDate,
-        "",
-        ""
-      ]);
-      added++;
-    }
-  });
-
-  if (hasUpdate && data.length > 0) {
-    sh.getRange(2, 1, data.length, lastCol).setValues(data);
-  }
-
-  if (toAppend.length > 0) {
-    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, toAppend[0].length).setValues(toAppend);
-  }
-
-  return {
-    success: true,
-    added: added,
-    updated: updated,
-    syncedAt: nowStr,
-    user: user || "Admin"
-  };
-}
-function applyMultiOrderPayment_(payload) {
-  const allocations = Array.isArray(payload.allocations) ? payload.allocations : [];
-  const validAllocs = allocations
-    .map(a => ({
-      orderId: String(a.orderId || "").trim(),
-      amount: toNumber_(a.amount)
-    }))
-    .filter(a => a.orderId && a.amount > 0);
-
-  if (!validAllocs.length) {
-    throw new Error("Vui lòng chọn ít nhất 1 đơn hàng/hóa đơn và số tiền phân bổ > 0.");
-  }
-
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shPayments = ss.getSheetByName(CONFIG.SHEET_NAMES.PAYMENTS);
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-
-  let shAlloc = ss.getSheetByName("PhanBo_ThanhToan");
-  if (!shAlloc) {
-    shAlloc = ss.insertSheet("PhanBo_ThanhToan");
-    shAlloc.appendRow([
-      "MaPhanBo", "MaGiaoDich", "MaDonHang", "MaHoaDon",
-      "SoTienPhanBo", "PhuongThuc", "LinkAnhChungTu", "NgayPhanBo", "NguoiThaoTac"
-    ]);
-    shAlloc.setFrozenRows(1);
-  }
-
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const user = String(payload.user || "Admin");
-  const method = String(payload.method || "ChuyenKhoan");
-  const note = String(payload.note || "");
-  const txId = "PAY_MULTI_" + Utilities.getUuid().slice(0, 8);
-
-  // 1. Lưu 1 ảnh chứng từ chung lên Google Drive
-  let proofUrl = "";
-  if (payload.proofFile && payload.proofFile.base64) {
-    const folder = getOrderSubFolder_(
-      txId,
-      String(payload.customerCode || "MULTI"),
-      String(payload.customerName || "ThanhToanNhieuDon"),
-      "02_ChungTu_ThanhToan"
-    );
-    proofUrl = saveBase64File_(
-      folder,
-      payload.proofFile.fileName || (txId + "_" + Date.now() + ".jpg"),
-      payload.proofFile.mimeType || "image/jpeg",
-      payload.proofFile.base64
-    );
-  }
-
-  const sumAllocated = validAllocs.reduce((acc, x) => acc + x.amount, 0);
-  const totalReceiptAmount = toNumber_(payload.totalAmount) > 0 ? toNumber_(payload.totalAmount) : sumAllocated;
-  const orderCodesList = validAllocs.map(x => x.orderId).join(", ");
-
-  // 2. Ghi chứng từ tổng vào ChungTu_ThanhToan
-  shPayments.appendRow([
-    txId,
-    orderCodesList,
-    nowStr,
-    totalReceiptAmount,
-    method,
-    proofUrl,
-    (note ? note + " | " : "") + "Phân bổ " + validAllocs.length + " đơn: " + orderCodesList,
-    user
-  ]);
-
-  // 3. Đọc DonHang_Header theo mảng để cập nhật nhanh nhiều đơn
-  const numHeaderCols = shHeader.getLastColumn();
-  const headerLastRow = shHeader.getLastRow();
-  const headerGrid = headerLastRow > 1 ? shHeader.getRange(2, 1, headerLastRow - 1, numHeaderCols).getValues() : [];
-  const orderRowMap = {};
-  headerGrid.forEach((row, idx) => {
-    const oId = String(row[0] || "").trim();
-    const hId = String(row[1] || "").trim();
-    if (oId) orderRowMap[oId] = idx;
-    if (hId) orderRowMap[hId] = idx;
-  });
-
-  const allocRowsToAppend = [];
-  const logRowsToAppend = [];
-  let headerDirty = false;
-  const processedOrders = [];
-
-  validAllocs.forEach(al => {
-    const hIdx = orderRowMap[al.orderId];
-    if (hIdx === undefined) {
-      throw new Error("Không tìm thấy đơn hàng/hóa đơn: " + al.orderId);
+    if (!sh) {
+      result.push({
+        sheet: name,
+        exists: false,
+        valid: false
+      });
+      return;
     }
 
-    const hRow = headerGrid[hIdx];
-    const canonicalOrderId = String(hRow[0] || al.orderId).trim();
-    const invoiceId = String(hRow[1] || "").trim();
-    const oldPaid = toNumber_(hRow[15]);
-    const totalActual = toNumber_(hRow[14]);
-    const newPaid = oldPaid + al.amount;
-    const newDebt = totalActual - newPaid;
+    const expected = SCHEMAS[name];
+    const actual = sh.getRange(
+      1, 1, 1, Math.max(sh.getLastColumn(), expected.length)
+    ).getValues()[0];
 
-    hRow[15] = newPaid;
-    hRow[16] = newDebt;
-    hRow[17] = method;
-    hRow[20] = false;
-    hRow[26] = nowStr;
-    headerDirty = true;
+    const mismatches = [];
 
-    allocRowsToAppend.push([
-      "PB_" + Utilities.getUuid().slice(0, 8),
-      txId,
-      canonicalOrderId,
-      invoiceId,
-      al.amount,
-      method,
-      proofUrl,
-      nowStr,
-      user
-    ]);
+    expected.forEach((header, index) => {
+      if (String(actual[index] || "").trim() !== header) {
+        mismatches.push({
+          column: index + 1,
+          expected: header,
+          actual: actual[index] || ""
+        });
+      }
+    });
 
-    logRowsToAppend.push([
-      "LOG_" + Utilities.getUuid().slice(0, 8),
-      nowStr,
-      "ThanhToan_NhieuHoaDon",
-      canonicalOrderId,
-      invoiceId,
-      "TienKhachDaTra (" + txId + ")",
-      oldPaid,
-      newPaid,
-      al.amount,
-      proofUrl,
-      user
-    ]);
-
-    processedOrders.push({
-      orderId: canonicalOrderId,
-      invoiceId: invoiceId,
-      allocatedAmount: al.amount,
-      newPaid: newPaid,
-      newDebt: newDebt
+    result.push({
+      sheet: name,
+      exists: true,
+      valid: mismatches.length === 0,
+      mismatches: mismatches
     });
   });
 
-  if (headerDirty && headerGrid.length > 0) {
-    shHeader.getRange(2, 1, headerGrid.length, numHeaderCols).setValues(headerGrid);
-  }
-  if (allocRowsToAppend.length > 0) {
-    shAlloc.getRange(shAlloc.getLastRow() + 1, 1, allocRowsToAppend.length, allocRowsToAppend[0].length).setValues(allocRowsToAppend);
-  }
-  if (logRowsToAppend.length > 0) {
-    shLogOrder.getRange(shLogOrder.getLastRow() + 1, 1, logRowsToAppend.length, logRowsToAppend[0].length).setValues(logRowsToAppend);
-  }
-
   return {
-    success: true,
-    txId: txId,
-    totalReceiptAmount: totalReceiptAmount,
-    sumAllocated: sumAllocated,
-    proofUrl: proofUrl,
-    processedCount: processedOrders.length,
-    processedOrders: processedOrders
+    success: result.every(x => x.valid),
+    sheets: result
   };
 }
-function reconcileHandoverSlip_(payload) {
-  const batchCode = String(payload.batchCode || "").trim();
-  const slipCode = String(payload.slipCode || "").trim();
-  if (!slipCode) throw new Error("Thiếu mã phiếu nợ.");
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEET_NAMES.HANDOVER);
-  if (!sh || sh.getLastRow() < 2) throw new Error("Chưa có dữ liệu bảng BanGiao_PhieuNo.");
+/**
+ * ============================================================
+ * 2. API ENTRY POINT
+ * ============================================================
+ */
 
-  const numRows = sh.getLastRow() - 1;
-  const numCols = sh.getLastColumn();
-  const grid = sh.getRange(2, 1, numRows, numCols).getValues();
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  const action = String(params.action || "ping").trim();
 
-  let targetRowNum = -1;
-  let rowData = null;
-  for (let i = 0; i < grid.length; i++) {
-    const sameSlip = String(grid[i][2] || "").trim() === slipCode;
-    const sameBatch = !batchCode || String(grid[i][0] || "").trim() === batchCode;
-    if (sameSlip && sameBatch) {
-      targetRowNum = i + 2;
-      rowData = grid[i];
-      break;
-    }
-  }
-  if (targetRowNum === -1) throw new Error("Không tìm thấy phiếu " + slipCode);
+  try {
+    let result;
 
-  const amountNPP = toNumber_(rowData[4]);
-  const actualAmount = payload.actualAmount !== undefined && payload.actualAmount !== ""
-    ? toNumber_(payload.actualAmount)
-    : amountNPP;
-  const diff = actualAmount - amountNPP;
-  const reason = String(payload.reason || "").trim();
-  const status = diff !== 0 || reason ? "DaDieuChinh" : "DaKhop";
-
-  let proofUrl = String(rowData[9] || "");
-  if (payload.proofFile && payload.proofFile.base64) {
-    const folder = getOrderSubFolder_(
-      "PHIEU_" + slipCode,
-      batchCode || "BAN_GIAO",
-      String(rowData[3] || "KhachHang"),
-      "04_ChungTu_DoiSoat_PhieuNo"
-    );
-    proofUrl = saveBase64File_(
-      folder,
-      payload.proofFile.fileName || ("PhieuNo_" + slipCode + "_" + Date.now() + ".jpg"),
-      payload.proofFile.mimeType || "image/jpeg",
-      payload.proofFile.base64
-    );
-  }
-
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const checker = String(payload.user || "Admin");
-
-  sh.getRange(targetRowNum, 6).setValue(actualAmount);
-  sh.getRange(targetRowNum, 7).setValue(diff);
-  sh.getRange(targetRowNum, 8).setValue(status);
-  sh.getRange(targetRowNum, 9).setValue(reason);
-  if (proofUrl) sh.getRange(targetRowNum, 10).setValue(proofUrl);
-  sh.getRange(targetRowNum, 13).setValue(checker);
-  sh.getRange(targetRowNum, 14).setValue(nowStr);
-
-  // Đồng bộ công nợ thực tế sang DonHang_Header nếu tìm thấy mã đơn tương ứng
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  if (shHeader && shHeader.getLastRow() > 1) {
-    const hVals = shHeader.getRange(2, 1, shHeader.getLastRow() - 1, shHeader.getLastColumn()).getValues();
-    for (let j = 0; j < hVals.length; j++) {
-      const hOrderId = String(hVals[j][0] || "").trim();
-      const hInvId = String(hVals[j][1] || "").trim();
-      if (hOrderId === slipCode || hInvId === slipCode || hOrderId.endsWith(slipCode)) {
-        const hRowNum = j + 2;
-        const paidNow = toNumber_(hVals[j][15]);
-        shHeader.getRange(hRowNum, 15).setValue(actualAmount);
-        shHeader.getRange(hRowNum, 17).setValue(actualAmount - paidNow);
-        shHeader.getRange(hRowNum, 20).setValue(true);
-        shHeader.getRange(hRowNum, 27).setValue(nowStr);
+    switch (action) {
+      case "ping":
+        result = {
+          success: true,
+          message: "KV Debt API V2 ready",
+          version: CONFIG.VERSION,
+          time: new Date().toISOString()
+        };
         break;
-      }
-    }
-  }
 
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-  if (shLogOrder && diff !== 0) {
-    shLogOrder.appendRow([
-      "LOG_" + Utilities.getUuid().slice(0, 8),
-      nowStr,
-      "DoiSoat_PhieuNo_NPP",
-      slipCode,
-      "",
-      "SoTienPhieuNo",
-      amountNPP,
-      actualAmount,
-      diff,
-      proofUrl,
-      checker
-    ]);
-  }
+      case "getDashboard":
+        result = getDashboardData_(
+          params.q || "",
+          params.filter || "ALL",
+          params.batchCode || ""
+        );
+        break;
 
-  return {
-    success: true,
-    slipCode: slipCode,
-    amountNPP: amountNPP,
-    actualAmount: actualAmount,
-    diff: diff,
-    status: status,
-    proofUrl: proofUrl
-  };
-}
+      case "getOrderDetail":
+        result = getOrderDetail_(
+          requiredString_(params.orderId, "Thiếu mã đơn hàng.")
+        );
+        break;
 
-/**
- * 2. NHẬP DỮ LIỆU KIOTVIET & GHI LOG SỰ KHÁC BIỆT (DIFF ENGINE)
- */
-function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
-  if (!Array.isArray(rows) || rows.length === 0) {
-    return { success: false, error: "Không có dữ liệu dòng hàng để nhập." };
-  }
-
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shItems = ss.getSheetByName(CONFIG.SHEET_NAMES.ITEMS);
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-  const shLogItem = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ITEM);
-
-  const grouped = {};
-  rows.forEach(r => {
-    const orderId = String(r["Mã đặt hàng"] || r.orderId || r["Mã hóa đơn"] || "").trim();
-    if (!orderId) return;
-
-    if (!grouped[orderId]) {
-      const totalKV = toNumber_(
-        r["Khách cần trả"] !== undefined && r["Khách cần trả"] !== ""
-          ? r["Khách cần trả"]
-          : (r["Tổng tiền hàng"] !== undefined && r["Tổng tiền hàng"] !== "" ? r["Tổng tiền hàng"] : r.totalKV)
-      );
-      const paidKV = toNumber_(r["Khách đã trả"] !== undefined ? r["Khách đã trả"] : r.paidKV);
-      const cashKV = toNumber_(r["Tiền mặt"]);
-      const transferKV = toNumber_(r["Chuyển khoản"]);
-
-      let paymentMethodInit = "ChuaThanhToan";
-      if (cashKV > 0 && transferKV > 0) paymentMethodInit = "KetHop";
-      else if (transferKV > 0) paymentMethodInit = "ChuyenKhoan";
-      else if (cashKV > 0 || paidKV > 0) paymentMethodInit = "TienMat";
-
-      grouped[orderId] = {
-        orderId: orderId,
-        invoiceId: String(r["Mã hóa đơn"] || r.invoiceId || "").trim(),
-        orderDate: normalizeDateTime_(r["Thời gian"] || r.orderDate),
-        modifiedDate: normalizeDateTime_(r["Ngày cập nhật"] || r["Thời gian tạo"] || r["Thời gian"]),
-        customerCode: String(r["Mã khách hàng"] || r.customerCode || "").trim(),
-        customerName: String(r["Tên khách hàng"] || r.customerName || "").trim(),
-        phone: cleanPhonePlain_(r["Điện thoại"] || r.phone),
-        address: String(r["Địa chỉ (Khách hàng)"] || r.address || "").trim(),
-        seller: String(r["Người nhận đặt"] || r["Người tạo"] || r.seller || "").trim(),
-        channel: String(r["Kênh bán"] || r.channel || "Bán trực tiếp").trim(),
-        statusKV: String(r["Trạng thái"] || r.statusKV || "").trim(),
-        noteKV: String(r["Ghi chú"] || r.noteKV || "").trim(),
-        totalKV: totalKV,
-        paidKV: paidKV,
-        paymentMethodInit: paymentMethodInit,
-        items: []
-      };
+      default:
+        throw new Error("Unknown GET action: " + action);
     }
 
-    const sku = String(r["Mã hàng"] || r.sku || "").trim();
-    const itemName = String(r["Tên hàng"] || r.itemName || "").trim();
-    const qty = toNumber_(r["Số lượng"] || r.qty);
-    const unitPrice = toNumber_(
-      r["Giá bán"] !== undefined && r["Giá bán"] !== "" ? r["Giá bán"] : (r["Đơn giá"] || r.unitPrice)
-    );
-    const lineTotal = toNumber_(
-      r["Thành tiền"] !== undefined && r["Thành tiền"] !== "" ? r["Thành tiền"] : (r.lineTotal || qty * unitPrice)
-    );
-    const unit = String(r["ĐVT"] || r.unit || "Chiếc").trim();
-    const itemNote = String(r["Ghi chú hàng hóa"] || r.itemNote || "").trim();
+    return jsonResponse_(result);
 
-    if (sku || itemName) {
-      grouped[orderId].items.push({
-        rowKey: orderId + "__" + (sku || itemName),
-        sku: sku,
-        itemName: itemName,
-        unit: unit,
-        qty: qty,
-        unitPrice: unitPrice,
-        lineTotal: lineTotal,
-        itemNote: itemNote
-      });
-    }
-  });
+  } catch (err) {
+    console.error("GET API ERROR:", err.stack || err);
 
-  const numHeaderCols = shHeader.getLastColumn();
-  const headerLastRow = shHeader.getLastRow();
-  const headerGrid = headerLastRow > 1 ? shHeader.getRange(2, 1, headerLastRow - 1, numHeaderCols).getValues() : [];
-  const headerIndexMap = {};
-  headerGrid.forEach((row, idx) => {
-    const key = String(row[0] || "").trim();
-    if (key) headerIndexMap[key] = idx;
-  });
-
-  const numItemCols = shItems.getLastColumn();
-  const itemLastRow = shItems.getLastRow();
-  const itemGrid = itemLastRow > 1 ? shItems.getRange(2, 1, itemLastRow - 1, numItemCols).getValues() : [];
-  const itemIndexMap = {};
-  itemGrid.forEach((row, idx) => {
-    const key = String(row[0] || "").trim();
-    if (key) itemIndexMap[key] = idx;
-  });
-
-  const newHeaderRows = [];
-  const newItemRows = [];
-  const newOrderLogs = [];
-  const newItemLogs = [];
-
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  let createdCount = 0;
-  let updatedCount = 0;
-
-  Object.keys(grouped).forEach(orderId => {
-    const g = grouped[orderId];
-    const existingIdx = headerIndexMap[orderId];
-
-    if (existingIdx === undefined) {
-      const tienConThieu = g.totalKV - g.paidKV;
-      const isCompletedKV = g.statusKV.toLowerCase().indexOf("hoàn thành") !== -1;
-      newHeaderRows.push([
-        g.orderId,
-        g.invoiceId,
-        g.orderDate,
-        g.modifiedDate,
-        g.customerCode,
-        g.customerName,
-        g.phone ? "'" + g.phone : "",
-        g.address,
-        g.seller,
-        g.channel,
-        g.statusKV,
-        g.noteKV,
-        g.totalKV,
-        g.paidKV,
-        g.totalKV,
-        g.paidKV,
-        tienConThieu,
-        g.paymentMethodInit,
-        isCompletedKV ? "DaGiaoDu" : "ChuaGiao",
-        false,
-        false,
-        false,
-        "0_ChuaYeuCau",
-        "",
-        "",
-        parseNoteHints_(g.noteKV),
-        nowStr
-      ]);
-      headerIndexMap[orderId] = headerGrid.length + newHeaderRows.length - 1;
-      createdCount++;
-
-      if (!skipInitialLog) {
-        newOrderLogs.push([
-          "LOG_" + Utilities.getUuid().slice(0, 8),
-          nowStr,
-          sourceLabel,
-          g.orderId,
-          g.invoiceId,
-          "TAO_DON_MOI",
-          "",
-          g.statusKV + " | Cần trả: " + g.totalKV + " | Đã trả: " + g.paidKV,
-          g.totalKV,
-          "",
-          user
-        ]);
-      }
-
-      g.items.forEach(it => {
-        if (itemIndexMap[it.rowKey] === undefined) {
-          newItemRows.push([
-            it.rowKey,
-            g.orderId,
-            it.sku,
-            it.itemName,
-            it.unit,
-            it.qty,
-            0,
-            it.qty,
-            it.unitPrice,
-            it.lineTotal,
-            it.lineTotal,
-            "ChuaGiao",
-            it.itemNote
-          ]);
-          itemIndexMap[it.rowKey] = itemGrid.length + newItemRows.length - 1;
-        }
-      });
-    } else {
-      const oldRow = headerGrid[existingIdx];
-      const oldInvoice = String(oldRow[1] || "");
-      const oldStatusKV = String(oldRow[10] || "");
-      const oldNoteKV = String(oldRow[11] || "");
-      const oldTotalKV = toNumber_(oldRow[12]);
-      const oldPaidKV = toNumber_(oldRow[13]);
-      const daXacNhanThucTe = Boolean(oldRow[19]);
-
-      const checks = [
-        { field: "MaHoaDon", oldVal: oldInvoice, newVal: g.invoiceId, diff: "" },
-        { field: "TrangThaiKV", oldVal: oldStatusKV, newVal: g.statusKV, diff: "" },
-        { field: "GhiChuKV", oldVal: oldNoteKV, newVal: g.noteKV, diff: "" },
-        { field: "TongTienKV", oldVal: oldTotalKV, newVal: g.totalKV, diff: g.totalKV - oldTotalKV },
-        { field: "KhachDaTraKV", oldVal: oldPaidKV, newVal: g.paidKV, diff: g.paidKV - oldPaidKV }
-      ];
-
-      let orderChanged = false;
-      checks.forEach(c => {
-        if (String(c.oldVal) !== String(c.newVal)) {
-          orderChanged = true;
-          newOrderLogs.push([
-            "LOG_" + Utilities.getUuid().slice(0, 8),
-            nowStr,
-            sourceLabel,
-            g.orderId,
-            g.invoiceId || oldInvoice,
-            c.field,
-            c.oldVal,
-            c.newVal,
-            c.diff,
-            "",
-            user
-          ]);
-        }
-      });
-
-      if (g.orderDate) oldRow[2] = g.orderDate;
-      if (g.modifiedDate) oldRow[3] = g.modifiedDate;
-      if (g.phone) oldRow[6] = "'" + g.phone;
-      oldRow[1] = g.invoiceId || oldInvoice;
-      oldRow[10] = g.statusKV;
-      oldRow[11] = g.noteKV;
-      oldRow[12] = g.totalKV;
-      oldRow[13] = g.paidKV;
-      oldRow[26] = nowStr;
-
-      if (!daXacNhanThucTe) {
-        const currentPaidActual = toNumber_(oldRow[15]);
-        const newActualPaid = Math.max(currentPaidActual, g.paidKV);
-        oldRow[14] = g.totalKV;
-        oldRow[15] = newActualPaid;
-        oldRow[16] = g.totalKV - newActualPaid;
-        if (newActualPaid > 0 && String(oldRow[17]) === "ChuaThanhToan") {
-          oldRow[17] = g.paymentMethodInit;
-        }
-      } else if (orderChanged) {
-        oldRow[20] = true;
-      }
-
-      g.items.forEach(it => {
-        const iIdx = itemIndexMap[it.rowKey];
-        if (iIdx === undefined) {
-          newItemRows.push([
-            it.rowKey,
-            g.orderId,
-            it.sku,
-            it.itemName,
-            it.unit,
-            it.qty,
-            0,
-            it.qty,
-            it.unitPrice,
-            it.lineTotal,
-            it.lineTotal,
-            "ChuaGiao",
-            it.itemNote
-          ]);
-          itemIndexMap[it.rowKey] = itemGrid.length + newItemRows.length - 1;
-          newItemLogs.push([
-            "LOG_" + Utilities.getUuid().slice(0, 8),
-            nowStr,
-            sourceLabel,
-            g.orderId,
-            it.sku,
-            it.itemName,
-            "THEM_MAT_HANG",
-            0,
-            it.qty,
-            0,
-            it.lineTotal,
-            "",
-            user
-          ]);
-        } else {
-          const iData = itemGrid[iIdx];
-          const oldQtyDat = toNumber_(iData[5]);
-          const oldDelivered = toNumber_(iData[6]);
-          const oldLineKV = toNumber_(iData[9]);
-
-          if (oldQtyDat !== it.qty || oldLineKV !== it.lineTotal) {
-            newItemLogs.push([
-              "LOG_" + Utilities.getUuid().slice(0, 8),
-              nowStr,
-              sourceLabel,
-              g.orderId,
-              it.sku,
-              it.itemName,
-              "SUA_DON_DAT_KV",
-              oldQtyDat,
-              it.qty,
-              oldLineKV,
-              it.lineTotal,
-              "",
-              user
-            ]);
-          }
-
-          iData[5] = it.qty;
-          iData[7] = Math.max(0, it.qty - oldDelivered);
-          iData[8] = it.unitPrice;
-          iData[9] = it.lineTotal;
-          if (!daXacNhanThucTe) {
-            iData[10] = it.qty * it.unitPrice;
-          }
-          if (it.itemNote) {
-            iData[12] = it.itemNote;
-          }
-        }
-      });
-
-      if (orderChanged) updatedCount++;
-    }
-  });
-
-  if (headerGrid.length > 0) {
-    shHeader.getRange(2, 1, headerGrid.length, numHeaderCols).setValues(headerGrid);
-  }
-  if (newHeaderRows.length > 0) {
-    shHeader.getRange(shHeader.getLastRow() + 1, 1, newHeaderRows.length, numHeaderCols).setValues(newHeaderRows);
-  }
-
-  if (itemGrid.length > 0) {
-    shItems.getRange(2, 1, itemGrid.length, numItemCols).setValues(itemGrid);
-  }
-  if (newItemRows.length > 0) {
-    shItems.getRange(shItems.getLastRow() + 1, 1, newItemRows.length, numItemCols).setValues(newItemRows);
-  }
-
-  if (newOrderLogs.length > 0) {
-    shLogOrder.getRange(shLogOrder.getLastRow() + 1, 1, newOrderLogs.length, newOrderLogs[0].length).setValues(newOrderLogs);
-  }
-  if (newItemLogs.length > 0) {
-    shLogItem.getRange(shLogItem.getLastRow() + 1, 1, newItemLogs.length, newItemLogs[0].length).setValues(newItemLogs);
-  }
-
-  return {
-    success: true,
-    createdOrders: createdCount,
-    updatedOrders: updatedCount,
-    diffLogsRecorded: newOrderLogs.length + newItemLogs.length
-  };
-}
-
-/**
- * 3. LƯU GIAO HÀNG THỰC TẾ, ẢNH HÓA ĐƠN GIAO, THANH TOÁN & CÔNG NỢ
- */
-function saveDeliveryAndPayment_(payload) {
-  const orderId = String(payload.orderId || "").trim();
-  if (!orderId) throw new Error("Thiếu mã đơn hàng.");
-
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shItems = ss.getSheetByName(CONFIG.SHEET_NAMES.ITEMS);
-  const shPayments = ss.getSheetByName(CONFIG.SHEET_NAMES.PAYMENTS);
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-  const shLogItem = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ITEM);
-
-  const hRow = findRowByKey_(shHeader, 1, orderId);
-  if (!hRow) throw new Error("Không tìm thấy đơn hàng: " + orderId);
-
-  const headerData = shHeader.getRange(hRow, 1, 1, shHeader.getLastColumn()).getValues()[0];
-  const customerCode = String(headerData[4] || "KH");
-  const customerName = String(headerData[5] || "KhachLe");
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const user = payload.user || "GiaoNhan";
-
-  let deliveryPhotoUrl = String(headerData[23] || "");
-  if (payload.deliveryPhoto && payload.deliveryPhoto.base64) {
-    const folder = getOrderSubFolder_(orderId, customerCode, customerName, "01_HoaDonGiao_KyNhan");
-    deliveryPhotoUrl = saveBase64File_(
-      folder,
-      payload.deliveryPhoto.fileName || (orderId + "_HoaDonGiao_" + Date.now() + ".jpg"),
-      payload.deliveryPhoto.mimeType || "image/jpeg",
-      payload.deliveryPhoto.base64
-    );
-  }
-
-  let paymentProofUrl = "";
-  if (payload.paymentProof && payload.paymentProof.base64) {
-    const folder = getOrderSubFolder_(orderId, customerCode, customerName, "02_ChungTu_ThanhToan");
-    paymentProofUrl = saveBase64File_(
-      folder,
-      payload.paymentProof.fileName || (orderId + "_ChungTu_" + Date.now() + ".jpg"),
-      payload.paymentProof.mimeType || "image/jpeg",
-      payload.paymentProof.base64
-    );
-  }
-
-  let tongTienThucGiao = 0;
-  let allDelivered = true;
-  let anyDelivered = false;
-
-  const updatedItemsMap = {};
-  (payload.items || []).forEach(it => {
-    updatedItemsMap[String(it.rowKey)] = it;
-  });
-
-  const itemLastRow = shItems.getLastRow();
-  if (itemLastRow > 1) {
-    const allItemRows = shItems.getRange(2, 1, itemLastRow - 1, shItems.getLastColumn()).getValues();
-    for (let i = 0; i < allItemRows.length; i++) {
-      const rKey = String(allItemRows[i][0]);
-      if (String(allItemRows[i][1]) === orderId) {
-        const sheetRow = i + 2;
-        const qtyDat = toNumber_(allItemRows[i][5]);
-        const unitPrice = toNumber_(allItemRows[i][8]);
-        const oldDelivered = toNumber_(allItemRows[i][6]);
-        const oldLineActual = toNumber_(allItemRows[i][10]);
-
-        const patch = updatedItemsMap[rKey];
-        const newDelivered = patch ? toNumber_(patch.deliveredQty) : oldDelivered;
-        const itemNote = patch && patch.note !== undefined ? String(patch.note) : String(allItemRows[i][12] || "");
-        const chuaGiao = Math.max(0, qtyDat - newDelivered);
-        const thanhTienThuc = newDelivered * unitPrice;
-
-        let itemStatus = "ChuaGiao";
-        if (newDelivered <= 0) {
-          itemStatus = "ChuaGiao";
-          allDelivered = false;
-        } else if (newDelivered < qtyDat) {
-          itemStatus = "GiaoMotPhan";
-          anyDelivered = true;
-          allDelivered = false;
-        } else {
-          itemStatus = "DaGiaoDu";
-          anyDelivered = true;
-        }
-
-        if (oldDelivered !== newDelivered || oldLineActual !== thanhTienThuc) {
-          shLogItem.appendRow([
-            "LOG_" + Utilities.getUuid().slice(0, 8),
-            nowStr,
-            "Anh_XacNhan_GiaoHang",
-            orderId,
-            allItemRows[i][2],
-            allItemRows[i][3],
-            "CAP_NHAT_THUC_GIAO",
-            oldDelivered,
-            newDelivered,
-            oldLineActual,
-            thanhTienThuc,
-            deliveryPhotoUrl,
-            user
-          ]);
-        }
-
-        shItems.getRange(sheetRow, 7).setValue(newDelivered);
-        shItems.getRange(sheetRow, 8).setValue(chuaGiao);
-        shItems.getRange(sheetRow, 11).setValue(thanhTienThuc);
-        shItems.getRange(sheetRow, 12).setValue(itemStatus);
-        shItems.getRange(sheetRow, 13).setValue(itemNote);
-
-        tongTienThucGiao += thanhTienThuc;
-      }
-    }
-  }
-
-  const finalTotalActual =
-    payload.overrideTotalActual !== undefined && payload.overrideTotalActual !== "" && payload.overrideTotalActual !== null
-      ? toNumber_(payload.overrideTotalActual)
-      : tongTienThucGiao;
-
-  const payAmount = toNumber_(payload.paymentAmount);
-  const payMethod = String(payload.paymentMethod || "TienMat");
-  if (payAmount > 0) {
-    const txId = "PAY_" + Utilities.getUuid().slice(0, 8);
-    shPayments.appendRow([
-      txId,
-      orderId,
-      nowStr,
-      payAmount,
-      payMethod,
-      paymentProofUrl,
-      String(payload.paymentNote || ""),
-      user
-    ]);
-  }
-
-  let sumPayments = 0;
-  const pLastRow = shPayments.getLastRow();
-  if (pLastRow > 1) {
-    const pRows = shPayments.getRange(2, 1, pLastRow - 1, 4).getValues();
-    pRows.forEach(pr => {
-      if (String(pr[1]) === orderId) sumPayments += toNumber_(pr[3]);
+    return jsonResponse_({
+      success: false,
+      error: safeErrorMessage_(err)
     });
   }
-  const totalPaidActual = sumPayments > 0 ? sumPayments : toNumber_(headerData[15]);
-  const tienConThieu = finalTotalActual - totalPaidActual;
+}
+
+/**
+ * ============================================================
+ * REPLACE doPost() IN PART 1 WITH THIS VERSION
+ * ============================================================
+ */
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    lock.waitLock(CONFIG.LOCK_TIMEOUT);
+
+    const raw = e && e.postData
+      ? e.postData.contents
+      : "";
+
+    if (!raw) {
+      throw new Error("Request body trống.");
+    }
+
+    if (raw.length > 10 * 1024 * 1024) {
+      throw new Error("Request vượt dung lượng.");
+    }
+
+    let body;
+
+    try {
+      body = JSON.parse(raw);
+    } catch (err) {
+      throw new Error("JSON không hợp lệ.");
+    }
+
+    if (!body || typeof body !== "object" ||
+        Array.isArray(body)) {
+      throw new Error("Request không hợp lệ.");
+    }
+
+    const action = requiredString_(
+      body.action,
+      "Thiếu action."
+    );
+
+    validateActionPayload_(action, body);
+
+    const result = processIdempotentRequest_(
+      body,
+      function() {
+        return dispatchPostAction_(body);
+      }
+    );
+
+    return jsonResponse_(result);
+
+  } catch (err) {
+    console.error("POST ERROR:", err.stack || err);
+
+    return jsonResponse_({
+      success: false,
+      error: safeErrorMessage_(err)
+    });
+
+  } finally {
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+
+/**
+ * ============================================================
+ * 3. INPUT VALIDATION
+ * ============================================================
+ */
+
+function validateActionPayload_(action, body) {
+  const supported = [
+    "importOrders",
+    "saveDeliveryAndPayment",
+    "saveTaxProfile",
+    "createVatRequest",
+    "accountantUpdateVat",
+    "clearNeedRecheck",
+    "importHandoverDebtSlips",
+    "reconcileHandoverSlip",
+    "applyMultiOrderPayment"
+  ];
+
+  if (supported.indexOf(action) === -1) {
+    throw new Error("Action không được hỗ trợ.");
+  }
+
+  if (body.user && String(body.user).length > 150) {
+    throw new Error("Tên người thao tác quá dài.");
+  }
+
+  if (action === "importOrders") {
+    if (!Array.isArray(body.rows)) {
+      throw new Error("Dữ liệu nhập phải là một mảng.");
+    }
+
+    if (body.rows.length > CONFIG.MAX_IMPORT_ROWS) {
+      throw new Error(
+        "Mỗi request tối đa " + CONFIG.MAX_IMPORT_ROWS + " dòng."
+      );
+    }
+  }
+
+  if (action === "applyMultiOrderPayment") {
+    if (!Array.isArray(body.allocations)) {
+      throw new Error("Thiếu danh sách phân bổ thanh toán.");
+    }
+
+    if (body.allocations.length > CONFIG.MAX_MULTI_PAYMENT_ORDERS) {
+      throw new Error("Vượt giới hạn số hóa đơn thanh toán.");
+    }
+  }
+
+  if (action === "saveDeliveryAndPayment") {
+    requiredString_(body.orderId, "Thiếu mã đơn hàng.");
+
+    if (body.items !== undefined && !Array.isArray(body.items)) {
+      throw new Error("Danh sách mặt hàng không hợp lệ.");
+    }
+
+    if (body.items && body.items.length > 500) {
+      throw new Error("Danh sách mặt hàng vượt giới hạn.");
+    }
+  }
+
+  if (action === "importHandoverDebtSlips") {
+    if (!Array.isArray(body.items)) {
+      throw new Error("Danh sách phiếu bàn giao không hợp lệ.");
+    }
+
+    if (body.items.length > 1000) {
+      throw new Error("Số lượng phiếu bàn giao vượt giới hạn.");
+    }
+  }
+}
+
+function requiredString_(value, message) {
+  const result = String(value === undefined || value === null ? "" : value)
+    .trim();
+
+  if (!result) {
+    throw new Error(message || "Thiếu dữ liệu bắt buộc.");
+  }
+
+  return result;
+}
+
+function safeErrorMessage_(err) {
+  return err && err.message
+    ? String(err.message).slice(0, 1000)
+    : "Có lỗi xảy ra khi xử lý yêu cầu.";
+}
+
+/**
+ * ============================================================
+ * 4. DATABASE CORE
+ * ============================================================
+ */
+
+function getSS_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  if (!ss) {
+    throw new Error("Không thể truy cập Spreadsheet.");
+  }
+
+  return ss;
+}
+
+function getSheet_(name) {
+  const sh = getSS_().getSheetByName(name);
+
+  if (!sh) {
+    throw new Error("Không tìm thấy Sheet: " + name);
+  }
+
+  return sh;
+}
+
+function readSheetData_(sheet) {
+  if (!sheet || sheet.getLastRow() < 2) {
+    return [];
+  }
+
+  return sheet.getRange(
+    2,
+    1,
+    sheet.getLastRow() - 1,
+    sheet.getLastColumn()
+  ).getValues();
+}
+
+function appendRows_(sheet, rows) {
+  if (!rows || !rows.length) return;
+
+  const startRow = sheet.getLastRow() + 1;
+  const numCols = rows[0].length;
+
+  rows.forEach((row, index) => {
+    if (row.length !== numCols) {
+      throw new Error("Dữ liệu ghi Sheet không đồng nhất.");
+    }
+  });
+
+  sheet.getRange(
+    startRow,
+    1,
+    rows.length,
+    numCols
+  ).setValues(rows);
+}
+
+function findRowByKey_(sheet, colIndex, key) {
+  if (!sheet || sheet.getLastRow() < 2) return null;
+
+  const target = String(key || "").trim();
+
+  const values = sheet.getRange(
+    2,
+    colIndex,
+    sheet.getLastRow() - 1,
+    1
+  ).getDisplayValues();
+
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0]).trim() === target) {
+      return i + 2;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * ============================================================
+ * 5. AUDIT CORE
+ * ============================================================
+ */
+
+function auditLog_(action, targetId, actor, result, details) {
+  try {
+    const ss = getSS_();
+    let sh = ss.getSheetByName(CONFIG.SHEET_NAMES.AUDIT);
+
+    if (!sh) {
+      sh = ss.insertSheet(CONFIG.SHEET_NAMES.AUDIT);
+      sh.appendRow(SCHEMAS.KV_Audit);
+      sh.setFrozenRows(1);
+    }
+
+    sh.appendRow([
+      "AUDIT_" + Utilities.getUuid(),
+      nowString_(),
+      String(action || ""),
+      String(targetId || ""),
+      String(actor || "SYSTEM"),
+      String(result || ""),
+      String(details || "")
+    ]);
+
+  } catch (err) {
+    console.error("AUDIT ERROR:", err);
+  }
+}
+
+/**
+ * ============================================================
+ * 6. DATE, NUMBER, STRING HELPERS
+ * ============================================================
+ */
+
+function nowString_() {
+  return Utilities.formatDate(
+    new Date(),
+    CONFIG.TIMEZONE,
+    "yyyy-MM-dd HH:mm:ss"
+  );
+}
+
+function toNumber_(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  if (value === null || value === undefined || value === "") {
+    return 0;
+  }
+
+  if (typeof value === "string") {
+    let s = value.trim();
+
+    if (!s) return 0;
+
+    // Hỗ trợ định dạng tiền Việt Nam.
+    s = s.replace(/[₫đ\s]/gi, "");
+
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+      s = s.replace(/\./g, "").replace(",", ".");
+    } else if (/^-?\d+,\d+$/.test(s)) {
+      s = s.replace(",", ".");
+    }
+
+    s = s.replace(/[^0-9.-]/g, "");
+
+    const n = Number(s);
+
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  return 0;
+}
+
+function roundMoney_(value) {
+  return Math.round((toNumber_(value) + Number.EPSILON) * 100) / 100;
+}
+
+function normalizeDateTime_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      CONFIG.TIMEZONE,
+      "yyyy-MM-dd HH:mm:ss"
+    );
+  }
+
+  const s = String(value).trim();
+  if (!s) return "";
+
+  const vn = s.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/
+  );
+
+  if (vn) {
+    const d = new Date(
+      Number(vn[3]),
+      Number(vn[2]) - 1,
+      Number(vn[1]),
+      Number(vn[4] || 0),
+      Number(vn[5] || 0),
+      Number(vn[6] || 0)
+    );
+
+    if (!isNaN(d.getTime())) {
+      return Utilities.formatDate(
+        d,
+        CONFIG.TIMEZONE,
+        "yyyy-MM-dd HH:mm:ss"
+      );
+    }
+  }
+
+  const excelNumber = Number(s);
+
+  if (
+    Number.isFinite(excelNumber) &&
+    excelNumber > 20000 &&
+    excelNumber < 70000
+  ) {
+    const d = new Date(
+      Date.UTC(1899, 11, 30) + excelNumber * 86400000
+    );
+
+    return Utilities.formatDate(
+      d,
+      CONFIG.TIMEZONE,
+      "yyyy-MM-dd HH:mm:ss"
+    );
+  }
+
+  const parsed = new Date(s);
+
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(
+      parsed,
+      CONFIG.TIMEZONE,
+      "yyyy-MM-dd HH:mm:ss"
+    );
+  }
+
+  return s;
+}
+
+function cleanPhonePlain_(phone) {
+  if (phone === null || phone === undefined || phone === "") {
+    return "";
+  }
+
+  let s = String(phone).trim();
+
+  if (s.startsWith("'")) s = s.substring(1);
+
+  if (/^\d+\.0+$/.test(s)) {
+    s = s.replace(/\.0+$/, "");
+  }
+
+  s = s.replace(/\D/g, "");
+
+  if (s.length === 9 && !s.startsWith("0")) {
+    s = "0" + s;
+  }
+
+  return s;
+}
+
+function sanitizeName_(value) {
+  return String(value || "ITEM")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .trim()
+    .slice(0, 80);
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+/**
+ * ============================================================
+ * KV DEBT APP V2
+ * PART 2/4
+ * IMPORT - DELIVERY - PAYMENT
+ * ============================================================
+ */
+
+/**
+ * ------------------------------------------------------------
+ * DATABASE HELPERS
+ * ------------------------------------------------------------
+ */
+
+function getHeaderMap_(sheet) {
+  const lastCol = sheet.getLastColumn();
+
+  if (lastCol < 1) {
+    throw new Error("Sheet chưa có header: " + sheet.getName());
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastCol)
+    .getDisplayValues()[0];
+
+  const map = {};
+
+  headers.forEach((h, i) => {
+    const key = String(h || "").trim();
+    if (key) map[key] = i;
+  });
+
+  return map;
+}
+
+function objectFromRow_(row, map) {
+  const obj = {};
+
+  Object.keys(map).forEach(key => {
+    obj[key] = row[map[key]];
+  });
+
+  return obj;
+}
+
+function rowFromObject_(obj, sheet) {
+  const map = getHeaderMap_(sheet);
+  const row = new Array(sheet.getLastColumn()).fill("");
+
+  Object.keys(obj).forEach(key => {
+    if (map[key] !== undefined) {
+      row[map[key]] = obj[key];
+    }
+  });
+
+  return row;
+}
+
+function readObjects_(sheet) {
+  const rows = readSheetData_(sheet);
+  const map = getHeaderMap_(sheet);
+
+  return rows.map((row, i) => {
+    const obj = objectFromRow_(row, map);
+    obj.__row = i + 2;
+    return obj;
+  });
+}
+
+function updateObjectRow_(sheet, rowNumber, obj) {
+  const map = getHeaderMap_(sheet);
+  const range = sheet.getRange(
+    rowNumber, 1, 1, sheet.getLastColumn()
+  );
+
+  const row = range.getValues()[0];
+
+  Object.keys(obj).forEach(key => {
+    if (map[key] !== undefined) {
+      row[map[key]] = obj[key];
+    }
+  });
+
+  range.setValues([row]);
+}
+
+function findObjectByField_(sheet, field, value) {
+  const objects = readObjects_(sheet);
+  const target = String(value || "").trim();
+
+  return objects.find(x =>
+    String(x[field] || "").trim() === target
+  ) || null;
+}
+
+function newId_(prefix) {
+  return prefix + "_" + Utilities.getUuid().replace(/-/g, "")
+    .substring(0, 20).toUpperCase();
+}
+
+function normalizeOrderId_(value) {
+  return String(value || "").trim();
+}
+
+function getOrderItems_(orderId) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.ITEMS);
+
+  return readObjects_(sh).filter(x =>
+    normalizeOrderId_(x.MaDonHang) === normalizeOrderId_(orderId)
+  );
+}
+
+function getOrderHeader_(orderId) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.HEADER);
+
+  return findObjectByField_(
+    sh,
+    "MaDonHang",
+    normalizeOrderId_(orderId)
+  );
+}
+
+function getPaidAmount_(orderId) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.PAYMENTS);
+
+  return readObjects_(sh)
+    .filter(x =>
+      normalizeOrderId_(x.MaDonHang) === normalizeOrderId_(orderId)
+    )
+    .reduce((sum, x) => sum + toNumber_(x.SoTien), 0);
+}
+
+function getActualTotal_(orderId) {
+  return getOrderItems_(orderId)
+    .reduce((sum, item) =>
+      sum + roundMoney_(
+        toNumber_(item.SoLuongThucGiao) *
+        toNumber_(item.DonGia)
+      ), 0);
+}
+
+function getRemainingDebt_(orderId) {
+  const total = getActualTotal_(orderId);
+  const paid = getPaidAmount_(orderId);
+
+  return roundMoney_(total - paid);
+}
+
+function assertPositiveMoney_(value, label) {
+  const n = toNumber_(value);
+
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(label + " phải lớn hơn 0.");
+  }
+
+  return roundMoney_(n);
+}
+
+function assertNonNegative_(value, label) {
+  const n = toNumber_(value);
+
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(label + " không được âm.");
+  }
+
+  return n;
+}
+
+function writeOrderLog_(
+  orderId,
+  field,
+  oldValue,
+  newValue,
+  actor,
+  source,
+  evidence
+) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.LOG_ORDER);
+
+  appendRows_(sh, [[
+    newId_("LOG"),
+    nowString_(),
+    source || "KV_DEBT_V2",
+    orderId,
+    "",
+    field,
+    String(oldValue === null ? "" : oldValue),
+    String(newValue === null ? "" : newValue),
+    roundMoney_(toNumber_(newValue) - toNumber_(oldValue)),
+    evidence || "",
+    actor || "SYSTEM"
+  ]]);
+}
+
+function writeItemLog_(
+  orderId,
+  item,
+  oldQty,
+  newQty,
+  actor,
+  evidence
+) {
+  const sh = getSheet_(CONFIG.SHEET_NAMES.LOG_ITEM);
+
+  appendRows_(sh, [[
+    newId_("ITEMLOG"),
+    nowString_(),
+    "DELIVERY",
+    orderId,
+    item.MaHang || "",
+    item.TenHang || "",
+    "CHANGE_DELIVERY",
+    oldQty,
+    newQty,
+    roundMoney_(oldQty * toNumber_(item.DonGia)),
+    roundMoney_(newQty * toNumber_(item.DonGia)),
+    evidence || "",
+    actor || "SYSTEM"
+  ]]);
+}
+
+/**
+ * ------------------------------------------------------------
+ * IMPORT KIOTVIET
+ * ------------------------------------------------------------
+ *
+ * Supports object rows and legacy normalized row arrays.
+ * The exact mapping should be adjusted after verifying
+ * the actual frontend parser.
+ */
+
+function importKiotVietOrders_(rows, sourceLabel, user, skipInitialLog) {
+  if (!Array.isArray(rows)) {
+    throw new Error("Danh sách đơn hàng không hợp lệ.");
+  }
+
+  if (rows.length > CONFIG.MAX_IMPORT_ROWS) {
+    throw new Error("Vượt số dòng import cho phép.");
+  }
+
+  const headerSheet = getSheet_(CONFIG.SHEET_NAMES.HEADER);
+  const itemSheet = getSheet_(CONFIG.SHEET_NAMES.ITEMS);
+
+  const headerMap = getHeaderMap_(headerSheet);
+  const itemMap = getHeaderMap_(itemSheet);
+
+  const requiredHeader = ["MaDonHang"];
+  requiredHeader.forEach(key => {
+    if (headerMap[key] === undefined) {
+      throw new Error("Thiếu cột " + key);
+    }
+  });
+
+  const existingOrders = readObjects_(headerSheet);
+  const existingItems = readObjects_(itemSheet);
+
+  const orderIndex = {};
+  existingOrders.forEach(o => {
+    orderIndex[normalizeOrderId_(o.MaDonHang)] = o;
+  });
+
+  const itemIndex = {};
+  existingItems.forEach(item => {
+    const key = normalizeOrderId_(item.MaDonHang) +
+      "|" + String(item.MaHang || "");
+    if (!itemIndex[key]) itemIndex[key] = item;
+  });
+
+  const newHeaders = [];
+  const updates = [];
+  const newItems = [];
+  const itemUpdates = [];
+
+  let skipped = 0;
+
+  rows.forEach((raw, index) => {
+    if (!raw) {
+      skipped++;
+      return;
+    }
+
+    const data = Array.isArray(raw)
+      ? importArrayToObject_(raw)
+      : raw;
+
+    const orderId = normalizeOrderId_(
+      data.MaDonHang ||
+      data.maDonHang ||
+      data.orderId ||
+      data.OrderCode ||
+      data.MaHD ||
+      data.maHD
+    );
+
+    if (!orderId) {
+      skipped++;
+      return;
+    }
+
+    const now = nowString_();
+
+    const customer = {
+      MaDonHang: orderId,
+      MaHoaDon: data.MaHoaDon || data.maHoaDon || data.invoiceCode || "",
+      NgayDat: normalizeDateTime_(
+        data.NgayDat || data.ngayDat || data.createdDate || ""
+      ),
+      NgayCapNhatKV: now,
+      MaKhachHang: data.MaKhachHang || data.customerCode || "",
+      TenKhachHang: data.TenKhachHang || data.customerName || "",
+      DienThoai: cleanPhonePlain_(
+        data.DienThoai || data.phone || data.mobile || ""
+      ),
+      DiaChi: data.DiaChi || data.address || "",
+      NguoiBan: data.NguoiBan || data.seller || "",
+      KenhBan: data.KenhBan || data.channel || "",
+      TrangThaiKV: data.TrangThaiKV || data.status || "",
+      GhiChuKV: data.GhiChuKV || data.note || "",
+      TongTienKV: toNumber_(
+        data.TongTienKV || data.total || data.totalAmount || 0
+      ),
+      KhachDaTraKV: toNumber_(
+        data.KhachDaTraKV || data.paid || data.paidAmount || 0
+      )
+    };
+
+    const old = orderIndex[orderId];
+
+    if (old) {
+      const oldTotal = toNumber_(old.TongTienKV);
+      const newTotal = customer.TongTienKV;
+
+      if (oldTotal !== newTotal) {
+        writeOrderLog_(
+          orderId,
+          "TongTienKV",
+          oldTotal,
+          newTotal,
+          user,
+          sourceLabel
+        );
+      }
+
+      const preserved = {
+        TongTienThucTe: old.TongTienThucTe,
+        TienKhachDaTra: old.TienKhachDaTra,
+        TienConThieu: old.TienConThieu,
+        TrangThaiGiaoHang: old.TrangThaiGiaoHang,
+        DaXacNhanThucTe: old.DaXacNhanThucTe,
+        CanDoiSoatLai: old.CanDoiSoatLai,
+        YeuCauXuatHD: old.YeuCauXuatHD,
+        TrangThaiXuatHD: old.TrangThaiXuatHD,
+        LinkAnhHoaDonGiao: old.LinkAnhHoaDonGiao,
+        LinkHoaDonVAT: old.LinkHoaDonVAT,
+        GhiChuGiaoHang: old.GhiChuGiaoHang
+      };
+
+      Object.assign(customer, preserved);
+
+      updates.push({
+        row: old.__row,
+        data: customer
+      });
+
+    } else {
+      customer.TongTienThucTe = 0;
+      customer.TienKhachDaTra = 0;
+      customer.TienConThieu = 0;
+      customer.TrangThaiGiaoHang = "ChuaGiao";
+      customer.DaXacNhanThucTe = false;
+      customer.CanDoiSoatLai = false;
+      customer.YeuCauXuatHD = false;
+      customer.TrangThaiXuatHD = "";
+      customer.LinkAnhHoaDonGiao = "";
+      customer.LinkHoaDonVAT = "";
+      customer.GhiChuGiaoHang = "";
+
+      newHeaders.push(customer);
+    }
+
+    const items = Array.isArray(data.items)
+      ? data.items
+      : Array.isArray(data.HangHoa)
+        ? data.HangHoa
+        : [];
+
+    items.forEach((item, itemIndexNumber) => {
+      const code = String(
+        item.MaHang || item.maHang ||
+        item.productCode || item.code ||
+        ("ITEM_" + itemIndexNumber)
+      ).trim();
+
+      const itemData = {
+        RowKey: orderId + "_" + code,
+        MaDonHang: orderId,
+        MaHang: code,
+        TenHang: item.TenHang || item.tenHang ||
+          item.productName || item.name || "",
+        DVT: item.DVT || item.unit || "",
+        SoLuongDat: toNumber_(
+          item.SoLuongDat || item.quantity || item.qty || 0
+        ),
+        DonGia: toNumber_(
+          item.DonGia || item.price || item.unitPrice || 0
+        ),
+        ThanhTienKV: toNumber_(
+          item.ThanhTienKV || item.total ||
+          item.subTotal || 0
+        ),
+        TrangThaiMon: "NORMAL",
+        GhiChuHangHoa: item.GhiChuHangHoa || item.note || ""
+      };
+
+      const itemKey = orderId + "|" + code;
+      const existing = itemIndex[itemKey];
+
+      if (existing) {
+        itemData.SoLuongThucGiao = existing.SoLuongThucGiao;
+        itemData.SoLuongChuaGiao = Math.max(
+          0,
+          itemData.SoLuongDat - toNumber_(existing.SoLuongThucGiao)
+        );
+
+        itemUpdates.push({
+          row: existing.__row,
+          data: itemData
+        });
+      } else {
+        itemData.SoLuongThucGiao = 0;
+        itemData.SoLuongChuaGiao = itemData.SoLuongDat;
+        newItems.push(itemData);
+      }
+    });
+  });
+
+  // Ghi header theo lô.
+  if (newHeaders.length) {
+    appendRows_(
+      headerSheet,
+      newHeaders.map(x => rowFromObject_(x, headerSheet))
+    );
+  }
+
+  updates.forEach(x =>
+    updateObjectRow_(headerSheet, x.row, x.data)
+  );
+
+  if (newItems.length) {
+    appendRows_(
+      itemSheet,
+      newItems.map(x => rowFromObject_(x, itemSheet))
+    );
+  }
+
+  itemUpdates.forEach(x =>
+    updateObjectRow_(itemSheet, x.row, x.data)
+  );
+
+  auditLog_(
+    "IMPORT_ORDERS",
+    sourceLabel,
+    user,
+    "SUCCESS",
+    JSON.stringify({
+      received: rows.length,
+      inserted: newHeaders.length,
+      updated: updates.length,
+      newItems: newItems.length,
+      updatedItems: itemUpdates.length,
+      skipped: skipped
+    })
+  );
+
+  return {
+    success: true,
+    received: rows.length,
+    inserted: newHeaders.length,
+    updated: updates.length,
+    newItems: newItems.length,
+    updatedItems: itemUpdates.length,
+    skipped: skipped
+  };
+}
+
+function importArrayToObject_(row) {
+  return {
+    MaDonHang: row[0],
+    MaHoaDon: row[1],
+    NgayDat: row[2],
+    TenKhachHang: row[3],
+    DienThoai: row[4],
+    DiaChi: row[5],
+    TongTienKV: row[6],
+    KhachDaTraKV: row[7],
+    items: row[8] || []
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * DELIVERY AND SINGLE PAYMENT
+ * ------------------------------------------------------------
+ */
+
+function saveDeliveryAndPayment_(body) {
+  const orderId = requiredString_(
+    body.orderId,
+    "Thiếu mã đơn hàng."
+  );
+
+  const orderSheet = getSheet_(CONFIG.SHEET_NAMES.HEADER);
+  const itemSheet = getSheet_(CONFIG.SHEET_NAMES.ITEMS);
+  const paymentSheet = getSheet_(CONFIG.SHEET_NAMES.PAYMENTS);
+
+  const order = getOrderHeader_(orderId);
+
+  if (!order) {
+    throw new Error("Không tìm thấy đơn hàng " + orderId);
+  }
+
+  const items = getOrderItems_(orderId);
+  const submittedItems = Array.isArray(body.items)
+    ? body.items
+    : [];
+
+  const itemIndex = {};
+
+  items.forEach(item => {
+    itemIndex[String(item.MaHang)] = item;
+  });
+
+  const proposed = [];
+  const seen = {};
+
+  submittedItems.forEach(input => {
+    const code = String(
+      input.MaHang || input.maHang || input.code || ""
+    ).trim();
+
+    if (!code) {
+      throw new Error("Mặt hàng thiếu mã hàng.");
+    }
+
+    if (seen[code]) {
+      throw new Error("Mặt hàng bị gửi lặp: " + code);
+    }
+
+    seen[code] = true;
+
+    const current = itemIndex[code];
+
+    if (!current) {
+      throw new Error("Mặt hàng không thuộc đơn: " + code);
+    }
+
+    const qty = assertNonNegative_(
+      input.SoLuongThucGiao !== undefined
+        ? input.SoLuongThucGiao
+        : input.quantity,
+      "Số lượng giao"
+    );
+
+    const ordered = toNumber_(current.SoLuongDat);
+
+    if (qty > ordered) {
+      throw new Error(
+        "Số lượng giao vượt số lượng đặt: " + code
+      );
+    }
+
+    proposed.push({
+      current: current,
+      qty: qty,
+      note: String(
+        input.GhiChuHangHoa || input.note || ""
+      )
+    });
+  });
+
+  // Không cho phép bỏ sót item khi client gửi danh sách đầy đủ.
+  if (submittedItems.length && proposed.length !== items.length) {
+    throw new Error(
+      "Danh sách giao hàng không khớp số lượng mặt hàng của đơn."
+    );
+  }
+
+  const actualTotal = roundMoney_(
+    proposed.length
+      ? proposed.reduce((sum, x) =>
+          sum + roundMoney_(
+            x.qty * toNumber_(x.current.DonGia)
+          ), 0)
+      : items.reduce((sum, x) =>
+          sum + roundMoney_(
+            toNumber_(x.SoLuongThucGiao) *
+            toNumber_(x.DonGia)
+          ), 0)
+  );
+
+  const existingPaid = getPaidAmount_(orderId);
+
+  const payNow = assertNonNegative_(
+    body.payNow !== undefined ? body.payNow : 0,
+    "Số tiền thu"
+  );
+
+  const remainingBefore = roundMoney_(
+    actualTotal - existingPaid
+  );
+
+  if (payNow > remainingBefore) {
+    throw new Error(
+      "Số tiền thu vượt công nợ còn lại: " + remainingBefore
+    );
+  }
+
+  const paymentMethod = String(
+    body.paymentMethod || body.phuongThuc || ""
+  );
+
+  if (payNow > 0 && !paymentMethod) {
+    throw new Error("Chưa chọn phương thức thanh toán.");
+  }
+
+  // Xác thực xong toàn bộ trước khi ghi.
+  proposed.forEach(x => {
+    const oldQty = toNumber_(x.current.SoLuongThucGiao);
+
+    updateObjectRow_(
+      itemSheet,
+      x.current.__row,
+      {
+        SoLuongThucGiao: x.qty,
+        SoLuongChuaGiao: Math.max(
+          0,
+          toNumber_(x.current.SoLuongDat) - x.qty
+        ),
+        TrangThaiMon: x.qty === 0
+          ? "NOT_DELIVERED"
+          : x.qty >= toNumber_(x.current.SoLuongDat)
+            ? "DELIVERED"
+            : "PARTIAL",
+        GhiChuHangHoa: x.note
+      }
+    );
+
+    if (oldQty !== x.qty) {
+      writeItemLog_(
+        orderId,
+        x.current,
+        oldQty,
+        x.qty,
+        body.user,
+        body.deliveryImage || ""
+      );
+    }
+  });
+
+  if (payNow > 0) {
+    const paymentId = newId_("PAYMENT");
+
+    appendRows_(paymentSheet, [[
+      paymentId,
+      orderId,
+      nowString_(),
+      payNow,
+      paymentMethod,
+      body.paymentImage || "",
+      body.paymentNote || "",
+      body.user || "SYSTEM"
+    ]]);
+  }
+
+  const paidAfter = roundMoney_(
+    existingPaid + payNow
+  );
+
+  const debtAfter = roundMoney_(
+    actualTotal - paidAfter
+  );
 
   let deliveryStatus = "ChuaGiao";
-  if (allDelivered && anyDelivered) deliveryStatus = "DaGiaoDu";
-  else if (anyDelivered) deliveryStatus = "GiaoMotPhan";
 
-  const yeuCauVAT = Boolean(payload.requireVat);
-  const noteDelivery = String(payload.deliveryNote || "");
+  if (proposed.length) {
+    const allZero = proposed.every(x => x.qty === 0);
+    const allFull = proposed.every(x =>
+      x.qty >= toNumber_(x.current.SoLuongDat)
+    );
 
-  const oldTotalActual = toNumber_(headerData[14]);
-  const oldPaidActual = toNumber_(headerData[15]);
-  if (
-    oldTotalActual !== finalTotalActual ||
-    oldPaidActual !== totalPaidActual ||
-    String(headerData[18]) !== deliveryStatus ||
-    Boolean(headerData[20]) === true
-  ) {
-    shLogOrder.appendRow([
-      "LOG_" + Utilities.getUuid().slice(0, 8),
-      nowStr,
-      "Anh_XacNhan_GiaoHang",
+    deliveryStatus = allZero
+      ? "ChuaGiao"
+      : allFull
+        ? "DaGiaoDu"
+        : "GiaoMotPhan";
+  }
+
+  const previousTotal = toNumber_(order.TongTienThucTe);
+  const previousPaid = toNumber_(order.TienKhachDaTra);
+
+  updateObjectRow_(
+    orderSheet,
+    order.__row,
+    {
+      TongTienThucTe: actualTotal,
+      TienKhachDaTra: paidAfter,
+      TienConThieu: debtAfter,
+      TrangThaiGiaoHang: deliveryStatus,
+      DaXacNhanThucTe: true,
+      LinkAnhHoaDonGiao: body.deliveryImage || "",
+      GhiChuGiaoHang: body.note || "",
+      LanCapNhatCuoi: nowString_()
+    }
+  );
+
+  if (previousTotal !== actualTotal) {
+    writeOrderLog_(
       orderId,
-      String(headerData[1] || ""),
-      "DOI_SOAT_THUC_TE",
-      "Thực giao:" + oldTotalActual + " | Đã trả:" + oldPaidActual,
-      "Thực giao:" + finalTotalActual + " | Đã trả:" + totalPaidActual + " | Thiếu:" + tienConThieu,
-      finalTotalActual - oldTotalActual,
-      deliveryPhotoUrl || paymentProofUrl,
-      user
-    ]);
+      "TongTienThucTe",
+      previousTotal,
+      actualTotal,
+      body.user,
+      "DELIVERY",
+      body.deliveryImage || ""
+    );
   }
 
-  shHeader.getRange(hRow, 15).setValue(finalTotalActual);
-  shHeader.getRange(hRow, 16).setValue(totalPaidActual);
-  shHeader.getRange(hRow, 17).setValue(tienConThieu);
-  shHeader.getRange(hRow, 18).setValue(payMethod);
-  shHeader.getRange(hRow, 19).setValue(deliveryStatus);
-  shHeader.getRange(hRow, 20).setValue(true);
-  shHeader.getRange(hRow, 21).setValue(false);
-  shHeader.getRange(hRow, 22).setValue(yeuCauVAT);
-  if (yeuCauVAT && String(headerData[22]) === "0_ChuaYeuCau") {
-    shHeader.getRange(hRow, 23).setValue("1_ChoXuat");
+  if (previousPaid !== paidAfter) {
+    writeOrderLog_(
+      orderId,
+      "TienKhachDaTra",
+      previousPaid,
+      paidAfter,
+      body.user,
+      "PAYMENT",
+      body.paymentImage || ""
+    );
   }
-  if (deliveryPhotoUrl) shHeader.getRange(hRow, 24).setValue(deliveryPhotoUrl);
-  shHeader.getRange(hRow, 26).setValue(noteDelivery);
-  shHeader.getRange(hRow, 27).setValue(nowStr);
+
+  auditLog_(
+    "SAVE_DELIVERY_PAYMENT",
+    orderId,
+    body.user,
+    "SUCCESS",
+    JSON.stringify({
+      actualTotal: actualTotal,
+      paid: paidAfter,
+      remaining: debtAfter,
+      payNow: payNow
+    })
+  );
 
   return {
     success: true,
     orderId: orderId,
-    totalActual: finalTotalActual,
-    totalPaid: totalPaidActual,
-    debtRemaining: tienConThieu,
-    deliveryPhotoUrl: deliveryPhotoUrl,
-    paymentProofUrl: paymentProofUrl
+    totalActual: actualTotal,
+    alreadyPaid: paidAfter,
+    debtRemaining: debtAfter,
+    deliveryStatus: deliveryStatus
   };
 }
 
 /**
- * XÁC NHẬN ĐÃ ĐỐI SOÁT XONG KHI PHIẾU TẠM THAY ĐỔI
+ * ------------------------------------------------------------
+ * MULTI ORDER PAYMENT
+ * ------------------------------------------------------------
  */
-function clearNeedRecheck_(payload) {
-  const orderId = String(payload.orderId || "").trim();
-  if (!orderId) throw new Error("Thiếu mã đơn hàng.");
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-  const hRow = findRowByKey_(shHeader, 1, orderId);
-  if (!hRow) throw new Error("Không tìm thấy đơn hàng: " + orderId);
 
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const inv = String(shHeader.getRange(hRow, 2).getValue() || "");
-  shHeader.getRange(hRow, 21).setValue(false);
-  shHeader.getRange(hRow, 27).setValue(nowStr);
+function applyMultiOrderPayment_(body) {
+  const allocations = body.allocations;
 
-  shLogOrder.appendRow([
-    "LOG_" + Utilities.getUuid().slice(0, 8),
-    nowStr,
-    "XacNhan_DoiSoat",
-    orderId,
-    inv,
-    "CanDoiSoatLai",
-    "TRUE",
-    "FALSE",
-    "",
-    "",
-    String(payload.user || "Admin")
-  ]);
+  if (!Array.isArray(allocations) || !allocations.length) {
+    throw new Error("Không có hóa đơn được phân bổ.");
+  }
 
-  return { success: true, orderId: orderId };
-}
+  if (allocations.length > CONFIG.MAX_MULTI_PAYMENT_ORDERS) {
+    throw new Error("Vượt giới hạn 80 hóa đơn.");
+  }
 
-/**
- * 4. LƯU PHÁP NHÂN THUẾ (NHIỀU CÔNG TY/HỘ KD/CCCD CHO 1 KHÁCH)
- */
-function saveTaxProfile_(payload) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName(CONFIG.SHEET_NAMES.TAX_PROFILES);
-  const customerId = String(payload.customerId || "").trim();
-  const taxCode = String(payload.taxCode || "").trim();
-  const companyName = String(payload.companyName || "").trim();
-  const address = String(payload.address || "").trim();
-  const email = String(payload.email || "").trim();
-  const entityType = String(
-    payload.entityType || (taxCode.replace(/\D/g, "").length === 12 ? "CaNhan_CCCD" : "DoanhNghiep")
+  const paymentTotal = assertPositiveMoney_(
+    body.totalAmount ||
+    body.amount ||
+    allocations.reduce((sum, x) =>
+      sum + toNumber_(x.amount), 0),
+    "Tổng tiền chứng từ"
   );
 
-  if (!taxCode || !companyName || !address) {
-    throw new Error("Vui lòng nhập đầy đủ MST/CCCD, Tên đơn vị/cá nhân và Địa chỉ hóa đơn.");
+  const paymentMethod = String(
+    body.paymentMethod || body.phuongThuc || ""
+  ).trim();
+
+  if (!paymentMethod) {
+    throw new Error("Chưa chọn phương thức thanh toán.");
   }
 
-  const rows = sh.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][1]).trim() === customerId && String(rows[i][3]).trim() === taxCode) {
-      const rowNum = i + 1;
-      const id = String(rows[i][0]);
-      sh.getRange(rowNum, 3).setValue(entityType);
-      sh.getRange(rowNum, 5).setValue(companyName);
-      sh.getRange(rowNum, 6).setValue(address);
-      sh.getRange(rowNum, 7).setValue(email);
-      sh.getRange(rowNum, 8).setValue(String(payload.contactName || rows[i][7] || ""));
-      sh.getRange(rowNum, 9).setValue(String(payload.note || rows[i][8] || ""));
-      return { success: true, taxProfileId: id, updated: true };
+  const seen = {};
+  const validated = [];
+
+  let allocationTotal = 0;
+
+  // Giai đoạn 1: chỉ kiểm tra, chưa ghi dữ liệu.
+  allocations.forEach(input => {
+    const orderId = normalizeOrderId_(
+      input.orderId || input.MaDonHang
+    );
+
+    if (!orderId) {
+      throw new Error("Có phân bổ thiếu mã đơn.");
     }
-  }
 
-  const newId = "PN_" + Utilities.getUuid().slice(0, 8);
-  sh.appendRow([
-    newId,
-    customerId,
-    entityType,
-    "'" + taxCode,
-    companyName,
-    address,
-    email,
-    String(payload.contactName || ""),
-    String(payload.note || ""),
-    Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss")
-  ]);
+    if (seen[orderId]) {
+      throw new Error("Mã đơn bị phân bổ lặp: " + orderId);
+    }
 
-  return { success: true, taxProfileId: newId, created: true };
-}
+    seen[orderId] = true;
 
-/**
- * 5. TẠO LỆNH YÊU CẦU KẾ TOÁN XUẤT HÓA ĐƠN VAT
- */
-function createVatRequest_(payload) {
-  const orderId = String(payload.orderId || "").trim();
-  if (!orderId) throw new Error("Thiếu mã đơn hàng.");
+    const amount = assertPositiveMoney_(
+      input.amount || input.SoTien,
+      "Số tiền phân bổ"
+    );
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shReq = ss.getSheetByName(CONFIG.SHEET_NAMES.VAT_REQUESTS);
+    const order = getOrderHeader_(orderId);
 
-  const hRow = findRowByKey_(shHeader, 1, orderId);
-  if (!hRow) throw new Error("Không tìm thấy đơn hàng: " + orderId);
+    if (!order) {
+      throw new Error("Không tìm thấy đơn " + orderId);
+    }
 
-  const hData = shHeader.getRange(hRow, 1, 1, shHeader.getLastColumn()).getValues()[0];
-  const customerCode = String(hData[4] || "KH");
-  const customerName = String(hData[5] || "KhachLe");
+    const remaining = getRemainingDebt_(orderId);
 
-  const profRes = saveTaxProfile_({
-    customerId: customerCode,
-    entityType: payload.entityType,
-    taxCode: payload.taxCode,
-    companyName: payload.companyName,
-    address: payload.address,
-    email: payload.email,
-    contactName: payload.contactName,
-    note: payload.taxNote
+    if (remaining <= 0) {
+      throw new Error("Đơn hàng đã hết công nợ: " + orderId);
+    }
+
+    if (amount > remaining) {
+      throw new Error(
+        "Phân bổ vượt công nợ đơn " + orderId +
+        ". Còn nợ: " + remaining
+      );
+    }
+
+    allocationTotal = roundMoney_(
+      allocationTotal + amount
+    );
+
+    validated.push({
+      orderId: orderId,
+      order: order,
+      amount: amount,
+      remainingBefore: remaining
+    });
   });
 
-  let proofUrl = String(payload.paymentProofUrl || "");
-  if (payload.paymentProof && payload.paymentProof.base64) {
-    const folder = getOrderSubFolder_(orderId, customerCode, customerName, "02_ChungTu_ThanhToan");
-    proofUrl = saveBase64File_(
-      folder,
-      payload.paymentProof.fileName || (orderId + "_VAT_Proof_" + Date.now() + ".jpg"),
-      payload.paymentProof.mimeType || "image/jpeg",
-      payload.paymentProof.base64
+  if (allocationTotal !== paymentTotal) {
+    throw new Error(
+      "Tổng phân bổ (" + allocationTotal +
+      ") không bằng tổng chứng từ (" + paymentTotal + ")."
     );
   }
 
-  const reqId = "REQ_" + orderId + "_" + Utilities.formatDate(new Date(), "GMT+7", "yyyyMMddHHmmss");
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  const vatAmount = toNumber_(
-    payload.vatAmount !== undefined && payload.vatAmount !== "" ? payload.vatAmount : hData[14]
+  const paymentId = newId_("PAYMENT");
+  const allocationIdPrefix = newId_("ALLOC");
+
+  const paymentSheet = getSheet_(CONFIG.SHEET_NAMES.PAYMENTS);
+  const allocationSheet = getSheet_(
+    CONFIG.SHEET_NAMES.ALLOCATIONS
   );
 
-  shReq.appendRow([
-    reqId,
-    orderId,
-    profRes.taxProfileId,
-    String(payload.entityType || ""),
-    "'" + String(payload.taxCode || ""),
-    String(payload.companyName || ""),
-    String(payload.address || ""),
-    String(payload.email || ""),
-    vatAmount,
-    "1_ChoXuat",
-    "",
-    "",
-    "",
-    "",
-    "",
-    proofUrl,
-    nowStr,
-    String(payload.user || "Sales"),
-    ""
-  ]);
+  // Giai đoạn 2: chuẩn bị toàn bộ dữ liệu.
+  const paymentRows = [];
+  const allocationRows = [];
+  const orderUpdates = [];
 
-  shHeader.getRange(hRow, 22).setValue(true);
-  shHeader.getRange(hRow, 23).setValue("1_ChoXuat");
-  shHeader.getRange(hRow, 27).setValue(nowStr);
+  validated.forEach((x, i) => {
+    paymentRows.push([
+      paymentId + "_" + (i + 1),
+      x.orderId,
+      nowString_(),
+      x.amount,
+      paymentMethod,
+      body.paymentImage || "",
+      body.note || "Thu gộp",
+      body.user || "SYSTEM"
+    ]);
 
-  return { success: true, reqId: reqId, taxProfileId: profRes.taxProfileId, proofUrl: proofUrl };
+    allocationRows.push([
+      allocationIdPrefix + "_" + (i + 1),
+      paymentId,
+      x.orderId,
+      x.order.MaHoaDon || "",
+      x.amount,
+      paymentMethod,
+      body.paymentImage || "",
+      nowString_(),
+      body.user || "SYSTEM"
+    ]);
+
+    orderUpdates.push({
+      order: x.order,
+      total: getActualTotal_(x.orderId),
+      paid: roundMoney_(
+        getPaidAmount_(x.orderId) + x.amount
+      )
+    });
+  });
+
+  // Giai đoạn 3: ghi dữ liệu.
+  // Google Sheets không hỗ trợ transaction rollback thực sự.
+  // Do đó cần kiểm thử và sao lưu trước khi chạy production.
+  appendRows_(paymentSheet, paymentRows);
+  appendRows_(allocationSheet, allocationRows);
+
+  const orderSheet = getSheet_(CONFIG.SHEET_NAMES.HEADER);
+
+  orderUpdates.forEach(x => {
+    const debt = roundMoney_(x.total - x.paid);
+
+    updateObjectRow_(
+      orderSheet,
+      x.order.__row,
+      {
+        TongTienThucTe: x.total,
+        TienKhachDaTra: x.paid,
+        TienConThieu: debt,
+        LanCapNhatCuoi: nowString_()
+      }
+    );
+
+    writeOrderLog_(
+      x.order.MaDonHang,
+      "TienKhachDaTra",
+      toNumber_(x.order.TienKhachDaTra),
+      x.paid,
+      body.user,
+      "MULTI_PAYMENT",
+      body.paymentImage || ""
+    );
+  });
+
+  auditLog_(
+    "MULTI_ORDER_PAYMENT",
+    paymentId,
+    body.user,
+    "SUCCESS",
+    JSON.stringify({
+      total: paymentTotal,
+      orders: validated.length,
+      allocations: validated
+    })
+  );
+
+  return {
+    success: true,
+    paymentId: paymentId,
+    totalAmount: paymentTotal,
+    processedOrders: validated.length,
+    allocations: validated.map(x => ({
+      orderId: x.orderId,
+      amount: x.amount,
+      remainingBefore: x.remainingBefore
+    }))
+  };
 }
 
+
+
 /**
- * 6. KẾ TOÁN CẬP NHẬT HÓA ĐƠN ĐÃ XUẤT HOẶC TỪ CHỐI
+ * ============================================================
+ * KV DEBT APP V2
+ * PART 3/4
+ * VAT - HANDOVER - DASHBOARD - ORDER DETAIL
+ * ============================================================
  */
-function accountantUpdateVat_(payload) {
-  const reqId = String(payload.reqId || "").trim();
-  if (!reqId) throw new Error("Thiếu mã yêu cầu xuất hóa đơn.");
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shReq = ss.getSheetByName(CONFIG.SHEET_NAMES.VAT_REQUESTS);
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
+/**
+ * ------------------------------------------------------------
+ * TAX PROFILE
+ * ------------------------------------------------------------
+ */
 
-  const reqRow = findRowByKey_(shReq, 1, reqId);
-  if (!reqRow) throw new Error("Không tìm thấy yêu cầu: " + reqId);
+function saveTaxProfile_(body) {
+  const customerCode = String(
+    body.customerCode || body.MaKhachHang || ""
+  ).trim();
 
-  const reqData = shReq.getRange(reqRow, 1, 1, shReq.getLastColumn()).getValues()[0];
-  const orderId = String(reqData[1]);
-  const hRow = findRowByKey_(shHeader, 1, orderId);
-  const hData = hRow ? shHeader.getRange(hRow, 1, 1, shHeader.getLastColumn()).getValues()[0] : null;
-  const nowStr = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd HH:mm:ss");
+  const name = requiredString_(
+    body.companyName || body.TenDonVi,
+    "Thiếu tên pháp nhân."
+  );
 
-  const status = String(payload.status || "2_DaXuat");
-  const accountantName = String(payload.accountantName || "KeToan");
+  const taxCode = String(
+    body.taxCode || body.MaSoThue_CCCD || ""
+  ).trim();
 
-  if (status === "3_TuChoi_SuaLai") {
-    shReq.getRange(reqRow, 10).setValue("3_TuChoi_SuaLai");
-    shReq.getRange(reqRow, 11).setValue(String(payload.rejectReason || "Sai thông tin xuất hóa đơn"));
-    shReq.getRange(reqRow, 19).setValue(accountantName);
-    if (hRow) {
-      shHeader.getRange(hRow, 23).setValue("3_TuChoi_SuaLai");
-      shHeader.getRange(hRow, 27).setValue(nowStr);
-    }
-    return { success: true, reqId: reqId, status: status };
+  const type = String(
+    body.entityType || body.LoaiDoiTuong || ""
+  ).trim();
+
+  const allowedTypes = [
+    "DoanhNghiep",
+    "HoKinhDoanh",
+    "CaNhan_CCCD"
+  ];
+
+  if (allowedTypes.indexOf(type) === -1) {
+    throw new Error("Loại pháp nhân không hợp lệ.");
   }
 
-  let vatFileUrl = String(reqData[14] || "");
-  if (payload.vatFile && payload.vatFile.base64) {
-    const custCode = hData ? String(hData[4] || "KH") : "KH";
-    const custName = hData ? String(hData[5] || "KhachLe") : "KhachLe";
-    const folder = getOrderSubFolder_(orderId, custCode, custName, "03_HoaDonDienTu_VAT");
-    vatFileUrl = saveBase64File_(
-      folder,
-      payload.vatFile.fileName || (orderId + "_VAT_" + (payload.invoiceNumber || Date.now()) + ".pdf"),
-      payload.vatFile.mimeType || "application/pdf",
-      payload.vatFile.base64
+  if (!taxCode) {
+    throw new Error("Thiếu mã số thuế hoặc CCCD.");
+  }
+
+  if (taxCode.length > 30) {
+    throw new Error("Mã số thuế/CCCD không hợp lệ.");
+  }
+
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.TAX_PROFILES
+  );
+
+  const existing = readObjects_(sheet).find(x =>
+    String(x.MaKhachHang || "") === customerCode &&
+    String(x.MaSoThue_CCCD || "") === taxCode
+  );
+
+  const data = {
+    ID_PhapNhan: existing
+      ? existing.ID_PhapNhan
+      : newId_("TAX"),
+
+    MaKhachHang: customerCode,
+    LoaiDoiTuong: type,
+    MaSoThue_CCCD: taxCode,
+    TenDonVi: name,
+    DiaChiHoaDon: String(
+      body.address || body.DiaChiHoaDon || ""
+    ),
+    EmailNhanHD: String(
+      body.email || body.EmailNhanHD || ""
+    ),
+    NguoiLienHe: String(
+      body.contact || body.NguoiLienHe || ""
+    ),
+    GhiChu: String(body.note || body.GhiChu || ""),
+    NgayTao: existing
+      ? existing.NgayTao
+      : nowString_()
+  };
+
+  if (existing) {
+    updateObjectRow_(
+      sheet,
+      existing.__row,
+      data
+    );
+  } else {
+    appendRows_(
+      sheet,
+      [rowFromObject_(data, sheet)]
     );
   }
 
-  shReq.getRange(reqRow, 10).setValue("2_DaXuat");
-  shReq.getRange(reqRow, 11).setValue("");
-  shReq.getRange(reqRow, 12).setValue(String(payload.invoiceNumber || ""));
-  shReq.getRange(reqRow, 13).setValue(String(payload.invoiceSerial || ""));
-  shReq.getRange(reqRow, 14).setValue(String(payload.invoiceDate || nowStr));
-  shReq.getRange(reqRow, 15).setValue(vatFileUrl);
-  shReq.getRange(reqRow, 19).setValue(accountantName);
+  auditLog_(
+    "SAVE_TAX_PROFILE",
+    data.ID_PhapNhan,
+    body.user,
+    "SUCCESS",
+    JSON.stringify(data)
+  );
 
-  if (hRow) {
-    shHeader.getRange(hRow, 23).setValue("2_DaXuat");
-    if (vatFileUrl) shHeader.getRange(hRow, 25).setValue(vatFileUrl);
-    shHeader.getRange(hRow, 27).setValue(nowStr);
-  }
-
-  return { success: true, reqId: reqId, status: "2_DaXuat", vatFileUrl: vatFileUrl };
+  return {
+    success: true,
+    taxProfile: data
+  };
 }
 
 /**
- * 7. TRUY VẤN DASHBOARD, CÔNG NỢ & DANH SÁCH BÀN GIAO
+ * ------------------------------------------------------------
+ * CREATE VAT REQUEST
+ * ------------------------------------------------------------
  */
-function getDashboardData_(query, filterMode, batchFilter) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shVatReq = ss.getSheetByName(CONFIG.SHEET_NAMES.VAT_REQUESTS);
-  const shHandover = ss.getSheetByName(CONFIG.SHEET_NAMES.HANDOVER);
 
-  const hRows = shHeader.getDataRange().getValues();
+function createVatRequest_(body) {
+  const orderId = requiredString_(
+    body.orderId || body.MaDonHang,
+    "Thiếu mã đơn hàng."
+  );
+
+  const order = getOrderHeader_(orderId);
+
+  if (!order) {
+    throw new Error("Không tìm thấy đơn hàng.");
+  }
+
+  const amount = assertPositiveMoney_(
+    body.vatAmount ||
+    body.GiaTriXuatVAT ||
+    order.TongTienThucTe,
+    "Giá trị xuất VAT"
+  );
+
+  const maxAmount = toNumber_(order.TongTienThucTe);
+
+  if (amount > maxAmount) {
+    throw new Error(
+      "Giá trị VAT vượt giá trị thực giao."
+    );
+  }
+
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.VAT_REQUESTS
+  );
+
+  const pending = readObjects_(sheet).find(x =>
+    String(x.MaDonHang) === orderId &&
+    ["1_ChoXuat", "0_ChoDuyet"].includes(
+      String(x.TrangThai)
+    )
+  );
+
+  if (pending) {
+    throw new Error(
+      "Đơn hàng đã có yêu cầu VAT đang chờ xử lý: " +
+      pending.MaYeuCau
+    );
+  }
+
+  const request = {
+    MaYeuCau: newId_("VAT"),
+    MaDonHang: orderId,
+    ID_PhapNhan: body.taxProfileId || body.ID_PhapNhan || "",
+    LoaiDoiTuong: body.entityType || body.LoaiDoiTuong || "",
+    MaSoThue_CCCD: body.taxCode || body.MaSoThue_CCCD || "",
+    TenDonVi: body.companyName || body.TenDonVi || "",
+    DiaChiHoaDon: body.address || body.DiaChiHoaDon || "",
+    EmailNhanHD: body.email || body.EmailNhanHD || "",
+    GiaTriXuatVAT: amount,
+    TrangThai: "1_ChoXuat",
+    LyDoTuChoi: "",
+    SoHoaDonVAT: "",
+    KyHieuHD: "",
+    NgayXuatHD: "",
+    LinkFileHD_Drive: "",
+    LinkChungTuThanhToan: body.paymentEvidence || "",
+    NgayTao: nowString_(),
+    NguoiYeuCau: body.user || "SYSTEM",
+    KetoanXuLy: ""
+  };
+
+  if (!request.TenDonVi || !request.MaSoThue_CCCD) {
+    throw new Error("Thiếu thông tin pháp nhân xuất VAT.");
+  }
+
+  appendRows_(
+    sheet,
+    [rowFromObject_(request, sheet)]
+  );
+
+  const orderSheet = getSheet_(
+    CONFIG.SHEET_NAMES.HEADER
+  );
+
+  updateObjectRow_(
+    orderSheet,
+    order.__row,
+    {
+      YeuCauXuatHD: true,
+      TrangThaiXuatHD: "1_ChoXuat",
+      LanCapNhatCuoi: nowString_()
+    }
+  );
+
+  auditLog_(
+    "CREATE_VAT_REQUEST",
+    request.MaYeuCau,
+    body.user,
+    "SUCCESS",
+    JSON.stringify({
+      orderId: orderId,
+      amount: amount
+    })
+  );
+
+  return {
+    success: true,
+    request: request
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * ACCOUNTANT UPDATE VAT
+ * ------------------------------------------------------------
+ */
+
+function accountantUpdateVat_(body) {
+  const requestId = requiredString_(
+    body.requestId || body.MaYeuCau,
+    "Thiếu mã yêu cầu VAT."
+  );
+
+  const status = String(
+    body.status || body.TrangThai || ""
+  ).trim();
+
+  const allowedStatuses = [
+    "2_DaXuat",
+    "3_TuChoi_SuaLai"
+  ];
+
+  if (!allowedStatuses.includes(status)) {
+    throw new Error("Trạng thái VAT không hợp lệ.");
+  }
+
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.VAT_REQUESTS
+  );
+
+  const request = findObjectByField_(
+    sheet,
+    "MaYeuCau",
+    requestId
+  );
+
+  if (!request) {
+    throw new Error("Không tìm thấy yêu cầu VAT.");
+  }
+
+  if (request.TrangThai === "2_DaXuat") {
+    throw new Error("Yêu cầu đã xuất hóa đơn, không thể sửa.");
+  }
+
+  if (status === "2_DaXuat") {
+    const invoiceNo = requiredString_(
+      body.invoiceNumber || body.SoHoaDonVAT,
+      "Thiếu số hóa đơn VAT."
+    );
+
+    const symbol = requiredString_(
+      body.invoiceSymbol || body.KyHieuHD,
+      "Thiếu ký hiệu hóa đơn."
+    );
+
+    const invoiceDate = normalizeDateTime_(
+      body.invoiceDate || body.NgayXuatHD
+    );
+
+    if (!invoiceDate) {
+      throw new Error("Thiếu ngày xuất hóa đơn.");
+    }
+
+    const duplicate = readObjects_(sheet).find(x =>
+      String(x.MaYeuCau) !== requestId &&
+      String(x.SoHoaDonVAT) === invoiceNo &&
+      String(x.KyHieuHD) === symbol
+    );
+
+    if (duplicate) {
+      throw new Error("Số hóa đơn và ký hiệu đã tồn tại.");
+    }
+
+    updateObjectRow_(
+      sheet,
+      request.__row,
+      {
+        TrangThai: status,
+        SoHoaDonVAT: invoiceNo,
+        KyHieuHD: symbol,
+        NgayXuatHD: invoiceDate,
+        LinkFileHD_Drive: body.invoiceFile || "",
+        LyDoTuChoi: "",
+        KetoanXuLy: body.user || "ACCOUNTANT"
+      }
+    );
+
+  } else {
+    const reason = requiredString_(
+      body.reason || body.LyDoTuChoi,
+      "Cần nhập lý do từ chối."
+    );
+
+    updateObjectRow_(
+      sheet,
+      request.__row,
+      {
+        TrangThai: status,
+        LyDoTuChoi: reason,
+        KetoanXuLy: body.user || "ACCOUNTANT"
+      }
+    );
+  }
+
+  const order = getOrderHeader_(request.MaDonHang);
+
+  if (order) {
+    updateObjectRow_(
+      getSheet_(CONFIG.SHEET_NAMES.HEADER),
+      order.__row,
+      {
+        TrangThaiXuatHD: status,
+        LinkHoaDonVAT: status === "2_DaXuat"
+          ? (body.invoiceFile || "")
+          : "",
+        LanCapNhatCuoi: nowString_()
+      }
+    );
+  }
+
+  auditLog_(
+    "ACCOUNTANT_UPDATE_VAT",
+    requestId,
+    body.user,
+    "SUCCESS",
+    JSON.stringify({
+      status: status,
+      reason: body.reason || ""
+    })
+  );
+
+  return {
+    success: true,
+    requestId: requestId,
+    status: status
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * CLEAR NEED RECHECK
+ * ------------------------------------------------------------
+ */
+
+function clearNeedRecheck_(body) {
+  const orderId = requiredString_(
+    body.orderId || body.MaDonHang,
+    "Thiếu mã đơn hàng."
+  );
+
+  const order = getOrderHeader_(orderId);
+
+  if (!order) {
+    throw new Error("Không tìm thấy đơn hàng.");
+  }
+
+  if (!body.reason && !body.confirmed) {
+    throw new Error(
+      "Cần có lý do hoặc xác nhận xử lý đối soát."
+    );
+  }
+
+  updateObjectRow_(
+    getSheet_(CONFIG.SHEET_NAMES.HEADER),
+    order.__row,
+    {
+      CanDoiSoatLai: false,
+      LanCapNhatCuoi: nowString_()
+    }
+  );
+
+  writeOrderLog_(
+    orderId,
+    "CanDoiSoatLai",
+    true,
+    false,
+    body.user,
+    "CLEAR_RECHECK",
+    body.evidence || ""
+  );
+
+  auditLog_(
+    "CLEAR_NEED_RECHECK",
+    orderId,
+    body.user,
+    "SUCCESS",
+    body.reason || ""
+  );
+
+  return {
+    success: true,
+    orderId: orderId
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * HANDOVER IMPORT
+ * ------------------------------------------------------------
+ */
+
+function importHandoverDebtSlips_(items, user) {
+  if (!Array.isArray(items)) {
+    throw new Error("Dữ liệu phiếu bàn giao không hợp lệ.");
+  }
+
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.HANDOVER
+  );
+
+  const existing = readObjects_(sheet);
+  const index = {};
+
+  existing.forEach(x => {
+    const key = String(x.MaPhieu || "").trim();
+    if (key) index[key] = x;
+  });
+
+  const prepared = [];
+  const seen = {};
+
+  items.forEach(input => {
+    const slipCode = requiredString_(
+      input.MaPhieu || input.slipCode || input.maPhieu,
+      "Phiếu thiếu mã phiếu."
+    );
+
+    const batchCode = String(
+      input.MaBanGiao || input.batchCode || ""
+    ).trim();
+
+    const uniqueKey = batchCode + "|" + slipCode;
+
+    if (seen[uniqueKey]) {
+      throw new Error("Phiếu bị lặp trong dữ liệu nhập.");
+    }
+
+    seen[uniqueKey] = true;
+
+    const amount = assertPositiveMoney_(
+      input.SoTienNPP || input.amount,
+      "Số tiền phiếu"
+    );
+
+    const old = index[slipCode];
+
+    if (old) {
+      if (roundMoney_(old.SoTienNPP) !== amount) {
+        throw new Error(
+          "Mã phiếu đã tồn tại với số tiền khác: " + slipCode
+        );
+      }
+    }
+
+    prepared.push({
+      MaBanGiao: batchCode || newId_("BATCH"),
+      NgayPhieu: normalizeDateTime_(
+        input.NgayPhieu || input.slipDate
+      ),
+      MaPhieu: slipCode,
+      KhachHang: String(
+        input.KhachHang || input.customerName || ""
+      ),
+      SoTienNPP: amount,
+      SoTienThucTe: "",
+      ChenhLech: "",
+      TrangThaiDoiSoat: "CHO_DOI_SOAT",
+      LyDoDieuChinh: "",
+      LinkChungTuDrive: "",
+      NguoiGiao: String(
+        input.NguoiGiao || input.deliveredBy || user || ""
+      ),
+      NgayGiao: normalizeDateTime_(
+        input.NgayGiao || input.deliveryDate
+      ),
+      NguoiDoiSoat: "",
+      NgayDoiSoat: ""
+    });
+  });
+
+  if (prepared.length) {
+    appendRows_(
+      sheet,
+      prepared.map(x => rowFromObject_(x, sheet))
+    );
+  }
+
+  auditLog_(
+    "IMPORT_HANDOVER",
+    "HANDOVER",
+    user,
+    "SUCCESS",
+    JSON.stringify({
+      received: items.length,
+      inserted: prepared.length,
+      skipped: items.length - prepared.length
+    })
+  );
+
+  return {
+    success: true,
+    received: items.length,
+    inserted: prepared.length,
+    skipped: items.length - prepared.length
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * HANDOVER RECONCILIATION
+ * ------------------------------------------------------------
+ */
+
+function reconcileHandoverSlip_(body) {
+  const slipCode = requiredString_(
+    body.slipCode || body.MaPhieu,
+    "Thiếu mã phiếu."
+  );
+
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.HANDOVER
+  );
+
+  const slip = findObjectByField_(
+    sheet,
+    "MaPhieu",
+    slipCode
+  );
+
+  if (!slip) {
+    throw new Error("Không tìm thấy phiếu bàn giao.");
+  }
+
+  if (slip.TrangThaiDoiSoat === "DA_DOI_SOAT") {
+    throw new Error("Phiếu đã được đối soát.");
+  }
+
+  const actual = assertNonNegative_(
+    body.actualAmount !== undefined
+      ? body.actualAmount
+      : body.SoTienThucTe,
+    "Số tiền thực tế"
+  );
+
+  const expected = toNumber_(slip.SoTienNPP);
+  const difference = roundMoney_(actual - expected);
+
+  const reason = String(
+    body.reason || body.LyDoDieuChinh || ""
+  ).trim();
+
+  if (difference !== 0 && !reason) {
+    throw new Error(
+      "Có chênh lệch, cần ghi rõ lý do điều chỉnh."
+    );
+  }
+
+  updateObjectRow_(
+    sheet,
+    slip.__row,
+    {
+      SoTienThucTe: actual,
+      ChenhLech: difference,
+      TrangThaiDoiSoat: "DA_DOI_SOAT",
+      LyDoDieuChinh: reason,
+      LinkChungTuDrive: body.evidence || body.fileUrl || "",
+      NguoiDoiSoat: body.user || "SYSTEM",
+      NgayDoiSoat: nowString_()
+    }
+  );
+
+  auditLog_(
+    "RECONCILE_HANDOVER",
+    slipCode,
+    body.user,
+    "SUCCESS",
+    JSON.stringify({
+      expected: expected,
+      actual: actual,
+      difference: difference,
+      reason: reason
+    })
+  );
+
+  return {
+    success: true,
+    slipCode: slipCode,
+    expected: expected,
+    actual: actual,
+    difference: difference,
+    status: "DA_DOI_SOAT"
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * DASHBOARD
+ * ------------------------------------------------------------
+ */
+
+function getDashboardData_(query, filter, batchCode) {
+  const headerSheet = getSheet_(
+    CONFIG.SHEET_NAMES.HEADER
+  );
+
+  const paymentSheet = getSheet_(
+    CONFIG.SHEET_NAMES.PAYMENTS
+  );
+
+  const vatSheet = getSheet_(
+    CONFIG.SHEET_NAMES.VAT_REQUESTS
+  );
+
+  const handoverSheet = getSheet_(
+    CONFIG.SHEET_NAMES.HANDOVER
+  );
+
+  const orders = readObjects_(headerSheet);
+  const payments = readObjects_(paymentSheet);
+  const vatRequests = readObjects_(vatSheet);
+  const handovers = readObjects_(handoverSheet);
+
+  const paymentTotals = {};
+
+  payments.forEach(p => {
+    const id = normalizeOrderId_(p.MaDonHang);
+
+    paymentTotals[id] = roundMoney_(
+      (paymentTotals[id] || 0) + toNumber_(p.SoTien)
+    );
+  });
+
+  const vatByOrder = {};
+
+  vatRequests.forEach(v => {
+    vatByOrder[v.MaDonHang] = v;
+  });
+
+  const itemTotals = {};
+  const allItems = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.ITEMS)
+  );
+
+  allItems.forEach(item => {
+    const id = normalizeOrderId_(item.MaDonHang);
+
+    itemTotals[id] = roundMoney_(
+      (itemTotals[id] || 0) +
+      toNumber_(item.SoLuongThucGiao) *
+      toNumber_(item.DonGia)
+    );
+  });
+
+  const normalized = orders.map(o => {
+    const id = normalizeOrderId_(o.MaDonHang);
+
+    const actual = roundMoney_(
+      itemTotals[id] || toNumber_(o.TongTienThucTe)
+    );
+
+    const paid = roundMoney_(
+      paymentTotals[id] !== undefined
+        ? paymentTotals[id]
+        : toNumber_(o.TienKhachDaTra)
+    );
+
+    const debt = roundMoney_(actual - paid);
+
+    const vat = vatByOrder[id] || {};
+
+    return Object.assign({}, o, {
+      totalActual: actual,
+      alreadyPaid: paid,
+      debtRemaining: debt,
+      vatStatus: vat.TrangThai || o.TrangThaiXuatHD || "",
+      vatRequest: vat
+    });
+  });
+
+  let filtered = normalized;
+
   const q = String(query || "").trim().toLowerCase();
 
-  let orders = [];
-  let stats = {
-    totalOrders: 0,
-    totalActualRevenue: 0,
-    totalPaid: 0,
-    totalDebt: 0,
-    pendingVatCount: 0,
-    recheckFlagCount: 0,
-    handoverTotal: 0,
-    handoverPending: 0
+  if (q) {
+    filtered = filtered.filter(o => [
+      o.MaDonHang,
+      o.MaHoaDon,
+      o.TenKhachHang,
+      o.DienThoai,
+      o.DiaChi
+    ].join(" ").toLowerCase().includes(q));
+  }
+
+  switch (String(filter || "ALL")) {
+    case "DEBT":
+      filtered = filtered.filter(o => o.debtRemaining > 0);
+      break;
+
+    case "PARTIAL_DELIVERY":
+      filtered = filtered.filter(o =>
+        ["GiaoMotPhan", "ChuaGiao"].includes(
+          String(o.TrangThaiGiaoHang)
+        )
+      );
+      break;
+
+    case "NEED_RECHECK":
+      filtered = filtered.filter(o =>
+        o.CanDoiSoatLai === true ||
+        String(o.CanDoiSoatLai).toLowerCase() === "true"
+      );
+      break;
+
+    case "VAT_PENDING":
+      filtered = filtered.filter(o =>
+        o.vatStatus === "1_ChoXuat"
+      );
+      break;
+  }
+
+  const totalActual = normalized.reduce(
+    (sum, x) => sum + x.totalActual, 0
+  );
+
+  const totalPaid = normalized.reduce(
+    (sum, x) => sum + x.alreadyPaid, 0
+  );
+
+  const totalDebt = normalized.reduce(
+    (sum, x) => sum + x.debtRemaining, 0
+  );
+
+  const pendingVat = vatRequests.filter(x =>
+    x.TrangThai === "1_ChoXuat"
+  ).length;
+
+  const pendingHandover = handovers.filter(x =>
+    x.TrangThaiDoiSoat !== "DA_DOI_SOAT"
+  ).length;
+
+  const stats = {
+    totalOrders: normalized.length,
+    totalActual: roundMoney_(totalActual),
+    totalPaid: roundMoney_(totalPaid),
+    totalDebt: roundMoney_(totalDebt),
+    pendingVat: pendingVat,
+    pendingHandover: pendingHandover,
+    deliveredOrders: normalized.filter(x =>
+      x.TrangThaiGiaoHang === "DaGiaoDu"
+    ).length
   };
 
-  for (let i = 1; i < hRows.length; i++) {
-    const r = hRows[i];
-    if (!r[0]) continue;
+  // Không trả quá nhiều đơn cho một lần tải.
+  const limitedOrders = filtered.slice(
+    0,
+    CONFIG.MAX_SEARCH_RESULTS
+  );
 
-    const obj = {
-      orderId: String(r[0]),
-      invoiceId: String(r[1] || ""),
-      orderDate: String(r[2] || ""),
-      modifiedDate: String(r[3] || ""),
-      customerCode: String(r[4] || ""),
-      customerName: String(r[5] || ""),
-      phone: cleanPhonePlain_(r[6]),
-      address: String(r[7] || ""),
-      seller: String(r[8] || ""),
-      channel: String(r[9] || ""),
-      statusKV: String(r[10] || ""),
-      noteKV: String(r[11] || ""),
-      totalKV: toNumber_(r[12]),
-      paidKV: toNumber_(r[13]),
-      totalActual: toNumber_(r[14]),
-      totalPaid: toNumber_(r[15]),
-      debtRemaining: toNumber_(r[16]),
-      paymentMethod: String(r[17] || ""),
-      deliveryStatus: String(r[18] || "ChuaGiao"),
-      confirmedActual: Boolean(r[19]),
-      needRecheck: Boolean(r[20]),
-      requireVat: Boolean(r[21]),
-      vatStatus: String(r[22] || "0_ChuaYeuCau"),
-      deliveryPhotoUrl: String(r[23] || ""),
-      vatFileUrl: String(r[24] || ""),
-      deliveryNote: String(r[25] || ""),
-      lastUpdated: String(r[26] || "")
-    };
-
-    stats.totalOrders++;
-    stats.totalActualRevenue += obj.totalActual;
-    stats.totalPaid += obj.totalPaid;
-    if (obj.debtRemaining > 0) stats.totalDebt += obj.debtRemaining;
-    if (obj.vatStatus === "1_ChoXuat") stats.pendingVatCount++;
-    if (obj.needRecheck) stats.recheckFlagCount++;
-
-    let passFilter = true;
-    if (filterMode === "DEBT") passFilter = obj.debtRemaining > 0;
-    else if (filterMode === "VAT_PENDING") passFilter = obj.vatStatus === "1_ChoXuat";
-    else if (filterMode === "NEED_RECHECK") passFilter = obj.needRecheck === true;
-    else if (filterMode === "PARTIAL_DELIVERY") {
-      passFilter = obj.deliveryStatus === "GiaoMotPhan" || obj.deliveryStatus === "ChuaGiao";
-    }
-
-    let passSearch = true;
-    if (q) {
-      passSearch =
-        obj.orderId.toLowerCase().indexOf(q) !== -1 ||
-        obj.invoiceId.toLowerCase().indexOf(q) !== -1 ||
-        obj.customerName.toLowerCase().indexOf(q) !== -1 ||
-        obj.customerCode.toLowerCase().indexOf(q) !== -1 ||
-        obj.phone.toLowerCase().indexOf(q) !== -1;
-    }
-
-    if (passFilter && passSearch) {
-      orders.push(obj);
-    }
-  }
-
-  // Danh sách yêu cầu VAT
-  const vatRows = shVatReq.getDataRange().getValues();
-  const vatRequests = [];
-  for (let i = 1; i < vatRows.length; i++) {
-    const vr = vatRows[i];
-    if (!vr[0]) continue;
-    vatRequests.push({
-      reqId: String(vr[0]),
-      orderId: String(vr[1]),
-      taxProfileId: String(vr[2]),
-      entityType: String(vr[3]),
-      taxCode: cleanPhonePlain_(vr[4]),
-      companyName: String(vr[5]),
-      address: String(vr[6]),
-      email: String(vr[7]),
-      vatAmount: toNumber_(vr[8]),
-      status: String(vr[9]),
-      rejectReason: String(vr[10] || ""),
-      invoiceNumber: String(vr[11] || ""),
-      invoiceSerial: String(vr[12] || ""),
-      invoiceDate: String(vr[13] || ""),
-      vatFileUrl: String(vr[14] || ""),
-      paymentProofUrl: String(vr[15] || ""),
-      createdAt: String(vr[16] || ""),
-      requestedBy: String(vr[17] || ""),
-      accountant: String(vr[18] || "")
-    });
-  }
-
-  // Danh sách phiếu bàn giao
-  const handovers = [];
-  if (shHandover && shHandover.getLastRow() > 1) {
-    const hoRows = shHandover.getRange(2, 1, shHandover.getLastRow() - 1, shHandover.getLastColumn()).getValues();
-    hoRows.forEach(hr => {
-      if (!hr[0] && !hr[2]) return;
-      const bCode = String(hr[0] || "").trim();
-      const status = String(hr[7] || "ChuaDoiSoat");
-      stats.handoverTotal++;
-      if (status === "ChuaDoiSoat") stats.handoverPending++;
-
-      if (!batchFilter || bCode === batchFilter) {
-        handovers.push({
-          batchCode: bCode,
-          date: String(hr[1] || ""),
-          slipCode: String(hr[2] || ""),
-          customerName: String(hr[3] || ""),
-          amountNPP: toNumber_(hr[4]),
-          actualAmount: toNumber_(hr[5]),
-          diff: toNumber_(hr[6]),
-          status: status,
-          reason: String(hr[8] || ""),
-          proofUrl: String(hr[9] || ""),
-          deliverer: String(hr[10] || ""),
-          deliveryDate: String(hr[11] || "")
-        });
-      }
-    });
-  }
+  const filteredHandovers = batchCode
+    ? handovers.filter(x =>
+        String(x.MaBanGiao) === String(batchCode)
+      )
+    : handovers;
 
   return {
     success: true,
-    stats: stats,
-    orders: orders.slice(0, 200),
-    vatRequests: vatRequests.reverse(),
-    handovers: handovers.reverse()
+    orders: limitedOrders,
+    vatRequests: vatRequests,
+    handovers: filteredHandovers,
+    stats: stats
   };
 }
+
+/**
+ * ------------------------------------------------------------
+ * ORDER DETAIL
+ * ------------------------------------------------------------
+ */
 
 function getOrderDetail_(orderId) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  const shItems = ss.getSheetByName(CONFIG.SHEET_NAMES.ITEMS);
-  const shPayments = ss.getSheetByName(CONFIG.SHEET_NAMES.PAYMENTS);
-  const shProfiles = ss.getSheetByName(CONFIG.SHEET_NAMES.TAX_PROFILES);
-  const shVatReq = ss.getSheetByName(CONFIG.SHEET_NAMES.VAT_REQUESTS);
-  const shLogOrder = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ORDER);
-  const shLogItem = ss.getSheetByName(CONFIG.SHEET_NAMES.LOG_ITEM);
+  const order = getOrderHeader_(orderId);
 
-  const hRow = findRowByKey_(shHeader, 1, orderId);
-  if (!hRow) throw new Error("Không tìm thấy đơn: " + orderId);
-  const r = shHeader.getRange(hRow, 1, 1, shHeader.getLastColumn()).getValues()[0];
-
-  const order = {
-    orderId: String(r[0]),
-    invoiceId: String(r[1] || ""),
-    orderDate: String(r[2] || ""),
-    modifiedDate: String(r[3] || ""),
-    customerCode: String(r[4] || ""),
-    customerName: String(r[5] || ""),
-    phone: cleanPhonePlain_(r[6]),
-    address: String(r[7] || ""),
-    seller: String(r[8] || ""),
-    channel: String(r[9] || ""),
-    statusKV: String(r[10] || ""),
-    noteKV: String(r[11] || ""),
-    totalKV: toNumber_(r[12]),
-    paidKV: toNumber_(r[13]),
-    totalActual: toNumber_(r[14]),
-    totalPaid: toNumber_(r[15]),
-    debtRemaining: toNumber_(r[16]),
-    paymentMethod: String(r[17] || ""),
-    deliveryStatus: String(r[18] || "ChuaGiao"),
-    confirmedActual: Boolean(r[19]),
-    needRecheck: Boolean(r[20]),
-    requireVat: Boolean(r[21]),
-    vatStatus: String(r[22] || "0_ChuaYeuCau"),
-    deliveryPhotoUrl: String(r[23] || ""),
-    vatFileUrl: String(r[24] || ""),
-    deliveryNote: String(r[25] || ""),
-    lastUpdated: String(r[26] || "")
-  };
-
-  const items = [];
-  if (shItems.getLastRow() > 1) {
-    shItems.getRange(2, 1, shItems.getLastRow() - 1, shItems.getLastColumn()).getValues().forEach(row => {
-      if (String(row[1]) === orderId) {
-        items.push({
-          rowKey: String(row[0]),
-          orderId: String(row[1]),
-          sku: String(row[2]),
-          itemName: String(row[3]),
-          unit: String(row[4]),
-          orderedQty: toNumber_(row[5]),
-          deliveredQty: toNumber_(row[6]),
-          undeliveredQty: toNumber_(row[7]),
-          unitPrice: toNumber_(row[8]),
-          totalKV: toNumber_(row[9]),
-          totalActual: toNumber_(row[10]),
-          itemStatus: String(row[11]),
-          note: String(row[12] || "")
-        });
-      }
-    });
+  if (!order) {
+    throw new Error("Không tìm thấy đơn hàng.");
   }
 
-  const payments = [];
-  if (shPayments.getLastRow() > 1) {
-    shPayments.getRange(2, 1, shPayments.getLastRow() - 1, shPayments.getLastColumn()).getValues().forEach(row => {
-      if (String(row[1]) === orderId) {
-        payments.push({
-          txId: String(row[0]),
-          date: String(row[2]),
-          amount: toNumber_(row[3]),
-          method: String(row[4]),
-          proofUrl: String(row[5] || ""),
-          note: String(row[6] || ""),
-          collector: String(row[7] || "")
-        });
-      }
-    });
-  }
+  const items = getOrderItems_(orderId);
 
-  const taxProfiles = [];
-  if (shProfiles.getLastRow() > 1) {
-    shProfiles.getRange(2, 1, shProfiles.getLastRow() - 1, shProfiles.getLastColumn()).getValues().forEach(row => {
-      if (!order.customerCode || String(row[1]) === order.customerCode) {
-        taxProfiles.push({
-          id: String(row[0]),
-          customerCode: String(row[1]),
-          entityType: String(row[2]),
-          taxCode: cleanPhonePlain_(row[3]),
-          companyName: String(row[4]),
-          address: String(row[5]),
-          email: String(row[6] || ""),
-          contactName: String(row[7] || ""),
-          note: String(row[8] || "")
-        });
-      }
-    });
-  }
+  const payments = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.PAYMENTS)
+  ).filter(x =>
+    normalizeOrderId_(x.MaDonHang) === orderId
+  );
 
-  const vatRequests = [];
-  if (shVatReq.getLastRow() > 1) {
-    shVatReq.getRange(2, 1, shVatReq.getLastRow() - 1, shVatReq.getLastColumn()).getValues().forEach(row => {
-      if (String(row[1]) === orderId) {
-        vatRequests.push({
-          reqId: String(row[0]),
-          taxCode: cleanPhonePlain_(row[4]),
-          companyName: String(row[5]),
-          address: String(row[6]),
-          vatAmount: toNumber_(row[8]),
-          status: String(row[9]),
-          rejectReason: String(row[10] || ""),
-          invoiceNumber: String(row[11] || ""),
-          invoiceSerial: String(row[12] || ""),
-          vatFileUrl: String(row[14] || ""),
-          paymentProofUrl: String(row[15] || ""),
-          createdAt: String(row[16] || "")
-        });
-      }
-    });
-  }
+  const vatRequests = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.VAT_REQUESTS)
+  ).filter(x =>
+    normalizeOrderId_(x.MaDonHang) === orderId
+  );
 
-  const logs = [];
-  if (shLogOrder.getLastRow() > 1) {
-    shLogOrder.getRange(2, 1, shLogOrder.getLastRow() - 1, shLogOrder.getLastColumn()).getValues().forEach(row => {
-      if (String(row[3]) === orderId) {
-        logs.push({
-          time: String(row[1]),
-          source: String(row[2]),
-          type: "DON",
-          target: String(row[5]),
-          oldVal: String(row[6]),
-          newVal: String(row[7]),
-          diff: String(row[8]),
-          proofUrl: String(row[9] || ""),
-          user: String(row[10] || "")
-        });
-      }
-    });
-  }
-  if (shLogItem.getLastRow() > 1) {
-    shLogItem.getRange(2, 1, shLogItem.getLastRow() - 1, shLogItem.getLastColumn()).getValues().forEach(row => {
-      if (String(row[3]) === orderId) {
-        logs.push({
-          time: String(row[1]),
-          source: String(row[2]),
-          type: "MAT_HANG",
-          target: String(row[4]) + " - " + String(row[5]),
-          oldVal: "SL:" + row[7] + " | Tiền:" + row[9],
-          newVal: "SL:" + row[8] + " | Tiền:" + row[10],
-          diff: String(row[6]),
-          proofUrl: String(row[11] || ""),
-          user: String(row[12] || "")
-        });
-      }
-    });
-  }
+  const logs = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.LOG_ORDER)
+  ).filter(x =>
+    normalizeOrderId_(x.MaDonHang) === orderId
+  );
+
+  const itemLogs = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.LOG_ITEM)
+  ).filter(x =>
+    normalizeOrderId_(x.MaDonHang) === orderId
+  );
+
+  const taxProfiles = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.TAX_PROFILES)
+  ).filter(x =>
+    !x.MaKhachHang ||
+    String(x.MaKhachHang) === String(order.MaKhachHang)
+  );
+
+  const actualTotal = roundMoney_(
+    items.reduce((sum, item) =>
+      sum + toNumber_(item.SoLuongThucGiao) *
+      toNumber_(item.DonGia), 0)
+  );
+
+  const alreadyPaid = roundMoney_(
+    payments.reduce((sum, payment) =>
+      sum + toNumber_(payment.SoTien), 0)
+  );
+
+  const debtRemaining = roundMoney_(
+    actualTotal - alreadyPaid
+  );
 
   return {
     success: true,
-    order: order,
+
+    order: Object.assign({}, order, {
+      totalActual: actualTotal,
+      alreadyPaid: alreadyPaid,
+      debtRemaining: debtRemaining
+    }),
+
     items: items,
-    payments: payments,
     taxProfiles: taxProfiles,
+    payments: payments,
     vatRequests: vatRequests,
-    logs: logs.reverse()
+
+    logs: logs.concat(itemLogs).sort((a, b) =>
+      String(b.ThoiGianGhi || "")
+        .localeCompare(String(a.ThoiGianGhi || ""))
+    )
   };
 }
 
 /**
- * 8. HÀM CHUẨN HÓA DỮ LIỆU & DRIVE HELPER
+ * ============================================================
+ * KV DEBT APP V2
+ * PART 4/4
+ * DRIVE - IDEMPOTENCY - AUDIT - SYSTEM HEALTH
+ * ============================================================
  */
-function normalizeDateTime_(val) {
-  if (!val) return "";
-  if (val instanceof Date && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, "GMT+7", "yyyy-MM-dd HH:mm:ss");
-  }
-  const str = String(val).trim();
-  if (!str) return "";
 
-  const vnMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
-  if (vnMatch) {
-    const d = new Date(
-      Number(vnMatch[3]),
-      Number(vnMatch[2]) - 1,
-      Number(vnMatch[1]),
-      Number(vnMatch[4] || 0),
-      Number(vnMatch[5] || 0),
-      Number(vnMatch[6] || 0)
-    );
-    if (!isNaN(d.getTime())) {
-      return Utilities.formatDate(d, "GMT+7", "yyyy-MM-dd HH:mm:ss");
+/**
+ * ------------------------------------------------------------
+ * GOOGLE DRIVE
+ * ------------------------------------------------------------
+ */
+
+function getOrCreateFolder_(parent, folderName) {
+  const folders = parent.getFoldersByName(folderName);
+
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+
+  return parent.createFolder(folderName);
+}
+
+function getRootFolder_() {
+  const id = PropertiesService.getScriptProperties()
+    .getProperty("ROOT_FOLDER_ID");
+
+  if (id) {
+    try {
+      return DriveApp.getFolderById(id);
+    } catch (err) {
+      console.warn("Root folder ID invalid. Recreating.");
     }
   }
 
-  const rawNum = Number(str.replace(/\./g, "").replace(",", "."));
-  if (!isNaN(rawNum) && rawNum > 20000 && rawNum < 70000) {
-    const excelEpoch = new Date(Date.UTC(1899, 11, 30));
-    const d = new Date(excelEpoch.getTime() + rawNum * 86400000);
-    return Utilities.formatDate(d, "GMT+7", "yyyy-MM-dd HH:mm:ss");
+  const folder = getOrCreateFolder_(
+    DriveApp.getRootFolder(),
+    CONFIG.ROOT_FOLDER_NAME
+  );
+
+  PropertiesService.getScriptProperties()
+    .setProperty("ROOT_FOLDER_ID", folder.getId());
+
+  return folder;
+}
+
+function saveBase64File_(fileData, category, referenceId) {
+  if (!fileData || typeof fileData !== "object") {
+    throw new Error("Dữ liệu file không hợp lệ.");
   }
 
-  const parsed = new Date(str);
-  if (!isNaN(parsed.getTime())) {
-    return Utilities.formatDate(parsed, "GMT+7", "yyyy-MM-dd HH:mm:ss");
+  const fileName = sanitizeName_(
+    fileData.fileName || "chung-tu"
+  );
+
+  const mimeType = String(
+    fileData.mimeType || "application/octet-stream"
+  ).toLowerCase();
+
+  const base64 = String(fileData.base64 || "")
+    .replace(/^data:[^;]+;base64,/, "")
+    .trim();
+
+  if (!base64) {
+    throw new Error("File không có dữ liệu.");
   }
 
-  return str;
-}
+  const allowedMimeTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/pdf"
+  ];
 
-function cleanPhonePlain_(p) {
-  if (p === null || p === undefined || p === "") return "";
-  let s = String(p).trim();
-  if (s.startsWith("'")) s = s.slice(1);
-  if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, "");
-  s = s.replace(/[^0-9]/g, "");
-  if (!s) return "";
-  if (s.length === 9 && !s.startsWith("0")) {
-    s = "0" + s;
+  if (!allowedMimeTypes.includes(mimeType)) {
+    throw new Error("Định dạng file không được hỗ trợ.");
   }
-  return s;
-}
 
-function parseNoteHints_(note) {
-  const txt = String(note || "");
-  const hints = [];
-  const voucherMatch = txt.match(/voucher\s*([0-9]+(?:[.,][0-9]+)?\s*[k|tr|l]?)/i);
-  if (voucherMatch) hints.push("Voucher: " + voucherMatch[1]);
-  const remainMatch = txt.match(/còn\s*([0-9]+(?:[.,][0-9]+)?\s*(?:tr|k|đ)?)/i);
-  if (remainMatch) hints.push("Ghi chú còn: " + remainMatch[1]);
-  if (/bù|bể|vỡ|trả hàng|thiếu/i.test(txt)) hints.push("Có phát sinh bù/trả/thiếu");
-  return hints.join(" | ");
-}
-
-function getOrderSubFolder_(orderId, customerCode, customerName, subFolderName) {
-  const props = PropertiesService.getScriptProperties();
-  let rootId = props.getProperty("ROOT_FOLDER_ID");
-  const rootFolder = rootId
-    ? DriveApp.getFolderById(rootId)
-    : getOrCreateFolder_(DriveApp.getRootFolder(), CONFIG.ROOT_FOLDER_NAME);
-  if (!rootId) props.setProperty("ROOT_FOLDER_ID", rootFolder.getId());
-
-  const monthFolder = getOrCreateFolder_(rootFolder, Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM"));
-  const safeCust = sanitizeName_(customerCode + "_" + customerName);
-  const orderFolder = getOrCreateFolder_(monthFolder, sanitizeName_(orderId + "_" + safeCust));
-  return getOrCreateFolder_(orderFolder, subFolderName);
-}
-
-function getOrCreateFolder_(parent, name) {
-  const iter = parent.getFoldersByName(name);
-  return iter.hasNext() ? iter.next() : parent.createFolder(name);
-}
-
-function saveBase64File_(folder, fileName, mimeType, base64Data) {
-  const cleanBase64 = base64Data.indexOf(",") !== -1 ? base64Data.split(",")[1] : base64Data;
-  const bytes = Utilities.base64Decode(cleanBase64);
-  const blob = Utilities.newBlob(bytes, mimeType, fileName);
-  const file = folder.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  return file.getUrl();
-}
-
-function findRowByKey_(sheet, colIndex, key) {
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return null;
-  const values = sheet.getRange(2, colIndex, lastRow - 1, 1).getValues();
-  for (let i = 0; i < values.length; i++) {
-    if (String(values[i][0]).trim() === String(key).trim()) {
-      return i + 2;
-    }
+  // Kiểm tra dung lượng base64 trước khi giải mã.
+  if (base64.length > Math.ceil(CONFIG.MAX_FILE_SIZE * 1.4)) {
+    throw new Error("File vượt quá dung lượng cho phép.");
   }
-  return null;
+
+  let bytes;
+
+  try {
+    bytes = Utilities.base64Decode(base64);
+  } catch (err) {
+    throw new Error("Không thể giải mã file.");
+  }
+
+  if (bytes.length > CONFIG.MAX_FILE_SIZE) {
+    throw new Error("Dung lượng file tối đa là 5MB.");
+  }
+
+  if (!bytes.length) {
+    throw new Error("File rỗng.");
+  }
+
+  const folder = getOrCreateFolder_(
+    getRootFolder_(),
+    sanitizeName_(category || "ChungTu")
+  );
+
+  const refFolder = getOrCreateFolder_(
+    folder,
+    sanitizeName_(referenceId || "KhongPhanLoai")
+  );
+
+  const blob = Utilities.newBlob(
+    bytes,
+    mimeType,
+    fileName
+  );
+
+  const file = refFolder.createFile(blob);
+
+  // Không bật ANYONE_WITH_LINK.
+  // Quyền truy cập tuân theo quyền của thư mục và file.
+  auditLog_(
+    "UPLOAD_FILE",
+    file.getId(),
+    "SYSTEM",
+    "SUCCESS",
+    JSON.stringify({
+      fileName: fileName,
+      mimeType: mimeType,
+      size: bytes.length,
+      category: category
+    })
+  );
+
+  return {
+    fileId: file.getId(),
+    fileName: file.getName(),
+    mimeType: mimeType,
+    size: bytes.length,
+    url: file.getUrl(),
+    downloadUrl: "https://drive.google.com/uc?id=" +
+      encodeURIComponent(file.getId())
+  };
 }
 
-function toNumber_(v) {
-  if (typeof v === "number") return isNaN(v) ? 0 : v;
-  if (!v) return 0;
-  const cleaned = String(v).replace(/[^0-9.-]/g, "");
-  const num = parseFloat(cleaned);
-  return isNaN(num) ? 0 : num;
-}
+function deleteDriveFile_(fileId) {
+  const id = requiredString_(
+    fileId,
+    "Thiếu ID file."
+  );
 
-function sanitizeName_(str) {
-  return String(str || "ITEM").replace(/[\\/:*?"<>|]/g, "_").trim().slice(0, 80);
-}
+  const file = DriveApp.getFileById(id);
 
-function jsonResponse_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
+  // Đưa vào thùng rác thay vì xóa vĩnh viễn.
+  file.setTrashed(true);
+
+  auditLog_(
+    "TRASH_DRIVE_FILE",
+    id,
+    "SYSTEM",
+    "SUCCESS",
+    ""
+  );
+
+  return {
+    success: true,
+    fileId: id
+  };
 }
 
 /**
- * DỌN DẸP SỬA LẠI ĐỊNH DẠNG DỮ LIỆU CŨ TRÊN SHEET
+ * ------------------------------------------------------------
+ * IDEMPOTENCY
+ * ------------------------------------------------------------
+ *
+ * Caller must supply requestId for reliable retry protection.
+ * Do not generate a new requestId when retrying the same
+ * business transaction.
  */
-function repairLegacySheetData() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shHeader = ss.getSheetByName(CONFIG.SHEET_NAMES.HEADER);
-  if (!shHeader || shHeader.getLastRow() < 2) return { success: true, fixedCells: 0 };
 
-  const numRows = shHeader.getLastRow() - 1;
-  const numCols = shHeader.getLastColumn();
-  const grid = shHeader.getRange(2, 1, numRows, numCols).getValues();
-  let fixedCount = 0;
+function getIdempotencyRecord_(requestId) {
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.IDEMPOTENCY
+  );
 
-  for (let i = 0; i < grid.length; i++) {
-    const row = grid[i];
-    if (!row[0]) continue;
+  return findObjectByField_(
+    sheet,
+    "RequestID",
+    requestId
+  );
+}
 
-    // Sửa cột NgayDat (2) và NgayCapNhatKV (3)
-    [2, 3].forEach(colIdx => {
-      const val = row[colIdx];
-      if (val !== "" && val !== null && val !== undefined) {
-        const str = String(val).trim();
-        const dotCount = (str.match(/\./g) || []).length;
-        if (dotCount >= 2 && /^[0-9.]+$/.test(str)) {
-          row[colIdx] = "";
-          fixedCount++;
-        } else {
-          const normDt = normalizeDateTime_(val);
-          if (normDt && normDt !== str) {
-            row[colIdx] = normDt;
-            fixedCount++;
-          }
-        }
-      }
-    });
+function saveIdempotencyRecord_(
+  requestId,
+  action,
+  status,
+  result
+) {
+  const sheet = getSheet_(
+    CONFIG.SHEET_NAMES.IDEMPOTENCY
+  );
 
-    // Sửa cột DienThoai (6)
-    if (row[6] !== "" && row[6] !== null && row[6] !== undefined) {
-      const cleanP = cleanPhonePlain_(row[6]);
-      if (cleanP) {
-        row[6] = "'" + cleanP;
-        fixedCount++;
-      }
+  const old = getIdempotencyRecord_(requestId);
+
+  const data = {
+    RequestID: requestId,
+    Action: action,
+    Status: status,
+    CreatedAt: nowString_(),
+    ResultJSON: JSON.stringify(result || {})
+  };
+
+  if (old) {
+    updateObjectRow_(
+      sheet,
+      old.__row,
+      data
+    );
+  } else {
+    appendRows_(
+      sheet,
+      [rowFromObject_(data, sheet)]
+    );
+  }
+}
+
+function processIdempotentRequest_(body, handler) {
+  const requestId = String(
+    body.requestId || body.idempotencyKey || ""
+  ).trim();
+
+  // Frontend cũ chưa bắt buộc gửi requestId.
+  // Không giả lập chống trùng khi chưa có khóa ổn định.
+  if (!requestId) {
+    return handler();
+  }
+
+  if (requestId.length > 150) {
+    throw new Error("Request ID không hợp lệ.");
+  }
+
+  const existing = getIdempotencyRecord_(requestId);
+
+  if (existing) {
+    if (existing.Action !== body.action) {
+      throw new Error(
+        "Request ID đã được sử dụng cho action khác."
+      );
+    }
+
+    if (existing.Status === "SUCCESS") {
+      return JSON.parse(existing.ResultJSON || "{}");
+    }
+
+    if (existing.Status === "PROCESSING") {
+      throw new Error(
+        "Giao dịch đang được xử lý. Vui lòng kiểm tra trạng thái."
+      );
     }
   }
 
-  shHeader.getRange(2, 1, numRows, numCols).setValues(grid);
-  shHeader.getRange(2, 7, numRows, 1).setNumberFormat("@");
+  saveIdempotencyRecord_(
+    requestId,
+    body.action,
+    "PROCESSING",
+    {}
+  );
 
-  return { success: true, fixedCells: fixedCount };
+  try {
+    const result = handler();
+
+    saveIdempotencyRecord_(
+      requestId,
+      body.action,
+      "SUCCESS",
+      result
+    );
+
+    return result;
+
+  } catch (err) {
+    saveIdempotencyRecord_(
+      requestId,
+      body.action,
+      "FAILED",
+      {
+        error: safeErrorMessage_(err)
+      }
+    );
+
+    throw err;
+  }
+}
+
+/**
+ * ------------------------------------------------------------
+ * POST ACTION DISPATCH
+ * ------------------------------------------------------------
+ */
+
+function dispatchPostAction_(body) {
+  switch (body.action) {
+
+    case "importOrders":
+      return importKiotVietOrders_(
+        body.rows || [],
+        body.sourceLabel || "Manual_KiotViet_Import",
+        body.user || "Admin",
+        Boolean(body.skipInitialLog)
+      );
+
+    case "saveDeliveryAndPayment":
+      return saveDeliveryAndPayment_(body);
+
+    case "saveTaxProfile":
+      return saveTaxProfile_(body);
+
+    case "createVatRequest":
+      return createVatRequest_(body);
+
+    case "accountantUpdateVat":
+      return accountantUpdateVat_(body);
+
+    case "clearNeedRecheck":
+      return clearNeedRecheck_(body);
+
+    case "importHandoverDebtSlips":
+      return importHandoverDebtSlips_(
+        body.items || [],
+        body.user || "Admin"
+      );
+
+    case "reconcileHandoverSlip":
+      return reconcileHandoverSlip_(body);
+
+    case "applyMultiOrderPayment":
+      return applyMultiOrderPayment_(body);
+
+    default:
+      throw new Error("Action không được hỗ trợ.");
+  }
+}
+
+
+
+/**
+ * ------------------------------------------------------------
+ * DATA INTEGRITY CHECK
+ * ------------------------------------------------------------
+ */
+
+function validateDebtIntegrity_() {
+  const orders = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.HEADER)
+  );
+
+  const payments = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.PAYMENTS)
+  );
+
+  const items = readObjects_(
+    getSheet_(CONFIG.SHEET_NAMES.ITEMS)
+  );
+
+  const issues = [];
+
+  const orderIds = {};
+
+  orders.forEach(order => {
+    const id = normalizeOrderId_(order.MaDonHang);
+
+    if (!id) {
+      issues.push({
+        type: "EMPTY_ORDER_ID",
+        row: order.__row
+      });
+      return;
+    }
+
+    if (orderIds[id]) {
+      issues.push({
+        type: "DUPLICATE_ORDER_ID",
+        orderId: id,
+        rows: [orderIds[id], order.__row]
+      });
+    }
+
+    orderIds[id] = order.__row;
+  });
+
+  const paymentTotals = {};
+
+  payments.forEach(payment => {
+    const id = normalizeOrderId_(payment.MaDonHang);
+    const amount = toNumber_(payment.SoTien);
+
+    if (!orderIds[id]) {
+      issues.push({
+        type: "PAYMENT_ORDER_NOT_FOUND",
+        paymentId: payment.MaGiaoDich,
+        orderId: id
+      });
+    }
+
+    if (amount < 0) {
+      issues.push({
+        type: "NEGATIVE_PAYMENT",
+        paymentId: payment.MaGiaoDich,
+        amount: amount
+      });
+    }
+
+    paymentTotals[id] = roundMoney_(
+      (paymentTotals[id] || 0) + amount
+    );
+  });
+
+  const itemTotals = {};
+
+  items.forEach(item => {
+    const id = normalizeOrderId_(item.MaDonHang);
+
+    if (!orderIds[id]) {
+      issues.push({
+        type: "ITEM_ORDER_NOT_FOUND",
+        itemId: item.RowKey,
+        orderId: id
+      });
+    }
+
+    const ordered = toNumber_(item.SoLuongDat);
+    const delivered = toNumber_(item.SoLuongThucGiao);
+
+    if (delivered < 0 || delivered > ordered) {
+      issues.push({
+        type: "INVALID_DELIVERY_QUANTITY",
+        itemId: item.RowKey,
+        ordered: ordered,
+        delivered: delivered
+      });
+    }
+
+    itemTotals[id] = roundMoney_(
+      (itemTotals[id] || 0) +
+      delivered * toNumber_(item.DonGia)
+    );
+  });
+
+  orders.forEach(order => {
+    const id = normalizeOrderId_(order.MaDonHang);
+
+    const calculatedTotal = roundMoney_(
+      itemTotals[id] || 0
+    );
+
+    const calculatedPaid = roundMoney_(
+      paymentTotals[id] || 0
+    );
+
+    const calculatedDebt = roundMoney_(
+      calculatedTotal - calculatedPaid
+    );
+
+    const storedDebt = toNumber_(order.TienConThieu);
+
+    if (
+      Math.abs(calculatedDebt - storedDebt) > 1
+    ) {
+      issues.push({
+        type: "DEBT_MISMATCH",
+        orderId: id,
+        calculated: calculatedDebt,
+        stored: storedDebt
+      });
+    }
+  });
+
+  return {
+    success: issues.length === 0,
+    totalOrders: orders.length,
+    totalPayments: payments.length,
+    totalItems: items.length,
+    issueCount: issues.length,
+    issues: issues.slice(0, 500)
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * SYSTEM HEALTH
+ * ------------------------------------------------------------
+ */
+
+function getSystemHealth_() {
+  const structure = validateSystemStructure();
+
+  const ss = getSS_();
+
+  const sheetStats = {};
+
+  Object.keys(SCHEMAS).forEach(name => {
+    const sh = ss.getSheetByName(name);
+
+    sheetStats[name] = sh
+      ? {
+          rows: Math.max(0, sh.getLastRow() - 1),
+          columns: sh.getLastColumn()
+        }
+      : null;
+  });
+
+  return {
+    success: structure.success,
+    version: CONFIG.VERSION,
+    timestamp: nowString_(),
+    timezone: CONFIG.TIMEZONE,
+    spreadsheetId: ss.getId(),
+    spreadsheetName: ss.getName(),
+    structure: structure,
+    sheets: sheetStats
+  };
+}
+
+/**
+ * ------------------------------------------------------------
+ * MANUAL ADMIN TOOLS
+ * ------------------------------------------------------------
+ */
+
+function runSystemHealthCheck() {
+  const result = getSystemHealth_();
+
+  Logger.log(JSON.stringify(result, null, 2));
+
+  return result;
+}
+
+function runDebtIntegrityCheck() {
+  const result = validateDebtIntegrity_();
+
+  Logger.log(JSON.stringify(result, null, 2));
+
+  auditLog_(
+    "DEBT_INTEGRITY_CHECK",
+    "SYSTEM",
+    "ADMIN",
+    result.success ? "SUCCESS" : "WARNING",
+    JSON.stringify({
+      issueCount: result.issueCount
+    })
+  );
+
+  return result;
+}
+
+function createDatabaseBackup() {
+  const ss = getSS_();
+
+  const root = getRootFolder_();
+
+  const backupName =
+    "KV_DEBT_BACKUP_" +
+    Utilities.formatDate(
+      new Date(),
+      CONFIG.TIMEZONE,
+      "yyyyMMdd_HHmmss"
+    );
+
+  const backup = DriveApp.getFileById(ss.getId())
+    .makeCopy(backupName, root);
+
+  auditLog_(
+    "CREATE_DATABASE_BACKUP",
+    backup.getId(),
+    "ADMIN",
+    "SUCCESS",
+    backupName
+  );
+
+  return {
+    success: true,
+    backupId: backup.getId(),
+    backupName: backup.getName(),
+    url: backup.getUrl()
+  };
 }
