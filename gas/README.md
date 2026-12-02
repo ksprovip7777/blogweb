@@ -100,7 +100,7 @@ gas/
 - Tách code theo ranh giới đã kiểm tra, giữ nguyên tên hàm và entry points.
 - Kiểm tra danh sách hàm: 75/75, không thiếu hoặc trùng.
 - Kiểm tra cú pháp từng file và bundle: đạt.
-- Cần hoàn tất đối chiếu nội dung thân hàm trước khi chuyển sang runtime test.
+- Đã đối chiếu thân cả 75/75 hàm với baseline; nội dung khớp hoàn toàn sau khi chuẩn hóa whitespace.
 - Không chỉnh thuật toán hoặc format dữ liệu.
 
 ### Phase C — Compatibility & tests
