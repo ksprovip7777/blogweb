@@ -1,3 +1,16 @@
+/*
+ * HƯỚNG DẪN ĐỌC FILE DÀNH CHO NGƯỜI MỚI
+ * Tên phần: Nhập dữ liệu, tải tệp và hàng đợi xử lý.
+ * File này làm gì: Nhập dữ liệu từ tệp, chia công việc thành từng phần, lưu hàng đợi, thử lại khi lỗi và tải tệp minh chứng lên Drive.
+ * Khi nào cần mở: Thử tệp nhỏ, tệp lỗi, tệp trùng và trường hợp chạy lại sau gián đoạn.
+ * CẢNH BÁO: Không chạy lại một lô nhập thật tùy tiện. Cơ chế chống trùng và hàng đợi rất quan trọng để tránh nhập lặp.
+ * Quy tắc an toàn: Đây là mã nguồn backend đang được tách từ test.gs để dễ quản lý.
+ * Không dán riêng file này vào một dự án GAS đang chạy và không xóa test.gs gốc.
+ * Trước khi đưa thay đổi lên hệ thống thật, cần kiểm tra toàn bộ 13 file cùng nhau
+ * trên một dự án Google Apps Script thử nghiệm và bản sao dữ liệu.
+ * Nếu không hiểu một dòng mã, hãy giữ nguyên và hỏi người phụ trách trước khi sửa.
+ */
+
 /**
  * KV Debt & VAT V2.5 — 09_Import
  * Mechanical split from test.gs; business logic intentionally unchanged.
