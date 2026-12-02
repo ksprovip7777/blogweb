@@ -1,3 +1,5 @@
+"use strict";
+
   function openSettings() {
     document.getElementById("cfgGasUrl").value = gasUrl();
     document.getElementById("cfgGasUser").value = user();
@@ -60,4 +62,3 @@
     load();
     restorePendingImport();
   });
-})();
