@@ -1,7 +1,7 @@
 # DATA DICTIONARY – MN_PPTANSAIGON
 ## Thiết kế dữ liệu Google Sheets → GAS → Supabase
 
-> **Phiên bản:** 1.1-draft  
+> **Phiên bản:** 1.2-draft  
 > **Ngày chuẩn hóa:** 03/12/2026  
 > **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
 > **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
@@ -85,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **62 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 61. Không tạo tab chỉ để trang trí.
+Dự kiến có **62 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 62 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 64 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -153,7 +153,7 @@ Dự kiến có **62 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `D
 | Hệ thống | 62 | Files | Metadata tệp |
 | Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
 
-**Lưu ý đếm:** 59 tab dữ liệu ở trên đã bao gồm các bảng bổ sung và hai loại giữ chỗ tách biệt. README là tab hướng dẫn, không phải bảng nghiệp vụ. DATA_DICTIONARY có thể được duy trì trong tài liệu này hoặc thêm thành tab tra cứu riêng.
+**Lưu ý đếm:** danh mục hiện có 62 tab dữ liệu nghiệp vụ. README và DATA_DICTIONARY là tài liệu, không phải bảng nghiệp vụ.
 
 ---
 
@@ -395,6 +395,53 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`; `last_seen_batch_id: ID [FK → KVImportBatches.import_batch_id, OPT]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
 - Unique composite: `source_system + source_scope_code + source_customer_code`. Chỉ nhập khách thuộc scope `MN_PPTANSAIGON`; dữ liệu nguồn được bảo toàn, không cập nhật ngược KiotViet.
 - Các số liệu nguồn như nợ hiện tại, tổng bán, tổng bán trừ trả hàng và trạng thái phải giữ trong payload gốc/field tham chiếu; không ghi vào CustomerLedger và không xem là sổ kế toán nội bộ.
+
+**Mapping 35 cột trong file khách hàng mẫu**
+
+File đã kiểm tra: `DanhSachKhachHang_KV26112026-185832-785.xlsx`; sheet `DanhSachKhachHang_KV26112026-18`; 6 dòng dữ liệu, 35 cột. Cả 6 dòng mẫu có `Chi nhánh tạo = MN_PPTANSAIGON`. Đây là profile của file mẫu, không phải khẳng định về mọi lần xuất sau này.
+
+| # | Header nguồn nguyên văn | Trường chuẩn đích |
+|---:|---|---|
+| 1 | Loại khách | `source_customer_type` |
+| 2 | Chi nhánh tạo | `source_created_branch` |
+| 3 | Mã khách hàng | `source_customer_code` |
+| 4 | Tên khách hàng | `source_customer_name` |
+| 5 | Điện thoại | `source_phone` |
+| 6 | Địa chỉ | `source_address` |
+| 7 | Khu vực giao hàng | `source_delivery_area` |
+| 8 | Phường/Xã | `source_ward` |
+| 9 | Ngày sinh | `source_birth_date` |
+| 10 | Giới tính | `source_gender` |
+| 11 | Email | `source_email` |
+| 12 | Facebook | `source_facebook` |
+| 13 | Nhóm khách hàng | `source_customer_group` |
+| 14 | Ghi chú | `source_note` |
+| 15 | Tên người mua (xuất HĐ) | `source_invoice_data_json.buyer_name` |
+| 16 | Tên công ty (xuất HĐ) | `source_invoice_data_json.company_name` |
+| 17 | Địa chỉ chi tiết (xuất HĐ) | `source_invoice_data_json.address` |
+| 18 | Tỉnh/Thành phố (xuất HĐ) | `source_invoice_data_json.province` |
+| 19 | Phường/Xã (xuất HĐ) | `source_invoice_data_json.ward` |
+| 20 | MST (xuất HĐ) | `source_invoice_data_json.tax_code` |
+| 21 | Số CCCD/CMND (xuất HĐ) | `source_invoice_data_json.national_id` |
+| 22 | Số hộ chiếu (xuất HĐ) | `source_invoice_data_json.passport_number` |
+| 23 | MSĐVCQHVNS (xuất HĐ) | `source_invoice_data_json.budget_unit_code` |
+| 24 | Email (xuất HĐ) | `source_invoice_data_json.email` |
+| 25 | SĐT (xuất HĐ) | `source_invoice_data_json.phone` |
+| 26 | Ngân hàng (xuất HĐ) | `source_invoice_data_json.bank_name` |
+| 27 | Số TK ngân hàng (xuất HĐ) | `source_invoice_data_json.bank_account_number` |
+| 28 | Người phụ trách | `source_assigned_staff_name` |
+| 29 | Người tạo | `source_creator_name` |
+| 30 | Ngày tạo | `source_created_at_raw` |
+| 31 | Ngày giao dịch cuối | `source_last_transaction_at_raw` |
+| 32 | Nợ cần thu hiện tại | `source_current_receivable` |
+| 33 | Tổng bán | `source_total_sales` |
+| 34 | Tổng bán trừ trả hàng | `source_net_sales_after_returns` |
+| 35 | Trạng thái | `source_status` |
+
+- Cột mã, điện thoại, MST, CCCD/CMND, hộ chiếu, mã đơn vị và số tài khoản ngân hàng phải được giữ dạng TEXT trong payload nguồn; không ép sang số.
+- Hai trường ngày tạo/giao dịch cuối giữ raw trước; chỉ parse sang timestamp sau khi xác minh format và timezone.
+- Các trường xuất hóa đơn được gom trong JSON để bảo toàn nhóm dữ liệu; giới hạn quyền xem và chỉ sử dụng khi có mục đích nghiệp vụ phù hợp.
+- Số dư nợ và tổng bán là chỉ số tham chiếu từ KiotViet, không tự động ghi vào CustomerLedger hoặc thay thế công nợ nội bộ.
 
 #### KVSourceCustomerVersions
 - `version_id: ID [PK]`; `kv_customer_id: ID [FK → KVSourceCustomers.kv_customer_id, REQ]`; `version_number: INT [REQ]`.
@@ -1134,4 +1181,4 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. Bắt đầu đánh giá chuyển khi xuất hiện một hoặc nhiều dấu hiệu: workbook tiến gần giới hạn 10 triệu ô; bảng lịch sử tăng nhanh; nhiều người ghi đồng thời gây lock/đụng độ; API thường xuyên chậm hoặc chạm quota; cần transaction/FK/unique thực; hoặc cần phân quyền truy vấn chi tiết. Khi chuyển, giữ nguyên canonical field names và ID; Supabase trở thành database, Sheets chỉ còn báo cáo/đối soát hoặc công cụ quản trị phụ.
 
-**Trạng thái:** đây là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
+**Trạng thái:** Data Dictionary 1.2-draft đã bổ sung chính sách lưu khách hàng KiotViet tham chiếu, versioning, liên kết CRM có duyệt và mapping 35 cột khách hàng mẫu. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
