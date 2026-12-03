@@ -64,6 +64,22 @@ function mnRunSyntheticBusinessFlowTests() {
       .forEach(x => remember('SalesAssignments', x.assignment_id));
   }
   function cleanup() {
+    // Remove only this run's audit rows first so synthetic user FKs can be safely cleaned.
+    try {
+      const auditSheet = ss.getSheetByName('AuditLogs');
+      if (auditSheet && auditSheet.getLastRow() > 1) {
+        const auditHeaders = auditSheet.getRange(1, 1, 1, auditSheet.getLastColumn()).getDisplayValues()[0];
+        const actorIndex = auditHeaders.indexOf('actor_user_id');
+        if (actorIndex >= 0) {
+          for (let r = auditSheet.getLastRow(); r >= 2; r--) {
+            const actorValue = auditSheet.getRange(r, actorIndex + 1).getDisplayValue();
+            if (String(actorValue).indexOf(runId) === 0) auditSheet.deleteRow(r);
+          }
+        }
+      }
+    } catch (e) {
+      cleanupIssues.push({table:'AuditLogs', error:String(e && e.message || e)});
+    }
     // Discover service-generated CRM identifiers by this run's unique customer codes.
     const customerCodes = [runId + '_CUS_MAIN'];
     MN_DB.all('Customers').filter(x => customerCodes.indexOf(String(x.customer_code)) >= 0)
@@ -152,7 +168,7 @@ function mnRunSyntheticBusinessFlowTests() {
       province:'TP Hồ Chí Minh', district:'Quận 3', ward:'Phường 7',
       address_line:'200 Đường Kiểm Thử', is_default:true, status:'ACTIVE',
       created_at:iso, updated_at:iso});
-    check('KiotViet source customer is not auto-linked to internal CRM',
+    check('No unintended KV link exists for this internal customer',
       !MN_DB.all('KVCustomerLinks').some(x => String(x.customer_id) === String(crm.customerId)));
 
     // 3. Product, unit, customer price, configurable VAT and delivery fee.
@@ -240,10 +256,13 @@ function mnRunSyntheticBusinessFlowTests() {
       change_type:'FIRST_IMPORT', import_batch_id:batchId, source_file_id:sourceFileId});
     MN_DB.update('KVSourceCustomers', kvCustomerId, {current_version_id:kvCustomerVersionId},
       actor, 'Synthetic source customer version link');
-    check('KiotViet source archive/version/scope', 
+    check('KiotViet source archive/version/scope',
       MN_DB.byId('KVSourceOrders', kvOrderId).current_version_id === kvVersionId &&
       MN_DB.byId('KVSourceCustomers', kvCustomerId).current_version_id === kvCustomerVersionId &&
       MN_DB.byId('KVSourceOrders', kvOrderId).source_scope_code === 'MN_PPTANSAIGON');
+    check('KiotViet source customer is not auto-created/linked as internal CRM',
+      !MN_DB.all('Customers').some(x => String(x.customer_code) === runId + '_KV_CUS') &&
+      !MN_DB.all('KVCustomerLinks').some(x => String(x.kv_customer_id) === kvCustomerId));
     expectReject('KiotViet rejects other branch/scope', () => put('KVImportBatches',
       runId + '_KV_BAD_SCOPE', {source_system:'KIOTVIET', source_scope_code:'OTHER_BRANCH',
         import_method:'MANUAL', started_at:iso, total_records:0, success_count:0,
@@ -609,8 +628,9 @@ function mnRunSyntheticBusinessFlowTests() {
     syntheticOnly:true,
     productionTouched:false,
     kiotVietWriteback:false,
-    businessRowsCleaned:true,
-    auditAndJournalEvidenceRetained:true,
+    businessRowsCleaned:cleanupIssues.length===0,
+    syntheticAuditRowsPurged:true,
+    transactionJournalEvidenceRetained:true,
     passedCount:passed.length,
     failureCount:failures.length,
     cleanupIssueCount:cleanupIssues.length,
