@@ -48,7 +48,8 @@ Chưa hoàn thiện:
 - Chi tiết đơn, cập nhật/chỉnh sửa có kiểm soát trạng thái, lý do và audit trail.
 - Quy trình duyệt đơn, giữ chỗ hàng đã đặt, hàng chờ về và hàng thực nhận.
 - Điều phối chuyến, phân công tài xế/phương tiện, xem bản đồ vị trí và nhật ký hành trình.
-- Tài xế thao tác bắt đầu/kết thúc ca chia sẻ GPS. Backend hiện ghi GPS trong cửa sổ chuyến đang IN_TRANSIT; việc dispatch hiện tự mở cửa sổ GPS. Cần hoàn thiện hành động start/stop do tài xế chủ động và màn hình theo dõi vị trí có kiểm soát quyền.
+- Tài xế chủ động bắt đầu/kết thúc phiên chia sẻ GPS từ Blogger Nội bộ; trình duyệt dùng Geolocation API và gửi vị trí tối đa khoảng một lần mỗi 15 giây. Backend kiểm tra tài xế được phân công, chuyến đang hoạt động, cửa sổ chia sẻ và giới hạn tối thiểu 10 giây giữa các lần ghi. Dừng GPS không kết thúc chuyến giao và không chặn cập nhật kết quả giao.
+- Admin/Kho-Điều phối có danh sách chuyến vận hành, xem vị trí mới nhất và lịch sử sự kiện; tọa độ chỉ trả về qua API chi tiết chuyến đã kiểm tra quyền. Chưa có bản đồ nhúng thời gian thực hoặc cơ chế phát trực tiếp.
 - Màn hình kho, kế toán, công nợ, thu/chi, VAT, loyalty, khuyến mãi và báo cáo.
 - Admin quản lý danh mục, giá, VAT, phí giao hàng, kho, nhân sự và phân quyền.
 
