@@ -29,7 +29,8 @@ This is not a dual-backend integration project. Backend 1 is not a runtime depen
 | Legacy API | `gas/src/04_ApiGateway.gs` | `doGet`, `doPost`, legacy action dispatch | Exists, but belongs to legacy data model |
 | Legacy security | `gas/src/02_Security.gs` | `validateActionPayload_` checks only supported action names | **Not authentication or authorization** |
 | Legacy order/payment/VAT | `gas/src/05_Orders.gs`, `06_Payments.gs`, `08_VAT.gs` | Direct legacy sheet reads/writes | Legacy workflows; not wired to new MN tables |
-| Backend 2 API Gateway | `gas/db/06_ApiGateway.gs` | Independent `doGet/doPost`, health route, allowlisted auth routes, JSON/error handling, request IDs | Source implementation added; Apps Script TEST runtime and proxy E2E pending |
+| Backend 2 API Gateway | `gas/db/06_ApiGateway.gs` | Independent `doGet/doPost`, health route, customer/staff auth routes, JSON/error handling, request IDs | Source implementation added; Apps Script TEST runtime and proxy E2E pending |
+| Backend 2 authorization primitives | `gas/db/services/17_AuthorizationService.gs` | Resolve session principal, active role/permission joins, default-deny checks, initial customer/order/shipment scope predicates | Source implementation only; role/permission seed, route enforcement and runtime security tests pending |
 
 ## 3. Critical findings
 
@@ -155,7 +156,7 @@ Each service must validate state transitions, permissions, FK ownership, quantit
 
 ## 7. Next implementation unit
 
-The Backend 2 source now contains its own `doGet/doPost` entry point and a narrow route registry for health plus the four `mnAuth*` actions in `gas/db/06_ApiGateway.gs`. The gateway calls `mnAuthDispatch_()` directly and contains no call to Backend 1. Static V8 syntax and mocked route tests passed. This does not yet prove Apps Script runtime, standalone project loading, workbook access or Cloudflare/Blogger end-to-end routing. The previously deployed/live frontend path has not been changed or declared retired. Next: standalone TEST project validation, then central session/RBAC/record-scope middleware before enabling business routes.
+The Backend 2 source now contains its own `doGet/doPost` entry point and a narrow route registry for health plus customer/staff authentication actions in `gas/db/06_ApiGateway.gs`. Initial RBAC/record-scope primitives are in `gas/db/services/17_AuthorizationService.gs`. The gateway calls `mnAuthDispatch_()` directly and contains no call to Backend 1. Static V8 syntax and mocked route tests passed. This does not yet prove Apps Script runtime, standalone project loading, workbook access or Cloudflare/Blogger end-to-end routing. The previously deployed/live frontend path has not been changed or declared retired. Next: add idempotent role/permission provisioning, wire the middleware into service boundaries, then standalone TEST project validation before enabling business routes.
 
 After the API boundary is independent, harden CRM, then implement catalog/pricing, orders, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
 
