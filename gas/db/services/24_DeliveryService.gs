@@ -903,6 +903,66 @@ function mnDeliveryStopGpsShare_(shipmentId,principal) {
 
 
 /** Internal dispatcher view of active shipments; never available to customers or drivers. */
+/**
+ * Safe dispatch planning data for Admin/Warehouse. Only returns active
+ * resources and order lines with unissued physical allocations at each warehouse.
+ */
+function mnDeliveryGetPlanningBoard_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.PLAN');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được lập chuyến.');
+  const warehouses=MN_DB.all('Warehouses').filter(x=>String(x.status)==='ACTIVE')
+    .map(x=>({warehouseId:x.warehouse_id,warehouseCode:x.warehouse_code,warehouseName:x.warehouse_name||x.warehouse_code}));
+  const vehicles=MN_DB.all('Vehicles').filter(x=>String(x.status)==='ACTIVE')
+    .map(x=>({vehicleId:x.vehicle_id,vehicleCode:x.vehicle_code,licensePlate:x.license_plate||'',
+      vehicleType:x.vehicle_type,payloadCapacityKg:Number(x.payload_capacity_kg),
+      volumeCapacityM3:x.volume_capacity_m3===''?'':Number(x.volume_capacity_m3)}));
+  const driverRoleIds=new Set(MN_DB.all('Roles').filter(x=>String(x.role_code)==='DRIVER'&&String(x.status)==='ACTIVE')
+    .map(x=>String(x.role_id)));
+  const driverIds=new Set(MN_DB.all('UserRoles').filter(x=>driverRoleIds.has(String(x.role_id))&&
+    String(x.status)==='ACTIVE'&&!x.revoked_at).map(x=>String(x.user_id)));
+  const drivers=MN_DB.all('Users').filter(x=>driverIds.has(String(x.user_id))&&
+    String(x.status)==='ACTIVE'&&['STAFF','ADMIN'].includes(String(x.user_type)))
+    .map(x=>({userId:x.user_id,fullName:x.full_name,phone:x.phone||''}));
+  const planned=MN_DB.all('ShipmentItems').filter(x=>{
+    const sh=MN_DB.byId('Shipments',x.shipment_id);
+    return sh&&String(sh.shipment_status)==='PLANNED';
+  });
+  const allocations=MN_DB.all('Allocations');
+  const orders=MN_DB.all('SalesOrders');
+  const customers=MN_DB.all('Customers');
+  const lines=[];
+  warehouses.forEach(wh=>{
+    MN_DB.all('SalesOrderItems').forEach(item=>{
+      const order=orders.find(x=>String(x.sales_order_id)===String(item.sales_order_id));
+      if(!order||!['CONFIRMED','ALLOCATED','PARTIALLY_ALLOCATED','PARTIALLY_DELIVERED','IN_TRANSIT','DELIVERY_EXCEPTION'].includes(String(order.fulfillment_status))) return;
+      const remaining=Math.max(0,Number(item.quantity_confirmed||0)-Number(item.quantity_delivered||0)-Number(item.quantity_returned||0));
+      if(!remaining) return;
+      let allocated=0;
+      allocations.filter(a=>String(a.order_item_id)===String(item.order_item_id)).forEach(a=>{
+        const receiptItem=MN_DB.byId('StockReceiptItems',a.receipt_item_id);
+        const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+        if(receipt&&String(receipt.warehouse_id)===String(wh.warehouseId))
+          allocated+=Math.max(0,Number(a.quantity_allocated||0)-Number(a.quantity_fulfilled||0)-Number(a.quantity_released||0));
+      });
+      const alreadyPlanned=planned.filter(x=>String(x.order_item_id)===String(item.order_item_id)&&
+        String((MN_DB.byId('Shipments',x.shipment_id)||{}).warehouse_id)===String(wh.warehouseId))
+        .reduce((n,x)=>n+Math.max(0,Number(x.quantity_loaded||0)-Number(x.quantity_delivered||0)-Number(x.quantity_returned||0)),0);
+      const available=Math.min(remaining,Math.max(0,allocated-alreadyPlanned));
+      if(!available) return;
+      const product=MN_DB.byId('Products',item.product_id)||{};
+      const customer=customers.find(x=>String(x.customer_id)===String(order.customer_id))||{};
+      lines.push({warehouseId:wh.warehouseId,orderItemId:item.order_item_id,
+        orderId:order.sales_order_id,orderCode:order.order_code,customerName:customer.customer_name||'',
+        productName:item.product_name_snapshot||product.product_name||item.sku_snapshot,
+        sku:item.sku_snapshot,quantityAvailable:available,weightGram:Number(product.weight_gram||0),
+        volumeMl:Number(product.volume_ml||0)});
+    });
+  });
+  lines.sort((a,b)=>String(a.orderCode).localeCompare(String(b.orderCode))||String(a.sku).localeCompare(String(b.sku)));
+  return {success:true,warehouses,vehicles,drivers,lines};
+}
+
 function mnDeliveryListOperationalShipments_(principal) {
   mnDeliveryRequire_(principal,'SHIPMENT.READ');
   mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
