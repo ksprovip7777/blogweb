@@ -1,12 +1,15 @@
-# BACKEND 2 BLOGGER PORTAL – TEST RUNBOOK
+# BACKEND 2 – TWO BLOGGER PORTALS TEST RUNBOOK
 
 ## What is mounted
 
-The Blogger theme now mounts a separate Backend 2 portal at `#mn-platform-root`:
+Two separate Blogger themes mount the same Backend 2 portal runtime in distinct modes at `#mn-platform-root`:
+- `theme-customer.xml`: customer-only mode (`data-portal-mode="customer"`).
+- `theme-internal.xml`: staff-only mode (`data-portal-mode="staff"`).
+- Existing `theme.xml` remains the legacy KV Debt V2.5 theme and is not either of the new Blogger sites.
 - `api.js`: shared browser helpers, with a dedicated Backend 2 transport.
 - `assets/mn-platform/mn-portal.js`: customer and staff portal behavior.
 - `assets/mn-platform/mn-portal.css`: responsive presentation.
-- `theme.xml`: portal mount and pinned jsDelivr assets.
+- Both new theme XML files load pinned jsDelivr assets and configure a separate Worker URL placeholder.
 
 The legacy KV Debt UI remains separate. Its existing `apiCall()` continues to use the legacy Worker; Backend 2 calls never fall back to that URL.
 
@@ -37,7 +40,7 @@ Backend 2 transport requires this global setting:
 </script>
 ```
 
-Place it in the Blogger theme before the deferred `api.js` and `mn-portal.js` script tags. Do not use the legacy KV Debt Worker URL. Do not enter the GAS deployment URL directly unless its CORS behavior has been verified; the expected browser endpoint is the dedicated TEST Worker.
+Set the matching Worker URL independently in each theme before the `api.js` and `mn-portal.js` script tags. Use a dedicated origin allowlist for each Worker. Do not use the legacy KV Debt Worker URL. Do not enter the GAS deployment URL directly unless its CORS behavior has been verified; the expected browser endpoint is the dedicated TEST Worker.
 
 Use the repository template `workers/backend2-proxy.js` and follow `workers/README-BACKEND2-TEST.md`. The TEST Worker must:
 1. Answer GET `?action=health` by forwarding to the Backend 2 TEST Web App and preserving the JSON response.
@@ -67,3 +70,6 @@ Do not configure this value until a dedicated TEST Worker and TEST GAS Web App h
 - No real browser, Apps Script runtime, Cloudflare Worker or CORS end-to-end test has yet been completed.
 - The current portal intentionally does not create orders. A safe order-entry UI must first quote the configured customer-specific price, VAT rule and delivery fee rule, then submit an idempotent draft with a valid configured delivery type.
 - No production URL, production workbook or main branch is changed by this work.
+
+
+See [Two Blogger Portal Architecture](BLOGGER-TWO-PORTAL-ARCHITECTURE.md) for the full feature matrix and remaining implementation work.
