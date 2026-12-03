@@ -4,7 +4,7 @@
 
 - Backend 2 tại `gas/db/` là nền tảng phát triển duy nhất. Backend 1 tại `gas/src/` đã đóng băng, chỉ đọc để tham khảo nghiệp vụ; không import, gọi hàm hoặc dùng dữ liệu Backend 1 trong Backend 2.
 - Schema hiện có **78 bảng nghiệp vụ**, 10 module schema và 220 quan hệ FK đã qua kiểm tra đăng ký schema tĩnh.
-- API Gateway Backend 2 có 92 action POST trong allowlist: 5 action xác thực và 87 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
+- API Gateway Backend 2 có 96 action POST trong allowlist: 5 action xác thực và 91 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
 - Đã chạy kiểm tra cú pháp JavaScript tĩnh cho Gateway và các service; kiểm tra schema registry tĩnh đạt 78/78 bảng, 220 FK, không phát hiện lỗi schema.
 - Bộ kiểm thử nghiệp vụ tổng hợp 25 ca trước đó đã đạt 25/25 và đã cleanup fixture. Không chạy lại bộ 25 ca này.
 - Các kiểm tra mới ở đây là kiểm tra mã nguồn/mô phỏng JavaScript, **không phải Apps Script runtime, không phải browser E2E và không phải chứng nhận bảo mật**.
@@ -38,10 +38,10 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 
 ### Domain services
 - `services/10_KiotVietImport.gs` – nhập khách KiotViet stage/audit/commit, hash, version, gợi ý liên kết CRM.
-- `services/11_CRMService.gs` + `18_CRMAccessService.gs` – CRM, địa chỉ/liên hệ, phân công Sales và wrapper lấy actor từ principal.
+- `services/11_CRMService.gs` + `18_CRMAccessService.gs` – CRM, tạo/liệt kê/đặt địa chỉ mặc định theo phạm vi, phân công Sales và wrapper lấy actor từ principal.
 - `services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` – audit dữ liệu và quan hệ.
 - `services/14_SyntheticBusinessFlowTests.gs`, `15_SyntheticBusinessFlowStages.gs` – bộ kiểm thử tổng hợp theo giai đoạn; không chạy lại 25 ca đã đạt nếu không có lý do mới.
-- `services/16_AuthenticationService.gs` – đăng ký/đăng nhập CUSTOMER, STAFF/ADMIN, PBKDF2, phiên 30 ngày, khôi phục phiên và logout.
+- `services/16_AuthenticationService.gs` – đăng ký/đăng nhập CUSTOMER, STAFF/ADMIN, PBKDF2, phiên 30 ngày, khôi phục phiên, cập nhật hồ sơ/email sau đăng ký và logout.
 - `services/17_AuthorizationService.gs` – principal, RBAC default-deny, role assignment/revoke và record-scope.
 - `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, 77 permissions, 140 grants; không tự gán ADMIN.
 - `services/20_CatalogPricingService.gs` – danh mục/sản phẩm, bảng giá, VAT, vùng và phí giao.
@@ -49,9 +49,10 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/22_KiotVietOrderImport.gs` – nhập đơn/dòng KiotViet đúng mapping 39 cột A:AM; inbound-only, không tạo đơn nội bộ hay ghi ngược KiotViet.
 - `services/23_InventoryService.gs` – nhập kho, tồn thực, phân bổ FIFO, inbound reservation, chuyển hàng chờ về thành hàng thực nhận, điều chỉnh tồn hai người duyệt.
 - `services/24_DeliveryService.gs` – lập chuyến idempotent, kiểm tra tải trọng, xuất kho khi dispatch, kết quả giao, hàng trả kho, bằng chứng và GPS theo chuyến tài xế.
-- `services/25_FinanceLoyaltyService.gs` – phiếu thu, phân bổ/đảo phân bổ, CustomerLedger, yêu cầu VAT, metadata hóa đơn điện tử, điểm loyalty và đổi quà.
+- `services/25_FinanceLoyaltyService.gs` – phiếu thu, phân bổ/đảo phân bổ, CustomerLedger, SupplierLedger thủ công, yêu cầu VAT, metadata hóa đơn điện tử, điểm loyalty và đổi quà.
 - `services/26_KiotVietCustomerAccessService.gs` – wrapper phân quyền cho import/audit/commit khách KiotViet; actor lấy từ session.
 - `services/27_PromotionService.gs` – quản lý thông báo nguồn, chiến dịch, rule/benefit, duyệt và đối soát thủ công; không tự suy diễn thể lệ.
+- `services/28_SnapshotArchiveService.gs` – xuất JSON theo tuần/tháng/quý hoặc MASTER thành các phần nhỏ lên thư mục Drive riêng tư; tiếp tục theo batch và manifest.
 - `services/28_SnapshotArchiveService.gs` – xuất JSON theo tuần/tháng/quý hoặc MASTER thành các phần nhỏ lên thư mục Drive riêng tư; tiếp tục theo batch và manifest.
 
 ## Quy tắc nghiệp vụ đã chốt
@@ -75,7 +76,8 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 
 1. Tạo hoặc chọn workbook TEST riêng; đặt Script Property `MN_DB_SPREADSHEET_ID` trỏ tới workbook đó.
 2. Apps Script project Backend 2 chỉ nạp mã từ `gas/db/`; tuyệt đối không nạp `gas/src/`.
-3. Chạy `mnRunMigrations()` để tạo 4 tab hạ tầng.
+3. Tạo thư mục Google Drive snapshot riêng tư, không chia sẻ trực tiếp; đặt Script Property `MN_SNAPSHOT_FOLDER_ID` bằng ID thư mục.
+4. Chạy `mnRunMigrations()` để tạo 4 tab hạ tầng.
 4. Chạy `mnRegisterAllSchemas()`; kết quả mong đợi hiện tại là 78 bảng, 220 FK.
 5. Chạy `mnPlanBusinessTables()` để xem tab cần tạo và tab header lệch.
 6. Trên workbook TEST, chạy `mnCreateBusinessTables()`. Workbook cũ 76 bảng sẽ được bổ sung hai tab mới nếu không có mismatch: `ShipmentEvents`, `LoyaltyPrograms`.
@@ -87,8 +89,8 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 ## Tình trạng triển khai và giới hạn còn lại
 
 ### Đã có mã nguồn và kiểm tra tĩnh
-- API Gateway độc lập Backend 2 với 92 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
-- CRM wrapper, customer import wrappers, import đơn KiotViet, Catalog/Pricing/VAT/Delivery Fee, Sales Orders, Inventory, Delivery, Finance/Loyalty và Promotion governance.
+- API Gateway độc lập Backend 2 với 96 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
+- CRM wrapper, customer profile/address APIs, customer import wrappers, import đơn KiotViet, Catalog/Pricing/VAT/Delivery Fee, Sales Orders, Inventory, Delivery, Finance/Loyalty, Promotion governance và snapshot archive.
 - Kiểm tra cú pháp cho Gateway và service files: đạt; không trùng tên hàm cấp cao trong các service đã kiểm tra.
 - Schema registry static: 78/78 bảng, 220 FK; schema static tests 0 lỗi.
 - Bộ synthetic business flow cũ: 25/25 ca đạt và đã cleanup; không chạy lại bộ này.
@@ -100,7 +102,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 - CRM aggregate còn nhiều bước ghi; chưa có ACID/compensation đầy đủ.
 - Không có rate limit/lockout đăng nhập, OTP, password reset hoặc UI quản lý thiết bị; localStorage session có rủi ro XSS cần hardening.
 - Khoảng cách giao chưa nối với route provider đáng tin cậy; không nhận distance do trình duyệt tự khai báo trong tạo đơn.
-- Không tính `surcharge_json`; rule có phụ phí bị từ chối. Không có payment reversal service hoàn chỉnh.
+- Không tính `surcharge_json`; rule có phụ phí bị từ chối. Đã có đảo phân bổ phiếu thu và đảo phải thu đơn khi hủy; chưa có refund/chargeback với nhà cung cấp thanh toán bên ngoài.
 - SupplierLedger có service posting/reversal/read thủ công, chưa tự động đối soát từ KiotViet; không tự tạo bút toán NPP ↔ công ty từ dữ liệu đơn nguồn.
 - Đổi quà loyalty chỉ cho phép quà không quản lý tồn hữu hạn; quà có stock hữu hạn bị chặn cho đến khi có quy trình giữ chỗ kho quà.
 - Promotions chỉ có quản trị nguồn/campaign/rule và đối soát do người duyệt; chưa tự động tính eligibility, dispatch Zalo/SMS/email hoặc quản lý claim end-to-end.
