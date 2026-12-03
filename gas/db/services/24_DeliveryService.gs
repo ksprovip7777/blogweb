@@ -110,8 +110,9 @@ function mnDeliveryPlanShipment_(input, principal) {
   const idempotencyKey=mnCatalogText_(input.idempotency_key,'idempotency_key');
   mnAssert_(idempotencyKey.length>=8&&idempotencyKey.length<=128,
     'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const route = input.route_json ? mnCatalogJson_(input.route_json,'Lộ trình') : '';
   const requestPayload={warehouse_id:String(input.warehouse_id),vehicle_id:String(input.vehicle_id),
-    driver_user_id:String(input.driver_user_id),planned_departure_at:String(input.planned_departure_at||''),
+    driver_user_id:String(input.driver_user_id),route_json:route,planned_departure_at:String(input.planned_departure_at||''),
     planned_return_at:String(input.planned_return_at||''),items:input.items.map(row=>({
       order_item_id:String(row.order_item_id),quantity_loaded:Number(row.quantity_loaded),notes:String(row.notes||'')
     }))};
@@ -194,7 +195,6 @@ function mnDeliveryPlanShipment_(input, principal) {
     mnAssert_(totalVolume<=Number(vehicle.volume_capacity_m3),
       'Tổng thể tích hàng vượt sức chứa phương tiện.');
   }
-  const route = input.route_json ? mnCatalogJson_(input.route_json,'Lộ trình') : '';
   return MN_DB.withLock(()=>{
     const existingShipment=MN_DB.byId('Shipments',shipmentId);
     if(existingShipment) {
