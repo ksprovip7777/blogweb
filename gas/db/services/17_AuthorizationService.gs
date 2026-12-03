@@ -197,6 +197,24 @@ function mnAuthzRequireRequest_(body, permissionCode) {
  * Missing assignment may be repaired; an explicit revoked assignment is never
  * silently restored. Authorization catalogue must be seeded before registration.
  */
+
+function mnAuthzAssertCustomerRoleCatalogReady_() {
+  const role=MN_DB.all('Roles').find(row=>
+    String(row.role_code)==='CUSTOMER' && String(row.status)==='ACTIVE'
+  );
+  mnAssert_(role,'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
+  const permissionIds=MN_DB.all('RolePermissions').filter(row=>
+    String(row.role_id)===String(role.role_id) && String(row.status)==='ACTIVE'
+  ).map(row=>String(row.permission_id));
+  const granted=MN_DB.all('Permissions').filter(row=>
+    permissionIds.includes(String(row.permission_id)) && String(row.status)==='ACTIVE'
+  ).map(row=>String(row.permission_code));
+  const required=['PRODUCT.READ','PRICE.READ','ORDER.CREATE','LOYALTY.READ_OWN'];
+  mnAssert_(required.every(code=>granted.includes(code)),
+    'Vai trò CUSTOMER thiếu quyền nền tảng; Admin cần kiểm tra seed phân quyền.');
+  return role;
+}
+
 function mnAuthzEnsureCustomerRole_(userId) {
   const user=MN_DB.byId('Users',userId);
   mnAssert_(user && String(user.user_type)==='CUSTOMER' && String(user.status)==='ACTIVE',
@@ -205,10 +223,7 @@ function mnAuthzEnsureCustomerRole_(userId) {
     String(row.user_id)===String(userId) && String(row.status)==='ACTIVE'
   );
   mnAssert_(customer,'Tài khoản chưa có hồ sơ khách hàng hoạt động.');
-  const role=MN_DB.all('Roles').find(row=>
-    String(row.role_code)==='CUSTOMER' && String(row.status)==='ACTIVE'
-  );
-  mnAssert_(role,'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
+  const role=mnAuthzAssertCustomerRoleCatalogReady_();
   const assignments=MN_DB.all('UserRoles').filter(row=>
     String(row.user_id)===String(userId) && String(row.role_id)===String(role.role_id)
   );
@@ -217,15 +232,6 @@ function mnAuthzEnsureCustomerRole_(userId) {
   }
   mnAssert_(!assignments.some(row=>String(row.status)==='REVOKED' || row.revoked_at),
     'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.');
-  const required=['PRODUCT.READ','PRICE.READ','ORDER.CREATE','LOYALTY.READ_OWN'];
-  const rolePermissionIds=MN_DB.all('RolePermissions').filter(row=>
-    String(row.role_id)===String(role.role_id) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_id));
-  const granted=MN_DB.all('Permissions').filter(row=>
-    rolePermissionIds.includes(String(row.permission_id)) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_code));
-  mnAssert_(required.every(code=>granted.includes(code)),
-    'Vai trò CUSTOMER thiếu quyền nền tảng; Admin cần kiểm tra seed phân quyền.');
   MN_DB.insert('UserRoles',{
     user_role_id:mnId_(),user_id:String(userId),role_id:String(role.role_id),
     assigned_at:mnNow_(),assigned_by:'',revoked_at:'',revoked_by:'',status:'ACTIVE'
