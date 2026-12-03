@@ -893,3 +893,22 @@ function mnDeliveryStopGpsShare_(shipmentId,principal) {
   });
 }
 
+
+
+/** Internal dispatcher view of active shipments; never available to customers or drivers. */
+function mnDeliveryListOperationalShipments_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được xem danh sách vận hành chuyến.');
+  const rows=MN_DB.all('Shipments').filter(row=>
+    ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+  ).sort((a,b)=>Date.parse(a.planned_departure_at||a.created_at||0)-
+    Date.parse(b.planned_departure_at||b.created_at||0));
+  return {success:true,items:rows.map(row=>({
+    shipmentId:row.shipment_id,shipmentCode:row.shipment_code,
+    shipmentStatus:row.shipment_status,driverUserId:row.driver_user_id,
+    vehicleId:row.vehicle_id,gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+    gpsStartedAt:row.gps_share_started_at||'',gpsEndedAt:row.gps_share_ended_at||''
+  }))};
+}
+
