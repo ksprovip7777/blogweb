@@ -29,6 +29,62 @@ else if(tab==='shipments'){const r=await mnBackend2StaffRequest('mnDeliveryListM
 else{p.innerHTML='<h3>Tạo tài khoản nhân viên</h3><p class="mn-muted">Chỉ Admin mới được thực hiện thao tác này.</p><form class="mn-form-grid" data-form="staff-create"><label>Họ tên<input name="fullName" required></label><label>Điện thoại<input name="phone" required></label><label>Email<input name="email" type="email"></label><label>Mật khẩu tạm<input name="password" type="password" minlength="12" required></label><label>Vai trò<select name="roleCode"><option value="SALES">Sales</option><option value="DRIVER">Tài xế</option><option value="WAREHOUSE_DISPATCH">Kho / Điều phối</option><option value="ACCOUNTANT">Kế toán</option></select></label><button class="mn-btn mn-primary">Tạo nhân viên</button></form>';}
 }catch(e){p.innerHTML='<div class="mn-error">'+esc(e.message)+'</div>';}}
 async function click(e){const v=e.target.closest('[data-view]');if(v){state.view=v.dataset.view;render();return;}const ct=e.target.closest('[data-customer]');if(ct){loadCustomer(ct.dataset.customer);return;}const st=e.target.closest('[data-staff]');if(st){loadStaff(st.dataset.staff);return;}const a=e.target.closest('[data-action]');if(!a)return;if(a.dataset.action==='checkout-start'){loadCustomer('checkout');return;}if(a.dataset.action==='add-cart'){const x=state.products[Number(a.dataset.index)];if(x){const old=state.cart.find(z=>z.productId===x.productId);if(old)old.quantity++;else state.cart.push({productId:x.productId,productName:x.productName,quantity:1});try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}note('Đã thêm sản phẩm vào giỏ.');}return;}if(a.dataset.action==='remove-cart'){state.cart.splice(Number(a.dataset.index),1);try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}loadCustomer('cart');return;}if(a.dataset.action==='logout-customer')await task(a,async()=>{await logoutCustomer();state.customer=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='logout-staff')await task(a,async()=>{await logoutStaff();state.staff=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='default-address')await task(a,async()=>{await setDefaultCustomerAddress(a.dataset.id);await loadCustomer('addresses');note('Đã cập nhật địa chỉ mặc định.');});}
+
+async function mnCheckoutQuote(data,panel){
+  const cart=state.cart.slice();
+  if(!cart.length) throw new Error('Giỏ hàng đang trống.');
+  let subtotal=0,taxTotal=0,merchandiseTotal=0;
+  const lines=[];
+  for(const item of cart){
+    const price=await mnBackend2Request('mnCatalogQuotePrice',{input:{
+      product_id:item.productId,unit_id:item.unitId,quantity:item.quantity
+    }});
+    const gross=Math.round(Number(price.unitPrice)*Number(item.quantity));
+    const tax=await mnBackend2Request('mnCatalogQuoteTax',{input:{
+      product_id:item.productId,amount:gross
+    }});
+    const net=tax.taxIncluded?gross-Number(tax.taxAmount):gross;
+    const taxAmount=Number(tax.taxAmount);
+    subtotal+=net;taxTotal+=taxAmount;merchandiseTotal+=net+taxAmount;
+    lines.push({productId:item.productId,quantity:item.quantity,productName:price.productName,
+      sku:price.sku,unitCode:price.unitCode,unitPrice:Number(price.unitPrice),
+      taxAmount:taxAmount,taxRate:Number(tax.taxRatePercent),
+      lineTotal:net+taxAmount});
+  }
+  const delivery=await mnBackend2Request('mnCatalogQuoteDeliveryFee',{input:{
+    address_id:data.address_id,delivery_type:data.delivery_type,
+    merchandise_subtotal:subtotal
+  }});
+  const fee=Number(delivery.deliveryFee),grand=merchandiseTotal+fee;
+  state.checkout={form:data,lines:lines,subtotal:subtotal,taxTotal:taxTotal,
+    merchandiseTotal:merchandiseTotal,deliveryFee:fee,grandTotal:grand};
+  panel.innerHTML='<h3>Xác nhận thông tin và giá</h3>'+
+    '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>'+
+    lines.map(x=>'<tr><td>'+esc(x.productName)+' <small>'+esc(x.sku)+'</small></td><td>'+x.quantity+
+      '</td><td>'+money(x.unitPrice)+'</td><td>'+money(x.taxAmount)+' ('+x.taxRate+'%)</td><td>'+money(x.lineTotal)+'</td></tr>').join('')+
+    '</tbody></table></div><div class="mn-address"><p>Tạm tính: <strong>'+money(subtotal)+
+    '</strong></p><p>VAT: <strong>'+money(taxTotal)+'</strong></p><p>Phí giao hàng: <strong>'+
+    money(fee)+'</strong></p><h2>Tổng thanh toán: '+money(grand)+'</h2><small>Giao hàng: '+
+    esc(data.delivery_type)+'</small></div><p class="mn-muted">Máy chủ sẽ tính lại giá khi tạo đơn. Đơn mới tạo ở trạng thái nháp, chờ cửa hàng tiếp nhận.</p>'+
+    '<button class="mn-btn mn-primary" data-action="checkout-place">Đặt hàng</button>'+
+    '<button class="mn-btn mn-outline" data-customer="checkout">Sửa thông tin</button>';
+}
+async function mnCheckoutPlace(button){
+  const quote=state.checkout;
+  if(!quote) throw new Error('Vui lòng báo giá lại đơn hàng.');
+  const data=quote.form;
+  const result=await mnBackend2Request('mnOrderCreateDraft',{input:{
+    idempotency_key:'WEB-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14),
+    address_id:data.address_id,delivery_type:data.delivery_type,
+    requested_delivery_at:data.requested_delivery_at,customer_note:data.customer_note,
+    items:state.cart.map(x=>({product_id:x.productId,unit_id:x.unitId,quantity:x.quantity}))
+  }});
+  state.cart=[];state.checkout=null;
+  try{localStorage.removeItem('mn_customer_cart_v1');}catch(_){}
+  note('Đã tạo đơn '+result.orderCode+'. Đơn đang chờ cửa hàng tiếp nhận.');
+  await loadCustomer('orders');
+}
+
 async function submit(e){const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();const b=$('button[type="submit"],button:not([type])',f),d=Object.fromEntries(new FormData(f).entries());await task(b,async()=>{if(f.dataset.form==='customer-login'){await loginCustomer(d.phone,d.password);state.customer=await getCurrentCustomerSession();render();note('Đăng nhập thành công.');}else if(f.dataset.form==='register'){await registerCustomer(d);state.customer=await getCurrentCustomerSession();render();note('Đăng ký thành công.');}else if(f.dataset.form==='staff-login'){await loginStaff(d.phone,d.password);state.staff=await getCurrentStaffSession();state.view='staff';render();note('Đăng nhập nhân viên thành công.');}else if(f.dataset.form==='address'){await addCustomerAddress({...d,idempotency_key:'ADDR-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)});f.reset();await loadCustomer('addresses');note('Đã lưu địa chỉ.');}else if(f.dataset.form==='staff-create'){await createStaffUser({...d,roleCodes:[d.roleCode]});f.reset();note('Đã tạo tài khoản nhân viên.');}});}
 function change(e){if(e.target.classList.contains('mn-cart-qty')){const i=Number(e.target.dataset.index),q=Math.max(1,Math.min(999,Number(e.target.value)||1));if(state.cart[i])state.cart[i].quantity=q;try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}return;}if(e.target.id==='mn-search'){const q=e.target.value.toLocaleLowerCase('vi');document.querySelectorAll('.mn-product').forEach((card,i)=>{const x=state.products[i]||{};card.hidden=!(String(x.productName||'').toLocaleLowerCase('vi').includes(q)||String(x.sku||'').toLocaleLowerCase('vi').includes(q));});}}
 async function init(){if(!host())return;try{state.cart=JSON.parse(localStorage.getItem('mn_customer_cart_v1')||'[]');if(!Array.isArray(state.cart))state.cart=[];}catch(_){state.cart=[];}shell();host().addEventListener('change',change);try{const h=await mnBackend2Health();$('#mn-api-status').textContent='Backend 2 · '+h.status;$('#mn-api-status').classList.add('is-ready');}catch(e){$('#mn-api-status').textContent='Chưa kết nối TEST';$('#mn-api-status').title=e.message;$('#mn-api-status').classList.add('is-offline');}if(portalMode()==='staff'){try{const s=await getCurrentStaffSession();state.staff=s.authenticated?s:null;}catch(_){state.staff=null;}}else{try{const c=await getCurrentCustomerSession();state.customer=c.authenticated?c:null;}catch(_){state.customer=null;}}render();}
