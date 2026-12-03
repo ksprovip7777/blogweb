@@ -303,6 +303,8 @@ function mnInventoryCreateStockReceipt_(input,principal) {
       }
       receiptItems.push(existing);
     });
+    const storedCount=MN_DB.all('StockReceiptItems').filter(row=>String(row.receipt_id)===String(receipt.receipt_id)).length;
+    mnAssert_(storedCount===itemPayload.length,'Số dòng phiếu nhập không khớp payload; cần đối soát.');
     return {success:true,recovered:wasExisting,receiptId:receipt.receipt_id,
       receiptCode:receipt.receipt_code,itemCount:receiptItems.length,status:receipt.receipt_status};
   });
@@ -342,6 +344,9 @@ function mnInventoryEnsureInboundAllocation_(inbound,receiptItem,quantity,actorI
     },actorId).data;
   }
   if (allocation) {
+    mnAssert_(String(allocation.receipt_item_id)===String(receiptItem.receipt_item_id) &&
+      String(allocation.order_item_id)===String(inbound.order_item_id),
+      'Allocation ID inbound đã tồn tại nhưng liên kết sai.');
     mnInventoryEnsureAllocationArtifacts_(allocation,actorId,'RECEIVE',
       'INBOUND_RESERVATION',inbound.inbound_reservation_id,
       'Tự động chuyển hàng chờ về thành hàng thực nhận');
@@ -409,6 +414,10 @@ function mnInventoryRefreshOrderFulfillment_(orderId,actorId) {
   const currentOrder=MN_DB.byId('SalesOrders',orderId);
   if (!currentOrder) return 'CONFIRMED';
   if (['CANCELLED','DELIVERED'].includes(String(currentOrder.fulfillment_status))) {
+    return String(currentOrder.fulfillment_status);
+  }
+  if (String(currentOrder.delivery_status)==='DELIVERED') return 'DELIVERED';
+  if (['PLANNED','IN_TRANSIT','PARTIAL'].includes(String(currentOrder.delivery_status))) {
     return String(currentOrder.fulfillment_status);
   }
   if (String(currentOrder.fulfillment_status)==='DRAFT') return 'DRAFT';
