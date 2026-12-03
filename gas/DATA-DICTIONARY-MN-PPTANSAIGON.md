@@ -85,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **76 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 77 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 78 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
+Dự kiến có **76 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 78 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 78 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -1289,7 +1289,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 ### 13.1. Nguyên tắc tổ chức
 
 - Google Sheets là kho dữ liệu giai đoạn đầu; GAS là lớp backend duy nhất được phép ghi dữ liệu. Frontend Blogger chỉ gọi GAS API, không đọc/ghi Spreadsheet trực tiếp.
-- Giữ 76 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
+- Giữ 78 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
 - Mỗi tab là một bảng dữ liệu, mỗi dòng là một bản ghi; không dùng màu nền, vị trí dòng hoặc công thức trình bày làm dữ liệu nghiệp vụ.
 - Khóa chính ID phải là giá trị text bất biến do GAS cấp; không dùng số thứ tự dòng, số dòng Sheets hoặc công thức ROW() làm ID.
 - Các cột mã, số điện thoại, SKU, barcode, mã đơn và ID luôn lưu dạng TEXT để giữ số 0 đầu và nguyên dạng nguồn.
@@ -1380,7 +1380,7 @@ Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. B�
 
 ### 14.3. Luồng import danh sách khách KiotViet hiện đã có mã
 1. Tạo batch `KVImportBatches` và metadata file `KVSourceFiles`.
-2. Đưa các dòng đã parse vào `_KVStaging`; staging là tab kỹ thuật ẩn, không nằm trong 76 bảng nghiệp vụ.
+2. Đưa các dòng đã parse vào `_KVStaging`; staging là tab kỹ thuật ẩn, không nằm trong 78 bảng nghiệp vụ.
 3. Lọc chính xác `Chi nhánh tạo = MN_PPTANSAIGON`; các chi nhánh khác không được ghi vào hồ sơ khách nguồn.
 4. Chuẩn hóa theo đúng 35 header của file khách hàng; giữ số điện thoại/mã dưới dạng TEXT, giữ ngày nguồn ở dạng raw, gom trường xuất hóa đơn vào JSON và lưu cả raw row để truy nguyên.
 5. Tính SHA-256 trên payload canonical ổn định.
