@@ -1,7 +1,7 @@
 # DATA DICTIONARY – MN_PPTANSAIGON
 ## Thiết kế dữ liệu Google Sheets → GAS → Supabase
 
-> **Phiên bản:** 1.2-draft  
+> **Phiên bản:** 1.3-draft  
 > **Ngày chuẩn hóa:** 03/12/2026  
 > **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
 > **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
@@ -85,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **62 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 62 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 64 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
+Dự kiến có **75 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 62 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 64 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -149,11 +149,24 @@ Dự kiến có **62 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài 
 | KPI | 58 | SubmissionBatches | Đợt gửi công ty |
 | KPI | 59 | SubmissionBatchItems | Đơn thuộc đợt gửi |
 | Hệ thống | 60 | AuditLogs | Nhật ký kiểm toán |
-| Hệ thống | 61 | Notifications | Thông báo |
+| Hệ thống | 61 | Notifications | Thông báo nội bộ |
 | Hệ thống | 62 | Files | Metadata tệp |
+| Khuyến mãi | 63 | PromotionNotices | Thông báo gốc và phiên bản văn bản công ty |
+| Khuyến mãi | 64 | PromotionCampaigns | Chương trình khuyến mãi được cấu trúc hóa |
+| Khuyến mãi | 65 | PromotionWindows | Hạn đặt, thanh toán, giao và sự kiện live |
+| Khuyến mãi | 66 | PromotionRules | Điều kiện và cách tính ưu đãi |
+| Khuyến mãi | 67 | PromotionRuleProducts | SKU/nhóm hàng áp dụng |
+| Khuyến mãi | 68 | PromotionBenefits | Quà, voucher, giảm giá, điểm nhân đôi |
+| Khuyến mãi | 69 | PromotionStackingRules | Ma trận cộng dồn/chặn cộng dồn |
+| Khuyến mãi | 70 | PromotionAudienceRules | Đối tượng khách hàng |
+| Khuyến mãi | 71 | PromotionDispatches | Đợt gửi thông báo theo kênh |
+| Khuyến mãi | 72 | PromotionDeliveryLogs | Nhật ký gửi đến từng khách |
+| Khuyến mãi | 73 | PromotionOrderEvaluations | Kết quả đối soát khuyến mãi theo đơn |
+| Khuyến mãi | 74 | PromotionClaims | Quyền lợi/voucher/quà khách được nhận |
+| Loyalty | 75 | LoyaltyPrograms | Cấu hình chương trình tích lũy theo đơn vị phát hành |
 | Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
 
-**Lưu ý đếm:** danh mục hiện có 62 tab dữ liệu nghiệp vụ. README và DATA_DICTIONARY là tài liệu, không phải bảng nghiệp vụ.
+**Lưu ý đếm:** danh mục hiện có 75 tab dữ liệu nghiệp vụ. README và DATA_DICTIONARY là tài liệu, không phải bảng nghiệp vụ.
 
 ---
 
@@ -792,6 +805,83 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 
 ---
 
+
+### 4.10. Thông báo khuyến mãi, tiếp cận khách hàng và đối soát quyền lợi
+
+#### PromotionNotices
+- `notice_id: ID [PK]`; `notice_code: TEXT [REQ]`; `notice_version: INT [REQ]`; unique `notice_code + notice_version`.
+- `issuer_name: TEXT [REQ]`; `brand_name: TEXT [OPT]`; `notice_title: TEXT [REQ]`; `notice_date: DATE [OPT]`; `received_at: TS [REQ]`.
+- `source_file_id: ID [FK → Files.file_id, OPT]`; `source_checksum: TEXT [REQ]`; `source_format: TEXT [REQ]`; `transcription_text: TEXT [OPT]`.
+- `review_status: TEXT [REQ]` – RECEIVED/TRANSCRIBED/NEEDS_REVIEW/APPROVED/SUPERSEDED/REJECTED; reviewer, thời điểm và ghi chú.
+- Bản gốc và phiên bản thông báo không bị ghi đè; thông báo điều chỉnh tạo version mới và đánh dấu bản cũ SUPERSEDED.
+
+#### PromotionCampaigns
+- `campaign_id: ID [PK]`; `notice_id: ID [FK → PromotionNotices.notice_id, REQ]`; `campaign_code: TEXT [UK, REQ]`; `campaign_name: TEXT [REQ]`.
+- `campaign_type: TEXT [REQ]` – MEGA_LIVE/FLASH_SALE/HORECA/ORDER_BUNDLE/SEASONAL/LOYALTY_MULTIPLIER/OTHER.
+- Lưu đơn vị phát hành/chương trình thành viên, tóm tắt đối tượng, mô tả, độ ưu tiên, trạng thái và mức độ đầy đủ của thể lệ.
+- `stacking_mode`: EXCLUSIVE/ALLOW_LIST_ONLY/ALLOW_ALL/UNCONFIRMED. Không suy diễn cộng dồn khi nguồn không nói rõ.
+- Chỉ APPROVED mới được dùng để tính quyền lợi tự động; DRAFT/REVIEW không phát hành quyền lợi.
+
+#### PromotionWindows
+- Một campaign có nhiều cửa sổ độc lập: ORDER, PAYMENT, DELIVERY, LIVE_EVENT, CLAIM, REDEMPTION.
+- `starts_at/ends_at: TS [REQ]`; `timezone: TEXT [REQ]` mặc định Asia/Ho_Chi_Minh; `is_hard_deadline: BOOL`; ghi chú và trích dẫn điều khoản nguồn.
+- Không gộp hạn đặt hàng, hạn chuyển tiền và hạn giao thành một khoảng duy nhất.
+
+#### PromotionRules
+- `promotion_rule_id: ID [PK]`; `campaign_id: ID [FK]`; `rule_code`, `rule_name`, `rule_type`, `rule_group`, `priority`.
+- `conditions_json: JSON [REQ]` chứa điều kiện min/max đơn, số lượng, số loại SKU, số đơn/khách, điều kiện tham gia live/comment/check-in, giới hạn và cách xét theo từng đơn hoặc tổng nhiều đơn.
+- `calculation_json: JSON [OPT]` chứa bậc thưởng, tỷ lệ, số lượng tặng, cách làm tròn và trần quyền lợi. Thiếu thể lệ thì để UNCONFIRMED, không tự điền.
+- `max_uses_per_customer`, `max_uses_total`, `requires_manual_confirmation`, `source_clause`.
+
+#### PromotionRuleProducts
+- Ánh xạ rule với `product_id`, `source_sku`, `source_product_label` hoặc `product_group_code`; `match_mode`: EXACT_SKU/INTERNAL_PRODUCT/PRODUCT_GROUP/SOURCE_LABEL.
+- Giữ nguyên tên/mã hàng đúng theo thông báo; không tự đồng nhất mã gần giống nếu chưa có mapping SKU được duyệt.
+- Hỗ trợ ngưỡng số lượng theo thùng/hộp và điều kiện cùng loại/cùng nhóm.
+
+#### PromotionBenefits
+- Các loại: FREE_GOODS, FIXED_VOUCHER, PERCENT_VOUCHER, DIRECT_DISCOUNT, PRICE_OVERRIDE, POINT_MULTIPLIER, LOTTERY_ENTRY, LIVE_GIFT, OTHER.
+- Lưu riêng giá trị, tiền, SKU quà, số lượng, đơn vị, voucher, giới hạn, điều kiện, phương thức thực hiện và nguyên văn điều khoản.
+- `is_confirmed: BOOL`; benefit chưa xác minh không tự động cộng vào đơn.
+
+#### PromotionStackingRules
+- Ma trận theo cặp `campaign_id + other_campaign_code`; ALLOW/DENY/ALLOW_WITH_LIMIT/UNCONFIRMED, mức ưu tiên, giới hạn và trích dẫn điều khoản.
+- Quy tắc ưu tiên: chỉ áp dụng những cặp được nguồn xác nhận; thiếu dữ liệu thì NEEDS_REVIEW. Không dùng một cờ cộng dồn toàn hệ thống.
+
+#### PromotionAudienceRules
+- Xác định ALL_CUSTOMERS, CUSTOMER_TYPE, CUSTOMER_TIER, LOYALTY_MEMBER, HORECA, CUSTOMER_LIST hoặc CUSTOM_RULE.
+- Hỗ trợ nhóm khách, hạng thành viên, chương trình thành viên do công ty phát hành, danh sách bao gồm/loại trừ và điều kiện bổ sung.
+- Tên “VIP Lotus Glass”, “Thành viên Gắn kết Lotus Glass 2026” là membership của chương trình công ty, không mặc định đồng nhất với tier_code nội bộ của NPP.
+
+#### PromotionDispatches và PromotionDeliveryLogs
+- Dispatch lưu campaign, kênh, snapshot đối tượng, lịch gửi, trạng thái và số lượng dự kiến/thành công/thất bại.
+- Delivery log append-only theo từng khách, contact, kênh, đích gửi snapshot, nội dung snapshot, lần thử, mã nhà cung cấp, sent/delivered/read/failed và nhân viên xác nhận.
+- Kênh gồm WEBSITE, IN_APP, ZALO, SMS, EMAIL, PHONE, SALES_TASK, MANUAL_EXPORT. Nếu chưa có kết nối API Zalo/SMS/email thì hệ thống tạo danh sách và nội dung cho Sales gửi thủ công, không giả lập trạng thái đã gửi.
+
+#### PromotionOrderEvaluations
+- Lưu kết quả đánh giá theo campaign và khách, gắn `sales_order_id` nội bộ hoặc `kv_order_id` nguồn; có thể lưu cả hai khi đã đối chiếu.
+- Lưu snapshot rule khớp, số lượng/SKU đủ điều kiện, số tiền đủ điều kiện, stacking result, bằng chứng, phiên bản đánh giá và người duyệt.
+- Kết quả: ELIGIBLE/INELIGIBLE/PARTIAL/NEEDS_REVIEW/PENDING_SOURCE_CONFIRMATION. Đánh giá mới append version, không xóa lịch sử.
+
+#### PromotionClaims
+- Theo dõi quyền lợi cụ thể khách được nhận: quà hàng, voucher, giảm giá, vé bốc thăm, quà live hoặc quyền lợi khác.
+- Trạng thái PENDING/RESERVED/APPROVED/FULFILLED/REJECTED/EXPIRED/REVERSED; lưu số lượng, giá trị, thời điểm và bằng chứng thực hiện.
+- Chặn cấp trùng theo campaign + khách + rule + đơn/đợt sử dụng; giới hạn mỗi khách và tổng chương trình được kiểm tra ở service nghiệp vụ.
+
+#### LoyaltyPrograms
+- Phân biệt `NPP_INTERNAL` với `PLVT_COMPANY` và đơn vị phát hành khác; không gộp số dư điểm hai chương trình.
+- Lưu công thức quy đổi, đơn vị tính, sự kiện đủ điều kiện, yêu cầu giao thành công/thanh toán đủ, chính sách đảo điểm khi trả hàng và thời hạn.
+- Quy tắc nội bộ đã chốt: 100.000 VND = 1 điểm; tính trên giá trị hàng sau giảm giá, không gồm VAT/phí giao; chỉ ghi điểm khi giao thành công và thanh toán đủ.
+- Thông báo PLVT mô tả “nhân đôi giá trị tích lũy” nhưng ảnh/tóm tắt hiện có không nêu công thức quy đổi. Không được mặc định áp dụng công thức nội bộ 100.000 VND = 1 điểm cho chương trình PLVT; tạo cấu hình PLVT_COMPANY ở trạng thái NEEDS_OFFICIAL_RULES đến khi có thể lệ chính thức.
+
+#### Quy tắc khởi tạo từ bộ thông báo PLVT/Lotus Glass đã tổng hợp
+- Ghi nhận các mã/đợt: 15.MLT0726; 15.HRCTHU2026; 17.MLT0826; 18.FL190826; 19.MLT0926; 21.FL171026; Chốt Đơn Thần Tốc 12/11/2026; 20.HRC2026; Săn Deal Cực Chất 26/11/2026.
+- Thông báo 06/10/2026 về CTKM Horeca và thể lệ chi tiết “Chương trình Gắn kết Lotus Glass 2026” đang thiếu; những điều khoản dẫn chiếu tới hai tài liệu này phải để trạng thái thiếu nguồn.
+- Mốc hiệu lực theo bản tổng hợp nhận được ngày 03/12/2026: 20.HRC2026 còn hạn đặt đến 25/12/2026 và hạn giao đến 31/12/2026; Săn Deal 26/11 có hạn giao đến 03/12/2026; các chương trình tháng 7–11 còn lại đã kết thúc theo các mốc được cung cấp. Phải kiểm tra timezone và ngày trên văn bản gốc trước khi kích hoạt gửi.
+- Quy định cộng dồn khác nhau theo chương trình: 15.MLT0726, 17.MLT0826, 18.FL190826, 19.MLT0926 và Chốt Đơn Thần Tốc ghi không cộng dồn; 21.FL171026 cho phép cộng với Horeca; Săn Deal 26/11 cho phép cộng với các CTKM khác. Cần xác minh lại đúng điều khoản/mã phiên bản trên bản gốc trước khi cấu hình chính thức.
+- Các chương trình Mega Live có điều kiện tham gia live/comment/check-in; không tự cấp quà live chỉ dựa trên giá trị đơn. Cần bằng chứng tham gia hoặc xác nhận thủ công.
+- Các điều kiện mua nhiều đơn, giới hạn đơn tối thiểu/tối đa, số loại hàng tối thiểu, số thùng/hộp và hàng tặng cùng loại phải được biểu diễn thành rule riêng, không suy ra từ tổng giá trị đơn đơn lẻ.
+- Chương trình tích lũy x2 của PLVT là quyền lợi thuộc chương trình công ty; giữ tách biệt với điểm loyalty nội bộ NPP. Chưa có bảng quy đổi và thể lệ Singapore nên chưa được tính số điểm/điều kiện chuyến đi.
+
 ## 5. Ma trận quan hệ khóa ngoại
 
 | Bảng con | Cột FK | Bảng cha | Quy tắc |
@@ -1193,4 +1283,4 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. Bắt đầu đánh giá chuyển khi xuất hiện một hoặc nhiều dấu hiệu: workbook tiến gần giới hạn 10 triệu ô; bảng lịch sử tăng nhanh; nhiều người ghi đồng thời gây lock/đụng độ; API thường xuyên chậm hoặc chạm quota; cần transaction/FK/unique thực; hoặc cần phân quyền truy vấn chi tiết. Khi chuyển, giữ nguyên canonical field names và ID; Supabase trở thành database, Sheets chỉ còn báo cáo/đối soát hoặc công cụ quản trị phụ.
 
-**Trạng thái:** Data Dictionary 1.2-draft đã bổ sung chính sách lưu khách hàng KiotViet tham chiếu, versioning, liên kết CRM có duyệt và mapping 35 cột khách hàng mẫu. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
+**Trạng thái:** Data Dictionary 1.3-draft đã bổ sung chính sách khách hàng KiotViet tham chiếu, mapping 35 cột và phân hệ khuyến mãi/tiếp cận khách hàng theo thông báo PLVT/Lotus Glass. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
