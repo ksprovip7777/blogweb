@@ -46,6 +46,7 @@ const MN_API = Object.freeze({
     mnCatalogQuotePrice:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteTax:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
+    mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
@@ -234,6 +235,8 @@ function mnApiBusinessDispatch_(body) {
       return mnCatalogQuoteTax_(input,principal);
     case 'mnCatalogQuoteDeliveryFee':
       return mnCatalogQuoteDeliveryFee_(input,principal);
+    case 'mnCatalogListCustomerDeliveryOptions':
+      return mnCatalogListCustomerDeliveryOptions_(input,principal);
     case 'mnCatalogSetStatus':
       return mnCatalogSetStatus_(body.table,body.id,body.status,body.reason,principal);
 
