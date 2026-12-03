@@ -207,11 +207,8 @@ function mnInventoryCreateStockReceipt_(input,principal) {
   const warehouse=MN_DB.byId('Warehouses',mnCatalogText_(input.warehouse_id,'kho'));
   mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE','Kho không hoạt động.');
   const sourceType=mnCatalogText_(input.source_type,'loại nguồn').toUpperCase();
-  mnAssert_(['KV_ORDER','PURCHASE','RETURN','ADJUSTMENT'].includes(sourceType),'Loại nguồn phiếu nhập không hợp lệ.');
-  if (sourceType==='ADJUSTMENT') {
-    mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.APPROVE');
-    mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được tạo phiếu điều chỉnh tồn.');
-  }
+  mnAssert_(['KV_ORDER','PURCHASE','RETURN'].includes(sourceType),
+    'Phiếu điều chỉnh tồn phải đi qua quy trình yêu cầu/duyệt riêng; không tạo bằng phiếu nhập thường.');
   const sourceReferenceId=String(input.source_reference_id||'');
   let sourceOrder=null;
   if (sourceType==='KV_ORDER') {
@@ -460,10 +457,8 @@ function mnInventoryConfirmStockReceipt_(receiptId,reason,principal) {
   return MN_DB.withLock(()=>{
     const receipt=MN_DB.byId('StockReceipts',receiptId);
     mnAssert_(receipt,'Không tìm thấy phiếu nhập.');
-    if (String(receipt.source_type)==='ADJUSTMENT') {
-      mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.APPROVE');
-      mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được xác nhận phiếu điều chỉnh tồn.');
-    }
+    mnAssert_(String(receipt.source_type)!=='ADJUSTMENT',
+      'Phiếu điều chỉnh cũ không được xác nhận qua luồng nhập kho; dùng StockAdjustmentRequests.');
     mnAssert_(['DRAFT','RECEIVED'].includes(String(receipt.receipt_status)),
       'Phiếu nhập không ở trạng thái có thể xác nhận.');
     const warehouse=MN_DB.byId('Warehouses',receipt.warehouse_id);
@@ -842,5 +837,131 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
     return {success:true,orderId:orderId,allocationsReleased:allocationCount,
       stockReservationsReleased:reservationCount,inboundReservationsReleased:inboundCount,
       quantityReleased:releasedQuantity,fulfillmentStatus:status};
+  });
+}
+
+
+/** Warehouse requests an adjustment; Admin must approve it separately. */
+function mnInventoryRequestStockAdjustment_(input,principal) {
+  mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.REQUEST');
+  input=input||{};
+  const key=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const warehouse=MN_DB.byId('Warehouses',mnCatalogText_(input.warehouse_id,'kho'));
+  const product=MN_DB.byId('Products',mnCatalogText_(input.product_id,'sản phẩm'));
+  const unit=MN_DB.byId('Units',mnCatalogText_(input.unit_id,'đơn vị'));
+  mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE'&&
+    mnCatalogActive_(product)&&mnCatalogActive_(unit),'Kho/sản phẩm/đơn vị không hoạt động.');
+  mnAssert_(String(product.unit_id)===String(unit.unit_id),
+    'Điều chỉnh tồn phải dùng đơn vị tồn kho cơ sở của sản phẩm.');
+  const quantityChange=Number(input.quantity_change);
+  mnAssert_(Number.isFinite(quantityChange)&&quantityChange!==0,
+    'quantity_change phải là số khác 0.');
+  const reason=mnCatalogText_(input.reason,'lý do điều chỉnh');
+  const keyHash=mnOrderHash_(key);
+  const requestHash=mnOrderHash_({
+    warehouse_id:warehouse.warehouse_id,product_id:product.product_id,
+    unit_id:unit.unit_id,quantity_change:quantityChange,reason:reason
+  });
+  const code='ADJ-'+keyHash.slice(0,24).toUpperCase();
+  return MN_DB.withLock(()=>{
+    const existing=MN_DB.all('StockAdjustmentRequests').find(row=>String(row.adjustment_code)===code);
+    if (existing) {
+      mnAssert_(String(existing.warehouse_id)===String(warehouse.warehouse_id) &&
+        String(existing.product_id)===String(product.product_id) &&
+        String(existing.unit_id)===String(unit.unit_id) &&
+        Number(existing.quantity_change)===quantityChange &&
+        String(existing.reason)===reason,
+        'idempotency_key đã được dùng cho yêu cầu điều chỉnh khác.');
+      return {success:true,recovered:true,adjustmentRequestId:existing.adjustment_request_id,
+        adjustmentCode:existing.adjustment_code,status:existing.request_status};
+    }
+    const row=MN_DB.insertUnlocked_('StockAdjustmentRequests',{
+      adjustment_request_id:mnId_(),adjustment_code:code,
+      warehouse_id:warehouse.warehouse_id,product_id:product.product_id,
+      unit_id:unit.unit_id,quantity_change:quantityChange,reason:reason,
+      request_status:'REQUESTED',requested_by:principal.userId,
+      requested_at:mnNow_(),reviewed_by:'',reviewed_at:'',
+      review_note:'',applied_movement_id:'',applied_at:''
+    },principal.userId).data;
+    return {success:true,adjustmentRequestId:row.adjustment_request_id,
+      adjustmentCode:row.adjustment_code,status:row.request_status};
+  });
+}
+
+/** Two-person approval; negative adjustments cannot reduce stock below reserved quantity. */
+function mnInventoryReviewStockAdjustment_(adjustmentRequestId,decision,reviewNote,principal) {
+  mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.APPROVE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được duyệt điều chỉnh tồn.');
+  decision=String(decision||'').toUpperCase();
+  mnAssert_(['APPROVE','REJECT'].includes(decision),'Quyết định duyệt không hợp lệ.');
+  return MN_DB.withLock(()=>{
+    let request=MN_DB.byId('StockAdjustmentRequests',adjustmentRequestId);
+    mnAssert_(request,'Không tìm thấy yêu cầu điều chỉnh tồn.');
+    if (request.request_status==='APPLIED') {
+      return {success:true,unchanged:true,adjustmentRequestId:adjustmentRequestId,
+        status:'APPLIED',movementId:request.applied_movement_id};
+    }
+    if (request.request_status==='REJECTED') {
+      mnAssert_(decision==='REJECT','Yêu cầu đã bị từ chối; không thể duyệt lại trực tiếp.');
+      return {success:true,unchanged:true,adjustmentRequestId:adjustmentRequestId,status:'REJECTED'};
+    }
+    mnAssert_(['REQUESTED','APPROVED'].includes(String(request.request_status)),
+      'Trạng thái yêu cầu không cho phép duyệt.');
+    mnAssert_(String(request.requested_by)!==String(principal.userId),
+      'Người tạo yêu cầu không được tự duyệt điều chỉnh.');
+    if (decision==='REJECT') {
+      mnAssert_(request.request_status==='REQUESTED','Không thể từ chối sau khi đã phê duyệt.');
+      MN_DB.updateUnlocked_('StockAdjustmentRequests',adjustmentRequestId,{
+        request_status:'REJECTED',reviewed_by:principal.userId,
+        reviewed_at:mnNow_(),review_note:String(reviewNote||'').trim()
+      },principal.userId,'Reject stock adjustment');
+      return {success:true,adjustmentRequestId:adjustmentRequestId,status:'REJECTED'};
+    }
+    if (request.request_status==='APPROVED') {
+      mnAssert_(String(request.reviewed_by)===String(principal.userId),
+        'Yêu cầu đã được Admin khác duyệt; người duyệt ban đầu phải hoàn tất hoặc xử lý đối soát.');
+    }
+    const warehouse=MN_DB.byId('Warehouses',request.warehouse_id);
+    const product=MN_DB.byId('Products',request.product_id);
+    mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE'&&mnCatalogActive_(product),
+      'Kho hoặc sản phẩm không còn hoạt động.');
+    const movementId=String(adjustmentRequestId)+':APPLY';
+    let movement=MN_DB.byId('StockMovements',movementId);
+    if (!movement) {
+      const before=mnInventoryGetOnHand_(request.warehouse_id,request.product_id);
+      const reserved=mnInventoryGetReserved_(request.warehouse_id,request.product_id);
+      const after=before+Number(request.quantity_change);
+      mnAssert_(after>=0,'Điều chỉnh sẽ làm tồn kho âm.');
+      mnAssert_(after>=reserved,'Không thể giảm tồn thấp hơn lượng đã giữ chỗ/phân bổ.');
+      if (request.request_status==='REQUESTED') {
+        request=MN_DB.updateUnlocked_('StockAdjustmentRequests',adjustmentRequestId,{
+          request_status:'APPROVED',reviewed_by:principal.userId,
+          reviewed_at:mnNow_(),review_note:String(reviewNote||'').trim()
+        },principal.userId,'Approve stock adjustment').data;
+      }
+      movement=MN_DB.insertUnlocked_('StockMovements',{
+        movement_id:movementId,warehouse_id:request.warehouse_id,
+        product_id:request.product_id,movement_type:'ADJUSTMENT',
+        quantity_change:Number(request.quantity_change),
+        quantity_before:before,quantity_after:after,
+        reference_type:'STOCK_ADJUSTMENT_REQUEST',
+        reference_id:adjustmentRequestId,movement_at:mnNow_(),
+        performed_by:principal.userId,reason:request.reason
+      },principal.userId).data;
+    } else {
+      mnAssert_(String(movement.reference_id)===String(adjustmentRequestId) &&
+        Number(movement.quantity_change)===Number(request.quantity_change),
+        'StockMovement điều chỉnh đã tồn tại nhưng không khớp yêu cầu.');
+    }
+    MN_DB.updateUnlocked_('StockAdjustmentRequests',adjustmentRequestId,{
+      request_status:'APPLIED',reviewed_by:request.reviewed_by||principal.userId,
+      reviewed_at:request.reviewed_at||mnNow_(),
+      review_note:request.review_note||String(reviewNote||'').trim(),
+      applied_movement_id:movementId,applied_at:mnNow_()
+    },principal.userId,'Apply approved stock adjustment');
+    return {success:true,adjustmentRequestId:adjustmentRequestId,
+      status:'APPLIED',movementId:movementId,
+      quantityChange:Number(request.quantity_change)};
   });
 }
