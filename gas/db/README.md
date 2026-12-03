@@ -75,10 +75,10 @@ Thực hiện theo thứ tự tại [TEST Execution Plan](./TEST-EXECUTION-PLAN.
 - Xuất kho khi dispatch chuyến chỉ lấy lượng đã phân bổ; hàng giao thất bại chỉ nhập lại kho khi có số lượng trả về được xác nhận.
 - Chương trình loyalty nội bộ tách khỏi chương trình điểm PLVT công ty. Chưa tự tính điểm công ty khi chưa có thể lệ xác thực.
 
-## Khởi tạo và cập nhật workbook TEST
+## Đóng gói và phát hành bundle TEST\n\n- Mã nguồn chuẩn duy nhất: `gas/db/`. File `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` là artifact sinh tự động, không chỉnh sửa bằng tay.\n- Script tạo bundle: `scripts/build_gas_bundle.py`; workflow: `.github/workflows/build-gas-bundle.yml`. Khi các file Backend 2 thay đổi trên nhánh `feature/blogger-cdn-assets`, GitHub Actions ghép bundle và kiểm tra cú pháp JavaScript cho từng file nguồn cùng bundle.\n- Chỉ nạp bundle sau khi workflow **Build Backend 2 GAS bundle** có kết quả SUCCESS. Không nạp đồng thời bundle và các file `.gs` modular.\n- Backend 1 `gas/src/` luôn bị loại trừ.\n\n## Khởi tạo và cập nhật workbook TEST
 
 1. Tạo hoặc chọn workbook TEST riêng; đặt Script Property `MN_DB_SPREADSHEET_ID` trỏ tới workbook đó; đặt `MN_AUTH_PASSWORD_PEPPER_V1` bằng secret ngẫu nhiên riêng trong Script Properties.
-2. Apps Script project Backend 2 chỉ nạp mã từ `gas/db/`; tuyệt đối không nạp `gas/src/`.
+2. Apps Script project Backend 2 chỉ nạp một file `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` mới nhất. Bundle được tạo tự động từ toàn bộ mã `.gs` trong `gas/db/` và `gas/MN_PPTANSAIGON_TEST_RUNNERS.gs`; tuyệt đối không nạp riêng các file modular cùng lúc và không đưa `gas/src/` vào bundle.
 3. Tạo thư mục Google Drive snapshot riêng tư, không chia sẻ trực tiếp; đặt Script Property `MN_SNAPSHOT_FOLDER_ID` bằng ID thư mục.
 4. Chạy `mnRunMigrations()` để tạo 4 tab hạ tầng.
 5. Chạy `mnRegisterAllSchemas()`; kết quả mong đợi hiện tại là 78 bảng, 220 FK.
@@ -124,7 +124,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 
 ## Trình tự kiểm thử runtime tiếp theo
 
-1. Cập nhật mã Backend 2 mới nhất vào một Apps Script TEST độc lập, không nạp `gas/src/`.
+1. Tải `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` sau khi GitHub Actions tạo bundle thành công; nạp file duy nhất này vào Apps Script TEST độc lập, không nạp `gas/src/` hoặc các file modular riêng lẻ.
 2. Trỏ `MN_DB_SPREADSHEET_ID` vào workbook TEST; xác minh 78 tab và 220 FK.
 3. Chạy seed role/permission trong TEST; gán ADMIN rõ ràng bằng quy trình được kiểm soát, không tự gán tài khoản đầu tiên.
 4. Kiểm thử register/login/session restore/logout CUSTOMER và STAFF.
