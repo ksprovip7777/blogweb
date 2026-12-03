@@ -115,6 +115,76 @@ const MN_SCHEMA_KIOTVIET = {
       FK('source_file_id','KVSourceFiles','source_file_id',true)
     ]
   },
+  KVSourceCustomers: {
+    pk:'kv_customer_id',
+    columns:[
+      C('kv_customer_id','ID',true),C('source_system','TEXT',true,{default:'KIOTVIET'}),
+      C('source_scope_code','TEXT',true,{default:'MN_PPTANSAIGON'}),
+      C('source_customer_id','TEXT',false),C('source_customer_code','TEXT',true),
+      C('source_customer_type','TEXT',false),C('source_created_branch','TEXT',false),
+      C('source_customer_name','TEXT',true),C('source_phone','TEXT',false),
+      C('source_address','TEXT',false),C('source_delivery_area','TEXT',false),
+      C('source_ward','TEXT',false),C('source_birth_date','TEXT',false),
+      C('source_gender','TEXT',false),C('source_email','TEXT',false),
+      C('source_facebook','TEXT',false),C('source_customer_group','TEXT',false),
+      C('source_note','TEXT',false),C('source_invoice_data_json','JSON',false),
+      C('current_payload_json','JSON',true),C('current_payload_hash','TEXT',true),
+      C('current_version_id','ID',false),C('first_imported_at','TS',true),
+      C('last_imported_at','TS',true),C('last_seen_batch_id','ID',false),
+      C('source_file_id','ID',false),C('source_row_number','INT',false)
+    ],
+    unique:[UK('source_system','source_scope_code','source_customer_code')],
+    foreignKeys:[
+      FK('current_version_id','KVSourceCustomerVersions','version_id',true),
+      FK('last_seen_batch_id','KVImportBatches','import_batch_id',true),
+      FK('source_file_id','KVSourceFiles','source_file_id',true)
+    ]
+  },
+  KVSourceCustomerVersions: {
+    pk:'version_id',
+    appendOnly:true,
+    columns:[
+      C('version_id','ID',true),C('kv_customer_id','ID',true),
+      C('version_number','INT',true),C('payload_json','JSON',true),
+      C('payload_hash','TEXT',true),C('captured_at','TS',true),
+      C('change_type','TEXT',true,{enum:['FIRST_IMPORT','UPDATE']}),
+      C('import_batch_id','ID',true),C('source_file_id','ID',false),
+      C('captured_by','ID',false)
+    ],
+    unique:[UK('kv_customer_id','version_number')],
+    foreignKeys:[
+      FK('kv_customer_id','KVSourceCustomers','kv_customer_id'),
+      FK('import_batch_id','KVImportBatches','import_batch_id'),
+      FK('source_file_id','KVSourceFiles','source_file_id',true),
+      FK('captured_by','Users','user_id',true)
+    ]
+  },
+  KVCustomerLinks: {
+    pk:'customer_link_id',
+    columns:[
+      C('customer_link_id','ID',true),C('kv_customer_id','ID',true),
+      C('customer_id','ID',true),C('link_status','TEXT',true,{enum:['PENDING','APPROVED','REJECTED','REVOKED']}),
+      C('match_method','TEXT',true,{enum:['MANUAL','PHONE','TAX_CODE','NAME_ADDRESS','OTHER']}),
+      C('match_confidence','DECIMAL',false),C('review_note','TEXT',false),
+      C('reviewed_by','ID',false),C('reviewed_at','TS',false),
+      C('created_at','TS',true),C('created_by','ID',false),
+      C('revoked_at','TS',false),C('revoked_by','ID',false)
+    ],
+    foreignKeys:[
+      FK('kv_customer_id','KVSourceCustomers','kv_customer_id'),
+      FK('customer_id','Customers','customer_id'),
+      FK('reviewed_by','Users','user_id',true),
+      FK('created_by','Users','user_id',true),
+      FK('revoked_by','Users','user_id',true)
+    ],
+    uniqueActive:[{columns:['kv_customer_id'],activeColumn:'link_status',activeValue:'APPROVED'}],
+    validate:function(row,db){
+      if(row.match_confidence!=='' && row.match_confidence!==null && row.match_confidence!==undefined)
+        mnAssert_(row.match_confidence>=0 && row.match_confidence<=1,'match_confidence phải trong khoảng 0–1.');
+      if(row.link_status==='APPROVED')
+        mnAssert_(!!row.reviewed_by && !!row.reviewed_at,'Liên kết được duyệt phải có người duyệt và thời điểm duyệt.');
+    }
+  },
   KVFieldMappings: {
     pk:'field_mapping_id',
     columns:[
