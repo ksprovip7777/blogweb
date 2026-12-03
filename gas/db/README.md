@@ -36,7 +36,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 
 ## Quy tắc kiến trúc
 - Không viết nghiệp vụ gọi SpreadsheetApp trực tiếp; dùng repository adapter `MN_DB`.
-- Mỗi module tự đăng ký schema bằng `MN_SCHEMA.registerModule(moduleCode, version, definitions)`.
+- Mỗi module tự đăng ký schema bằng `MN_SCHEMA.registerModule(moduleCode, version, definitions)`. `mnRegisterAllSchemas()` gọi `MN_SCHEMA.validateAll()` để rà PK, cột, UNIQUE, uniqueActive và toàn bộ FK sau khi đăng ký đủ module.
 - Mọi thay đổi cấu trúc đã triển khai phải có migration mới.
 - Migration mặc định chỉ được bổ sung cột/tab; không tự xóa, đổi tên hoặc đổi thứ tự cột.
 - ID không dùng số dòng.
