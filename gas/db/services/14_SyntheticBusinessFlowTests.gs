@@ -124,7 +124,7 @@ function mnRunSyntheticBusinessFlowTests() {
     put('Users', actor, {
       username:runId + '_admin', password_hash:'SYNTHETIC_ONLY_NOT_A_CREDENTIAL',
       user_type:'ADMIN', full_name:'Synthetic Test Admin', status:'ACTIVE',
-      created_at:iso, updated_at:iso
+      created_by:'', created_at:iso, updated_at:iso
     }, null);
     const salesId = runId + '_SALES';
     const driverId = runId + '_DRIVER';
