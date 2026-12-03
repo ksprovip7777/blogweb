@@ -495,7 +495,7 @@ function mnKvStageOrderRows(batchId,rawRows,options,principal) {
       values:[
         stageId,batchId,sourceFileId,'ORDER_ITEM',
         branch.trim()==='MN_PPTANSAIGON'?'MN_PPTANSAIGON':'',
-        branch,orderCode,rowNumber,JSON.stringify(raw),
+        branch.trim(),orderCode,rowNumber,JSON.stringify(raw),
         status==='READY'?JSON.stringify(normalized):'',
         status==='READY'?mnKvHash_(normalized):'',
         status,error,'','','',mnNow_(),''
@@ -571,7 +571,7 @@ function mnKvInspectOrderImportBatch(batchId,principal) {
         } else hashValid++;
         if (payload.source_scope_code!=='MN_PPTANSAIGON' ||
             payload.source_order_id!==code ||
-            payload.header.kv_handling_branch!=='MN_PPTANSAIGON') {
+            String(payload.header.kv_handling_branch||'').trim()!=='MN_PPTANSAIGON') {
           issues.push({row:index+2,code:'NORMALIZED_SCOPE_OR_KEY_MISMATCH',sourceOrderCode:code});
         }
       } catch(e) {
