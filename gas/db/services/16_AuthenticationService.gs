@@ -256,11 +256,11 @@ function mnAuthCreateStaffUser_(input,principal) {
   const roleCodes=Array.isArray(input.roleCodes)?
     Array.from(new Set(input.roleCodes.map(code=>String(code||'').trim().toUpperCase()).filter(Boolean))):[];
   const allowedRoles=['SALES','WAREHOUSE_DISPATCH','DRIVER','ACCOUNTANT'];
-  mnAssert_(phone.length>=9&&phone.length<=15&&/^\\+?[0-9]+$/.test(phone),
+  mnAssert_(phone.length>=9&&phone.length<=15&&/^\+?[0-9]+$/.test(phone),
     'Số điện thoại chưa hợp lệ.');
   mnAssert_(fullName.length>=2&&fullName.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
   mnAssert_(password.length>=12&&password.length<=128,'Mật khẩu nhân viên phải từ 12 đến 128 ký tự.');
-  mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),'Email không hợp lệ.');
+  mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
   mnAssert_(roleCodes.length>0&&roleCodes.every(code=>allowedRoles.includes(code)),
     'Chọn ít nhất một vai trò nhân viên hợp lệ; ADMIN chỉ được bootstrap/phân quyền riêng.');
   mnAssert_(!MN_DB.all('Users').some(row=>
