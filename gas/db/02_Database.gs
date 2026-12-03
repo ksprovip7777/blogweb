@@ -40,10 +40,50 @@ const MN_DB = {
     const allowed = d.columns.map(c => c.name);
     Object.keys(row).forEach(k => mnAssert_(allowed.includes(k), 'Cột không có trong schema: ' + table + '.' + k));
 
-    d.columns.filter(c => c.required).forEach(c => {
+    d.columns.forEach(c => {
       const v = row[c.name];
-      mnAssert_(v !== '' && v !== null && v !== undefined,
-        'Thiếu trường bắt buộc: ' + table + '.' + c.name);
+      const empty = v === '' || v === null || v === undefined;
+      if (empty && c.default !== undefined) row[c.name] = c.default;
+      const value = row[c.name];
+      const isEmpty = value === '' || value === null || value === undefined;
+      if (c.required) mnAssert_(!isEmpty, 'Thiếu trường bắt buộc: ' + table + '.' + c.name);
+      if (isEmpty) return;
+
+      const numeric = typeof value === 'number' && Number.isFinite(value);
+      switch (c.type) {
+        case 'ID': case 'TEXT': case 'URL':
+          mnAssert_(typeof value === 'string', 'Sai kiểu TEXT/ID/URL: ' + table + '.' + c.name);
+          break;
+        case 'INT':
+          mnAssert_(numeric && Number.isInteger(value), 'Sai kiểu INT: ' + table + '.' + c.name);
+          break;
+        case 'MONEY':
+          mnAssert_(numeric && Number.isInteger(value), 'MONEY phải là số nguyên VND: ' + table + '.' + c.name);
+          break;
+        case 'DECIMAL':
+          mnAssert_(numeric, 'Sai kiểu DECIMAL: ' + table + '.' + c.name);
+          break;
+        case 'BOOL':
+          mnAssert_(typeof value === 'boolean', 'Sai kiểu BOOL: ' + table + '.' + c.name);
+          break;
+        case 'DATE':
+          mnAssert_(typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value),
+            'DATE phải có dạng YYYY-MM-DD: ' + table + '.' + c.name);
+          break;
+        case 'TS':
+          mnAssert_((value instanceof Date && !isNaN(value.getTime())) ||
+            (typeof value === 'string' && !isNaN(Date.parse(value))),
+            'TS phải là ISO timestamp hợp lệ: ' + table + '.' + c.name);
+          break;
+        case 'JSON':
+          mnAssert_(typeof value === 'string', 'JSON phải được lưu dưới dạng chuỗi JSON: ' + table + '.' + c.name);
+          try { JSON.parse(value); } catch (e) {
+            throw new Error('JSON không hợp lệ: ' + table + '.' + c.name);
+          }
+          break;
+      }
+      if (c.enum) mnAssert_(c.enum.includes(value),
+        'Giá trị không thuộc enum ' + table + '.' + c.name + ': ' + value);
     });
 
     (d.unique || []).forEach(fields => {
