@@ -333,12 +333,21 @@ function mnOrderCancel_(orderId,reason,principal) {
     orderItemIds.has(String(row.order_item_id)) &&
     ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
   );
-  const activeAllocations=MN_DB.all('Allocations').filter(row=>
+  const activeInbound=MN_DB.all('InboundReservations').filter(row=>
     orderItemIds.has(String(row.order_item_id)) &&
+    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+  );
+  const allocations=MN_DB.all('Allocations').filter(row=>orderItemIds.has(String(row.order_item_id)));
+  const activeAllocations=allocations.filter(row=>
     ['RESERVED','PARTIAL'].includes(String(row.allocation_status))
   );
-  mnAssert_(!activeReservations.length && !activeAllocations.length,
-    'Đơn đã giữ chỗ/phân bổ tồn; phải giải phóng qua Inventory Service trước khi hủy.');
+  const fulfilledAllocations=allocations.filter(row=>Number(row.quantity_fulfilled||0)>0 ||
+    String(row.allocation_status)==='FULFILLED');
+  const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
+    !fulfilledAllocations.length && !shipmentItems.length &&
+    !['PLANNED','IN_TRANSIT','PARTIAL','DELIVERED'].includes(String(order.delivery_status)),
+    'Đơn đã giữ chỗ, phân bổ hoặc đưa vào giao hàng; phải xử lý giải phóng/đảo qua Inventory và Delivery Service trước khi hủy.');
   const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
   mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
     'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
