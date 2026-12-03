@@ -248,10 +248,10 @@ async function mnBackend2Request(action, payload = {}) {
 }
 
 async function updateCustomerProfile(profile = {}) {
-    return mnBackend2Request('mnAuthUpdateProfile', profile);
+    return mnBackend2Request('mnAuthUpdateProfile', { input: profile });
 }
 async function addCustomerAddress(address = {}) {
-    return mnBackend2Request('mnCrmAddCustomerAddress', address);
+    return mnBackend2Request('mnCrmAddCustomerAddress', { input: address });
 }
 async function listCustomerAddresses() {
     return mnBackend2Request('mnCrmListCustomerAddresses');
@@ -261,7 +261,7 @@ async function setDefaultCustomerAddress(addressId) {
 }
 async function createInternalOrderDraft(orderData = {}) {
     if (!orderData.idempotency_key) throw new Error('Thiếu idempotency_key cho đơn hàng.');
-    return mnBackend2Request('mnOrderCreateDraft', orderData);
+    return mnBackend2Request('mnOrderCreateDraft', { input: orderData });
 }
 async function listMyOrders(filters = {}) {
     return mnBackend2Request('mnOrderList', { filters });
