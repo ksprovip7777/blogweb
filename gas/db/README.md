@@ -43,7 +43,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Các schema module đã khai báo hiện tại: 17/59 bảng; 42 bảng còn lại chưa được định nghĩa.
+- Các schema module đã khai báo hiện tại: 21/59 bảng; 38 bảng còn lại chưa được định nghĩa.
 - Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
