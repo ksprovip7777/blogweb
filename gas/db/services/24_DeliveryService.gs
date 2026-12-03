@@ -133,7 +133,7 @@ function mnDeliveryPlanShipment_(input, principal) {
   }
   const seen=new Set();
   const prepared=[];
-  let totalWeight=0;
+  let totalWeight=0,totalVolume=0,hasVolume=true;
   input.items.forEach((raw,index)=>{
     const orderItem=MN_DB.byId('SalesOrderItems',mnCatalogText_(raw.order_item_id,'dòng đơn '+(index+1)));
     mnAssert_(orderItem,'Không tìm thấy dòng đơn hàng.');
@@ -178,6 +178,8 @@ function mnDeliveryPlanShipment_(input, principal) {
       'Thiếu khối lượng chuẩn của sản phẩm '+String(orderItem.sku_snapshot)+'; không thể xác nhận tải trọng chuyến.');
     const weight=Number(product.weight_gram)*quantity/1000;
     totalWeight+=weight;
+    if(product.volume_ml===''||product.volume_ml==null||product.volume_ml===undefined)hasVolume=false;
+    else totalVolume+=Number(product.volume_ml)*quantity/1000000;
     prepared.push({
       shipment_item_id:shipmentId+'-I'+String(index+1).padStart(3,'0'),
       shipment_id:shipmentId,sales_order_id:order.sales_order_id,
@@ -187,6 +189,11 @@ function mnDeliveryPlanShipment_(input, principal) {
   });
   mnAssert_(totalWeight<=Number(vehicle.payload_capacity_kg),
     'Tổng khối lượng vượt tải trọng phương tiện.');
+  if(vehicle.volume_capacity_m3!==''&&vehicle.volume_capacity_m3!=null){
+    mnAssert_(hasVolume,'Xe có giới hạn thể tích nhưng sản phẩm còn thiếu volume_ml.');
+    mnAssert_(totalVolume<=Number(vehicle.volume_capacity_m3),
+      'Tổng thể tích hàng vượt sức chứa phương tiện.');
+  }
   const route = input.route_json ? mnCatalogJson_(input.route_json,'Lộ trình') : '';
   return MN_DB.withLock(()=>{
     const existingShipment=MN_DB.byId('Shipments',shipmentId);
@@ -463,7 +470,9 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     if(totalConfirmed>0&&totalDelivered>=totalConfirmed)orderDeliveryStatus='DELIVERED';
     else if(totalDelivered>0)orderDeliveryStatus='PARTIAL';
     else if(pendingFailure)orderDeliveryStatus='FAILED';
-    else if(activeShipmentItems.length)orderDeliveryStatus='IN_TRANSIT';
+    else if(activeShipmentItems.some(row=>['IN_TRANSIT','PARTIAL','FAILED'].includes(
+      String((MN_DB.byId('Shipments',row.shipment_id)||{}).shipment_status))))orderDeliveryStatus='IN_TRANSIT';
+    else if(activeShipmentItems.length)orderDeliveryStatus='PLANNED';
     else if(anyFailure)orderDeliveryStatus='FAILED';
     const order=MN_DB.byId('SalesOrders',item.sales_order_id);
     const oldOrder={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
@@ -753,5 +762,8 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
   if(mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được xem chuyến được phân công.');
-  return {success:true,shipment:shipment,items:items};
+  const itemIds=new Set(items.map(row=>String(row.shipment_item_id)));
+  return {success:true,shipment:shipment,items:items,
+    proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
+    events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId))};
 }
