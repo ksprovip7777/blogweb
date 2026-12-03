@@ -28,7 +28,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 21. `services/17_AuthorizationService.gs` – phân giải principal từ session, RBAC mặc định từ chối và kiểm tra phạm vi CRM/đơn hàng/chuyến giao
 22. `services/18_CRMAccessService.gs` – wrapper CRM lấy actor từ principal, kiểm tra quyền tạo khách và phân công đúng nhân viên Sales
 23. `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, permission catalogue và role-permission baseline; không tự gán user vào role
-24. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
+24. `services/20_CatalogPricingService.gs` – danh mục, sản phẩm, bảng giá theo nhóm khách/số lượng/thời hạn, VAT và phí giao có snapshot báo giá
+25. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -63,7 +64,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Đã có entry point đọc XLSX qua Drive API v3, chuyển đổi bản tạm và đưa khách vào staging; importer đơn hàng/dòng hàng còn phải hoàn thiện.
 - Có service CRM cơ bản và wrapper truy cập yêu cầu principal/quyền; wrapper loại bỏ user_id/salesUserId do client truyền vào và xác minh Sales đích có role SALES hoạt động. CRM aggregate vẫn ghi nhiều bước, chưa có transaction/compensation hoàn chỉnh, chưa có giao diện quản trị và chưa kiểm thử runtime.
 - Xác thực Backend 2 có đăng ký/đăng nhập khách hàng, đăng nhập STAFF/ADMIN yêu cầu role đang hoạt động, và service RBAC/record-scope nền tảng. Đã có hàm seed idempotent role/permission baseline nhưng chưa chạy trong workbook TEST; chưa có luồng tạo/quản trị nhân viên, rate limit/khóa đăng nhập, OTP/khôi phục mật khẩu hoặc kiểm thử runtime GAS/proxy. Chưa bật route nghiệp vụ được bảo vệ.
-- Nghiệp vụ tính giá/VAT/phí giao.
+- Đã có service Catalog/Pricing/VAT/Delivery Fee ở mức domain: tạo/cập nhật danh mục/sản phẩm, tạo bảng giá và bậc giá không chồng lấn, chọn giá theo nhóm khách/ưu tiên/thời hạn/số lượng, chọn VAT theo độ đặc hiệu sản phẩm/nhóm khách và ưu tiên, tính phí giao theo loại/zone/khoảng cách/ngưỡng miễn phí. Chưa có API route nghiệp vụ, giao diện quản trị, kiểm thử GAS runtime và xác nhận quy ước `tax_rate` với Admin. `tax_rate` hiện được triển khai theo đơn vị phần trăm (8 = 8%). `surcharge_json` chưa được tính; quy tắc có phụ phí bị từ chối để tránh tính thiếu.
 - Đã có service import danh sách khách KiotViet: staging → lọc Chi nhánh tạo → chuẩn hóa 35 cột → SHA-256 → version khi thay đổi → gợi ý/liên kết CRM chờ duyệt. Parser XLSX trực tiếp, import đơn/hàng và kiểm thử file thực tế còn ở bước tiếp.
 - Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
 - Schema giao hàng đã khai báo; logic điều phối chuyến, giới hạn tải trọng thực tế, bằng chứng giao và chính sách lưu GPS chưa được triển khai.
