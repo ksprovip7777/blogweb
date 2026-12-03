@@ -76,15 +76,19 @@ function mnKvImportCustomerXlsx(fileId,options) {
     const values=sourceSheet.getDataRange().getDisplayValues();
     const headerRow=Number(options.headerRowNumber||1);
     mnAssert_(headerRow>=1&&headerRow<=values.length,'Vị trí header không hợp lệ.');
-    const headers=values[headerRow-1].map(h=>String(h));
+    const headers=values[headerRow-1].map(h=>String(h).trim());
     mnAssert_(headers.some(Boolean),'Không tìm thấy header trong file nguồn.');
-    mnAssert_(new Set(headers).size===headers.length,'File nguồn có header trùng; cần xử lý mapping trước import.');
+    const nonEmptyHeaders=headers.filter(h=>h!=='');
+    mnAssert_(new Set(nonEmptyHeaders).size===nonEmptyHeaders.length,
+      'File nguồn có header trùng; cần xử lý mapping trước import.');
     const rows=[];
     for(let i=headerRow;i<values.length;i++){
       const cells=values[i];
       if(!cells.some(v=>String(v).trim()!==''))continue;
       const row={};
       headers.forEach((h,j)=>{if(h!=='')row[h]=cells[j];});
+      // Keep the original XLSX row number without polluting the source payload/hash.
+      Object.defineProperty(row,'__source_row_number',{value:i+1,enumerable:false});
       rows.push(row);
     }
     const started=mnKvStartCustomerImport({
@@ -241,7 +245,7 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
     }catch(e){status='ERROR';error=String(e.message||e);invalid++;}
     staged.push([
       mnId_(),batchId,sourceFileId,'CUSTOMER','MN_PPTANSAIGON',branch,sourceKey,
-      Number(options.firstDataRowNumber||2)+index,
+      Number(raw.__source_row_number||((Number(options.firstDataRowNumber)||2)+index)),
       JSON.stringify(raw),status==='READY'?JSON.stringify(normalized):'',
       hash,status,error,'','',mnNow_(),''
     ]);
