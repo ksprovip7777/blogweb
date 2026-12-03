@@ -660,3 +660,149 @@ function mnSyntheticCleanup(){return mnRunSyntheticBusinessFlowStage('CLEANUP');
 function mnSyntheticCleanupRun(runId) {
   return mnRunSyntheticBusinessFlowStage('CLEANUP', runId);
 }
+
+
+/**
+ * Remove all synthetic fixtures from the isolated TEST workbook, then start a fresh
+ * FOUNDATION stage. Deletes rows by primary-key prefix and recursively follows declared
+ * foreign keys so CRM-generated child rows are also removed. TransactionJournal is retained.
+ */
+function mnSyntheticResetAndStart() {
+  mnRegisterAllSchemas();
+  const ss = mnDb_();
+  mnAssert_(ss.getName().indexOf('TEST_MN_PPTANSAIGON_DB_') === 0,
+    'TỪ CHỐI: reset chỉ được chạy trên workbook TEST_MN_PPTANSAIGON_DB_.');
+
+  const prefix = 'SYNTH_MN_';
+  const names = MN_SCHEMA.names();
+  const snapshots = {};
+  const doomed = {};
+  const doomedRefs = {};
+  let scannedRows = 0;
+
+  // Read each business table once; do not use MN_DB.all() repeatedly.
+  names.forEach(table => {
+    const def = MN_SCHEMA.table(table);
+    const sh = ss.getSheetByName(table);
+    if (!sh || sh.getLastRow() < 2) {
+      snapshots[table] = {sheet:sh, def:def, rows:[]};
+      doomed[table] = {};
+      doomedRefs[table] = {};
+      return;
+    }
+    const values = sh.getDataRange().getValues();
+    const headers = values[0].map(v => String(v));
+    const index = {};
+    headers.forEach((h,i) => { index[h] = i; });
+    mnAssert_(index[def.pk] !== undefined, 'Thiếu cột PK khi reset: ' + table + '.' + def.pk);
+    const rows = [];
+    for (let r=1; r<values.length; r++) {
+      const obj = {};
+      headers.forEach((h,i) => { obj[h] = values[r][i]; });
+      rows.push({sheetRow:r+1, values:values[r], obj:obj});
+    }
+    scannedRows += rows.length;
+    snapshots[table] = {sheet:sh, def:def, rows:rows, index:index};
+    doomed[table] = {};
+    doomedRefs[table] = {};
+    rows.forEach(rec => {
+      const pk = String(rec.obj[def.pk] == null ? '' : rec.obj[def.pk]);
+      if (pk.indexOf(prefix) === 0) doomed[table][pk] = true;
+    });
+  });
+
+  // Propagate the delete set through every declared FK until no dependent rows remain.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    names.forEach(table => {
+      const snap = snapshots[table];
+      const fks = snap.def.foreignKeys || [];
+      fks.forEach(fk => {
+        const parentRows = snapshots[fk.table];
+        if (!parentRows) return;
+        const parentDef = parentRows.def;
+        const parentIndex = parentRows.index || {};
+        const refIndex = parentIndex[fk.ref];
+        if (refIndex === undefined) return;
+        const refSet = doomedRefs[fk.table];
+        parentRows.rows.forEach(parent => {
+          const parentPk = String(parent.obj[parentDef.pk] == null ? '' : parent.obj[parentDef.pk]);
+          if (doomed[fk.table][parentPk]) {
+            const refValue = String(parent.obj[fk.ref] == null ? '' : parent.obj[fk.ref]);
+            if (refValue) refSet[refValue] = true;
+          }
+        });
+        const childIndex = snap.index[fk.column];
+        if (childIndex === undefined) return;
+        snap.rows.forEach(child => {
+          const childPk = String(child.obj[snap.def.pk] == null ? '' : child.obj[snap.def.pk]);
+          const fkValue = String(child.obj[fk.column] == null ? '' : child.obj[fk.column]);
+          if (!doomed[table][childPk] && fkValue && refSet[fkValue]) {
+            doomed[table][childPk] = true;
+            changed = true;
+          }
+        });
+      });
+    });
+  }
+
+  function deleteRowGroups(sheet, rowNumbers) {
+    if (!sheet || !rowNumbers.length) return 0;
+    rowNumbers.sort((a,b) => b-a);
+    let deleted = 0, end = rowNumbers[0], count = 1;
+    for (let i=1; i<rowNumbers.length; i++) {
+      if (rowNumbers[i] === end-1) { end = rowNumbers[i]; count++; }
+      else {
+        sheet.deleteRows(end, count); deleted += count;
+        end = rowNumbers[i]; count = 1;
+      }
+    }
+    sheet.deleteRows(end, count); deleted += count;
+    return deleted;
+  }
+
+  const deletedByTable = {};
+  let deletedBusinessRows = 0;
+  names.forEach(table => {
+    const snap = snapshots[table];
+    const pk = snap.def.pk;
+    const rowsToDelete = snap.rows.filter(rec =>
+      !!doomed[table][String(rec.obj[pk] == null ? '' : rec.obj[pk])]
+    ).map(rec => rec.sheetRow);
+    if (rowsToDelete.length) {
+      const n = deleteRowGroups(snap.sheet, rowsToDelete);
+      deletedByTable[table] = n;
+      deletedBusinessRows += n;
+    }
+  });
+
+  // Remove synthetic audit entries, but intentionally retain TransactionJournal evidence.
+  let deletedAuditRows = 0;
+  const audit = ss.getSheetByName('AuditLogs');
+  if (audit && audit.getLastRow() > 1) {
+    const data = audit.getDataRange().getDisplayValues();
+    const rows = [];
+    for (let r=1; r<data.length; r++) {
+      if (data[r].some(v => String(v).indexOf(prefix) >= 0)) rows.push(r+1);
+    }
+    deletedAuditRows = deleteRowGroups(audit, rows);
+  }
+
+  SpreadsheetApp.flush();
+  PropertiesService.getScriptProperties().deleteProperty(MN_SYNTHETIC_STAGE_STATE_KEY);
+
+  const reset = {
+    success:true, workbookName:ss.getName(), prefix:prefix,
+    scannedTables:names.length, scannedRows:scannedRows,
+    deletedBusinessRows:deletedBusinessRows, deletedAuditRows:deletedAuditRows,
+    deletedByTable:deletedByTable, transactionJournalRetained:true
+  };
+  Logger.log('SYNTHETIC_RESET ' + JSON.stringify(reset));
+
+  // Begin a new session only after the old synthetic rows have been removed.
+  const foundation = mnSyntheticFoundation();
+  const result = {success:!!foundation.success, reset:reset, foundation:foundation};
+  Logger.log('SYNTHETIC_RESET_AND_START ' + JSON.stringify(result));
+  return result;
+}
