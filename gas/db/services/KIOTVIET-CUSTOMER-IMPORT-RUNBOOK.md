@@ -23,6 +23,8 @@
 
 - `options.commit` must be explicitly `true` to process immediately. Omitted/false means stage-only.
 - The property-based runner is stage-only by default.
+
+- Public KiotViet import/audit/commit/retry/CRM-link service entry points call `mnRegisterAllSchemas()` before accessing `MN_DB`; they can be invoked directly without first running a separate schema-registration function.
 - The staging table has exactly 17 columns. Every appended row must contain exactly 17 values in the same order as `MN_KV_STAGE.HEADERS`.
 - Branch filtering is exact: `Chi nhánh tạo === MN_PPTANSAIGON`. Other branches are excluded.
 - Required source headers are matched exactly; duplicate headers and missing required headers stop the import.
