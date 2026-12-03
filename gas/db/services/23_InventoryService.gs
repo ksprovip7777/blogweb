@@ -107,7 +107,7 @@ function mnInventorySyncStockReservation_(allocation,actorId) {
       quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
       quantity_released:Number(allocation.quantity_released||0),
       reservation_status:status,
-      released_at:status==='RELEASED'?(reservation.released_at||mnNow_()):reservation.released_at
+      released_at:status==='RELEASED'?(reservation.released_at||mnNow_()):''
     };
     if (Object.keys(changes).some(k=>String(reservation[k]??'')!==String(changes[k]??''))) {
       reservation=MN_DB.updateUnlocked_('StockReservations',reservationId,changes,actorId,
