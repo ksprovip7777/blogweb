@@ -174,6 +174,57 @@ function mnKvInspectCustomerImportBatch(batchId) {
 }
 
 /**
+ * Repairs source_phone in already committed customer rows from their immutable
+ * normalized staging payload. Does not create/update source versions or hashes.
+ * Run only after an Admin has reviewed the batch and confirmed it is the source.
+ */
+function mnKvRepairCustomerPhonesFromCommittedBatch(batchId,actorId) {
+  mnRegisterAllSchemas();
+  mnAssert_(!!batchId,'Thiếu import batch ID.');
+  const batch=MN_DB.byId('KVImportBatches',batchId);
+  mnAssert_(batch && batch.batch_status==='COMPLETED',
+    'Chỉ sửa batch COMPLETED; trạng thái hiện tại: '+(batch&&batch.batch_status));
+  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
+  const rows=last>1?sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues():[];
+  const ix={};MN_KV_STAGE.HEADERS.forEach((h,i)=>ix[h]=i);
+  const selected=rows.filter(r=>String(r[ix.import_batch_id])===String(batchId)&&
+    r[ix.entity_type]==='CUSTOMER'&&r[ix.stage_status]==='COMMITTED');
+  mnAssert_(selected.length>0,'Không có dòng CUSTOMER COMMITTED trong batch.');
+  let repaired=0,unchanged=0;
+  const issues=[];
+  selected.forEach((r)=>{
+    try{
+      const payload=JSON.parse(String(r[ix.normalized_json]||''));
+      const hash=String(r[ix.payload_hash]||'');
+      mnAssert_(!!payload.source_customer_code&&mnKvHash_(payload)===hash,
+        'Payload staging không hợp lệ hoặc hash không khớp.');
+      mnAssert_(payload.source_scope_code==='MN_PPTANSAIGON'&&
+        payload.source_created_branch==='MN_PPTANSAIGON','Sai scope nguồn.');
+      const current=MN_DB.all('KVSourceCustomers').find(x=>
+        x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
+        String(x.source_customer_code)===String(payload.source_customer_code));
+      mnAssert_(current,'Không tìm thấy bản ghi nguồn: '+payload.source_customer_code);
+      mnAssert_(String(current.current_payload_hash)===hash,
+        'Hash hiện tại khác payload staging; từ chối ghi đè: '+payload.source_customer_code);
+      const phone=String(payload.source_phone||'');
+      if(typeof current.source_phone==='string'&&current.source_phone===phone){
+        unchanged++;
+      }else{
+        MN_DB.update('KVSourceCustomers',current.kv_customer_id,
+          {source_phone:phone},actorId||null,
+          'Repair source phone from verified committed KiotViet staging payload; no new version');
+        repaired++;
+      }
+    }catch(e){
+      issues.push({sourceCode:String(r[ix.source_key]||''),message:String(e.message||e)});
+    }
+  });
+  return {success:issues.length===0,batchId:batchId,selectedCount:selected.length,
+    repaired:repaired,alreadyCanonical:unchanged,issueCount:issues.length,issues:issues,
+    createsVersion:false};
+}
+
+/**
  * Explicit commit gate. A batch is committed only after an Admin reviews staging.
  * This prevents a successful parse from silently writing source records.
  */
