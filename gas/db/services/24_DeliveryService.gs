@@ -801,7 +801,8 @@ function mnDeliveryListMyShipments_(principal) {
   mnAssert_(mnAuthzHasRole_(principal,'DRIVER'),'Danh sách này chỉ dành cho tài xế.');
   const items=MN_DB.all('Shipments').filter(row=>
     String(row.driver_user_id)===String(principal.userId) &&
-    ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+    (String(row.shipment_status)==='PLANNED' ||
+      (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) && !row.gps_share_ended_at))
   );
   return {success:true,items:items};
 }
