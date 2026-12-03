@@ -87,10 +87,13 @@ const MN_DB = {
     });
 
     (d.unique || []).forEach(fields => {
-      const key = fields.map(f => String(row[f] == null ? '' : row[f])).join('|');
+      // SQL-like nullable UNIQUE semantics: a tuple containing any blank value is not constrained.
+      if (fields.some(f => row[f] === '' || row[f] === null || row[f] === undefined)) return;
+      const key = fields.map(f => String(row[f])).join('|');
       const duplicate = this.all(table).some(old => {
         if (excludeId && String(old[d.pk]) === String(excludeId)) return false;
-        return fields.map(f => String(old[f] == null ? '' : old[f])).join('|') === key;
+        if (fields.some(f => old[f] === '' || old[f] === null || old[f] === undefined)) return false;
+        return fields.map(f => String(old[f])).join('|') === key;
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ' + table + ': ' + fields.join(' + '));
     });
