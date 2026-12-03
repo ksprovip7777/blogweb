@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 2d28c2ca7633a6cc9ecb881898aad40807e959bdea8f2a5ff562f0fa7d6b7ada
+ * Source SHA-256: 466aff8eebef25521af45f50f363d98793c7dd6143c84057bd7e8a76ac135370
  */
 
 
@@ -6879,7 +6879,7 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   mnAssert_(query.length>=2,'Nhập ít nhất 2 ký tự để tìm khách hàng.');
   const rows=MN_DB.all('Customers').filter(row=>
     String(row.status)==='ACTIVE' &&
-    mnAuthzCanAccessCustomer_(principal,row.customer_id) &&
+    (mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT')) &&
     (!query || [
       row.customer_code,row.customer_name,row.phone,row.tax_code
     ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
