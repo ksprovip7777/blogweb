@@ -694,6 +694,13 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`; `order_item_id: ID [FK → SalesOrderItems.order_item_id, REQ]`.
 - `quantity_loaded: DECIMAL [REQ]`; `quantity_delivered: DECIMAL [REQ]`; `quantity_failed: DECIMAL [REQ]`; `quantity_returned: DECIMAL [REQ]`.
 - `delivery_status: TEXT [REQ]`; `notes: TEXT [OPT]`.
+- `quantity_returned` là phần con của `quantity_failed`, biểu diễn hàng thất bại đã thực sự trả về kho; không cộng vào `SalesOrderItems.quantity_returned` (đó là hàng khách trả sau bán).
+
+#### ShipmentEvents
+- `shipment_event_id: ID [PK]`; `shipment_id: ID [FK → Shipments.shipment_id, REQ]`; `shipment_item_id: ID [FK → ShipmentItems.shipment_item_id, OPT]`.
+- `event_type: TEXT [REQ]`; `old_value_json: JSON [OPT]`; `new_value_json: JSON [OPT]`; `event_payload_json: JSON [OPT]`.
+- `event_at: TS [REQ]`; `event_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [OPT]`.
+- Append-only. Ghi nhận tạo chuyến, phân công, xuất kho/khởi hành, kết quả giao, bằng chứng, hủy và đóng chuyến.
 
 #### DeliveryProofs
 - `proof_id: ID [PK]`; `shipment_item_id: ID [FK → ShipmentItems.shipment_item_id, REQ]`.
@@ -706,6 +713,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - `driver_user_id: ID [FK → Users.user_id, REQ]`; `latitude: DECIMAL [REQ]`; `longitude: DECIMAL [REQ]`.
 - `accuracy_m: DECIMAL [OPT]`; `recorded_at: TS [REQ]`.
 - Chỉ thu trong thời gian chia sẻ được cho phép; áp dụng thời hạn lưu và quyền truy cập hạn chế.
+- Delivery service chỉ xuất kho khi có Allocation/StockReservation đủ tại kho; dispatch tạo StockMovement ISSUE. Khi hàng giao thất bại được trả về, ghi StockMovement RETURN và mở lại phần Allocation tương ứng. GPS chỉ nhận từ tài xế đang được phân công trong cửa sổ chia sẻ.
 
 ### 4.8. Thu tiền, công nợ, VAT và loyalty
 
