@@ -16,6 +16,7 @@ const MN_API = Object.freeze({
   ACTIONS: Object.freeze({
     mnAuthRegister: Object.freeze({ method: 'POST', handler: 'AUTH' }),
     mnAuthLogin: Object.freeze({ method: 'POST', handler: 'AUTH' }),
+    mnAuthStaffLogin: Object.freeze({ method: 'POST', handler: 'AUTH' }),
     mnAuthMe: Object.freeze({ method: 'POST', handler: 'AUTH' }),
     mnAuthLogout: Object.freeze({ method: 'POST', handler: 'AUTH' })
   })
@@ -110,6 +111,7 @@ function mnApiPublicErrorMessage_(error) {
     'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.',
     'Vui lòng nhập số điện thoại và mật khẩu.',
     'Số điện thoại hoặc mật khẩu không đúng.',
+    'Tài khoản chưa được phân quyền hoạt động.',
     'Tài khoản khách hàng chưa được kích hoạt.'
   ];
   if (publicMessages.includes(message)) return message;
