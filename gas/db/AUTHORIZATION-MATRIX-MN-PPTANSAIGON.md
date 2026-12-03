@@ -139,13 +139,14 @@ This matrix is intentionally conservative. It is a starting point for explicit s
 ## 7. Implementation and test requirements
 
 Current source implementation:
+- `mnSeedAuthorizationCatalog_()` in `19_AuthorizationSeed.gs` seeds six role definitions, the permission catalogue and baseline role grants idempotently. It never assigns a user to a role and preserves revoked grants. Run only against TEST until reviewed.
 - `mnAuthzResolvePrincipal_` derives identity and active grants from the verified session and platform tables.
 - `mnAuthzRequirePermission_` and `mnAuthzRequireRole_` implement default-deny checks.
 - Customer, order and shipment scope predicates are available; every handler must call the matching scope predicate after its permission check.
 - Staff login accepts only active STAFF/ADMIN users with at least one active role assignment; client-supplied role fields are ignored.
 
 Before enabling protected API routes:
-- Seed role and permission definitions idempotently; never duplicate active role grants.
+- Run and verify `mnSeedAuthorizationCatalog_()` in TEST; never duplicate role/permission definitions or silently restore revoked grants. User-role assignments remain a separate explicit admin operation.
 - Resolve a verified session to an active `Users` row.
 - Resolve active role grants and active permission grants from the database on each request or through a short, revocable cache.
 - Apply both permission and record-scope checks inside the service boundary, not only in Blogger UI.
