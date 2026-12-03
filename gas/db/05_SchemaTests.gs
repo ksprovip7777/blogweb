@@ -6,7 +6,7 @@
 
 function mnRunSchemaStaticTests() {
   mnRegisterAllSchemas();
-  const failures=[],names=MN_SCHEMA.names(),expected=76;
+  const failures=[],names=MN_SCHEMA.names(),expected=78;
   if(names.length!==expected)failures.push('EXPECTED_TABLE_COUNT_'+expected+'_GOT_'+names.length);
   const seen={};
   names.forEach(name=>{
