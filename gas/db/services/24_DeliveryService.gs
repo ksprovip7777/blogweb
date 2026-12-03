@@ -154,6 +154,9 @@ function mnDeliveryDispatchShipment_(shipmentId, principal) {
     mnAssert_(shipment.shipment_status==='PLANNED','Chuyến không ở trạng thái PLANNED.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
     mnAssert_(items.length>0,'Chuyến chưa có hàng.');
+    // Issue allocated physical stock before the truck departs. The inventory
+    // helper is idempotent and repairs partial movement/allocation writes.
+    items.forEach(item=>mnInventoryIssueShipmentItemUnlocked_(shipment,item,principal.userId));
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
       shipment_status:'IN_TRANSIT',actual_departure_at:mnNow_(),
       gps_share_started_at:mnNow_()
@@ -185,15 +188,21 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
   const returned=mnDeliveryQty_(input.quantity_returned,'Số lượng trả về',true);
   mnAssert_(delivered+failed<=Number(item.quantity_loaded),
     'Giao thành công và thất bại vượt số lượng đã xếp.');
-  mnAssert_(returned<=Number(item.quantity_loaded),'Số lượng trả vượt số lượng đã xếp.');
+  mnAssert_(returned<=failed,'Số lượng trả về kho không được vượt số lượng giao thất bại.');
   const completedQuantity=delivered+failed;
   const status=completedQuantity>=Number(item.quantity_loaded)
     ? (failed>0?(delivered>0?'PARTIAL':'FAILED'):'DELIVERED')
     : (delivered>0||failed>0?'PARTIAL':'IN_TRANSIT');
   return MN_DB.withLock(()=>{
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
+    mnAssert_(Number(current.quantity_delivered||0)<=delivered &&
+      Number(current.quantity_failed||0)<=failed && Number(current.quantity_returned||0)<=returned,
+      'Không cho phép giảm số lượng giao/thất bại/trả đã ghi nhận; cần quy trình điều chỉnh riêng.');
     mnAssert_(Number(current.quantity_delivered||0)<=delivered,
       'Không cho phép giảm số lượng đã ghi nhận; cần quy trình điều chỉnh riêng.');
+    const returnDelta=returned-Number(current.quantity_returned||0);
+    if(returnDelta>0) mnInventoryReturnShipmentItemUnlocked_(shipment,current,returnDelta,
+      mnOrderHash_({shipment_item_id:shipmentItemId,returned_total:returned}),principal.userId);
     MN_DB.updateUnlocked_('ShipmentItems',shipmentItemId,{
       quantity_delivered:delivered,quantity_failed:failed,
       quantity_returned:returned,delivery_status:status,
@@ -218,7 +227,8 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
       const loaded=row.shipment_item_id===shipmentItemId?Number(item.quantity_loaded):Number(row.quantity_loaded);
       const done=row.shipment_item_id===shipmentItemId?delivered+failed:
         Number(row.quantity_delivered||0)+Number(row.quantity_failed||0);
-      return done>=loaded;
+      return done>=loaded && (row.shipment_item_id===shipmentItemId
+        ? returned>=failed : Number(row.quantity_returned||0)>=Number(row.quantity_failed||0));
     });
     const anyDone=shipmentItems.some(row=>row.shipment_item_id===shipmentItemId
       ? delivered>0||failed>0 : Number(row.quantity_delivered||0)>0||Number(row.quantity_failed||0)>0);
