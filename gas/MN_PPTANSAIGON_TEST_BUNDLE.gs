@@ -2608,8 +2608,12 @@ function mnKvImportCustomerXlsx(fileId,options) {
       actorId:options.actorId||null,sourceFileId:started.sourceFileId,
       firstDataRowNumber:headerRow+1
     });
-    const processed=mnKvProcessCustomerBatch(started.batchId,options.actorId||null);
-    return {success:processed.errors===0,batchId:started.batchId,
+    // Safe default: import only stages data. Commit must be explicitly requested.
+    const processed=options.commit===true
+      ?mnKvProcessCustomerBatch(started.batchId,options.actorId||null)
+      :null;
+    return {success:processed?processed.errors===0:staged.success,
+      stageOnly:!processed,batchId:started.batchId,
       sourceFileId:started.sourceFileId,fileName:original.getName(),
       sheetName:sourceSheet.getName(),staging:staged,processing:processed};
   } finally {
@@ -2620,6 +2624,28 @@ function mnKvImportCustomerXlsx(fileId,options) {
 }
 
 /** Convenience runner: set Script Property MN_KV_IMPORT_FILE_ID to the Drive XLSX file ID. */
+/**
+ * Explicit commit gate. A batch is committed only after an Admin reviews staging.
+ * This prevents a successful parse from silently writing source records.
+ */
+function mnKvCommitCustomerImportBatch(batchId,actorId) {
+  mnAssert_(!!batchId,'Thiếu import batch ID.');
+  const batch=MN_DB.byId('KVImportBatches',batchId);
+  mnAssert_(batch,'Không tìm thấy import batch.');
+  mnAssert_(batch.batch_status==='STAGED',
+    'Chỉ batch ở trạng thái STAGED mới được commit; trạng thái hiện tại: '+batch.batch_status);
+  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
+  mnAssert_(last>1,'Không có staging data.');
+  const rows=sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues();
+  const idx={};MN_KV_STAGE.HEADERS.forEach((h,i)=>idx[h]=i);
+  const batchRows=rows.filter(r=>String(r[idx.import_batch_id])===String(batchId)&&r[idx.entity_type]==='CUSTOMER');
+  mnAssert_(batchRows.length>0,'Batch không có dòng khách hàng staging.');
+  mnAssert_(batchRows.every(r=>r[idx.stage_status]==='READY'||r[idx.stage_status]==='ERROR'),
+    'Batch có dòng đã xử lý; không thể commit lại như batch mới.');
+  mnAssert_(batchRows.some(r=>r[idx.stage_status]==='READY'),'Batch không có dòng READY để commit.');
+  return mnKvProcessCustomerBatch(batchId,actorId||null);
+}
+
 function mnKvImportCustomerXlsxFromProperty() {
   const fileId=PropertiesService.getScriptProperties().getProperty('MN_KV_IMPORT_FILE_ID');
   mnAssert_(!!fileId,'Hãy đặt Script Property MN_KV_IMPORT_FILE_ID bằng Drive file ID của file XLSX.');
@@ -2682,7 +2708,7 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
       mnId_(),batchId,sourceFileId,'CUSTOMER','MN_PPTANSAIGON',branch,sourceKey,
       Number(options.firstDataRowNumber||2)+index,
       JSON.stringify(raw),status==='READY'?JSON.stringify(normalized):'',
-      hash,status,error,'','','',mnNow_(),''
+      hash,status,error,'','',mnNow_(),''
     ]);
     if(status==='READY')accepted++;
   });
@@ -2804,12 +2830,20 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
             :mnKvAppendCustomerVersion_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
               payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
         }
-        MN_DB.update('KVSourceCustomers',current.kv_customer_id,{
+        // Re-apply canonical source fields even when the hash is unchanged.
+        // This repairs legacy cell types (e.g. numeric phone / Date in TEXT columns)
+        // without creating a new source version.
+        const canonicalRepair={};
+        Object.keys(payload).forEach(k=>{if(k!=='raw_source')canonicalRepair[k]=payload[k];});
+        Object.assign(canonicalRepair,{
           current_version_id:linkedVersion,
+          current_payload_json:JSON.stringify(payload),current_payload_hash:hash,
           last_imported_at:now,last_seen_batch_id:batchId,
           source_file_id:sourceFileId||current.source_file_id,
           source_row_number:r[index.source_row_number]
-        },actorId||null,'Unchanged source payload seen again / recover version pointer');
+        });
+        MN_DB.update('KVSourceCustomers',current.kv_customer_id,canonicalRepair,
+          actorId||null,'Unchanged source payload seen again / canonical type repair');
         unchanged++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='UNCHANGED';
       }else{
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
