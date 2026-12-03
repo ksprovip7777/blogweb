@@ -68,6 +68,10 @@ const MN_API = Object.freeze({
     mnDeliveryAddProof:{method:'POST',handler:'BUSINESS'},
     mnDeliveryRecordDriverLocation:{method:'POST',handler:'BUSINESS'},
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
+    mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryCloseShipment:{method:'POST',handler:'BUSINESS'},
 
     mnFinanceCreateReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
@@ -256,6 +260,14 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryRecordDriverLocation_(input,principal);
     case 'mnDeliveryGetShipment':
       return mnDeliveryGetShipment_(body.shipmentId,principal);
+    case 'mnDeliveryAssignDriver':
+      return mnDeliveryAssignDriver_(body.shipmentId,body.driverUserId,body.vehicleId,body.reason,principal);
+    case 'mnDeliverySetVehicleStatus':
+      return mnDeliverySetVehicleStatus_(body.vehicleId,body.status,body.reason,principal);
+    case 'mnDeliveryCancelShipment':
+      return mnDeliveryCancelShipment_(body.shipmentId,body.reason,principal);
+    case 'mnDeliveryCloseShipment':
+      return mnDeliveryCloseShipment_(body.shipmentId,body.reason,principal);
 
     case 'mnFinanceCreateReceipt':
       return mnFinanceCreateReceipt_(input,principal);
