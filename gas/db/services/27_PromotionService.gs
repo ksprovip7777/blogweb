@@ -60,18 +60,22 @@ function mnPromotionCreateCampaign_(input,principal) {
   const stacking=String(input.stacking_mode||'UNCONFIRMED').toUpperCase();
   mnAssert_(['EXCLUSIVE','ALLOW_LIST_ONLY','ALLOW_ALL','UNCONFIRMED'].includes(stacking),
     'Chính sách cộng dồn không hợp lệ.');
+  const campaignVersion=Number(input.campaign_version||1);
+  mnAssert_(Number.isInteger(campaignVersion)&&campaignVersion>0,'Phiên bản chiến dịch không hợp lệ.');
+  const completeness=String(input.source_rule_completeness||'PARTIAL').toUpperCase();
+  mnAssert_(['COMPLETE','PARTIAL','MISSING_REFERENCES'].includes(completeness),'Mức độ đầy đủ điều khoản không hợp lệ.');
   const id=mnId_();
   return MN_DB.insert('PromotionCampaigns',{
     campaign_id:id,notice_id:notice.notice_id,
     campaign_code:mnCatalogText_(input.campaign_code,'mã chiến dịch').toUpperCase(),
-    campaign_version:Number(input.campaign_version||1),
+    campaign_version:campaignVersion,
     campaign_name:mnCatalogText_(input.campaign_name,'tên chiến dịch'),
     campaign_type:type,issuer_program_code:String(input.issuer_program_code||''),
     campaign_description:String(input.campaign_description||''),
     audience_summary:String(input.audience_summary||''),stacking_mode:stacking,
     campaign_priority:Number.isInteger(Number(input.campaign_priority))?Number(input.campaign_priority):0,
     campaign_status:'DRAFT',
-    source_rule_completeness:String(input.source_rule_completeness||'PARTIAL').toUpperCase(),
+    source_rule_completeness:completeness,
     admin_notes:String(input.admin_notes||''),approved_by:'',approved_at:'',
     created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
   },principal.userId);
@@ -124,6 +128,32 @@ function mnPromotionCreateRule_(input,principal) {
     rule_status:'UNCONFIRMED',source_clause:String(input.source_clause||''),
     created_at:mnNow_(),created_by:principal.userId
   },principal.userId);
+}
+
+function mnPromotionReviewRule_(ruleId,decision,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được xác nhận quy tắc khuyến mãi.');
+  decision=String(decision||'').toUpperCase();
+  mnAssert_(['CONFIRM','PAUSE','UNCONFIRM'].includes(decision),'Quyết định quy tắc không hợp lệ.');
+  const rule=MN_DB.byId('PromotionRules',ruleId);
+  mnAssert_(rule&&['DRAFT','UNCONFIRMED','ACTIVE','PAUSED'].includes(String(rule.rule_status)),
+    'Quy tắc không ở trạng thái có thể rà soát.');
+  const campaign=MN_DB.byId('PromotionCampaigns',rule.campaign_id);
+  mnAssert_(campaign&&['DRAFT','REVIEW'].includes(String(campaign.campaign_status)),
+    'Không sửa quy tắc sau khi chiến dịch đã duyệt.');
+  if(decision==='CONFIRM') {
+    mnAssert_(!!String(rule.source_clause||'').trim(),'Quy tắc phải dẫn chiếu điều khoản nguồn.');
+    mnAssert_(!!rule.conditions_json&&!!rule.calculation_json,
+      'Quy tắc cần đủ điều kiện và công thức cấu hình trước khi kích hoạt.');
+    const benefits=MN_DB.all('PromotionBenefits').filter(row=>String(row.promotion_rule_id)===String(ruleId));
+    mnAssert_(benefits.length>0&&benefits.every(row=>row.is_confirmed===true),
+      'Mọi quyền lợi của quy tắc phải được xác nhận.');
+    return MN_DB.update('PromotionRules',ruleId,{rule_status:'ACTIVE',requires_manual_confirmation:false},
+      principal.userId,'Confirm source-backed promotion rule');
+  }
+  return MN_DB.update('PromotionRules',ruleId,{
+    rule_status:decision==='PAUSE'?'PAUSED':'UNCONFIRMED',requires_manual_confirmation:true
+  },principal.userId,'Change promotion rule review state');
 }
 
 function mnPromotionCreateBenefit_(input,principal) {
@@ -193,7 +223,11 @@ function mnPromotionRecordEvaluation_(input,principal) {
   mnAssert_(customer,'Không tìm thấy khách hàng.');
   const orderId=String(input.sales_order_id||''),kvOrderId=String(input.kv_order_id||'');
   mnAssert_(!!orderId||!!kvOrderId,'Đối soát phải gắn đơn nội bộ hoặc đơn KiotViet.');
-  if(orderId) mnAssert_(MN_DB.byId('SalesOrders',orderId),'Không tìm thấy đơn nội bộ.');
+  if(orderId) {
+    const order=MN_DB.byId('SalesOrders',orderId);
+    mnAssert_(order&&String(order.customer_id)===String(customer.customer_id),
+      'Đơn nội bộ không thuộc khách hàng đang đối soát.');
+  }
   if(kvOrderId) mnAssert_(MN_DB.byId('KVSourceOrders',kvOrderId),'Không tìm thấy đơn KiotViet.');
   const status=String(input.eligibility_status||'NEEDS_REVIEW').toUpperCase();
   mnAssert_(['ELIGIBLE','INELIGIBLE','PARTIAL','NEEDS_REVIEW','PENDING_SOURCE_CONFIRMATION'].includes(status),
