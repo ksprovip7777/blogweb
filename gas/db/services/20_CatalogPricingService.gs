@@ -19,6 +19,7 @@ function mnCatalogText_(value, label) {
 }
 
 function mnCatalogMoney_(value, label, allowZero) {
+  mnAssert_(value !== '' && value !== null && value !== undefined, label + ' không được để trống.');
   const n = Number(value);
   mnAssert_(Number.isFinite(n) && Number.isInteger(n) &&
     (allowZero ? n >= 0 : n > 0), label + ' phải là số nguyên VND hợp lệ.');
@@ -194,6 +195,8 @@ function mnCatalogCreateTaxRule_(input, principal) {
     const product = MN_DB.byId('Products', input.product_id);
     mnAssert_(mnCatalogActive_(product), 'Sản phẩm áp dụng VAT không hoạt động.');
   }
+  mnAssert_(input.tax_rate !== '' && input.tax_rate !== null && input.tax_rate !== undefined,
+    'Phải cấu hình thuế suất VAT.');
   const rate = Number(input.tax_rate);
   mnAssert_(Number.isFinite(rate) && rate >= 0 && rate <= 100,
     'tax_rate phải từ 0 đến 100 (đơn vị phần trăm).');
@@ -313,6 +316,9 @@ function mnCatalogQuoteTax_(input, principal) {
     mnCatalogDateMs_(b.valid_from,-Infinity)-mnCatalogDateMs_(a.valid_from,-Infinity)
   );
   const best=matches[0];
+  if (best.fee_per_km !== '' && best.fee_per_km != null) {
+    mnAssert_(distance !== null, 'Quy tắc tính phí theo km yêu cầu distance_km.');
+  }
   const tied=matches.filter(r=>
     Number(!!r.product_id)===Number(!!best.product_id) &&
     Number(!!r.customer_type)===Number(!!best.customer_type) &&
@@ -384,4 +390,49 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
     freeShippingThreshold:freeThreshold,feeBeforeFreeShipping:fee,
     deliveryFee:free?0:fee,freeShipping:free,validAt:at
   };
+}
+
+
+/** Read-only product catalogue query for authenticated callers. */
+function mnCatalogListProducts_(filters, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.READ');
+  filters = filters || {};
+  const limit = Math.min(100, Math.max(1, Number(filters.limit) || 50));
+  const query = String(filters.query || '').trim().toLocaleLowerCase('vi');
+  const categoryId = String(filters.category_id || '');
+  const rows = MN_DB.all('Products').filter(row =>
+    String(row.status) === 'ACTIVE' &&
+    (!categoryId || String(row.category_id) === categoryId) &&
+    (!filters.featured || row.is_featured === true) &&
+    (!query || (String(row.sku || '').toLocaleLowerCase('vi').includes(query) ||
+      String(row.product_name || '').toLocaleLowerCase('vi').includes(query)))
+  );
+  rows.sort((a,b)=>String(a.product_name).localeCompare(String(b.product_name),'vi'));
+  const offset = Math.max(0, Number(filters.offset) || 0);
+  return {
+    success:true,total:rows.length,offset,limit,
+    items:rows.slice(offset,offset+limit).map(row=>({
+      productId:row.product_id,sku:row.sku,barcode:row.barcode,
+      productName:row.product_name,categoryId:row.category_id,unitId:row.unit_id,
+      brand:row.brand,material:row.material,volumeMl:row.volume_ml,
+      mainImageUrl:row.main_image_url,isFeatured:row.is_featured
+    }))
+  };
+}
+
+/** Status changes are soft-deletes and always retain the historical row. */
+function mnCatalogSetStatus_(table, id, status, reason, principal) {
+  const permissions = {
+    Categories:'PRODUCT.MANAGE',Units:'PRODUCT.MANAGE',Products:'PRODUCT.MANAGE',
+    PriceLists:'PRICE.MANAGE',PriceListItems:'PRICE.MANAGE',
+    TaxRules:'TAX_RULE.MANAGE',DeliveryFeeRules:'DELIVERY_FEE.MANAGE'
+  };
+  mnAssert_(Object.prototype.hasOwnProperty.call(permissions,table),'Bảng không được phép đổi trạng thái.');
+  mnCatalogRequire_(principal,permissions[table]);
+  mnAssert_(['ACTIVE','INACTIVE'].includes(String(status)),'Trạng thái không hợp lệ.');
+  mnAssert_(String(reason || '').trim(),'Bắt buộc ghi lý do thay đổi trạng thái.');
+  const current=MN_DB.byId(table,id);
+  mnAssert_(current,'Không tìm thấy bản ghi cần cập nhật.');
+  if (String(current.status)===String(status)) return {success:true,unchanged:true,id};
+  return MN_DB.update(table,id,{status:String(status)},principal.userId,String(reason).trim());
 }
