@@ -203,7 +203,10 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | API Gateway độc lập | `db/06_ApiGateway.gs` | Entry point `doGet/doPost`, health và route registry Backend 2 |
 | KiotViet import | `db/services/10_KiotVietImport.gs` | Nhập nguồn một chiều, staging, versioning và đối soát |
 | CRM | `db/services/11_CRMService.gs` | Hồ sơ khách hàng và phân công Sales |
-| Authentication | `db/services/16_AuthenticationService.gs` | Đăng ký/đăng nhập khách hàng và quản lý session MVP |
+| Authentication | `db/services/16_AuthenticationService.gs` | Đăng ký/đăng nhập khách hàng, đăng nhập nhân viên và quản lý session |
+| Authorization | `db/services/17_AuthorizationService.gs`, `19_AuthorizationSeed.gs` | Principal, RBAC, record scope và seed quyền idempotent |
+| CRM access | `db/services/18_CRMAccessService.gs` | Wrapper CRM kiểm tra quyền và actor context |
+| Catalog/Pricing/VAT/Delivery Fee | `db/services/20_CatalogPricingService.gs` | Danh mục, sản phẩm, bảng giá, tính VAT và phí giao |
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
-Gateway Backend 2 hiện chỉ mở health và bốn action `mnAuth*`. Chưa bật business routes cho đến khi session middleware, RBAC, record-scope và kiểm thử TEST được hoàn thiện. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+Gateway Backend 2 hiện chỉ mở health và các action xác thực `mnAuth*`; chưa bật business routes. Domain service Catalog/Pricing/VAT/Delivery Fee đã có ở source nhưng chưa có API routes hoặc kiểm thử GAS runtime. Chưa coi RBAC hoàn chỉnh cho đến khi middleware được nối vào từng handler và qua regression TEST. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
