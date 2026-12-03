@@ -218,7 +218,8 @@ function mnPromotionRecordEvaluation_(input,principal) {
   mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được ghi nhận kết quả đối soát khuyến mãi.');
   input=input||{};
   const campaign=MN_DB.byId('PromotionCampaigns',mnCatalogText_(input.campaign_id,'chiến dịch'));
-  mnAssert_(campaign,'Không tìm thấy chiến dịch.');
+  mnAssert_(campaign&&['ACTIVE','ENDED'].includes(String(campaign.campaign_status)),
+    'Chỉ đối soát chiến dịch đang hoặc đã kết thúc.');
   const customer=MN_DB.byId('Customers',mnCatalogText_(input.customer_id,'khách hàng'));
   mnAssert_(customer,'Không tìm thấy khách hàng.');
   const orderId=String(input.sales_order_id||''),kvOrderId=String(input.kv_order_id||'');
@@ -228,11 +229,27 @@ function mnPromotionRecordEvaluation_(input,principal) {
     mnAssert_(order&&String(order.customer_id)===String(customer.customer_id),
       'Đơn nội bộ không thuộc khách hàng đang đối soát.');
   }
-  if(kvOrderId) mnAssert_(MN_DB.byId('KVSourceOrders',kvOrderId),'Không tìm thấy đơn KiotViet.');
+  if(kvOrderId) {
+    const kvOrder=MN_DB.byId('KVSourceOrders',kvOrderId);
+    mnAssert_(kvOrder&&kvOrder.source_scope_code==='MN_PPTANSAIGON',
+      'Đơn KiotViet không tồn tại hoặc ngoài scope NPP.');
+    const kvCustomer=MN_DB.all('KVSourceCustomers').find(row=>
+      row.source_scope_code==='MN_PPTANSAIGON' &&
+      String(row.source_customer_code)===String(kvOrder.source_customer_id));
+    const approvedLink=kvCustomer&&MN_DB.all('KVCustomerLinks').find(row=>
+      String(row.kv_customer_id)===String(kvCustomer.kv_customer_id) &&
+      String(row.customer_id)===String(customer.customer_id) &&
+      row.link_status==='APPROVED');
+    if(!approvedLink) mnAssert_(['NEEDS_REVIEW','PENDING_SOURCE_CONFIRMATION'].includes(
+      String(input.eligibility_status||'NEEDS_REVIEW').toUpperCase()),
+      'Chưa có liên kết CRM được duyệt cho khách nguồn KiotViet; không thể kết luận đủ điều kiện.');
+  }
   const status=String(input.eligibility_status||'NEEDS_REVIEW').toUpperCase();
   mnAssert_(['ELIGIBLE','INELIGIBLE','PARTIAL','NEEDS_REVIEW','PENDING_SOURCE_CONFIRMATION'].includes(status),
     'Trạng thái đối soát không hợp lệ.');
   const amount=input.eligible_order_amount==null||input.eligible_order_amount===''?'':mnFinanceMoney_(input.eligible_order_amount,'Giá trị đủ điều kiện',true);
+  const evidence=mnCatalogJson_(input.evidence_json,'Bằng chứng');
+  if(status==='ELIGIBLE') mnAssert_(!!evidence,'Kết luận ELIGIBLE phải có bằng chứng đối soát.');
   return MN_DB.insert('PromotionOrderEvaluations',{
     promotion_evaluation_id:mnId_(),campaign_id:campaign.campaign_id,
     sales_order_id:orderId,kv_order_id:kvOrderId,customer_id:customer.customer_id,
@@ -242,7 +259,7 @@ function mnPromotionRecordEvaluation_(input,principal) {
     stacking_result_json:mnCatalogJson_(input.stacking_result_json,'Kết quả cộng dồn'),
     eligible_order_amount:amount,
     qualified_quantity_json:mnCatalogJson_(input.qualified_quantity_json,'Số lượng đủ điều kiện'),
-    evidence_json:mnCatalogJson_(input.evidence_json,'Bằng chứng'),
+    evidence_json:evidence,
     reviewed_by:principal.userId,reviewed_at:mnNow_(),review_notes:String(input.review_notes||'')
   },principal.userId);
 }
