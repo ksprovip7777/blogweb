@@ -1,0 +1,48 @@
+# MN_PPTANSAIGON – GAS database platform
+
+## Trạng thái
+Nền tảng kiến trúc ban đầu, chưa phải bản production và chưa bao gồm 59 schema nghiệp vụ.
+Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase adapter sau này.
+
+## Thứ tự file GAS
+1. `00_Config.gs`
+2. `01_SchemaRegistry.gs`
+3. `02_Database.gs`
+4. `03_Migrations.gs`
+5. Các file schema module (sẽ bổ sung theo Data Dictionary)
+6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
+
+Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
+
+## Khởi tạo hiện tại
+1. Tạo Google Sheets mới `MN_PPTANSAIGON_DB`.
+2. Mở Extensions → Apps Script.
+3. Thêm bốn file ở thư mục này, giữ nguyên tên.
+4. Chạy `mnRunMigrations()` một lần và cấp quyền.
+5. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
+
+Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
+
+## Quy tắc kiến trúc
+- Không viết nghiệp vụ gọi SpreadsheetApp trực tiếp; dùng repository adapter `MN_DB`.
+- Mỗi module tự đăng ký schema bằng `MN_SCHEMA.registerModule(moduleCode, version, definitions)`.
+- Mọi thay đổi cấu trúc đã triển khai phải có migration mới.
+- Migration mặc định chỉ được bổ sung cột/tab; không tự xóa, đổi tên hoặc đổi thứ tự cột.
+- ID không dùng số dòng.
+- Tiền VND là số nguyên; mã, SKU, barcode, điện thoại luôn là TEXT.
+- FK, unique và quy tắc cross-row phải được xác minh ở GAS.
+- Các thao tác ghi đồng thời phải giữ LockService.
+- Event, audit, ledger và snapshot lịch sử là append-only; sửa sai bằng reversal/adjustment.
+- KiotViet chỉ đồng bộ một chiều vào hệ thống.
+- Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
+
+## Những việc chưa được bật
+- 59 bảng nghiệp vụ và toàn bộ FK/unique.
+- Đăng nhập an toàn, OTP, phân quyền server-side.
+- Nghiệp vụ tính giá/VAT/phí giao.
+- Import KiotViet và versioning.
+- Tồn kho, giao hàng, công nợ, loyalty.
+- Kiểm thử đồng thời, khôi phục và kiểm thử dữ liệu thật.
+
+## Bảo mật
+Workbook DB chỉ Admin được truy cập trực tiếp. Không chia sẻ workbook cho Sales, kế toán, kho, tài xế hoặc khách hàng. Frontend phải gọi GAS endpoint có xác thực và kiểm tra quyền server-side. Không lưu mật khẩu rõ, token hoặc secret trong Sheets. Script Properties chỉ dùng cho cấu hình bí mật phù hợp; không phải kho bí mật chuyên dụng cho mọi loại dữ liệu.
