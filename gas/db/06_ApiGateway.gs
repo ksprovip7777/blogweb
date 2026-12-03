@@ -75,6 +75,8 @@ const MN_API = Object.freeze({
     mnDeliveryUpdateItem:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAddProof:{method:'POST',handler:'BUSINESS'},
     mnDeliveryRecordDriverLocation:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryStartGpsShare:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryStopGpsShare:{method:'POST',handler:'BUSINESS'},
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryListMyShipments:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
@@ -291,6 +293,10 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryAddProof_(input,principal);
     case 'mnDeliveryRecordDriverLocation':
       return mnDeliveryRecordDriverLocation_(input,principal);
+    case 'mnDeliveryStartGpsShare':
+      return mnDeliveryStartGpsShare_(body.shipmentId,principal);
+    case 'mnDeliveryStopGpsShare':
+      return mnDeliveryStopGpsShare_(body.shipmentId,principal);
     case 'mnDeliveryGetShipment':
       return mnDeliveryGetShipment_(body.shipmentId,principal);
     case 'mnDeliveryListMyShipments':
