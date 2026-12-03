@@ -374,15 +374,16 @@ function mnKvSuggestCustomerMatches(kvCustomerId) {
   const tax=mnKvNormalizeCode_(invoice.tax_code||'');
   const name=mnKvNormalizeText_(source.source_customer_name);
   const address=mnKvNormalizeText_(source.source_address);
-  const scored=[];
-  MN_DB.all('Customers').forEach(customer=>{
+  const scored=[],customers=MN_DB.all('Customers');
+  const allContacts=MN_DB.all('CustomerContacts'),allAddresses=MN_DB.all('CustomerAddresses');
+  customers.forEach(customer=>{
     let score=0,method='OTHER',reasons=[];
     if(tax&&mnKvNormalizeCode_(customer.tax_code||'')===tax){score=1;method='TAX_CODE';reasons.push('MST khớp');}
-    const contacts=MN_DB.all('CustomerContacts').filter(c=>String(c.customer_id)===String(customer.customer_id));
+    const contacts=allContacts.filter(c=>String(c.customer_id)===String(customer.customer_id));
     if(sourcePhone&&contacts.some(c=>mnKvNormalizePhone_(c.phone)===sourcePhone)&&score<0.98){
       score=0.95;method='PHONE';reasons.push('Số điện thoại khớp');
     }
-    const addresses=MN_DB.all('CustomerAddresses').filter(a=>String(a.customer_id)===String(customer.customer_id));
+    const addresses=allAddresses.filter(a=>String(a.customer_id)===String(customer.customer_id));
     const addressMatch=address&&addresses.some(a=>mnKvNormalizeText_(a.address_line)===address);
     if(name&&mnKvNormalizeText_(customer.customer_name)===name){
       if(addressMatch&&score<0.9){score=0.9;method='NAME_ADDRESS';reasons.push('Tên và địa chỉ khớp');}
