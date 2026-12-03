@@ -45,6 +45,7 @@ const MN_API = Object.freeze({
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
     mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
+    mnOrderList:{method:'POST',handler:'BUSINESS'},
     mnOrderConfirm:{method:'POST',handler:'BUSINESS'},
     mnOrderCancel:{method:'POST',handler:'BUSINESS'},
 
@@ -68,6 +69,7 @@ const MN_API = Object.freeze({
     mnDeliveryAddProof:{method:'POST',handler:'BUSINESS'},
     mnDeliveryRecordDriverLocation:{method:'POST',handler:'BUSINESS'},
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryListMyShipments:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
     mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
@@ -223,6 +225,8 @@ function mnApiBusinessDispatch_(body) {
       return mnOrderCreateDraft_(input,principal);
     case 'mnOrderGetDetail':
       return mnOrderGetDetail_(body.orderId,principal);
+    case 'mnOrderList':
+      return mnOrderList_(body.filters,principal);
     case 'mnOrderConfirm':
       return mnOrderConfirm_(body.orderId,body.reason,principal);
     case 'mnOrderCancel':
@@ -267,6 +271,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryRecordDriverLocation_(input,principal);
     case 'mnDeliveryGetShipment':
       return mnDeliveryGetShipment_(body.shipmentId,principal);
+    case 'mnDeliveryListMyShipments':
+      return mnDeliveryListMyShipments_(principal);
     case 'mnDeliveryAssignDriver':
       return mnDeliveryAssignDriver_(body.shipmentId,body.driverUserId,body.vehicleId,body.reason,principal);
     case 'mnDeliverySetVehicleStatus':
