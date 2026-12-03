@@ -235,6 +235,76 @@ const MN_DB = {
     });
   },
 
+  /**
+   * Execute a compound domain operation under the ScriptLock.
+   * Call only insertUnlocked_/updateUnlocked_ from inside this callback;
+   * calling insert()/update() here would acquire the same lock recursively.
+   * This prevents concurrent over-allocation but does not provide ACID rollback.
+   */
+  withLock(callback) {
+    return mnWithLock_(callback);
+  },
+
+  insertUnlocked_(table, input, actorId, requestKey) {
+    const d = MN_SCHEMA.table(table);
+    const idem = requestKey ? this.idempotencyGet_(requestKey) : null;
+    if (idem) return idem.result;
+
+    const now = mnNow_(), row = Object.assign({}, input || {});
+    row[d.pk] = row[d.pk] || mnId_();
+    const cols = d.columns.map(c => c.name);
+    if (cols.includes('created_at') && !row.created_at) row.created_at = now;
+    if (cols.includes('updated_at')) row.updated_at = now;
+    if (cols.includes('created_by') && actorId && !row.created_by) row.created_by = actorId;
+    if (cols.includes('updated_by') && actorId) row.updated_by = actorId;
+
+    this.normalizeTextColumns_(table, row);
+    this.validate(table, row);
+    const headers = this.headers(table);
+    mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
+      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
+
+    const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
+    const targetSheet = this.sheet(table);
+    const targetRow = targetSheet.getLastRow() + 1;
+    if (targetRow > targetSheet.getMaxRows()) {
+      targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
+    }
+    this.formatTextColumns_(table, targetRow);
+    targetSheet.getRange(targetRow, 1, 1, headers.length)
+      .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
+    this.journalFinish_(journalId, 'COMMITTED');
+
+    const result = {success:true,id:row[d.pk],data:row};
+    if (requestKey) this.idempotencyPut_(requestKey,result);
+    this.audit_(actorId,table,row[d.pk],'INSERT',null,row);
+    return result;
+  },
+
+  updateUnlocked_(table, id, changes, actorId, reason) {
+    const d = MN_SCHEMA.table(table);
+    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table);
+    const sh=this.sheet(table),headers=this.headers(table);
+    const old=this.byId(table,id);
+    mnAssert_(old,'Không tìm thấy '+table+' ID='+id);
+    const next=Object.assign({},old,changes||{});
+    next[d.pk]=old[d.pk];
+    if(headers.includes('updated_at')) next.updated_at=mnNow_();
+    if(headers.includes('updated_by') && actorId) next.updated_by=actorId;
+    this.normalizeTextColumns_(table,next);
+    this.validate(table,next,id);
+    const values=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),headers.length).getValues();
+    const pkIndex=headers.indexOf(d.pk);
+    const index=values.findIndex(row=>String(row[pkIndex])===String(id));
+    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.');
+    const journalId=this.journalStart_('UPDATE',table,id,{before:old,after:next});
+    this.formatTextColumns_(table,index+2);
+    sh.getRange(index+2,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
+    this.journalFinish_(journalId,'COMMITTED');
+    this.audit_(actorId,table,id,'UPDATE',old,next,reason);
+    return {success:true,id,data:next};
+  },
+
   /** Infrastructure tables are append/update controlled internally. */
   infra(name) {
     const sh = mnDb_().getSheetByName(name);
