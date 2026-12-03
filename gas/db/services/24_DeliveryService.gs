@@ -271,15 +271,27 @@ function mnDeliveryDispatchShipment_(shipmentId, principal) {
     // Issue allocated physical stock before the truck departs. The inventory
     // helper is idempotent and repairs partial movement/allocation writes.
     items.forEach(item=>mnInventoryIssueShipmentItemUnlocked_(shipment,item,principal.userId));
+    const now=mnNow_();
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
-      shipment_status:'IN_TRANSIT',actual_departure_at:mnNow_(),
-      gps_share_started_at:mnNow_()
+      shipment_status:'IN_TRANSIT',actual_departure_at:shipment.actual_departure_at||now,
+      gps_share_started_at:shipment.gps_share_started_at||now,gps_share_ended_at:''
     },principal.userId,'Dispatch shipment');
+    mnDeliveryAppendEvent_(String(shipmentId)+':DISPATCHED',shipmentId,'',
+      'DISPATCHED',{status:'IN_TRANSIT',item_count:items.length},
+      principal.userId,'Xuất kho và khởi hành chuyến giao');
     new Set(items.map(row=>String(row.sales_order_id))).forEach(orderId=>{
-      MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'IN_TRANSIT'},
-        principal.userId,'Shipment departed');
+      const order=MN_DB.byId('SalesOrders',orderId);
+      const old={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+      MN_DB.updateUnlocked_('SalesOrders',orderId,{
+        delivery_status:'IN_TRANSIT',fulfillment_status:'IN_TRANSIT',
+        updated_at:now,updated_by:principal.userId
+      },principal.userId,'Shipment departed');
+      mnDeliveryAppendOrderEvent_(orderId,orderId+':SHIPMENT_DISPATCHED:'+shipmentId,
+        'SHIPMENT_DISPATCHED',old,
+        {delivery_status:'IN_TRANSIT',fulfillment_status:'IN_TRANSIT',shipment_id:shipmentId},
+        principal.userId,'Xuất kho và khởi hành chuyến giao');
     });
-    return {success:true,shipmentId,status:'IN_TRANSIT',itemCount:items.length};
+    return {success:true,shipmentId,status:'IN_TRANSIT',itemCount:items.length,departureAt:now};
   });
 }
 
