@@ -74,15 +74,15 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 
 ## Khởi tạo và cập nhật workbook TEST
 
-1. Tạo hoặc chọn workbook TEST riêng; đặt Script Property `MN_DB_SPREADSHEET_ID` trỏ tới workbook đó.
+1. Tạo hoặc chọn workbook TEST riêng; đặt Script Property `MN_DB_SPREADSHEET_ID` trỏ tới workbook đó; đặt `MN_AUTH_PASSWORD_PEPPER_V1` bằng secret ngẫu nhiên riêng trong Script Properties.
 2. Apps Script project Backend 2 chỉ nạp mã từ `gas/db/`; tuyệt đối không nạp `gas/src/`.
 3. Tạo thư mục Google Drive snapshot riêng tư, không chia sẻ trực tiếp; đặt Script Property `MN_SNAPSHOT_FOLDER_ID` bằng ID thư mục.
 4. Chạy `mnRunMigrations()` để tạo 4 tab hạ tầng.
-4. Chạy `mnRegisterAllSchemas()`; kết quả mong đợi hiện tại là 78 bảng, 220 FK.
-5. Chạy `mnPlanBusinessTables()` để xem tab cần tạo và tab header lệch.
-6. Trên workbook TEST, chạy `mnCreateBusinessTables()`. Workbook cũ 76 bảng sẽ được bổ sung hai tab mới nếu không có mismatch: `ShipmentEvents`, `LoyaltyPrograms`.
-7. Chạy `mnValidateBusinessTableHeaders()`, `mnValidateBusinessTablePresentation()`, `mnRunSchemaStaticTests()`.
-8. Chỉ sau khi các kiểm tra trên đạt mới chạy các kiểm thử nghiệp vụ mới trong workbook TEST.
+5. Chạy `mnRegisterAllSchemas()`; kết quả mong đợi hiện tại là 78 bảng, 220 FK.
+6. Chạy `mnPlanBusinessTables()` để xem tab cần tạo và tab header lệch.
+7. Trên workbook TEST, chạy `mnCreateBusinessTables()`. Workbook cũ 76 bảng sẽ được bổ sung hai tab mới nếu không có mismatch: `ShipmentEvents`, `LoyaltyPrograms`.
+8. Chạy `mnValidateBusinessTableHeaders()`, `mnValidateBusinessTablePresentation()`, `mnRunSchemaStaticTests()`.
+9. Chỉ sau khi các kiểm tra trên đạt mới chạy các kiểm thử nghiệp vụ mới trong workbook TEST.
 
 Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ với bộ modular này.
 
