@@ -32,6 +32,7 @@ const MN_MIGRATIONS = [
 ];
 
 function mnRunMigrations() {
+  mnRegisterAllSchemas();
   return mnWithLock_(() => {
     const ss = mnDb_();
     let ledger = ss.getSheetByName(MN.INFRA.MIGRATIONS);
