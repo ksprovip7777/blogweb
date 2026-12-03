@@ -17,6 +17,7 @@
   <link href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@17bbff7542fe406ea2745b522122b30b03f9cd90/assets/kv-debt/css/03-feedback-import.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/assets/mn-platform/mn-portal.css" />
 </head>
 <body>
   <div id="kv-debt-app">
@@ -390,6 +391,7 @@
         <!-- ============================================================
              APPLICATION LOGIC SCRIPT
              ============================================================ -->
+  <div id="mn-platform-root"></div>
   <b:section id="main" class="main" maxwidgets="1" showaddelement="no"></b:section>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@17bbff7542fe406ea2745b522122b30b03f9cd90/assets/kv-debt/js/00-core.js"></script>
@@ -403,5 +405,7 @@
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@17bbff7542fe406ea2745b522122b30b03f9cd90/assets/kv-debt/js/08-vat.js"></script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@17bbff7542fe406ea2745b522122b30b03f9cd90/assets/kv-debt/js/09-import.js"></script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@17bbff7542fe406ea2745b522122b30b03f9cd90/assets/kv-debt/js/10-settings.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/api.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>
