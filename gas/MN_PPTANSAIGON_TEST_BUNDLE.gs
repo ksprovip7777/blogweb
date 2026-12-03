@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: a752922f743f2b3daf6c371731a7a9fc9772893aee005f3240e7acb8d382b2c1
+ * Source SHA-256: 548aec1e5825932531ed491a431cae1632ba40aa16c68db29dfaf232047a1235
  */
 
 
@@ -2761,6 +2761,7 @@ const MN_API = Object.freeze({
     mnCatalogQuotePrice:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteTax:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
+    mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
@@ -2949,6 +2950,8 @@ function mnApiBusinessDispatch_(body) {
       return mnCatalogQuoteTax_(input,principal);
     case 'mnCatalogQuoteDeliveryFee':
       return mnCatalogQuoteDeliveryFee_(input,principal);
+    case 'mnCatalogListCustomerDeliveryOptions':
+      return mnCatalogListCustomerDeliveryOptions_(input,principal);
     case 'mnCatalogSetStatus':
       return mnCatalogSetStatus_(body.table,body.id,body.status,body.reason,principal);
 
@@ -7680,6 +7683,30 @@ function mnCatalogUpdateUnit_(unitId, changes, reason, principal) {
   if (patch.unit_name!==undefined) patch.unit_name=mnCatalogText_(patch.unit_name,'tên đơn vị');
   mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
   return MN_DB.update('Units',unitId,patch,principal.userId,String(reason).trim());
+}
+
+
+/**
+ * Customer-safe delivery choices for one of the customer's active addresses.
+ * Returns distinct delivery types only; pricing remains server-calculated.
+ */
+function mnCatalogListCustomerDeliveryOptions_(input,principal) {
+  mnAuthzRequireRole_(principal,'CUSTOMER');
+  input=input||{};
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
+  const address=MN_DB.byId('CustomerAddresses',addressId);
+  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) &&
+    String(address.status)==='ACTIVE','Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+  const zone=mnCatalogResolveDeliveryZone_(address);
+  const now=Date.now();
+  const rows=MN_DB.all('DeliveryFeeRules').filter(rule=>
+    mnCatalogActive_(rule) &&
+    (!rule.zone_code || String(rule.zone_code).toUpperCase()===zone) &&
+    mnCatalogEffective_(rule.valid_from,rule.valid_to,now)
+  );
+  const types=[...new Set(rows.map(row=>String(row.delivery_type||'').trim().toUpperCase()).filter(Boolean))].sort();
+  return {success:true,zoneCode:zone,items:types.map(type=>({deliveryType:type}))};
 }
 
 /* ================= SOURCE: gas/db/services/21_SalesOrderService.gs ================= */
