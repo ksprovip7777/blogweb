@@ -4641,7 +4641,7 @@ function mnRunSyntheticBusinessFlowTests() {
       dispatch_name:'Synthetic in-app dispatch', channel:'IN_APP',
       audience_snapshot_json:JSON.stringify([crm.customerId]),
       scheduled_at:iso, started_at:iso, completed_at:iso,
-      dispatch_status:'COMPLETED', target_count:1, sent_count:1, failed_count:0, created_by:actor});
+      dispatch_status:'COMPLETED', dispatch_status:'COMPLETED', target_count:1, sent_count:1, failed_count:0, created_by:actor});
     put('PromotionDeliveryLogs', runId + '_PROMO_DELIVERY', {
       promotion_dispatch_id:dispatchId, campaign_id:campaignId,
       customer_id:crm.customerId, contact_id:crm.contactId, channel:'IN_APP',
@@ -5246,13 +5246,14 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     const benefitId = runId + '_PROMO_BENEFIT';
     put('PromotionNotices', noticeId, {notice_code:runId + '_NOTICE',
       notice_version:1, issuer_name:'Synthetic Issuer', brand_name:'Synthetic Brand',
-      notice_title:'Synthetic test promotion', received_at:iso,
+      notice_title:'Synthetic test promotion', received_at:iso, review_status:'RECEIVED',
       source_checksum:runId + '_CHECKSUM', source_format:'SYNTHETIC',
       transcription_text:'Synthetic-only test'});
     put('PromotionCampaigns', campaignId, {notice_id:noticeId,
       campaign_code:runId + '_CAMPAIGN_CODE', campaign_version:1,
-      campaign_name:'Synthetic Campaign', campaign_type:'OTHER',
-      campaign_priority:1, created_at:iso, created_by:actor, updated_at:iso});
+      campaign_name:'Synthetic Campaign', campaign_type:'OTHER', stacking_mode:'UNCONFIRMED',
+      campaign_priority:1, campaign_status:'DRAFT', source_rule_completeness:'PARTIAL',
+      created_at:iso, created_by:actor, updated_at:iso});
     put('PromotionWindows', runId + '_PROMO_WINDOW', {campaign_id:campaignId,
       window_type:'ORDER', starts_at:iso, ends_at:new Date(now.getTime()+86400000).toISOString(),
       is_hard_deadline:true, window_status:'ACTIVE'});
@@ -5277,25 +5278,26 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       include_customer_ids_json:JSON.stringify([crm.customerId]),
       exclude_customer_ids_json:'[]', is_confirmed:true});
     put('CustomerChannelPreferences', runId + '_CHANNEL_PREF', {
-      customer_id:crm.customerId, contact_id:crm.contactId,
+      customer_id:crm.customerId, contact_id:crm.contactId, channel:'IN_APP',
       consent_status:'UNKNOWN', consent_source:'SYNTHETIC_TEST',
       is_preferred:false, quiet_hours_json:'{}', updated_at:iso, updated_by:actor});
     const dispatchId = runId + '_DISPATCH';
     put('PromotionDispatches', dispatchId, {campaign_id:campaignId,
-      dispatch_name:'Synthetic in-app dispatch',
+      dispatch_name:'Synthetic in-app dispatch', channel:'IN_APP',
       audience_snapshot_json:JSON.stringify([crm.customerId]),
       scheduled_at:iso, started_at:iso, completed_at:iso,
-      target_count:1, sent_count:1, failed_count:0, created_by:actor});
+      dispatch_status:'COMPLETED', target_count:1, sent_count:1, failed_count:0, created_by:actor});
     put('PromotionDeliveryLogs', runId + '_PROMO_DELIVERY', {
       promotion_dispatch_id:dispatchId, campaign_id:campaignId,
       customer_id:crm.customerId, contact_id:crm.contactId, channel:'IN_APP',
       destination_snapshot:'Synthetic in-app inbox',
       message_template_code:'SYNTH_PROMO', message_snapshot:'Synthetic promotion notice',
-      attempt_number:1, sent_at:iso, operator_user_id:actor});
+      delivery_status:'SENT', attempt_number:1, sent_at:iso, operator_user_id:actor});
     const evaluationId = runId + '_PROMO_EVALUATION';
     put('PromotionOrderEvaluations', evaluationId, {campaign_id:campaignId,
       sales_order_id:orderId, customer_id:crm.customerId, evaluated_at:iso,
-      evaluation_version:1, matched_rule_codes_json:JSON.stringify([runId + '_MIN_ORDER']),
+      evaluation_version:1, eligibility_status:'ELIGIBLE',
+      matched_rule_codes_json:JSON.stringify([runId + '_MIN_ORDER']),
       benefits_snapshot_json:JSON.stringify([{benefit_id:benefitId,amount:10000}]),
       stacking_result_json:'{"status":"UNCONFIRMED"}',
       eligible_order_amount:subtotal, evidence_json:'{"synthetic":true}'});
@@ -5303,7 +5305,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       promotion_benefit_id:benefitId, promotion_evaluation_id:evaluationId,
       customer_id:crm.customerId, sales_order_id:orderId,
       claim_code:runId + '_CLAIM', claim_type:'DISCOUNT', claim_quantity:1,
-      claim_value:10000, issued_at:iso, evidence_json:'{"synthetic":true}'});
+      claim_value:10000, claim_status:'APPROVED', issued_at:iso, evidence_json:'{"synthetic":true}'});
     check('Promotion notice-to-campaign-to-claim and dispatch chain',
       MN_DB.all('PromotionClaims').some(x => x.promotion_evaluation_id === evaluationId) &&
       MN_DB.all('PromotionDeliveryLogs').some(x => x.promotion_dispatch_id === dispatchId));
