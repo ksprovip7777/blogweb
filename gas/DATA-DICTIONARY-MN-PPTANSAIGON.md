@@ -1006,7 +1006,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 - Bổ sung metadata file nguồn, lịch sử phiên bản từng dòng và ID dòng nội bộ bất biến.
 - Bổ sung mapping header nguồn sang trường chuẩn; không suy đoán 39 header gốc.
 - Bổ sung hàng đợi review ghi chú; classifier chỉ gợi ý, quản lý duyệt trước khi ảnh hưởng nghiệp vụ.
-- Ghi nhận workbook: mã đơn khác độ dài; hai mốc thời gian riêng; tên hàng có trailing space; điện thoại có nguy cơ mất số 0 đầu; đơn giá decimal và thành tiền giữ nguyên theo nguồn.
+- Ghi nhận workbook: mã đơn khác độ dài; hai mốc thời gian riêng; tên hàng có trailing space; điện thoại trong file mẫu là TEXT và giữ số 0 đầu; đơn giá decimal và thành tiền giữ nguyên theo nguồn.
 - Tách Sales owner snapshot trong đơn khỏi phân công hiện tại của khách.
 - Bổ sung snapshot địa chỉ, giá, thuế và phí giao trên đơn.
 - Bổ sung PaymentEvents và SalesOrderEvents để có lịch sử nghiệp vụ.
