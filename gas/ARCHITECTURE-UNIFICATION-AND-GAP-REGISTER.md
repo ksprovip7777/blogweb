@@ -158,3 +158,40 @@ Each service must validate state transitions, permissions, FK ownership, quantit
 The next code unit must be **Phase 1 authentication/authorization design and implementation**, not order/payment endpoints. Before choosing a login mechanism, inspect the current Blogger login flow and decide whether identity is provided by a trusted external identity provider or by a dedicated password-authentication service. The current inspected source does not provide enough evidence to safely choose either.
 
 Once identity is established, implement the new API gateway and CRM hardening, then proceed through order, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
+
+
+## 8. Frontend contract audit — additional verified gaps
+
+Files inspected: `api.js`, `lotus-api.js`, `auth-modals.js`, and the legacy GAS gateway.
+
+### 8.1 Multiple API origins and incompatible contracts
+
+- `api.js` sends requests to `https://mylotusapiproxy.hieuvq-viettiep.workers.dev/`.
+- `lotus-api.js` defines both that proxy and a direct Apps Script deployment URL, with a fallback mechanism.
+- `api.js` calls actions such as `getFeaturedProducts`, `getProducts`, `getProduct`, `getCategories`, `getConfig`, `createOrder`, `getOrder`, `registerCustomer`, and `loginCustomer`.
+- The inspected legacy `gas/src/04_ApiGateway.gs` GET allowlist is `ping`, `getDashboard`, `getSnapshotManifest`, `getSnapshotDashboard`, `getOrderDetail`, `health`, and `getImportBatchStatus`; its POST dispatcher supports a different legacy action set.
+- The new `gas/db` service layer does not yet expose the storefront action contract.
+
+**Consequence:** frontend calls cannot be assumed to reach a compatible backend. A fallback URL is not proof that the same API contract is implemented at both destinations.
+
+### 8.2 Registration/login UX conflicts with the approved business rule
+
+The approved requirement is phone number + password for customer registration/login; email is optional and can be added later. In the inspected `auth-modals.js`:
+- Login asks for email or phone.
+- Registration currently requires both phone and email.
+- Password client-side minimum is six characters.
+
+The current UI therefore does not match the approved account policy. Frontend validation must be corrected only together with the server-side authentication design; changing the browser form alone would not make authentication safe.
+
+### 8.3 No trusted session contract is visible in the inspected client helpers
+
+The inspected API helpers submit `loginCustomer` with credentials, but the inspected snippets do not establish a consistent session-token lifecycle, refresh/revocation contract, or authorization header for subsequent protected calls. This must be verified across the complete proxy/worker and GAS deployment before a new login flow is selected.
+
+### 8.4 Required frontend remediation order
+
+1. Identify which API origin is authoritative and inspect the Cloudflare Worker/proxy source and its upstream deployment contract.
+2. Freeze a versioned API contract for public catalog, registration/login, customer profile, cart/order creation and protected account actions.
+3. Align the registration form with phone-first, email-optional requirements.
+4. Implement server-side identity/session verification and permission checks before enabling any protected mutation.
+5. Remove automatic fallback between endpoints unless both endpoints pass the same contract and security acceptance tests.
+6. Only then connect Blogger pages to the new `MN_*` service layer.
