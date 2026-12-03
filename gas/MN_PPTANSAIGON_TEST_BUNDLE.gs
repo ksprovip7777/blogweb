@@ -2561,6 +2561,8 @@ function mnKvEnsureStagingSheet_() {
  * The uploaded original is never modified; a temporary converted copy is trashed.
  */
 function mnKvImportCustomerXlsx(fileId,options) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   options=options||{};
   mnAssert_(!!fileId,'Thiếu Drive file ID của XLSX nguồn.');
   mnAssert_(typeof Drive!=='undefined'&&Drive.Files&&Drive.Files.create,
@@ -2633,6 +2635,8 @@ function mnKvImportCustomerXlsx(fileId,options) {
  * Verifies scope, stage states, duplicate source keys and canonical payload hashes.
  */
 function mnKvInspectCustomerImportBatch(batchId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   mnAssert_(!!batchId,'Thiếu import batch ID.');
   const batch=MN_DB.byId('KVImportBatches',batchId);
   mnAssert_(batch,'Không tìm thấy import batch.');
@@ -2682,6 +2686,8 @@ function mnKvInspectCustomerImportBatch(batchId) {
  * This prevents a successful parse from silently writing source records.
  */
 function mnKvCommitCustomerImportBatch(batchId,actorId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   mnAssert_(!!batchId,'Thiếu import batch ID.');
   const batch=MN_DB.byId('KVImportBatches',batchId);
   mnAssert_(batch,'Không tìm thấy import batch.');
@@ -2702,6 +2708,8 @@ function mnKvImportCustomerXlsxFromProperty() {
 }
 
 function mnKvStartCustomerImport(options) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   options=options||{};
   const now=mnNow_(),batchId=mnId_();
   const batch=MN_DB.insert('KVImportBatches',{
@@ -2729,6 +2737,8 @@ function mnKvStartCustomerImport(options) {
 }
 
 function mnKvStageCustomerRows(batchId,rawRows,options) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   options=options||{};
   mnAssert_(Array.isArray(rawRows)&&rawRows.length>0,'rawRows phải có ít nhất một dòng dữ liệu.');
   const missingHeaders=MN_KV_CUSTOMER_SOURCE_HEADERS.filter(h=>!Object.prototype.hasOwnProperty.call(rawRows[0],h));
@@ -2818,6 +2828,8 @@ function mnKvNormalizeCustomerRow_(raw) {
 }
 
 function mnKvProcessCustomerBatch(batchId,actorId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
   mnAssert_(last>1,'Không có dòng staging để xử lý.');
   const batch=MN_DB.byId('KVImportBatches',batchId);
@@ -2963,6 +2975,8 @@ function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batc
 
 /** Requeue failed processing rows after an Admin has reviewed their error. */
 function mnKvRetryFailedStageRows(batchId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
   if(last<=1)return {success:true,requeued:0};
   const rows=sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues();
@@ -2980,6 +2994,8 @@ function mnKvRetryFailedStageRows(batchId) {
 }
 
 function mnKvSuggestCustomerMatches(kvCustomerId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   const source=MN_DB.byId('KVSourceCustomers',kvCustomerId);
   mnAssert_(source,'Không tìm thấy khách hàng nguồn.');
   const invoice=JSON.parse(source.source_invoice_data_json||'{}');
@@ -3010,6 +3026,8 @@ function mnKvSuggestCustomerMatches(kvCustomerId) {
 }
 
 function mnKvCreatePendingCustomerLink(kvCustomerId,customerId,matchMethod,confidence,actorId) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   const existing=MN_DB.all('KVCustomerLinks').find(x=>
     String(x.kv_customer_id)===String(kvCustomerId)&&
     String(x.customer_id)===String(customerId)&&
@@ -3030,6 +3048,8 @@ function mnKvCreatePendingCustomerLink(kvCustomerId,customerId,matchMethod,confi
  * APPROVED links require reviewer identity and timestamp; no CRM data is merged.
  */
 function mnKvReviewCustomerLink(linkId,decision,reviewerId,note) {
+  // Public entry point: make schema registry available before MN_DB access.
+  mnRegisterAllSchemas();
   mnAssert_(['APPROVED','REJECTED','REVOKED'].includes(decision),'Quyết định liên kết không hợp lệ.');
   mnAssert_(!!reviewerId,'Thiếu người duyệt.');
   const link=MN_DB.byId('KVCustomerLinks',linkId);
