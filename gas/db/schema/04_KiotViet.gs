@@ -18,6 +18,7 @@ const MN_SCHEMA_KIOTVIET = {
     ],
     foreignKeys:[FK('initiated_by','Users','user_id',true)],
     validate:function(row){
+      mnAssert_(row.source_scope_code==='MN_PPTANSAIGON','Chỉ được import scope MN_PPTANSAIGON.');
       ['total_records','success_count','unchanged_count','changed_count','error_count'].forEach(k=>{
         mnAssert_(row[k]>=0,'Bộ đếm import không được âm: '+k);
       });
@@ -60,7 +61,15 @@ const MN_SCHEMA_KIOTVIET = {
       FK('current_version_id','KVSourceOrderVersions','version_id',true),
       FK('last_seen_batch_id','KVImportBatches','import_batch_id',true),
       FK('source_file_id','KVSourceFiles','source_file_id',true)
-    ]
+    ],
+    validate:function(row,db){
+      mnAssert_(row.source_scope_code==='MN_PPTANSAIGON','Chỉ được lưu đơn thuộc scope MN_PPTANSAIGON.');
+      if(row.current_version_id){
+        const v=db.byId('KVSourceOrderVersions',row.current_version_id);
+        mnAssert_(v && String(v.kv_order_id)===String(row.kv_order_id),
+          'current_version_id phải thuộc đúng KVSourceOrders record.');
+      }
+    }
   },
   KVSourceItems: {
     pk:'kv_item_id',
@@ -142,7 +151,18 @@ const MN_SCHEMA_KIOTVIET = {
       FK('current_version_id','KVSourceCustomerVersions','version_id',true),
       FK('last_seen_batch_id','KVImportBatches','import_batch_id',true),
       FK('source_file_id','KVSourceFiles','source_file_id',true)
-    ]
+    ],
+    validate:function(row,db){
+      mnAssert_(row.source_scope_code==='MN_PPTANSAIGON','Chỉ được lưu khách thuộc scope MN_PPTANSAIGON.');
+      if(row.source_created_branch)
+        mnAssert_(row.source_created_branch==='MN_PPTANSAIGON',
+          'Chi nhánh tạo của khách nguồn không thuộc MN_PPTANSAIGON.');
+      if(row.current_version_id){
+        const v=db.byId('KVSourceCustomerVersions',row.current_version_id);
+        mnAssert_(v && String(v.kv_customer_id)===String(row.kv_customer_id),
+          'current_version_id phải thuộc đúng KVSourceCustomers record.');
+      }
+    }
   },
   KVSourceCustomerVersions: {
     pk:'version_id',
