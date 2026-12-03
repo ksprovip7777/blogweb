@@ -4095,11 +4095,12 @@ function mnRunSyntheticBusinessFlowTests() {
     if (!idsByTable[table]) idsByTable[table] = [];
     if (idsByTable[table].indexOf(String(id)) < 0) idsByTable[table].push(String(id));
   }
-  function put(table, id, fields) {
+  function put(table, id, fields, writeActor) {
     const def = MN_SCHEMA.table(table);
     const row = Object.assign({}, fields || {});
     row[def.pk] = id;
-    const result = MN_DB.insert(table, row, actor);
+    const effectiveActor = arguments.length >= 4 ? writeActor : actor;
+    const result = MN_DB.insert(table, row, effectiveActor);
     remember(table, result.id);
     return result.data;
   }
@@ -4187,7 +4188,7 @@ function mnRunSyntheticBusinessFlowTests() {
       username:runId + '_admin', password_hash:'SYNTHETIC_ONLY_NOT_A_CREDENTIAL',
       user_type:'ADMIN', full_name:'Synthetic Test Admin', status:'ACTIVE',
       created_at:iso, updated_at:iso
-    });
+    }, null);
     const salesId = runId + '_SALES';
     const driverId = runId + '_DRIVER';
     const warehouseId = runId + '_WAREHOUSE_USER';
