@@ -381,7 +381,10 @@ function mnOrderGetDetail_(orderId,principal) {
       discount_amount:row.discount_amount,tax_rate:row.tax_rate,
       tax_amount:row.tax_amount,line_total:row.line_total,line_status:row.line_status
     }));
-    return {success:true,order:publicOrder,items:publicItems};
+    const publicEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
+      .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at))
+      .map(row=>({eventType:row.event_type,eventAt:row.event_at}));
+    return {success:true,order:publicOrder,items:publicItems,events:publicEvents};
   }
   return {success:true,order:order,items:items};
 }
