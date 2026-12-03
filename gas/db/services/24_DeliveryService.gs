@@ -579,6 +579,171 @@ function mnDeliveryRecordDriverLocation_(input, principal) {
   },principal.userId);
 }
 
+
+function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.ASSIGN_DRIVER');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được phân công tài xế.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do phân công.');
+  const driver=mnDeliveryDriver_(driverUserId);
+  const vehicle=MN_DB.byId('Vehicles',vehicleId);
+  mnAssert_(mnDeliveryActive_(vehicle),'Phương tiện không hoạt động.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&String(shipment.shipment_status)==='PLANNED',
+      'Chỉ được đổi tài xế/phương tiện khi chuyến còn PLANNED.');
+    mnAssert_(Number(shipment.total_weight_kg)<=Number(vehicle.payload_capacity_kg),
+      'Phương tiện mới không đủ tải trọng.');
+    const otherTrips=MN_DB.all('Shipments').filter(row=>
+      String(row.shipment_id)!==String(shipmentId) &&
+      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) &&
+      (String(row.driver_user_id)===String(driver.user_id) ||
+       String(row.vehicle_id)===String(vehicle.vehicle_id))
+    );
+    mnAssert_(!otherTrips.length,'Tài xế hoặc phương tiện đang có chuyến chưa hoàn tất.');
+    const old={driver_user_id:shipment.driver_user_id,vehicle_id:shipment.vehicle_id};
+    const next={driver_user_id:driver.user_id,vehicle_id:vehicle.vehicle_id};
+    if(old.driver_user_id===next.driver_user_id&&old.vehicle_id===next.vehicle_id)
+      return {success:true,unchanged:true,shipmentId:shipmentId};
+    MN_DB.updateUnlocked_('Shipments',shipmentId,next,principal.userId,String(reason).trim());
+    const suffix=mnOrderHash_(next).slice(0,20);
+    mnDeliveryAppendEvent_(String(shipmentId)+':ASSIGNED:'+suffix,shipmentId,'',
+      'ASSIGNED',{old:old,new:next},principal.userId,String(reason).trim(),old,next);
+    return {success:true,shipmentId:shipmentId,driverUserId:driver.userId,vehicleId:vehicle.vehicle_id};
+  });
+}
+
+function mnDeliverySetVehicleStatus_(vehicleId,status,reason,principal) {
+  mnDeliveryRequire_(principal,'WAREHOUSE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được đổi trạng thái phương tiện.');
+  mnAssert_(['ACTIVE','INACTIVE','MAINTENANCE'].includes(String(status)),
+    'Trạng thái phương tiện không hợp lệ.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do.');
+  const vehicle=MN_DB.byId('Vehicles',vehicleId);
+  mnAssert_(vehicle,'Không tìm thấy phương tiện.');
+  if(status!=='ACTIVE'){
+    const active=MN_DB.all('Shipments').some(row=>
+      String(row.vehicle_id)===String(vehicleId) &&
+      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+    );
+    mnAssert_(!active,'Phương tiện còn chuyến giao đang mở.');
+  }
+  return MN_DB.update('Vehicles',vehicleId,{status:String(status)},principal.userId,String(reason).trim());
+}
+
+function mnDeliveryRefreshOrderAfterShipment_(orderId,eventSuffix,reason,actorId) {
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng.');
+  const orderItems=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const totalConfirmed=orderItems.reduce((sum,row)=>sum+Number(row.quantity_confirmed),0);
+  const totalDelivered=orderItems.reduce((sum,row)=>sum+Number(row.quantity_delivered||0),0);
+  const shipments=MN_DB.all('Shipments');
+  const byId={};shipments.forEach(row=>byId[String(row.shipment_id)]=row);
+  const items=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const active=items.filter(row=>{
+    const parent=byId[String(row.shipment_id)];
+    return parent&&['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(parent.shipment_status)) &&
+      Number(row.quantity_loaded)-Number(row.quantity_delivered||0)-Number(row.quantity_returned||0)>0;
+  });
+  const pendingFailure=items.some(row=>Number(row.quantity_failed)>Number(row.quantity_returned));
+  const anyFailure=items.some(row=>Number(row.quantity_failed)>0);
+  let deliveryStatus='NOT_SCHEDULED';
+  if(totalConfirmed>0&&totalDelivered>=totalConfirmed)deliveryStatus='DELIVERED';
+  else if(totalDelivered>0)deliveryStatus='PARTIAL';
+  else if(pendingFailure)deliveryStatus='FAILED';
+  else if(active.some(row=>String(byId[String(row.shipment_id)].shipment_status)==='IN_TRANSIT' ||
+    ['PARTIAL','FAILED'].includes(String(byId[String(row.shipment_id)].shipment_status))))deliveryStatus='IN_TRANSIT';
+  else if(active.length)deliveryStatus='PLANNED';
+  else if(anyFailure)deliveryStatus='FAILED';
+  let fulfillmentStatus=order.fulfillment_status;
+  if(deliveryStatus==='DELIVERED')fulfillmentStatus='DELIVERED';
+  else if(pendingFailure)fulfillmentStatus='DELIVERY_EXCEPTION';
+  else if(totalDelivered>0)fulfillmentStatus='PARTIALLY_DELIVERED';
+  else if(deliveryStatus==='IN_TRANSIT')fulfillmentStatus='IN_TRANSIT';
+  const old={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+  if(deliveryStatus==='FAILED'&&!pendingFailure){
+    if(String(order.delivery_status)!=='FAILED'){
+      MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'FAILED'},actorId,reason);
+    }
+    fulfillmentStatus=mnInventoryRefreshOrderFulfillment_(orderId,actorId);
+  }
+  const next={delivery_status:deliveryStatus,fulfillment_status:fulfillmentStatus};
+  if(old.delivery_status!==next.delivery_status||old.fulfillment_status!==next.fulfillment_status){
+    MN_DB.updateUnlocked_('SalesOrders',orderId,{
+      delivery_status:deliveryStatus,fulfillment_status:fulfillmentStatus,
+      updated_at:mnNow_(),updated_by:actorId
+    },actorId,reason);
+    mnDeliveryAppendOrderEvent_(orderId,orderId+':DELIVERY_STATUS:'+String(eventSuffix),
+      'DELIVERY_STATUS_CHANGED',old,next,actorId,reason);
+  }
+  return next;
+}
+
+function mnDeliveryCancelShipment_(shipmentId,reason,principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.PLAN');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được hủy chuyến.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do hủy chuyến.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&String(shipment.shipment_status)==='PLANNED',
+      'Chỉ được hủy chuyến chưa xuất kho.');
+    const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
+    mnAssert_(!MN_DB.all('StockMovements').some(row=>
+      String(row.reference_type)==='SHIPMENT_ITEM' &&
+      items.some(item=>String(item.shipment_item_id)===String(row.reference_id))
+    ),'Chuyến đã xuất kho; phải xử lý hoàn hàng thay vì hủy.');
+    MN_DB.updateUnlocked_('Shipments',shipmentId,{
+      shipment_status:'CANCELLED',gps_share_ended_at:''
+    },principal.userId,String(reason).trim());
+    items.forEach(item=>MN_DB.updateUnlocked_('ShipmentItems',item.shipment_item_id,{
+      delivery_status:'CANCELLED'
+    },principal.userId,'Cancel planned shipment item'));
+    mnDeliveryAppendEvent_(String(shipmentId)+':CANCELLED',shipmentId,'',
+      'CANCELLED',{reason:String(reason).trim()},principal.userId,String(reason).trim());
+    const orderIds=Array.from(new Set(items.map(row=>String(row.sales_order_id))));
+    const orderStatuses=orderIds.map(orderId=>({
+      orderId:orderId,status:mnDeliveryRefreshOrderAfterShipment_(orderId,
+        String(shipmentId)+':CANCEL',String(reason).trim(),principal.userId)
+    }));
+    return {success:true,shipmentId:shipmentId,status:'CANCELLED',orders:orderStatuses};
+  });
+}
+
+function mnDeliveryCloseShipment_(shipmentId,reason,principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.UPDATE_DELIVERY');
+  mnAuthzRequireShipmentScope_(principal,shipmentId);
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do đóng chuyến.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)),
+      'Chuyến không ở trạng thái có thể đóng.');
+    const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
+    mnAssert_(items.length>0,'Chuyến không có dòng hàng.');
+    mnAssert_(items.every(row=>
+      Number(row.quantity_delivered)+Number(row.quantity_failed)>=Number(row.quantity_loaded) &&
+      Number(row.quantity_returned)>=Number(row.quantity_failed)
+    ),'Chưa hoàn tất giao/thất bại hoặc chưa trả đủ hàng thất bại về kho.');
+    const allDelivered=items.every(row=>Number(row.quantity_delivered)>=Number(row.quantity_loaded));
+    const anyDelivered=items.some(row=>Number(row.quantity_delivered)>0);
+    const status=allDelivered?'DELIVERED':(anyDelivered?'PARTIAL':'RETURNED');
+    const now=mnNow_();
+    MN_DB.updateUnlocked_('Shipments',shipmentId,{
+      shipment_status:status,actual_return_at:shipment.actual_return_at||now,
+      gps_share_ended_at:shipment.gps_share_ended_at||now
+    },principal.userId,String(reason).trim());
+    mnDeliveryAppendEvent_(String(shipmentId)+':CLOSED',shipmentId,'',
+      'CLOSED',{status:status},principal.userId,String(reason).trim(),
+      {shipment_status:shipment.shipment_status},{shipment_status:status});
+    const orderIds=Array.from(new Set(items.map(row=>String(row.sales_order_id))));
+    const orders=orderIds.map(orderId=>({
+      orderId:orderId,status:mnDeliveryRefreshOrderAfterShipment_(orderId,
+        String(shipmentId)+':CLOSE',String(reason).trim(),principal.userId)
+    }));
+    return {success:true,shipmentId:shipmentId,status:status,gpsShareEndedAt:now,orders:orders};
+  });
+}
+
 function mnDeliveryGetShipment_(shipmentId, principal) {
   mnDeliveryRequire_(principal,'SHIPMENT.READ');
   mnAuthzRequireShipmentScope_(principal,shipmentId);
