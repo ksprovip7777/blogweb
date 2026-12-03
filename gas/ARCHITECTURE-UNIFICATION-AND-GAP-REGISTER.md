@@ -195,3 +195,16 @@ The inspected API helpers submit `loginCustomer` with credentials, but the inspe
 4. Implement server-side identity/session verification and permission checks before enabling any protected mutation.
 5. Remove automatic fallback between endpoints unless both endpoints pass the same contract and security acceptance tests.
 6. Only then connect Blogger pages to the new `MN_*` service layer.
+
+## 2026-12-03 implementation update — customer authentication MVP
+
+A first customer-authentication slice has now been added on this branch:
+
+- `gas/db/services/16_AuthenticationService.gs`: phone/password registration and login, linked Customers row, PBKDF2-HMAC-SHA256 password hash (10,000 iterations), per-user salt, Script Properties pepper, opaque 30-day session with only its hash stored server-side, current-session lookup and logout revocation.
+- `gas/src/04_ApiGateway.gs`: routes the four `mnAuth*` POST actions before the legacy global request lock so the MN repository adapter can take its own ScriptLock.
+- `api.js`, `auth-modals.js`, `lotus-utils.js`: call the new actions, save the session automatically in browser localStorage, restore it on page load, make email optional and revoke on logout.
+- Runbook: `gas/db/services/AUTHENTICATION-MVP-RUNBOOK.md`.
+
+This is an MVP implementation, not a production security certification. Static JavaScript syntax checks passed. Apps Script runtime, Cloudflare proxy routing, browser end-to-end behavior, failure recovery, and concurrent registration have not yet been tested. The old and new backend generations still need to be deployed together in an isolated test Apps Script project before this route can be considered operational. Existing legacy business actions are not thereby authenticated or authorized; do not treat this login slice as a completed RBAC layer.
+
+Known MVP limitations: no login rate limit/temporary lockout, no password reset, no OTP, no device/session management UI, no HttpOnly cookie, and Sheets does not provide an ACID transaction across Users and Customers inserts. Production deployment remains unapproved.
