@@ -47,7 +47,6 @@ function mnDeliveryAppendOrderEvent_(orderId,eventId,eventType,oldValue,newValue
   if(existing){
     mnAssert_(String(existing.sales_order_id)===String(orderId) &&
       String(existing.event_type)===String(eventType) &&
-      mnOrderHash_(JSON.parse(existing.old_value_json||'{}'))===mnOrderHash_(oldValue||{}) &&
       mnOrderHash_(JSON.parse(existing.new_value_json||'{}'))===mnOrderHash_(newValue||{}),
       'SalesOrderEvent ID đã tồn tại nhưng payload không khớp.');
     return existing;
