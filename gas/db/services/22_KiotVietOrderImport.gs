@@ -133,8 +133,10 @@ function mnKvOrderBaseIdentity_(item) {
 }
 
 function mnKvOrderExistingBaseIdentity_(row) {
+  let barcode='';
+  try { barcode=mnKvOrderRawText_(JSON.parse(row.raw_item_json||'{}')['Mã vạch']); } catch(e) {}
   const item={
-    kv_sku_code:row.source_sku,kv_barcode:row.source_product_id,
+    kv_sku_code:row.source_sku,kv_barcode:barcode,
     kv_product_name:row.source_product_name,kv_uom:row.source_unit
   };
   return mnKvOrderBaseIdentity_(item);
@@ -238,7 +240,7 @@ function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_order_id)===String(kvOrderId) && row.note_scope==='ORDER_NOTE'
-      ).sort((a,b)=>String(b.reviewed_at||b.note_review_id).localeCompare(String(a.reviewed_at||a.note_review_id)))[0];
+      ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:'',
         note_scope:'ORDER_NOTE',raw_note_text:orderNote,
@@ -264,7 +266,7 @@ function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_item_id)===String(itemId) && row.note_scope==='ITEM_NOTE'
-      ).sort((a,b)=>String(b.reviewed_at||b.note_review_id).localeCompare(String(a.reviewed_at||a.note_review_id)))[0];
+      ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:String(itemId),
         note_scope:'ITEM_NOTE',raw_note_text:note,
@@ -388,6 +390,12 @@ function mnKvOrderCommitGroup_(orderCode,entries,batchId,sourceFileId,actorId) {
   });
 
   const pointer=orderVersion.version_id;
+  const batchVersion=MN_DB.all('KVSourceOrderVersions').find(v=>
+    String(v.kv_order_id)===String(kvOrderId) && String(v.import_batch_id)===String(batchId)
+  );
+  const action=batchVersion
+    ?(String(batchVersion.change_type)==='FIRST_IMPORT'?'CREATED':'CHANGED')
+    :'UNCHANGED';
   const orderChanges={
     current_version_id:pointer,current_payload_json:JSON.stringify(orderPayload),
     current_payload_hash:orderHash,source_status:header.kv_order_status,
@@ -409,7 +417,7 @@ function mnKvOrderCommitGroup_(orderCode,entries,batchId,sourceFileId,actorId) {
   mnKvOrderCreateNoteReviews_(kvOrderId,committedPlans,header,actorId);
   return {
     kvOrderId:kvOrderId,orderCode:orderCode,
-    action:!current?'CREATED':(current.current_payload_hash===orderHash?'UNCHANGED':'CHANGED'),
+    action:action,
     itemCount:planned.length,versionId:pointer
   };
 }
@@ -425,7 +433,7 @@ function mnKvStartOrderImport(options,principal) {
     source_branch_code:'MN_PPTANSAIGON',source_scope_code:'MN_PPTANSAIGON',
     import_method:options.importMethod||'FILE',started_at:now,
     total_records:0,success_count:0,unchanged_count:0,changed_count:0,error_count:0,
-    batch_status:'STAGING',error_details_json:'{}'
+    batch_status:'STAGING',error_details_json:'{}',initiated_by:principal.userId
   },principal.userId);
   let sourceFileId='';
   if (options.sourceFileName && options.fileHashSha256) {
@@ -465,15 +473,15 @@ function mnKvStageOrderRows(batchId,rawRows,options,principal) {
     const orderCode=mnKvOrderRawText_(raw['Mã đặt hàng']);
     const branch=mnKvOrderRawText_(raw['Chi nhánh xử lý']);
     let status='READY',error='',normalized={};
-    try {
-      normalized=mnKvNormalizeOrderRow_(raw);
-      if (branch.trim()!=='MN_PPTANSAIGON') {
-        status='FILTERED';filtered++;
-      } else {
+    if (branch.trim()!=='MN_PPTANSAIGON') {
+      status='FILTERED';filtered++;
+    } else {
+      try {
+        normalized=mnKvNormalizeOrderRow_(raw);
         ready++;
+      } catch(e) {
+        status='ERROR';error=String(e.message||e);invalid++;
       }
-    } catch(e) {
-      status='ERROR';error=String(e.message||e);invalid++;
     }
     const rowNumber=Number(raw.__source_row_number||((Number(options.firstDataRowNumber)||2)+index));
     const stageId=mnId_();
@@ -699,7 +707,7 @@ function mnKvImportOrderXlsx(fileId,options,principal) {
     const values=sheet.getDataRange().getDisplayValues();
     const headerRow=Number(options.headerRowNumber||1);
     mnAssert_(headerRow>=1&&headerRow<=values.length,'Vị trí header không hợp lệ.');
-    const headers=values[headerRow-1].map(value=>String(value).trim());
+    const headers=values[headerRow-1].map(value=>String(value));
     mnAssert_(headers.length===MN_KV_ORDER_SOURCE_HEADERS.length &&
       MN_KV_ORDER_SOURCE_HEADERS.every((header,index)=>headers[index]===header),
       'Header/position không khớp mapping đã xác minh A:AM. Không tự đoán mapping mới.');
