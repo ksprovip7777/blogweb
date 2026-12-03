@@ -14,7 +14,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 7. `schema/02_Catalog.gs` – Categories, Units, Products, PriceLists, PriceListItems, TaxRules, DeliveryFeeRules
 8. `schema/03_SalesOrders.gs` – SalesOrders, SalesOrderItems, SalesOrderEvents
 9. `schema/04_KiotViet.gs` – 8 bảng nhập nguồn, versioning, mapping và duyệt ghi chú
-10. Các file schema module còn lại theo Data Dictionary
+10. `schema/05_Inventory.gs` – 8 bảng hàng chờ về, nhập kho, tồn thực và phân bổ
+11. Các file schema module còn lại theo Data Dictionary
 6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
@@ -44,12 +45,13 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Các schema module đã khai báo hiện tại: 29/59 bảng; 30 bảng còn lại chưa được định nghĩa.
+- Các schema module đã khai báo hiện tại: 37/59 bảng; 22 bảng còn lại chưa được định nghĩa.
 - Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Bộ schema KiotViet đã khai báo; nhưng dịch vụ import, kiểm tra hash và xử lý batch chưa được viết.
-- Tồn kho, giao hàng, công nợ, loyalty.
+- Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
+- Giao hàng, công nợ, loyalty.
 - Kiểm thử đồng thời, khôi phục và kiểm thử dữ liệu thật.
 
 ## Bảo mật
