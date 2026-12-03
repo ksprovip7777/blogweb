@@ -56,7 +56,7 @@ function mnKvOrderMoney_(value,label,allowBlank) {
   const n=mnKvOrderDecimal_(value,label,allowBlank);
   if (n==='') return '';
   const rounded=Math.round(n);
-  mnAssert_(Number.isSafeInteger(rounded),label+' vượt phạm vi số nguyên an toàn.');
+  mnAssert_(Number.isSafeInteger(rounded) && rounded>=0,label+' phải là số tiền không âm trong phạm vi an toàn.');
   return rounded;
 }
 
@@ -115,6 +115,9 @@ function mnKvNormalizeOrderRow_(raw) {
     kv_line_total:mnKvOrderMoney_(raw['Thành tiền'],'Thành tiền',true)
   };
   mnAssert_(item.kv_qty>0,'Số lượng phải lớn hơn 0.');
+  ['kv_unit_price','kv_sell_price'].forEach(key=>{
+    if(item[key]!=='') mnAssert_(item[key]>=0,key+' không được âm.');
+  });
   mnAssert_(item.kv_sku_code || item.kv_barcode || String(item.kv_product_name).trim(),
     'Dòng hàng thiếu SKU, barcode và tên hàng; không thể định danh.');
   if (item.kv_item_discount_pct!=='') {
@@ -315,7 +318,7 @@ function mnKvOrderCommitGroup_(orderCode,entries,batchId,sourceFileId,actorId) {
       source_status:header.kv_order_status,
       source_customer_id:header.kv_customer_code,
       source_customer_name:header.kv_customer_name,
-      source_total_amount:header.kv_order_subtotal,
+      source_total_amount:header.kv_amount_due,
       source_paid_amount:header.kv_amount_paid,
       current_payload_json:JSON.stringify(orderPayload),
       current_payload_hash:orderHash,first_imported_at:now,last_imported_at:now,
@@ -401,7 +404,7 @@ function mnKvOrderCommitGroup_(orderCode,entries,batchId,sourceFileId,actorId) {
     current_payload_hash:orderHash,source_status:header.kv_order_status,
     source_customer_id:header.kv_customer_code,
     source_customer_name:header.kv_customer_name,
-    source_total_amount:header.kv_order_subtotal,
+    source_total_amount:header.kv_amount_due,
     source_paid_amount:header.kv_amount_paid,
     last_imported_at:now,last_seen_batch_id:String(batchId),
     source_file_id:sourceFileId||'',
@@ -433,7 +436,8 @@ function mnKvStartOrderImport(options,principal) {
     source_branch_code:'MN_PPTANSAIGON',source_scope_code:'MN_PPTANSAIGON',
     import_method:options.importMethod||'FILE',started_at:now,
     total_records:0,success_count:0,unchanged_count:0,changed_count:0,error_count:0,
-    batch_status:'STAGING',error_details_json:'{}',initiated_by:principal.userId
+    batch_status:'STAGING',error_details_json:'{}',initiated_by:principal.userId,
+    source_timezone:options.sourceTimezone||''
   },principal.userId);
   let sourceFileId='';
   if (options.sourceFileName && options.fileHashSha256) {
@@ -473,7 +477,9 @@ function mnKvStageOrderRows(batchId,rawRows,options,principal) {
     const orderCode=mnKvOrderRawText_(raw['Mã đặt hàng']);
     const branch=mnKvOrderRawText_(raw['Chi nhánh xử lý']);
     let status='READY',error='',normalized={};
-    if (branch.trim()!=='MN_PPTANSAIGON') {
+    if (!branch.trim()) {
+      status='ERROR';error='Thiếu Chi nhánh xử lý; không thể xác định NPP sở hữu đơn nguồn.';invalid++;
+    } else if (branch.trim()!=='MN_PPTANSAIGON') {
       status='FILTERED';filtered++;
     } else {
       try {
@@ -726,7 +732,8 @@ function mnKvImportOrderXlsx(fileId,options,principal) {
       fileHashSha256:fileHash,storageProvider:'GOOGLE_DRIVE',
       storageFileId:fileId,fileUrl:original.getUrl(),fileSizeBytes:bytes.length,
       sheetName:sheet.getName(),headerRowNumber:headerRow,
-      firstDataRowNumber:headerRow+1,lastDataRowNumber:values.length,rowCount:rows.length
+      firstDataRowNumber:headerRow+1,lastDataRowNumber:values.length,rowCount:rows.length,
+      sourceTimezone:book.getSpreadsheetTimeZone()
     },principal);
     const staged=mnKvStageOrderRows(started.batchId,rows,{
       sourceFileId:started.sourceFileId,firstDataRowNumber:headerRow+1
