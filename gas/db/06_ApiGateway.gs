@@ -81,7 +81,19 @@ const MN_API = Object.freeze({
     mnFinanceRedeemReward:{method:'POST',handler:'BUSINESS'},
 
     mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
-    mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'}
+    mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'},
+
+    mnPromotionCreateNotice:{method:'POST',handler:'BUSINESS'},
+    mnPromotionReviewNotice:{method:'POST',handler:'BUSINESS'},
+    mnPromotionCreateCampaign:{method:'POST',handler:'BUSINESS'},
+    mnPromotionCreateWindow:{method:'POST',handler:'BUSINESS'},
+    mnPromotionCreateRule:{method:'POST',handler:'BUSINESS'},
+    mnPromotionReviewRule:{method:'POST',handler:'BUSINESS'},
+    mnPromotionCreateBenefit:{method:'POST',handler:'BUSINESS'},
+    mnPromotionApproveCampaign:{method:'POST',handler:'BUSINESS'},
+    mnPromotionSetCampaignStatus:{method:'POST',handler:'BUSINESS'},
+    mnPromotionRecordEvaluation:{method:'POST',handler:'BUSINESS'},
+    mnPromotionListCampaigns:{method:'POST',handler:'BUSINESS'}
   })
 });
 
@@ -270,6 +282,29 @@ function mnApiBusinessDispatch_(body) {
       return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);
     case 'mnAuthzRevokeRole':
       return mnAuthzRevokeRoleFromUser_(body.userId,body.roleCode,body.reason,principal);
+
+    case 'mnPromotionCreateNotice':
+      return mnPromotionCreateNotice_(input,principal);
+    case 'mnPromotionReviewNotice':
+      return mnPromotionReviewNotice_(body.noticeId,body.decision,body.note,principal);
+    case 'mnPromotionCreateCampaign':
+      return mnPromotionCreateCampaign_(input,principal);
+    case 'mnPromotionCreateWindow':
+      return mnPromotionCreateWindow_(input,principal);
+    case 'mnPromotionCreateRule':
+      return mnPromotionCreateRule_(input,principal);
+    case 'mnPromotionReviewRule':
+      return mnPromotionReviewRule_(body.ruleId,body.decision,principal);
+    case 'mnPromotionCreateBenefit':
+      return mnPromotionCreateBenefit_(input,principal);
+    case 'mnPromotionApproveCampaign':
+      return mnPromotionApproveCampaign_(body.campaignId,principal);
+    case 'mnPromotionSetCampaignStatus':
+      return mnPromotionSetCampaignStatus_(body.campaignId,body.status,body.reason,principal);
+    case 'mnPromotionRecordEvaluation':
+      return mnPromotionRecordEvaluation_(input,principal);
+    case 'mnPromotionListCampaigns':
+      return mnPromotionListCampaigns_(body.filters,principal);
     default:
       throw new Error('API action không được hỗ trợ.');
   }
