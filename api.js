@@ -264,9 +264,7 @@ function saveStaffSession_(result) {
 function clearStaffSession_() { localStorage.removeItem(MN_STAFF_SESSION_KEY); }
 
 async function loginStaff(phone, password) {
-    const result = await apiCall('mnAuthStaffLogin', {}, {
-        method:'POST', body:{action:'mnAuthStaffLogin',phone,password}
-    });
+    const result = await mnBackend2Call('mnAuthStaffLogin', { phone, password });
     if (!result || !result.success || !result.user || !['STAFF','ADMIN'].includes(result.user.userType)) {
         throw new Error((result && (result.error || result.message)) || 'Đăng nhập nhân viên chưa thành công.');
     }
@@ -277,9 +275,7 @@ async function getCurrentStaffSession() {
     const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
     if (!sessionToken) return {success:true,authenticated:false};
     try {
-        const result = await apiCallWithRetry('mnAuthMe', {}, {
-            method:'POST', body:{action:'mnAuthMe',sessionToken}
-        });
+        const result = await mnBackend2Call('mnAuthMe', { sessionToken });
         if (!result || !result.authenticated || !result.user || !['STAFF','ADMIN'].includes(result.user.userType)) {
             clearStaffSession_();
             return {success:true,authenticated:false};
@@ -290,21 +286,15 @@ async function getCurrentStaffSession() {
 
 async function logoutStaff() {
     const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
-    try {
-        if (sessionToken) await apiCallWithRetry('mnAuthLogout', {}, {
-            method:'POST', body:{action:'mnAuthLogout',sessionToken}
-        });
-    } finally { clearStaffSession_(); }
+    try { if (sessionToken) await mnBackend2Call('mnAuthLogout', { sessionToken }); }
+    finally { clearStaffSession_(); }
 }
 
 async function mnBackend2StaffRequest(action, payload = {}) {
     const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
     if (!sessionToken) throw new Error('Vui lòng đăng nhập tài khoản nhân viên/Admin.');
-    const body = { ...payload, action, sessionToken };
-    const result = await mnBackend2Call(action, body);
-    if (!result || result.success === false) {
-        throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
-    }
+    const result = await mnBackend2Call(action, { ...payload, sessionToken });
+    if (!result || result.success === false) throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
     return result;
 }
 
@@ -318,7 +308,6 @@ async function revokeStaffRole(userId, roleCode, reason) {
     return mnBackend2StaffRequest('mnAuthzRevokeRole', { userId, roleCode, reason });
 }
 
-
 function saveCustomerSession_(result) {
     if (result && result.success && result.sessionToken) localStorage.setItem(MN_CUSTOMER_SESSION_KEY, result.sessionToken);
     return result;
@@ -326,19 +315,16 @@ function saveCustomerSession_(result) {
 function clearCustomerSession_() { localStorage.removeItem(MN_CUSTOMER_SESSION_KEY); }
 
 async function registerCustomer(customerData = {}) {
-    const result = await apiCall('mnAuthRegister', {}, {
-        method: 'POST',
-        body: { action:'mnAuthRegister', fullName:customerData.name || customerData.fullName || '',
-            phone:customerData.phone || '', email:customerData.email || '', password:customerData.password || '' }
+    const result = await mnBackend2Call('mnAuthRegister', {
+        fullName:customerData.name || customerData.fullName || '',
+        phone:customerData.phone || '', email:customerData.email || '', password:customerData.password || ''
     });
     if (!result || !result.success) throw new Error((result && (result.error || result.message)) || 'Đăng ký chưa thành công.');
     return saveCustomerSession_(result);
 }
 
 async function loginCustomer(phone, password) {
-    const result = await apiCall('mnAuthLogin', {}, {
-        method:'POST', body:{action:'mnAuthLogin',phone:phone,password:password}
-    });
+    const result = await mnBackend2Call('mnAuthLogin', { phone, password });
     if (!result || !result.success) throw new Error((result && (result.error || result.message)) || 'Đăng nhập chưa thành công.');
     return saveCustomerSession_(result);
 }
@@ -347,9 +333,7 @@ async function getCurrentCustomerSession() {
     const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
     if (!sessionToken) return {success:true,authenticated:false};
     try {
-        const result = await apiCallWithRetry('mnAuthMe', {}, {
-            method:'POST',body:{action:'mnAuthMe',sessionToken:sessionToken}
-        });
+        const result = await mnBackend2Call('mnAuthMe', { sessionToken });
         if (!result || !result.authenticated) clearCustomerSession_();
         return result;
     } catch (error) { clearCustomerSession_(); throw error; }
@@ -357,26 +341,16 @@ async function getCurrentCustomerSession() {
 
 async function logoutCustomer() {
     const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
-    try {
-        if (sessionToken) await apiCallWithRetry('mnAuthLogout', {}, {
-            method:'POST',body:{action:'mnAuthLogout',sessionToken:sessionToken}
-        });
-    } finally { clearCustomerSession_(); }
+    try { if (sessionToken) await mnBackend2Call('mnAuthLogout', { sessionToken }); }
+    finally { clearCustomerSession_(); }
 }
 
-/**
- * Backend 2 request helper. Session tokens are sent only in the POST body,
- * never in URL query parameters. This client contract is prepared for the
- * Backend 2 Cloudflare upstream; proxy deployment must be verified separately.
- */
+/** Customer business requests always derive identity from the server-side session. */
 async function mnBackend2Request(action, payload = {}) {
     const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
     if (!sessionToken) throw new Error('Vui lòng đăng nhập để tiếp tục.');
-    const body = { ...payload, action, sessionToken };
-    const result = await mnBackend2Call(action, body);
-    if (!result || result.success === false) {
-        throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
-    }
+    const result = await mnBackend2Call(action, { ...payload, sessionToken });
+    if (!result || result.success === false) throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
     return result;
 }
 
