@@ -4,7 +4,7 @@
 
 - Modular source of truth: `gas/db/`.
 - Generated Apps Script artifact: `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs`.
-- Blogger browser client: `api.js`.
+- Blogger browser client: `api.js` (legacy API transport) plus `assets/mn-platform/mn-portal.js` (Backend 2 portal).\n- Portal styles: `assets/mn-platform/mn-portal.css`; mounted at `#mn-platform-root` in `theme.xml`.
 - Optional Cloudflare Worker: proxy/CORS layer only. It is not a business backend.
 - Data store: the TEST Google Spreadsheet selected by Script Property `MN_DB_SPREADSHEET_ID`.
 
@@ -93,14 +93,14 @@ The old storefront helper `createOrder` in `api.js` is not a Backend 2 allowlist
 
 - GAS Gateway currently provides health and POST API routes; CORS/preflight is not implemented in GAS.
 - If Cloudflare Worker remains in the path, it must answer OPTIONS/preflight, allow only the intended Blogger origins/methods/headers, forward POST JSON to the TEST Web App URL, and avoid logging credentials/session tokens.
-- `api.js` currently points to the existing Worker URL. Its upstream target has not been verified against the new Backend 2 Web App. Do not change it to a production endpoint or assume the Worker already targets Backend 2.
+- Legacy `apiCall()` in `api.js` still points to the existing Worker for frozen KV Debt screens. Backend 2 uses a separate transport `mnBackend2Call()` and reads only `window.MN_BACKEND2_API_URL`; it never falls back to the legacy Worker.\n- The Backend 2 portal remains disconnected until `MN_BACKEND2_API_URL` is configured with the dedicated TEST Worker URL. The portal shows a connection warning while this setting is empty. Do not point it at production.
 - Deploy a distinct TEST Web App and TEST Worker route first. Verify health, auth, business actions, browser origin, and error handling before changing any production endpoint.
 
 ## 7. Release gate
 
 A TEST release is eligible for user runtime testing only when:
 1. GitHub Actions bundle generation succeeds.
-2. JavaScript syntax checks pass for all GAS source files, the generated bundle, and `api.js`.
+2. JavaScript syntax checks pass for all GAS source files, the generated bundle, `api.js`, and `assets/mn-platform/mn-portal.js`; Blogger theme XML parses successfully.
 3. The generated bundle contains the current Gateway and all Backend 2 services and excludes Backend 1.
 4. The TEST Apps Script project contains only the generated bundle (plus Apps Script-managed project metadata), not a second copy of modular source files.
 5. Workbook Script Properties point only to the TEST workbook and private TEST snapshot folder.
