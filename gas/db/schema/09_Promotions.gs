@@ -27,7 +27,7 @@ const MN_SCHEMA_PROMOTIONS = {
     pk:'campaign_id',
     columns:[
       C('campaign_id','ID',true),C('notice_id','ID',true),
-      C('campaign_code','TEXT',true),C('campaign_name','TEXT',true),
+      C('campaign_code','TEXT',true),C('campaign_version','INT',true),C('campaign_name','TEXT',true),
       C('campaign_type','TEXT',true,{enum:['MEGA_LIVE','FLASH_SALE','HORECA','ORDER_BUNDLE','SEASONAL','LOYALTY_MULTIPLIER','OTHER']}),
       C('issuer_program_code','TEXT',false),C('campaign_description','TEXT',false),
       C('audience_summary','TEXT',false),C('stacking_mode','TEXT',true,
@@ -40,7 +40,7 @@ const MN_SCHEMA_PROMOTIONS = {
       C('created_at','TS',true),C('created_by','ID',false),
       C('updated_at','TS',true),C('updated_by','ID',false)
     ],
-    unique:[UK('campaign_code')],
+    unique:[UK('campaign_code','campaign_version')],
     foreignKeys:[
       FK('notice_id','PromotionNotices','notice_id'),
       FK('approved_by','Users','user_id',true),
@@ -145,6 +145,34 @@ const MN_SCHEMA_PROMOTIONS = {
       C('source_wording','TEXT',false),C('is_confirmed','BOOL',true)
     ],
     foreignKeys:[FK('campaign_id','PromotionCampaigns','campaign_id')]
+  },
+  CustomerChannelPreferences: {
+    pk:'channel_preference_id',
+    columns:[
+      C('channel_preference_id','ID',true),C('customer_id','ID',true),
+      C('contact_id','ID',false),C('channel','TEXT',true,
+        {enum:['WEBSITE','IN_APP','ZALO','SMS','EMAIL','PHONE']}),
+      C('consent_status','TEXT',true,{enum:['UNKNOWN','OPTED_IN','OPTED_OUT','RESTRICTED']}),
+      C('consent_source','TEXT',false),C('consent_at','TS',false),
+      C('revoked_at','TS',false),C('is_preferred','BOOL',true),
+      C('quiet_hours_json','JSON',false),C('daily_frequency_cap','INT',false),
+      C('weekly_frequency_cap','INT',false),C('last_contacted_at','TS',false),
+      C('notes','TEXT',false),C('updated_at','TS',true),C('updated_by','ID',false)
+    ],
+    unique:[UK('customer_id','contact_id','channel')],
+    foreignKeys:[
+      FK('customer_id','Customers','customer_id'),
+      FK('contact_id','CustomerContacts','contact_id',true),
+      FK('updated_by','Users','user_id',true)
+    ],
+    validate:function(row){
+      if(row.consent_status==='OPTED_IN')
+        mnAssert_(!!row.consent_at,'OPTED_IN phải có thời điểm và nguồn đồng ý.');
+      if(row.daily_frequency_cap!=='' && row.daily_frequency_cap!==null)
+        mnAssert_(row.daily_frequency_cap>=0,'Giới hạn gửi mỗi ngày không được âm.');
+      if(row.weekly_frequency_cap!=='' && row.weekly_frequency_cap!==null)
+        mnAssert_(row.weekly_frequency_cap>=0,'Giới hạn gửi mỗi tuần không được âm.');
+    }
   },
   PromotionDispatches: {
     pk:'promotion_dispatch_id',
