@@ -24,7 +24,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 17. `05_SchemaTests.gs` – kiểm thử static, header, kiểu dữ liệu, dropdown và nghiệm thu workbook riêng
 18. `services/10_KiotVietImport.gs` – staging, lọc chi nhánh, chuẩn hóa, hash, version khách nguồn và duyệt liên kết CRM
 19. `services/11_CRMService.gs` – tạo hồ sơ CRM, quản lý contact/địa chỉ và lịch sử Sales owner
-20. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
+20. `services/16_AuthenticationService.gs` – đăng ký/đăng nhập khách hàng bằng điện thoại, PBKDF2, phiên tự ghi nhớ 30 ngày
+21. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -58,7 +59,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Bộ tạo 76 tab, kiểm tra header/định dạng/dropdown và bộ test static đã có mã; chưa chạy runtime. Chỉ chạy nghiệm thu trong workbook TEST riêng.
 - Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Đã có entry point đọc XLSX qua Drive API v3, chuyển đổi bản tạm và đưa khách vào staging; importer đơn hàng/dòng hàng còn phải hoàn thiện.
 - Có service tạo CRM nội bộ và phân công Sales; chưa có giao diện quản trị, đăng nhập/authorization và kiểm thử runtime.
-- Đăng nhập an toàn, OTP, phân quyền server-side.
+- MVP đăng ký/đăng nhập khách hàng đã có service GAS và frontend gọi API: điện thoại + mật khẩu, email tùy chọn, tự lưu phiên 30 ngày trên trình duyệt. Chưa kiểm thử runtime GAS/proxy; chưa phải xác thực hoàn chỉnh cho mọi nghiệp vụ và chưa có OTP/khôi phục mật khẩu/giới hạn đăng nhập sai.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Đã có service import danh sách khách KiotViet: staging → lọc Chi nhánh tạo → chuẩn hóa 35 cột → SHA-256 → version khi thay đổi → gợi ý/liên kết CRM chờ duyệt. Parser XLSX trực tiếp, import đơn/hàng và kiểm thử file thực tế còn ở bước tiếp.
 - Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
