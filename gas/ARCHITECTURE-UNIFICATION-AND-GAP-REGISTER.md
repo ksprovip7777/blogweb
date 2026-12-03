@@ -1,0 +1,160 @@
+# ARCHITECTURE UNIFICATION & IMPLEMENTATION GAP REGISTER
+## MN_PPTANSAIGON — audit baseline 2026-12-03
+
+> Status: static source audit; no production deployment, no live GAS execution.
+> Target: `feature/blogger-cdn-assets`.
+> This document records observed code, not intended functionality. A schema or synthetic test is not proof that a production workflow is implemented.
+
+## 1. Executive decision
+
+The repository currently contains two distinct backend generations:
+
+1. **Legacy application** — `gas/src/00_Config.gs` through `gas/src/12_Application.gs`. The module map describes a legacy KV Debt & VAT V2.5 application with its own sheet names, database helpers, API actions, import queue, payments and VAT workflows.
+2. **New MN platform** — `gas/db/`, with 76 business schemas, four infrastructure tabs, a schema-driven Sheets adapter, KiotViet source archive, CRM and integrity audits.
+
+These generations must not be loaded together as if they were one application. They have different data contracts and persistence models. In particular, the legacy `doGet/doPost` gateway and legacy sheet helpers are not an adapter for the new 76-table schema.
+
+**Integration rule:** retain legacy source as a reference/compatibility surface; implement new business services against `MN_SCHEMA` and `MN_DB`; expose them through a separately versioned API only after authentication and authorization are implemented. Do not replace legacy entry points in-place before a migration and contract test plan exists.
+
+## 2. Verified implementation inventory
+
+| Area | Source observed | Current evidence | Status |
+|---|---|---|---|
+| Schema registry / Sheets adapter | `gas/db/01_SchemaRegistry.gs`, `02_Database.gs` | Typed schema, PK/unique/FK validation, lock, journal, idempotency helpers | Implemented foundation; Sheets is not ACID |
+| 76-table schema | `gas/db/schema/*.gs` | Platform, CRM, catalog, orders, KiotViet, inventory, delivery, finance/loyalty, operations, promotions | Schema only; not equivalent to working service |
+| KiotViet inbound customer archive | `gas/db/services/10_KiotVietImport.gs` | Stage/audit/commit, immutable source versions, scope filtering and phone normalization | Implemented for customer import; not proof of all KV order/item import workflows |
+| CRM | `gas/db/services/11_CRMService.gs` | Customer creation, Sales owner assignment, possible-duplicate search | Partial service; authorization, atomicity and full CRM lifecycle remain |
+| Integrity audits | `12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Read-only identifier and relational checks | Implemented and passed in supplied test run |
+| Synthetic business-flow runner | `15_SyntheticBusinessFlowStages.gs` | Creates fixtures and checks schema/invariants across staged flows | Test harness only; it inserts synthetic rows and does not implement production services |
+| Legacy API | `gas/src/04_ApiGateway.gs` | `doGet`, `doPost`, legacy action dispatch | Exists, but belongs to legacy data model |
+| Legacy security | `gas/src/02_Security.gs` | `validateActionPayload_` checks only supported action names | **Not authentication or authorization** |
+| Legacy order/payment/VAT | `gas/src/05_Orders.gs`, `06_Payments.gs`, `08_VAT.gs` | Direct legacy sheet reads/writes | Legacy workflows; not wired to new MN tables |
+| Blogger frontend | repository theme/assets | Not audited in this pass | Pending contract mapping to the new API |
+
+## 3. Critical findings
+
+### P0 — API identity is currently caller-controlled in the legacy gateway
+
+Observed in `gas/src/04_ApiGateway.gs`:
+- POST accepts a JSON body and dispatches actions after checking the action name.
+- The dispatch path forwards values such as `body.user` to business functions.
+- No verified session/principal is established by the gateway in the inspected code.
+
+Observed in `gas/src/02_Security.gs`:
+- `validateActionPayload_` only checks whether an action belongs to a static allowlist.
+- It does not authenticate the caller, resolve a user, check account status, roles, permissions, ownership or scope.
+
+**Consequence:** a client-supplied `user` field must never be treated as a trusted actor identity. The legacy gateway must not be exposed as the authenticated API for the new platform without a security layer.
+
+### P0 — Two persistence models are not interchangeable
+
+Legacy services use `CONFIG.SHEET_NAMES`, legacy helper methods and legacy row structures. New services use `MN_SCHEMA` and `MN_DB` with typed columns, explicit relations and append-only event tables.
+
+**Consequence:** do not route a new-platform action into a legacy function simply because the action name is similar. It can write to the wrong workbook/tables and bypass the new invariants.
+
+### P1 — CRM service is not yet production-complete
+
+Observed in `gas/db/services/11_CRMService.gs`:
+- Customer, contact and address inserts are separate writes.
+- A failure after the customer insert can leave a partially-created customer aggregate.
+- Duplicate search is advisory and is not enforced as a review gate by customer creation.
+- Sales assignment takes actor/user IDs as arguments; the service itself does not prove the caller is authorized or that the target is an active Sales user.
+
+**Required completion:** authenticated actor context, permission checks, active-user validation, idempotency key, duplicate-review workflow, and recoverable multi-row operation (or explicit compensation) before the UI can expose this as a production action.
+
+### P1 — Business schemas have no matching production service layer yet
+
+The schema modules define orders, stock receipts, reservations, allocations, shipments, receipts, ledgers, VAT, loyalty and promotions. The staged synthetic runner writes fixture rows to exercise relationships and constraints. It is not a substitute for domain services enforcing transitions and invariants.
+
+## 4. Target architecture
+
+```text
+Blogger UI
+   |
+   | HTTPS JSON; versioned action contract
+   v
+MN API Gateway (new namespace; legacy doGet/doPost unchanged initially)
+   |
+   +--> Authentication / session resolution
+   |
+   +--> RBAC permission + record-scope checks
+   |
+   +--> Input validation / idempotency / rate limits
+   |
+   v
+Domain services (MN_*Service)
+   |
+   v
+MN_DB adapter -> Google Sheets (single writer)
+   |
+   +--> AuditLogs / append-only events / TransactionJournal
+   |
+   +--> Snapshot builder -> public/read-optimized JSON (allowlisted fields only)
+```
+
+KiotViet remains inbound-only. Its source archive is not the internal customer ledger, supplier ledger or internal pricing authority. No service in this target design may write to KiotViet.
+
+## 5. Delivery sequence and acceptance gates
+
+### Phase 0 — architecture boundary (this audit)
+- [x] Identify both backend generations.
+- [x] Record the unsafe legacy identity boundary.
+- [x] Establish no-merge/no-production-deploy rule.
+- [ ] Inventory every frontend API call and map it to its legacy handler.
+- [ ] Mark legacy endpoints as legacy-only; do not silently redirect them.
+
+### Phase 1 — authentication and authorization (must precede business API)
+- Select a verifiable identity mechanism. Do not implement password storage with plain SHA-256 or trust a user ID supplied in request JSON.
+- Define session/token issuance, expiry, revocation, CSRF/origin strategy, brute-force controls and account lockout.
+- Resolve roles and permissions from `Users`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions`.
+- Add record-scope policies: Admin all; Sales only assigned customers/orders; warehouse/dispatcher operational records; drivers only assigned shipments; accountant finance/VAT scopes.
+- Ensure every write obtains actor ID from verified server-side context, never from `body.user`.
+- Acceptance: anonymous, expired, revoked, disabled, wrong-role and wrong-record-scope requests are denied; allowed requests are audited.
+
+### Phase 2 — core business services
+Implement in dependency order:
+1. CRM lifecycle and customer contacts/addresses/ownership.
+2. Product catalog, units, SKU/barcode and price-list resolution.
+3. Internal sales order create/edit/confirm/cancel with immutable price/tax/delivery snapshots.
+4. KiotViet order/item source archive and manual source-to-internal-order mapping.
+5. Inbound reservations, receipt, physical stock movements and allocation.
+6. Shipment planning, driver assignment, proof of delivery and controlled GPS sharing.
+7. Receipts, allocations, CustomerLedger and SupplierLedger as separate append-only accounting streams.
+8. VAT request/review/e-invoice integration boundary.
+9. Loyalty earn/redeem only after delivery and full-payment gates.
+10. Promotions and notification dispatch with consent, quiet-hours and deduplication.
+
+Each service must validate state transitions, permissions, FK ownership, quantities, monetary invariants and idempotency before writing.
+
+### Phase 3 — API and Blogger integration
+- Publish a versioned API contract and stable response/error envelope.
+- Keep public read APIs allowlisted and paginated; never expose the workbook or raw sheet rows.
+- Do not expose password hashes, salts, internal notes, ledgers or personal data in public snapshots.
+- Add request correlation IDs, audit IDs and idempotency keys.
+- Frontend must not hold privileged secrets.
+
+### Phase 4 — operations, snapshots and scale
+- Build weekly/monthly/quarterly partitioned JSON snapshots with manifest, version, checksum and retention policy.
+- Use IndexedDB only as a client cache; server remains source of truth.
+- Measure Sheets quotas, lock contention, row counts and API latency before migrating.
+- Keep a repository/service boundary that can later swap the Sheets adapter for Supabase without changing domain rules.
+
+## 6. Non-negotiable business invariants
+
+- Scope is only `MN_PPTANSAIGON`; other NPP records are not included.
+- KiotViet synchronization is one-way inbound only.
+- KiotViet source snapshots are immutable; unchanged payload does not create a new version.
+- Customer CRM identity is internal; source matching is a review suggestion, not automatic merge.
+- `kv_pay_points` is loyalty points used to pay, not VND.
+- Preserve `kv_line_total`; do not silently recalculate imported source totals.
+- SupplierLedger and CustomerLedger remain separate.
+- Inbound reservation is not physical stock; only accepted receipt creates stock movement.
+- Loyalty accrual/redeem is gated by the approved delivery/payment policy.
+- VAT behavior is admin-configured by customer/product group; shipping fees are admin-configured.
+- No production workbook, deployment, main-branch merge or external writeback without separate explicit approval.
+
+## 7. Next implementation unit
+
+The next code unit must be **Phase 1 authentication/authorization design and implementation**, not order/payment endpoints. Before choosing a login mechanism, inspect the current Blogger login flow and decide whether identity is provided by a trusted external identity provider or by a dedicated password-authentication service. The current inspected source does not provide enough evidence to safely choose either.
+
+Once identity is established, implement the new API gateway and CRM hardening, then proceed through order, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
