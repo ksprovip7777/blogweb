@@ -209,6 +209,9 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       MN_DB.all('RolePermissions').some(x => x.role_permission_id === runId + '_ROLE_PERMISSION'));
 
     // 2. CRM: create customer through the implemented CRM service.
+    const crmTrackedTables=['SalesAssignments','CustomerAddresses','CustomerContacts','Customers'];
+    const crmBefore={};
+    crmTrackedTables.forEach(t=>{const d=MN_SCHEMA.table(t);crmBefore[t]={};MN_DB.all(t).forEach(x=>{crmBefore[t][String(x[d.pk])]=true;});});
     const crm = mnCrmCreateCustomer({
       customer_code:runId + '_CUS_MAIN',
       customer_name:'Synthetic Test Customer',
@@ -221,6 +224,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         address_line:'100 Đường Kiểm Thử', truck_access:true},
       salesUserId:salesId
     }, actor);
+    crmTrackedTables.forEach(t=>{const d=MN_SCHEMA.table(t);MN_DB.all(t).forEach(x=>{const id=String(x[d.pk]);if(!crmBefore[t][id] && state.activeStageJournal){state.activeStageJournal.created.push({table:t,id:id});}});});
+    save();
     const customer = MN_DB.byId('Customers', crm.customerId);
     const address = MN_DB.byId('CustomerAddresses', crm.addressId);
     check('CRM customer/contact/address/default-address', !!customer && !!address &&
