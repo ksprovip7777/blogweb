@@ -1004,6 +1004,9 @@ Google Sheets không có index database truyền thống. GAS cần tổ chức 
 - SalesOrders: sales_order_id, order_code, customer_id, sales_user_id, order_date, fulfillment_status, payment_status.
 - SalesOrderItems: sales_order_id, product_id, SKU snapshot.
 - KVSourceOrders: source composite key, source_updated_at, payload_hash.
+- KVSourceCustomers: source_system + source_scope_code + source_customer_code, source_phone (normalized search index only), source_customer_name.
+- KVSourceCustomerVersions: kv_customer_id + version_number.
+- KVCustomerLinks: kv_customer_id + link_status; customer_id + link_status.
 - KVSourceItems: kv_order_id, source_item_id, source_sku, order_line_uid.
 - KVSourceFiles: file_hash_sha256, import_batch_id, captured_at.
 - KVSourceItemVersions: kv_item_id + version_number.
@@ -1149,7 +1152,7 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 ### 13.3. Cách lưu dữ liệu KiotViet và phân vùng theo thời gian
 
-- Dữ liệu hiện hành, khóa tra cứu và trạng thái import đặt trong các tab `KVImportBatches`, `KVSourceFiles`, `KVSourceOrders`, `KVSourceItems`, `KVFieldMappings`, `KVNoteReviews`.
+- Dữ liệu hiện hành, khóa tra cứu và trạng thái import đặt trong các tab `KVImportBatches`, `KVSourceFiles`, `KVSourceOrders`, `KVSourceItems`, `KVSourceCustomers`, `KVSourceCustomerVersions`, `KVCustomerLinks`, `KVFieldMappings`, `KVNoteReviews`.
 - Lịch sử phiên bản chi tiết được giữ theo nguyên tắc chỉ tạo version khi payload thực sự thay đổi. Không tạo version chỉ vì file được tải lại.
 - File XLSX gốc, payload JSON lớn và snapshot bất biến lưu trong Drive theo `YYYY/MM` hoặc `YYYY/Qn`; Sheets chỉ giữ `file_id`, `file_url` nội bộ, SHA-256, source IDs, version, timestamp và metadata cần tra cứu.
 - Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 62 tab theo kỳ.
