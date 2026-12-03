@@ -35,6 +35,69 @@ function mnKvEnsureStagingSheet_() {
   return sh;
 }
 
+/**
+ * XLSX entry point. Requires Apps Script Advanced Google Service: Drive API v3.
+ * The uploaded original is never modified; a temporary converted copy is trashed.
+ */
+function mnKvImportCustomerXlsx(fileId,options) {
+  options=options||{};
+  mnAssert_(!!fileId,'Thiếu Drive file ID của XLSX nguồn.');
+  mnAssert_(typeof Drive!=='undefined'&&Drive.Files&&Drive.Files.create,
+    'Cần bật Advanced Google Service: Drive API v3 trong Apps Script.');
+  const original=DriveApp.getFileById(fileId),blob=original.getBlob();
+  const bytes=blob.getBytes();
+  const fileHash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes)
+    .map(b=>('0'+(b&255).toString(16)).slice(-2)).join('');
+  let convertedId='';
+  try{
+    const converted=Drive.Files.create({
+      name:'TMP_KV_IMPORT_'+Date.now()+'_'+original.getName(),
+      mimeType:'application/vnd.google-apps.spreadsheet'
+    },blob,{fields:'id,name'});
+    convertedId=converted.id;
+    const convertedBook=SpreadsheetApp.openById(convertedId);
+    const sourceSheet=options.sheetName
+      ? convertedBook.getSheetByName(options.sheetName)
+      : convertedBook.getSheets()[0];
+    mnAssert_(sourceSheet,'Không tìm thấy sheet nguồn trong XLSX.');
+    const values=sourceSheet.getDataRange().getDisplayValues();
+    const headerRow=Number(options.headerRowNumber||1);
+    mnAssert_(headerRow>=1&&headerRow<=values.length,'Vị trí header không hợp lệ.');
+    const headers=values[headerRow-1].map(h=>String(h));
+    mnAssert_(headers.some(Boolean),'Không tìm thấy header trong file nguồn.');
+    mnAssert_(new Set(headers).size===headers.length,'File nguồn có header trùng; cần xử lý mapping trước import.');
+    const rows=[];
+    for(let i=headerRow;i<values.length;i++){
+      const cells=values[i];
+      if(!cells.some(v=>String(v).trim()!==''))continue;
+      const row={};
+      headers.forEach((h,j)=>{if(h!=='')row[h]=cells[j];});
+      rows.push(row);
+    }
+    const started=mnKvStartCustomerImport({
+      actorId:options.actorId||null,importMethod:'FILE',
+      sourceFileName:original.getName(),fileFormat:'XLSX',
+      fileHashSha256:fileHash,storageProvider:'GOOGLE_DRIVE',
+      storageFileId:fileId,fileUrl:original.getUrl(),
+      fileSizeBytes:bytes.length,sheetName:sourceSheet.getName(),
+      headerRowNumber:headerRow,firstDataRowNumber:headerRow+1,
+      lastDataRowNumber:values.length,rowCount:rows.length
+    });
+    const staged=mnKvStageCustomerRows(started.batchId,rows,{
+      actorId:options.actorId||null,sourceFileId:started.sourceFileId,
+      firstDataRowNumber:headerRow+1
+    });
+    const processed=mnKvProcessCustomerBatch(started.batchId,options.actorId||null);
+    return {success:processed.errors===0,batchId:started.batchId,
+      sourceFileId:started.sourceFileId,fileName:original.getName(),
+      sheetName:sourceSheet.getName(),staging:staged,processing:processed};
+  } finally {
+    if(convertedId){
+      try{Drive.Files.delete(convertedId);}catch(cleanupError){}
+    }
+  }
+}
+
 function mnKvStartCustomerImport(options) {
   options=options||{};
   const now=mnNow_(),batchId=mnId_();
