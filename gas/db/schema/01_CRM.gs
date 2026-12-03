@@ -90,4 +90,4 @@ const MN_SCHEMA_CRM = {
     foreignKeys:[FK('created_by','Users','user_id',true),FK('updated_by','Users','user_id',true)]
   }
 };
-MN_SCHEMA.registerModule('CRM','1.0.0',MN_SCHEMA_CRM);
+function mnRegisterCrmSchema_(){ MN_SCHEMA.registerModule('CRM','1.0.0',MN_SCHEMA_CRM); }
