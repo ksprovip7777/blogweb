@@ -19,6 +19,7 @@ const MN_API = Object.freeze({
     mnCrmAssignSalesOwner:{method:'POST',handler:'BUSINESS'},
     mnCrmAddCustomerAddress:{method:'POST',handler:'BUSINESS'},
     mnCrmListCustomerAddresses:{method:'POST',handler:'BUSINESS'},
+    mnCrmSearchCustomers:{method:'POST',handler:'BUSINESS'},
     mnCrmSetDefaultCustomerAddress:{method:'POST',handler:'BUSINESS'},
     mnKvImportCustomerXlsx:{method:'POST',handler:'BUSINESS'},
     mnKvInspectCustomerImport:{method:'POST',handler:'BUSINESS'},
@@ -181,6 +182,8 @@ function mnApiBusinessDispatch_(body) {
       return mnCrmAddCustomerAddressForPrincipal_(input,principal);
     case 'mnCrmListCustomerAddresses':
       return mnCrmListCustomerAddressesForPrincipal_(body.customerId,principal);
+    case 'mnCrmSearchCustomers':
+      return mnCrmSearchCustomersForPrincipal_(body.filters,principal);
     case 'mnCrmSetDefaultCustomerAddress':
       return mnCrmSetDefaultCustomerAddressForPrincipal_(body.addressId,principal);
 
