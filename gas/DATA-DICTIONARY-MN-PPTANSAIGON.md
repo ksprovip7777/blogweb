@@ -1365,7 +1365,7 @@ Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. B�
 9. Dò trùng theo MST, điện thoại, tên/địa chỉ chỉ tạo gợi ý; liên kết CRM luôn ở trạng thái PENDING cho đến khi người có quyền duyệt.
 10. Kết quả từng dòng và số liệu batch được lưu để xử lý lại/đối soát.
 
-**Giới hạn hiện tại:** service nhận mảng object đã parse theo header nguyên văn; chưa có bộ đọc XLSX trực tiếp trong GAS. Import đơn hàng/dòng hàng KiotViet chưa được hoàn tất trong service này. Cần bổ sung parser XLSX/CSV và kiểm thử trên file thật trong workbook TEST trước khi bật tự động.
+**Giới hạn hiện tại:** đã có entry point `mnKvImportCustomerXlsx(fileId, options)` để chuyển XLSX thành Google Sheets tạm bằng Advanced Google Service Drive API v3, đọc header và dữ liệu hiển thị, sau đó đưa vào staging. Cần bật Drive API v3 và kiểm thử với file thật trong workbook TEST. Import đơn hàng/dòng hàng KiotViet chưa được hoàn tất trong service này.
 
 ### 14.4. CRM nội bộ
 - `mnCrmCreateCustomer()` tạo hồ sơ khách độc lập, có thể thêm contact, địa chỉ mặc định và Sales owner.
