@@ -15,8 +15,9 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 8. `schema/03_SalesOrders.gs` – SalesOrders, SalesOrderItems, SalesOrderEvents
 9. `schema/04_KiotViet.gs` – 11 bảng nhập nguồn, versioning, mapping, duyệt ghi chú và đối chiếu khách hàng
 10. `schema/05_Inventory.gs` – 8 bảng hàng chờ về, nhập kho, tồn thực và phân bổ
-11. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
-12. Các file schema module còn lại theo Data Dictionary
+11. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
+12. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
+13. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
 6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
@@ -28,7 +29,7 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 4. Thêm lần lượt các file trong `schema/` theo danh sách phía trên; Apps Script cho phép đặt tên file khác nhau nhưng phải giữ nguyên nội dung.
 5. Chạy `mnRunMigrations()` một lần và cấp quyền.
 6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
-7. Chưa chạy `mnCreateBusinessTables()` vì hàm tạo header cho 62 bảng chưa được xây dựng/duyệt.
+7. Chưa chạy `mnCreateBusinessTables()` vì cần hoàn thiện bộ sinh header, kiểm tra schema và nghiệm thu trên workbook thử nghiệm.
 
 Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
 
@@ -46,7 +47,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Các schema module đã khai báo hiện tại: 45/62 bảng; 17 bảng còn lại chưa được định nghĩa.
+- Đã khai báo đủ 62/62 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa có workbook nghiệp vụ, service, seed, kiểm thử runtime hoặc dữ liệu thật.
 - Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
