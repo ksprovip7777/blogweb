@@ -77,7 +77,7 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 - [x] Add staff login requiring at least one active role assignment.
 - [ ] Wire session/principal middleware into all currently exposed business routes; service-level permission and record-scope checks remain required and need runtime regression.
 - [x] Add idempotent role/permission catalogue seed in `19_AuthorizationSeed.gs`; it does not assign users and preserves revoked grants.
-- [ ] Run and verify the 6-role / 76-permission / 138-grant seed against the isolated TEST workbook.
+- [ ] Run and verify the 6-role / 77-permission / 140-grant seed against the isolated TEST workbook.
 - Apply default deny and independent record-scope predicates.
 - Add brute-force protection, safe session lifecycle and audit controls.
 - Do not claim complete authorization until all protected routes pass regression tests.
@@ -90,7 +90,7 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 5. Shipment, driver assignment, stock issue/return, proof and GPS.
 6. Customer receipts, allocation/reversal, CustomerLedger and VAT/e-invoice metadata.
 7. Loyalty and promotion source/campaign governance.
-8. Remaining SupplierLedger posting/reconciliation, payment reversal, outbound promotion dispatch, snapshot Drive runtime/restore and reporting.
+8. Remaining outbound promotion dispatch, Drive snapshot runtime/restore, reporting and automated SupplierLedger reconciliation with source evidence.
 
 Each route is enabled only after service-level, authorization, idempotency and regression tests pass.
 
