@@ -66,6 +66,7 @@ function doPost(e) {
 
     // Authentication service validates the session for mnAuthMe/logout.
     // This route registry is not yet a substitute for staff RBAC.
+    mnAssert_(route.handler === 'AUTH', 'API handler chưa được triển khai.');
     const result = mnAuthDispatch_(body);
     if (result && typeof result === 'object') {
       result.requestId = requestId;
@@ -78,7 +79,7 @@ function doPost(e) {
     });
   } catch (error) {
     // Do not log or echo request bodies, passwords, session tokens or secrets.
-    const message = String(error && error.message ? error.message : 'Yêu cầu không thể xử lý.');
+    const message = mnApiPublicErrorMessage_(error);
     return mnApiJson_(mnApiFailure_('REQUEST_REJECTED', message, requestId));
   }
 }
@@ -96,4 +97,24 @@ function mnApiJson_(payload) {
   return ContentService
     .createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+/** Expose only reviewed customer-facing validation messages. */
+function mnApiPublicErrorMessage_(error) {
+  const message = String(error && error.message ? error.message : '');
+  const publicMessages = [
+    'Số điện thoại chưa hợp lệ.',
+    'Vui lòng nhập họ tên.',
+    'Mật khẩu cần có ít nhất 6 ký tự.',
+    'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.',
+    'Vui lòng nhập số điện thoại và mật khẩu.',
+    'Số điện thoại hoặc mật khẩu không đúng.',
+    'Tài khoản khách hàng chưa được kích hoạt.'
+  ];
+  if (publicMessages.includes(message)) return message;
+  if (message === 'Request body không được để trống.' ||
+      message === 'Request body phải là một JSON object.' ||
+      message === 'Request body vượt giới hạn cho phép.') return message;
+  return 'Hệ thống chưa thể xử lý yêu cầu. Vui lòng thử lại sau.';
 }
