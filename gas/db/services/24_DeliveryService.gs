@@ -43,7 +43,15 @@ function mnDeliveryAppendEvent_(eventId,shipmentId,shipmentItemId,eventType,payl
 }
 
 function mnDeliveryAppendOrderEvent_(orderId,eventId,eventType,oldValue,newValue,actorId,reason) {
-  if(MN_DB.byId('SalesOrderEvents',eventId))return MN_DB.byId('SalesOrderEvents',eventId);
+  const existing=MN_DB.byId('SalesOrderEvents',eventId);
+  if(existing){
+    mnAssert_(String(existing.sales_order_id)===String(orderId) &&
+      String(existing.event_type)===String(eventType) &&
+      mnOrderHash_(JSON.parse(existing.old_value_json||'{}'))===mnOrderHash_(oldValue||{}) &&
+      mnOrderHash_(JSON.parse(existing.new_value_json||'{}'))===mnOrderHash_(newValue||{}),
+      'SalesOrderEvent ID đã tồn tại nhưng payload không khớp.');
+    return existing;
+  }
   return MN_DB.insertUnlocked_('SalesOrderEvents',{
     order_event_id:String(eventId),sales_order_id:String(orderId),
     event_type:String(eventType),old_value_json:JSON.stringify(oldValue||{}),
