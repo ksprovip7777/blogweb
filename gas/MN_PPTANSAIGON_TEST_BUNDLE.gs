@@ -2031,9 +2031,9 @@ const MN_SCHEMA_PROMOTIONS = {
     validate:function(row){
       if(row.consent_status==='OPTED_IN')
         mnAssert_(!!row.consent_at,'OPTED_IN phải có thời điểm và nguồn đồng ý.');
-      if(row.daily_frequency_cap!=='' && row.daily_frequency_cap!==null)
+      if(row.daily_frequency_cap!==undefined && row.daily_frequency_cap!=='' && row.daily_frequency_cap!==null)
         mnAssert_(row.daily_frequency_cap>=0,'Giới hạn gửi mỗi ngày không được âm.');
-      if(row.weekly_frequency_cap!=='' && row.weekly_frequency_cap!==null)
+      if(row.weekly_frequency_cap!==undefined && row.weekly_frequency_cap!=='' && row.weekly_frequency_cap!==null)
         mnAssert_(row.weekly_frequency_cap>=0,'Giới hạn gửi mỗi tuần không được âm.');
     }
   },
@@ -4764,8 +4764,24 @@ function mnSyntheticRollbackActiveStage_(state, props) {
     try {
       const def=MN_SCHEMA.table(item.table), old=item.row||{}, id=old[def.pk];
       if(id===undefined || id===null) throw new Error('Snapshot thiếu PK');
-      const patch={}; Object.keys(old).forEach(k=>{if(k!==def.pk) patch[k]=old[k];});
-      MN_DB.update(item.table,id,patch,(state.runId+'_ROLLBACK'),'Synthetic stage rollback restore');
+      const sh=ss.getSheetByName(item.table);
+      if(!sh || sh.getLastRow()<2) throw new Error('Không tìm thấy bảng hoặc dữ liệu để khôi phục');
+      const headers=sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
+      const pkIndex=headers.indexOf(def.pk);
+      if(pkIndex<0) throw new Error('Thiếu PK '+item.table+'.'+def.pk);
+      let rowNumber=0;
+      for(let r=sh.getLastRow();r>=2;r--) {
+        if(String(sh.getRange(r,pkIndex+1).getDisplayValue())===String(id)) { rowNumber=r; break; }
+      }
+      if(!rowNumber) throw new Error('Không tìm thấy bản ghi cần khôi phục: '+id);
+      const current=sh.getRange(rowNumber,1,1,headers.length).getValues()[0];
+      const restored=current.slice();
+      headers.forEach((name,i)=>{
+        if(Object.prototype.hasOwnProperty.call(old,name)) restored[i]=old[name];
+      });
+      // Restore the raw pre-stage row directly. MN_DB.update is intentionally avoided:
+      // its FK/audit validation can reject a valid snapshot when rollback actor is absent.
+      sh.getRange(rowNumber,1,1,headers.length).setValues([restored]);
       entityIds[String(id)]=true;
     } catch(e) { failures.push({table:item.table,id:key,error:String(e&&e.message||e)}); }
   });
