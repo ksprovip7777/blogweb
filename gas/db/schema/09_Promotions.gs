@@ -6,7 +6,6 @@
 const MN_SCHEMA_PROMOTIONS = {
   PromotionNotices: {
     pk:'notice_id',
-    appendOnly:true,
     columns:[
       C('notice_id','ID',true),C('notice_code','TEXT',true),C('notice_version','INT',true),
       C('issuer_name','TEXT',true),C('brand_name','TEXT',false),
