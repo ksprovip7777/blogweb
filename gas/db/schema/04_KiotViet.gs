@@ -159,4 +159,4 @@ const MN_SCHEMA_KIOTVIET = {
     }
   }
 };
-MN_SCHEMA.registerModule('KIOTVIET','1.0.0',MN_SCHEMA_KIOTVIET);
+function mnRegisterKiotVietSchema_(){ MN_SCHEMA.registerModule('KIOTVIET','1.0.0',MN_SCHEMA_KIOTVIET); }
