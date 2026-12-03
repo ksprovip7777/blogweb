@@ -105,6 +105,7 @@ function mnCrmAddCustomerAddressForPrincipal_(input,principal) {
   };
   const existing=MN_DB.byId('CustomerAddresses',addressId);
   if(existing) {
+    mnAssert_(String(existing.status)==='ACTIVE','Địa chỉ đã ngừng hoạt động; không tự khôi phục bằng idempotency key.');
     Object.keys(payload).forEach(k=>mnAssert_(String(existing[k]??'')===String(payload[k]??''),
       'Idempotency key địa chỉ đã được dùng cho payload khác.'));
   }
