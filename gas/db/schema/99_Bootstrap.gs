@@ -22,7 +22,7 @@ function mnRegisterAllSchemas() {
   mnRegisterPromotionsSchema_();
 
   const validation = MN_SCHEMA.validateAll();
-  const expected = 76;
+  const expected = 78;
   const actual = MN_SCHEMA.names().length;
   mnAssert_(actual === expected,
     'Số bảng schema chưa đúng. Mong đợi ' + expected + ', hiện có ' + actual + '.');
