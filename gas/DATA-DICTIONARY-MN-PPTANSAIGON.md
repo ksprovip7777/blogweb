@@ -1076,7 +1076,7 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 ### 13.5. Bảo vệ dữ liệu và vận hành
 
-- Tách quyền Google Drive: Admin sở hữu workbook; nhân viên dùng giao diện hệ thống, không cần quyền sửa workbook dữ liệu.
+- **Quyền truy cập trực tiếp Google Drive/Sheets: chỉ Admin.** Chỉ tài khoản Admin được cấp quyền trực tiếp vào thư mục hệ thống và các workbook DB/CONFIG/REPORTS; không cấp quyền Viewer, Commenter hoặc Editor trực tiếp cho Sales, kế toán, thủ kho, tài xế hay nhân viên khác. Các vai trò này chỉ thao tác dữ liệu qua giao diện Blogger và GAS API theo quyền nghiệp vụ đã cấp. GAS là lớp trung gian kiểm tra danh tính, vai trò, quyền trên từng hành động và phạm vi dữ liệu trước khi đọc/ghi. Không chia sẻ link workbook cho nhân viên; không coi việc ẩn tab hoặc bảo vệ range là biện pháp phân quyền chính.
 - Dùng GAS `LockService` khi cấp mã, phân bổ hàng, ghi nhận thu tiền, trừ/cộng điểm, nhận hàng và import.
 - Mọi lệnh ghi quan trọng có `request_id`/idempotency key; lưu actor, timestamp, entity, action, kết quả và correlation ID trong audit.
 - Không lưu mật khẩu, OTP, access token, refresh token hoặc dữ liệu thanh toán nhạy cảm trong Sheets. Chỉ lưu hash/metadata cần thiết theo thiết kế bảo mật.
