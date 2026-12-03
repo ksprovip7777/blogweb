@@ -536,6 +536,45 @@ function mnCatalogSetStatus_(table, id, status, reason, principal) {
   const current=MN_DB.byId(table,id);
   mnAssert_(current,'Không tìm thấy bản ghi cần cập nhật.');
   if (String(current.status)===String(status)) return {success:true,unchanged:true,id};
+  if (String(status)==='INACTIVE') {
+    if (table==='Categories') mnAssert_(!MN_DB.all('Products').some(row=>
+      String(row.category_id)===String(id) && String(row.status)==='ACTIVE'),
+      'Không thể ngừng danh mục khi còn sản phẩm hoạt động.');
+    if (table==='Units') mnAssert_(!MN_DB.all('Products').some(row=>
+      String(row.unit_id)===String(id) && String(row.status)==='ACTIVE'),
+      'Không thể ngừng đơn vị khi còn sản phẩm hoạt động.');
+  }
+  if (String(status)==='ACTIVE') {
+    if (table==='Products') {
+      mnAssert_(mnCatalogActive_(MN_DB.byId('Categories',current.category_id)) &&
+        mnCatalogActive_(MN_DB.byId('Units',current.unit_id)),
+        'Không thể kích hoạt sản phẩm khi danh mục hoặc đơn vị không hoạt động.');
+    }
+    if (table==='PriceListItems') {
+      const list=MN_DB.byId('PriceLists',current.price_list_id);
+      mnAssert_(mnCatalogActive_(list) &&
+        mnCatalogActive_(MN_DB.byId('Products',current.product_id)) &&
+        mnCatalogActive_(MN_DB.byId('Units',current.unit_id)),
+        'Không thể kích hoạt mức giá khi bảng giá/sản phẩm/đơn vị không hoạt động.');
+      const conflicts=MN_DB.all('PriceListItems').filter(row=>
+        String(row.price_item_id)!==String(id) &&
+        String(row.price_list_id)===String(current.price_list_id) &&
+        String(row.product_id)===String(current.product_id) &&
+        String(row.unit_id)===String(current.unit_id) &&
+        String(row.status)==='ACTIVE' &&
+        mnCatalogQuantityOverlap_(row,current) &&
+        mnCatalogRangeOverlap_(row.valid_from||list.valid_from,row.valid_to||list.valid_to,
+          current.valid_from||list.valid_from,current.valid_to||list.valid_to)
+      );
+      mnAssert_(!conflicts.length,'Không thể kích hoạt vì mức giá bị chồng lấn.');
+    }
+    if (table==='TaxRules' && current.product_id) {
+      mnAssert_(mnCatalogActive_(MN_DB.byId('Products',current.product_id)),
+        'Không thể kích hoạt VAT rule cho sản phẩm không hoạt động.');
+    }
+    if (table==='DeliveryFeeRules') mnAssert_(!current.surcharge_json,
+      'Quy tắc có surcharge_json chưa được hỗ trợ tính phí.');
+  }
   return MN_DB.update(table,id,{status:String(status)},principal.userId,String(reason).trim());
 }
 
@@ -588,8 +627,15 @@ function mnCatalogUpdateCategory_(categoryId, changes, reason, principal) {
   const patch=Object.assign({},changes);
   if (patch.category_name!==undefined) patch.category_name=mnCatalogText_(patch.category_name,'tên danh mục');
   if (patch.parent_category_id!==undefined && patch.parent_category_id!=='') {
-    mnAssert_(String(patch.parent_category_id)!==String(categoryId),'Danh mục không thể là cha của chính nó.');
-    mnAssert_(mnCatalogActive_(MN_DB.byId('Categories',patch.parent_category_id)),'Danh mục cha không hoạt động.');
+    let parentId=String(patch.parent_category_id);
+    const visited=new Set([String(categoryId)]);
+    while (parentId) {
+      mnAssert_(!visited.has(parentId),'Không thể tạo vòng lặp phân cấp danh mục.');
+      visited.add(parentId);
+      const parent=MN_DB.byId('Categories',parentId);
+      mnAssert_(mnCatalogActive_(parent),'Danh mục cha không hoạt động.');
+      parentId=String(parent.parent_category_id||'');
+    }
   }
   if (patch.sort_order!==undefined) {
     patch.sort_order=Number(patch.sort_order);
