@@ -437,14 +437,22 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     else if(totalDelivered>0)orderDeliveryStatus='PARTIAL';
     else if(activeShipmentItems.length)orderDeliveryStatus='IN_TRANSIT';
     else if(anyFailure)orderDeliveryStatus='FAILED';
-    let orderFulfillmentStatus=String((MN_DB.byId('SalesOrders',item.sales_order_id)||{}).fulfillment_status||'');
+    const order=MN_DB.byId('SalesOrders',item.sales_order_id);
+    const oldOrder={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+    let orderFulfillmentStatus=String(order.fulfillment_status||'');
     if(orderDeliveryStatus==='DELIVERED')orderFulfillmentStatus='DELIVERED';
     else if(totalDelivered>0)orderFulfillmentStatus='PARTIALLY_DELIVERED';
     else if(pendingFailure)orderFulfillmentStatus='DELIVERY_EXCEPTION';
-    else if(orderDeliveryStatus==='FAILED')
+    else if(orderDeliveryStatus==='FAILED'){
+      // Set delivery_status first so Inventory recomputes against reopened stock
+      // allocations after failed goods have been returned to the warehouse.
+      if(String(order.delivery_status)!=='FAILED'){
+        MN_DB.updateUnlocked_('SalesOrders',item.sales_order_id,{
+          delivery_status:'FAILED',updated_at:mnNow_(),updated_by:principal.userId
+        },principal.userId,'Mark delivery attempt failed');
+      }
       orderFulfillmentStatus=mnInventoryRefreshOrderFulfillment_(item.sales_order_id,principal.userId);
-    const order=MN_DB.byId('SalesOrders',item.sales_order_id);
-    const oldOrder={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+    }
     if(oldOrder.delivery_status!==orderDeliveryStatus ||
       oldOrder.fulfillment_status!==orderFulfillmentStatus){
       const nextOrder={delivery_status:orderDeliveryStatus,fulfillment_status:orderFulfillmentStatus};
@@ -500,7 +508,7 @@ function mnDeliveryRecordDriverLocation_(input, principal) {
   mnAssert_(shipment && String(shipment.driver_user_id)===String(principal.userId),
     'Chỉ được ghi GPS cho chuyến được phân công.');
   mnAuthzRequireShipmentScope_(principal,shipment.shipment_id);
-  mnAssert_(['IN_TRANSIT','PARTIAL'].includes(String(shipment.shipment_status)) &&
+  mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
     !!shipment.gps_share_started_at && !shipment.gps_share_ended_at,
     'GPS chỉ được ghi khi chuyến đang hoạt động và bật chia sẻ vị trí.');
   const latitude=Number(input.latitude),longitude=Number(input.longitude);
