@@ -118,6 +118,19 @@ function mnDeliveryPlanShipment_(input, principal) {
   const requestHash=mnOrderHash_(requestPayload);
   const shipmentId='SHP-'+mnOrderHash_(idempotencyKey).slice(0,28).toUpperCase();
   const shipmentCode='SHP-'+mnOrderHash_(idempotencyKey).slice(0,12).toUpperCase();
+  const existingAtStart=MN_DB.byId('Shipments',shipmentId);
+  if(existingAtStart && String(existingAtStart.shipment_status)!=='PLANNED'){
+    let saved={};try{saved=JSON.parse(existingAtStart.route_json||'{}');}catch(e){}
+    mnAssert_(saved.request_hash===requestHash,'Idempotency key chuyến giao đã được dùng cho yêu cầu khác.');
+    const oldItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===shipmentId);
+    mnAssert_(oldItems.length===requestPayload.items.length && requestPayload.items.every(row=>
+      oldItems.some(item=>String(item.order_item_id)===String(row.order_item_id) &&
+        Number(item.quantity_loaded)===Number(row.quantity_loaded))),
+      'Chuyến đã rời PLANNED nhưng chi tiết không khớp; cần đối soát.');
+    return {success:true,recovered:true,shipmentId:existingAtStart.shipment_id,
+      shipmentCode:existingAtStart.shipment_code,itemCount:oldItems.length,
+      totalWeightKg:existingAtStart.total_weight_kg,status:existingAtStart.shipment_status};
+  }
   const seen=new Set();
   const prepared=[];
   let totalWeight=0;
@@ -135,7 +148,7 @@ function mnDeliveryPlanShipment_(input, principal) {
     const remaining=Number(orderItem.quantity_confirmed)-Number(orderItem.quantity_delivered||0)-
       Number(orderItem.quantity_returned||0);
     const alreadyLoaded=MN_DB.all('ShipmentItems').filter(row =>
-      String(row.order_item_id)===id &&
+      String(row.order_item_id)===id && String(row.shipment_id)!==shipmentId &&
       ['PLANNED','LOADED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(
         (MN_DB.byId('Shipments',row.shipment_id)||{}).shipment_status
       ))
@@ -153,7 +166,7 @@ function mnDeliveryPlanShipment_(input, principal) {
       }
     });
     const plannedAtWarehouse=MN_DB.all('ShipmentItems').filter(row=>
-      String(row.order_item_id)===id &&
+      String(row.order_item_id)===id && String(row.shipment_id)!==shipmentId &&
       ['PLANNED'].includes(String((MN_DB.byId('Shipments',row.shipment_id)||{}).shipment_status)) &&
       String((MN_DB.byId('Shipments',row.shipment_id)||{}).warehouse_id)===String(warehouse.warehouse_id)
     ).reduce((sum,row)=>sum+Number(row.quantity_loaded||0),0);
