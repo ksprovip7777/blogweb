@@ -628,12 +628,22 @@ function mnInventoryAllocateOrder_(orderId,warehouseId,idempotencyKey,principal)
       return Object.assign({replayed:true},idem.result);
     }
     // Repair artifacts for any Allocation rows already written by an interrupted attempt.
-    MN_DB.all('Allocations').filter(row=>
-      String(row.order_item_id) && String(row.notes||'').startsWith('ORDER_ALLOC|'+keyHash+'|')
-    ).forEach(row=>mnInventoryEnsureAllocationArtifacts_(row,principal.userId,'ALLOCATE',
-      'SALES_ORDER',orderId,'Resume interrupted order allocation'));
+    const keyAllocations=MN_DB.all('Allocations').filter(row=>
+      String(row.notes||'').startsWith('ORDER_ALLOC|'+keyHash+'|')
+    );
+    keyAllocations.forEach(row=>{
+      mnAssert_(String(row.notes)==='ORDER_ALLOC|'+keyHash+'|'+requestHash,
+        'idempotency_key đã được dùng cho một đơn/kho khác.');
+      const item=MN_DB.byId('SalesOrderItems',row.order_item_id);
+      const receiptItem=MN_DB.byId('StockReceiptItems',row.receipt_item_id);
+      const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+      mnAssert_(item&&String(item.sales_order_id)===String(orderId) && receipt &&
+        String(receipt.warehouse_id)===String(warehouseId),
+        'Allocation cũ không khớp phạm vi yêu cầu idempotent.');
+      mnInventoryEnsureAllocationArtifacts_(row,principal.userId,'ALLOCATE',
+        'SALES_ORDER',orderId,'Resume interrupted order allocation');
+    });
     const orderItems=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
-    let allocatedNow=0,remainingTotal=0;
     orderItems.forEach(orderItem=>{
       const target=Math.max(0,Number(orderItem.quantity_confirmed)-Number(orderItem.quantity_delivered||0)-Number(orderItem.quantity_returned||0));
       const allocations=MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===String(orderItem.order_item_id));
@@ -682,11 +692,21 @@ function mnInventoryAllocateOrder_(orderId,warehouseId,idempotencyKey,principal)
         }
         mnInventoryEnsureAllocationArtifacts_(allocation,principal.userId,'ALLOCATE',
           'SALES_ORDER',orderId,'Phân bổ tồn thực nhận cho đơn bán');
-        allocatedNow+=Number(allocation.quantity_allocated);
         need-=Number(allocation.quantity_allocated);
       });
-      remainingTotal+=need;
     });
+    const allocatedNow=MN_DB.all('Allocations').filter(row=>
+      String(row.notes||'')==='ORDER_ALLOC|'+keyHash+'|'+requestHash
+    ).reduce((sum,row)=>sum+Number(row.quantity_allocated),0);
+    const remainingTotal=orderItems.reduce((sum,item)=>{
+      const target=Math.max(0,Number(item.quantity_confirmed)-Number(item.quantity_delivered||0)-Number(item.quantity_returned||0));
+      const allocations=MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===String(item.order_item_id));
+      const physical=allocations.reduce((n,row)=>n+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0);
+      const inbound=MN_DB.all('InboundReservations').filter(row=>String(row.order_item_id)===String(item.order_item_id) &&
+        ['ACTIVE','PARTIAL'].includes(String(row.reservation_status)))
+        .reduce((n,row)=>n+Math.max(0,Number(row.quantity_committed)-Number(row.quantity_received_linked||0)),0);
+      return sum+Math.max(0,target-physical-inbound);
+    },0);
     const status=mnInventoryRefreshOrderFulfillment_(orderId,principal.userId);
     const result={success:true,orderId:orderId,warehouseId:warehouseId,
       allocatedQuantity:allocatedNow,remainingUnallocated:remainingTotal,
@@ -757,7 +777,8 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
           quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
           quantity_released:Number(allocation.quantity_released||0),
           reserved_at:allocation.allocated_at,reserved_by:allocation.allocated_by||'',
-          released_at:mnNow_(),reservation_status:'RELEASED'
+          released_at:allocation.allocation_status==='FULFILLED'?'':mnNow_(),
+          reservation_status:allocation.allocation_status==='FULFILLED'?'FULFILLED':'RELEASED'
         },principal.userId);
         reservationCount++;
       }
