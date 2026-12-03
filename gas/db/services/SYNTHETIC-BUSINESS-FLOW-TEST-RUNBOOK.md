@@ -20,7 +20,7 @@ Each invocation persists the run ID, date/time, completed stages, checks and aud
 ## Recovery
 - If a stage reports a normal validation failure, inspect the named test and fix the cause before continuing.
 - If Apps Script times out or is forcibly terminated during a staged run, do not blindly rerun that stage: some writes may already have succeeded. Run `mnSyntheticCleanup()` to remove the active staged session, then restart at `mnSyntheticFoundation()`.
-- For an orphaned run from the older one-shot runner (which has no saved staged state), call `mnSyntheticCleanupRun('SYNTH_MN_YYYYMMDD_HHMMSS_SUFFIX')` with the exact run ID/prefix found in the TEST workbook. This only removes rows matching that exact synthetic run and its CRM-generated records; it does not clear whole tabs.
+- For an orphaned run from the older one-shot runner (which has no saved staged state), call `mnSyntheticCleanupRun('SYNTH_MN_YYYYMMDD_HHMMSS_SUFFIX')` with the exact run ID or a unique timestamp prefix found in the TEST workbook (for example, a prefix beginning `SYNTH_MN_20261203_`). This only removes rows matching that exact synthetic run and its CRM-generated records; it does not clear whole tabs.
 - If the state is lost but synthetic rows remain, do not create another session. Inspect the workbook for `SYNTH_MN_` IDs and reconcile before cleanup.
 - Cleanup is scoped to known fixture tables and this session's unique ID. It never clears whole tabs.
 
