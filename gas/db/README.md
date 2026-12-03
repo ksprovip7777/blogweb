@@ -18,8 +18,9 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 11. `schema/06_Delivery.gs` – 5 bảng phương tiện, chuyến giao, bằng chứng và GPS
 12. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
 13. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
-14. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
-15. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
+14. `schema/09_Promotions.gs` – 13 bảng thông báo, campaign, quy tắc ưu đãi, gửi tin và đối soát
+15. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
+16. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
 17. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
@@ -28,7 +29,7 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 1. Tạo Google Sheets mới `MN_PPTANSAIGON_DB`.
 2. Mở Extensions → Apps Script.
 3. Thêm bốn file nền tảng ở thư mục này.
-4. Thêm lần lượt các file trong `schema/` theo danh sách phía trên; Apps Script cho phép đặt tên file khác nhau nhưng phải giữ nguyên nội dung.
+4. Thêm lần lượt các file trong `schema/` theo danh sách phía trên (bao gồm `09_Promotions.gs`); Apps Script cho phép đặt tên file khác nhau nhưng phải giữ nguyên nội dung.
 5. Chạy `mnRunMigrations()` một lần và cấp quyền.
 6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
 7. Chạy `mnPlanBusinessTables()` để xem trước tab cần tạo và tab có header không khớp.
