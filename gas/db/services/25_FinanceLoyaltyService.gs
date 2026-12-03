@@ -271,6 +271,83 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
   },actorId||null);
 }
 
+/** SupplierLedger is NPP ↔ upstream company only; never mix with CustomerLedger. */
+function mnFinancePostSupplierLedgerEntry_(input,principal) {
+  mnFinanceRequire_(principal,'SUPPLIER_LEDGER.POST');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được ghi sổ công nợ công ty.');
+  input=input||{};
+  const counterparty=mnCatalogText_(input.counterparty_code,'mã đối tác');
+  const type=String(input.entry_type||'').toUpperCase();
+  mnAssert_(['DEBIT','CREDIT','ADJUSTMENT'].includes(type),'Loại bút toán công nợ công ty không hợp lệ.');
+  const amount=mnFinanceMoney_(input.amount,'Số tiền bút toán',false);
+  const reason=mnCatalogText_(input.reason,'lý do bút toán');
+  const key=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key không hợp lệ.');
+  let effect=type==='DEBIT'?amount:-amount;
+  if(type==='ADJUSTMENT'){
+    effect=Number(input.balance_effect);
+    mnAssert_(Number.isSafeInteger(effect)&&effect!==0&&Math.abs(effect)===amount,
+      'Điều chỉnh phải có balance_effect khác 0 và trị tuyệt đối bằng amount.');
+  }
+  const kvOrderId=String(input.kv_order_id||'');
+  if(kvOrderId){
+    const kvOrder=MN_DB.byId('KVSourceOrders',kvOrderId);
+    mnAssert_(kvOrder&&kvOrder.source_scope_code==='MN_PPTANSAIGON',
+      'Chỉ tham chiếu đơn nguồn thuộc MN_PPTANSAIGON.');
+  }
+  const id='SUP-'+mnOrderHash_({key:key}).slice(0,28).toUpperCase();
+  const existing=MN_DB.byId('SupplierLedger',id);
+  if(existing){
+    mnAssert_(String(existing.counterparty_code)===counterparty&&
+      String(existing.entry_type)===type&&Number(existing.amount)===amount&&
+      Number(existing.balance_effect)===effect&&String(existing.kv_order_id||'')===kvOrderId,
+      'Idempotency key sổ công ty đã được dùng cho nội dung khác.');
+    return {success:true,recovered:true,supplierLedgerId:id};
+  }
+  return MN_DB.insert('SupplierLedger',{
+    supplier_ledger_id:id,counterparty_code:counterparty,kv_order_id:kvOrderId,
+    entry_type:type,amount:amount,balance_effect:effect,entry_at:mnNow_(),
+    reference_code:String(input.reference_code||key),
+    description:reason,created_by:principal.userId
+  },principal.userId);
+}
+
+function mnFinanceReverseSupplierLedgerEntry_(entryId,reason,principal) {
+  mnFinanceRequire_(principal,'SUPPLIER_LEDGER.POST');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được đảo công nợ công ty.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do đảo bút toán.');
+  const original=MN_DB.byId('SupplierLedger',entryId);
+  mnAssert_(original,'Không tìm thấy bút toán công nợ công ty.');
+  const reversalId='SUP-REV-'+mnOrderHash_(entryId).slice(0,24).toUpperCase();
+  const existing=MN_DB.byId('SupplierLedger',reversalId);
+  if(existing){
+    mnAssert_(Number(existing.balance_effect)===-Number(original.balance_effect),
+      'Bút toán đảo đã tồn tại nhưng không khớp.');
+    return {success:true,recovered:true,reversalId};
+  }
+  return MN_DB.insert('SupplierLedger',{
+    supplier_ledger_id:reversalId,counterparty_code:original.counterparty_code,
+    kv_order_id:original.kv_order_id||'',entry_type:'REVERSAL',
+    amount:Number(original.amount),balance_effect:-Number(original.balance_effect),
+    entry_at:mnNow_(),reference_code:'REV:'+String(entryId),
+    description:'Đảo bút toán '+entryId+': '+String(reason).trim(),
+    created_by:principal.userId
+  },principal.userId);
+}
+
+function mnFinanceGetSupplierLedger_(counterpartyCode,principal) {
+  mnFinanceRequire_(principal,'SUPPLIER_LEDGER.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được xem sổ công nợ công ty.');
+  const code=mnCatalogText_(counterpartyCode,'mã đối tác');
+  const entries=MN_DB.all('SupplierLedger').filter(row=>String(row.counterparty_code)===code)
+    .sort((a,b)=>String(a.entry_at).localeCompare(String(b.entry_at)));
+  return {success:true,counterpartyCode:code,entries,
+    balance:entries.reduce((sum,row)=>sum+Number(row.balance_effect||0),0)};
+}
+
 function mnFinanceGetCustomerLedger_(customerId,principal) {
   mnFinanceRequire_(principal,'CUSTOMER_LEDGER.READ');
   if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
