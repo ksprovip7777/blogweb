@@ -224,6 +224,10 @@ function mnCatalogCreateProduct_(input, principal) {
 function mnCatalogCreatePriceList_(input, principal) {
   mnCatalogRequire_(principal, 'PRICE.MANAGE');
   input = input || {};
+  if (input.customer_type) mnAssert_(['AGENT','WHOLESALE','RETAIL','COLLABORATOR','HORECA','MEMBER'].includes(String(input.customer_type)),
+    'Nhóm khách hàng của bảng giá không hợp lệ.');
+  const currency=String(input.currency||'VND').toUpperCase();
+  mnAssert_(currency==='VND','Giai đoạn hiện tại chỉ hỗ trợ bảng giá VND.');
   const from = mnCatalogText_(input.valid_from, 'ngày bắt đầu bảng giá');
   mnCatalogDateMs_(from, null);
   if (input.valid_to) mnAssert_(mnCatalogDateMs_(input.valid_to, null) >= mnCatalogDateMs_(from, null),
@@ -231,7 +235,7 @@ function mnCatalogCreatePriceList_(input, principal) {
   return MN_DB.insert('PriceLists', {
     price_list_id:mnId_(),price_list_code:mnCatalogText_(input.price_list_code, 'mã bảng giá').toUpperCase(),
     price_list_name:mnCatalogText_(input.price_list_name, 'tên bảng giá'),
-    customer_type:String(input.customer_type || ''),currency:String(input.currency || 'VND').toUpperCase(),
+    customer_type:String(input.customer_type || ''),currency:currency,
     valid_from:from,valid_to:input.valid_to || '',
     priority:Number.isInteger(Number(input.priority)) ? Number(input.priority) : 0,
     status:'ACTIVE',created_at:mnNow_(),created_by:principal.userId,
@@ -285,6 +289,8 @@ function mnCatalogCreateTaxRule_(input, principal) {
   input = input || {};
   mnAssert_(input.customer_type || input.product_id,
     'Quy tắc VAT phải có customer_type hoặc product_id.');
+  if (input.customer_type) mnAssert_(['AGENT','WHOLESALE','RETAIL','COLLABORATOR','HORECA','MEMBER'].includes(String(input.customer_type)),
+    'Nhóm khách hàng của quy tắc VAT không hợp lệ.');
   if (input.product_id) {
     const product = MN_DB.byId('Products', input.product_id);
     mnAssert_(mnCatalogActive_(product), 'Sản phẩm áp dụng VAT không hoạt động.');
