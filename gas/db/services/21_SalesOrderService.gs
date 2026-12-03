@@ -363,10 +363,19 @@ function mnOrderCancel_(orderId,reason,principal) {
   const fulfilledAllocations=allocations.filter(row=>Number(row.quantity_fulfilled||0)>0 ||
     String(row.allocation_status)==='FULFILLED');
   const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(row=>
+    String(row.sales_order_id)===String(orderId) && Number(row.allocated_amount||0)>0
+  );
+  const customerLedgerEntries=MN_DB.all('CustomerLedger').filter(row=>
+    String(row.sales_order_id)===String(orderId)
+  );
+  const vatRequests=MN_DB.all('VATRequests').filter(row=>String(row.sales_order_id)===String(orderId));
+  const pointTransactions=MN_DB.all('PointTransactions').filter(row=>String(row.sales_order_id)===String(orderId));
   mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
-    !fulfilledAllocations.length && !shipmentItems.length &&
+    !fulfilledAllocations.length && !shipmentItems.length && !receiptAllocations.length &&
+    !customerLedgerEntries.length && !vatRequests.length && !pointTransactions.length &&
     !['PLANNED','IN_TRANSIT','PARTIAL','DELIVERED'].includes(String(order.delivery_status)),
-    'Đơn đã giữ chỗ, phân bổ hoặc đưa vào giao hàng; phải xử lý giải phóng/đảo qua Inventory và Delivery Service trước khi hủy.');
+    'Đơn đã phát sinh giữ chỗ, phân bổ, giao hàng hoặc bút toán tài chính/VAT/điểm; phải xử lý đảo nghiệp vụ qua phân hệ tương ứng trước khi hủy.');
   const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
   mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
     'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
