@@ -569,6 +569,20 @@ function mnInventoryCreateInboundReservation_(input,principal) {
       mnAssert_(idem.result.requestHash===requestHash,'idempotency_key đã dùng cho cam kết khác.');
       return Object.assign({replayed:true},idem.result);
     }
+    const existingByKey=MN_DB.all('InboundReservations').find(row=>{
+      try { return JSON.parse(row.reason||'{}')._mn_idempotency.key_hash===keyHash; }
+      catch(e) { return false; }
+    });
+    if (existingByKey) {
+      const meta=JSON.parse(existingByKey.reason||'{}')._mn_idempotency;
+      mnAssert_(meta.request_hash===requestHash && String(existingByKey.inbound_reservation_id)===id,
+        'idempotency_key đã được dùng cho cam kết hàng chờ về khác.');
+      const replayStatus=mnInventoryRefreshOrderFulfillment_(order.sales_order_id,principal.userId);
+      const replay={success:true,inboundReservationId:id,orderId:order.sales_order_id,
+        quantityCommitted:quantity,fulfillmentStatus:replayStatus,requestHash:requestHash};
+      MN_DB.idempotencyPut_(idemKey,replay);
+      return Object.assign({replayed:true},replay);
+    }
     const existingReservation=MN_DB.byId('InboundReservations',id);
     if (existingReservation) {
       mnAssert_(String(existingReservation.kv_item_id)===String(kvItem.kv_item_id) &&
@@ -601,7 +615,8 @@ function mnInventoryCreateInboundReservation_(input,principal) {
       order_item_id:orderItem.order_item_id,quantity_committed:quantity,
       quantity_received_linked:0,reservation_status:'ACTIVE',
       created_at:mnNow_(),created_by:principal.userId,released_at:'',
-      reason:String(input.reason||'')
+      reason:JSON.stringify({_mn_idempotency:{key_hash:keyHash,request_hash:requestHash},
+        user_reason:String(input.reason||'')})
     },principal.userId).data;
     const status=mnInventoryRefreshOrderFulfillment_(order.sales_order_id,principal.userId);
     const result={success:true,inboundReservationId:row.inbound_reservation_id,
