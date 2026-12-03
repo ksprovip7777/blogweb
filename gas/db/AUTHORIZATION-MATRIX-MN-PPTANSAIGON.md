@@ -90,26 +90,26 @@ Legend: **A** = all records in scope; **O** = own/assigned records; **W** = oper
 | Domain | Admin | Sales | Warehouse / Dispatcher | Driver | Accountant | Customer |
 |---|---:|---:|---:|---:|---:|---:|
 | Users / roles / settings | A | — | — | — | — | — |
-| Audit logs | A | — | — | — | limited own finance actions only if explicitly granted | — |
-| CRM read | A | O | limited recipient/dispatch data | assigned delivery recipient only | limited billing identity | own |
-| CRM create/update | A | assigned lead/customer | — | — | — | self-registration / own profile |
+| Audit logs | A (workbook/service) | — | — | — | — | — |
+| CRM read | A (service scope) | assigned customer scope | — | — | finance scope only | — |
+| CRM create/update | A (create/assign) | create only through approved wrapper | — | — | — | self-registration only |
 | Assign Sales owner | A | — | — | — | — | — |
 | Product/catalogue read | A | A | A | assigned shipment item only | A | published products only |
 | Product/pricing/tax/fee manage | A | — | — | — | — | — |
-| Create/edit draft order | A | O | — | — | — | own cart/order request |
-| Confirm/cancel order | A | assigned orders subject to policy | — | — | — | request cancellation only |
+| Create/edit draft order | A (create) | create assigned/customer order | — | — | — | own order request; draft edit not exposed |
+| Confirm/cancel order | A | assigned orders | — | — | — | — (customer cancellation request route not exposed) |
 | KV import stage/audit/commit | A | — | — | — | — | — |
 | Inventory / stock receipt | A | read availability only | W | — | — | — |
 | Allocation | A | read own order status | W | — | — | — |
-| Shipment planning/assignment | A | read assigned customer orders | W | — | — | — |
-| Delivery / proof / GPS | A | read assigned orders | W | assigned shipment only | — | view own proof summary |
-| Receipts / allocations | A | create collection request only; no ledger posting | cash handoff evidence only | COD evidence for assigned route only | F | own payment proof |
-| CustomerLedger | A | read assigned customer balances | — | — | F | own balance summary |
+| Shipment planning/assignment | A | — | W | — | — | — |
+| Delivery / proof / GPS | A | — | W | assigned shipment only | — | — |
+| Receipts / allocations | A | — | — | — | F (create/confirm/allocate/reverse) | — (payment-proof upload not exposed) |
+| CustomerLedger | A | — | — | — | F | — (own-ledger read route not exposed) |
 | SupplierLedger | A | — | — | — | F | — |
 | VAT / e-invoice | A | create request for assigned order | — | — | F | create/view own request |
-| Loyalty | A | read assigned customer summary | — | — | read for reconciliation | own earn/redeem |
-| Promotions | A | read eligible campaign info | — | — | — | view/claim eligible campaign |
-| Reports | A | assigned sales/KPI only | operational only | assigned delivery only | finance only | own account summary |
+| Loyalty | A | — | — | — | — | own balance/redeem; automatic earn not implemented |
+| Promotions | A (manage/review) | read campaign list | — | — | — | — (customer campaign/claim route not exposed) |
+| Reports | not exposed | not exposed | not exposed | not exposed | not exposed | not exposed |
 
 This matrix is intentionally conservative. It is a starting point for explicit seed data, not a reason to grant broad permissions implicitly.
 
