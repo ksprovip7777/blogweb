@@ -31,6 +31,7 @@ function mnAuthRegisterCustomer_(input) {
   mnRegisterAllSchemas();
   const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
   mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
+  mnAuthzAssertCustomerRoleCatalogReady_();
   const userId = mnId_(), customerId = mnId_(), now = mnNow_();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
   MN_DB.insert('Users', {
@@ -48,6 +49,7 @@ function mnAuthRegisterCustomer_(input) {
       total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
       created_by:'', updated_at:now, updated_by:''
     }, null);
+  mnAuthzEnsureCustomerRole_(userId);
   const session = mnAuthCreateSession_(userId);
   return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
@@ -113,10 +115,11 @@ function mnAuthLoginCustomer_(input) {
   const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
   mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
       'Số điện thoại hoặc mật khẩu không đúng.');
-  const now = mnNow_();
-  MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
   mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
+  mnAuthzEnsureCustomerRole_(user.user_id);
+  const now = mnNow_();
+  MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const session = mnAuthCreateSession_(user.user_id);
   return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
