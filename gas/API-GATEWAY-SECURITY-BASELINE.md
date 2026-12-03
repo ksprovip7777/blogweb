@@ -14,11 +14,11 @@ Backend 2 must own its complete API boundary: request entry point, route registr
 ## 2. Current implementation facts and known coupling
 
 - `gas/db/services/16_AuthenticationService.gs` contains the customer authentication MVP: phone/password registration and login, optional email, PBKDF2-HMAC-SHA256 password hash, per-user salt, Script Properties pepper, opaque 30-day session and logout revocation.
-- `gas/db/06_ApiGateway.gs` provides Backend 2's independent `doGet/doPost`, a public health route, and a POST registry for customer register/login/session/logout plus `mnAuthStaffLogin`. It calls `mnAuthDispatch_()` directly; no Backend 1 handler is called.
-- `gas/db/services/17_AuthorizationService.gs` adds session-to-principal resolution, active role/permission joins, default-deny permission checks and initial customer/order/shipment scope predicates. These primitives are not yet wired into business routes; role/permission seed data and runtime tests remain outstanding.
+- `gas/db/06_ApiGateway.gs` provides Backend 2's independent `doGet/doPost`, a public health route and a 79-action POST allowlist (5 auth + 74 business/admin). Business actions resolve a server-side session, derive actor from principal and dispatch only to Backend 2 domain services; no Backend 1 handler is called.
+- `gas/db/services/17_AuthorizationService.gs` adds session-to-principal resolution, active role/permission joins, default-deny permission checks and initial customer/order/shipment scope predicates. These primitives are wired into the current business route handlers. The role/permission seed is defined (6 roles, 76 permissions, 138 baseline grants), but must still be run/reviewed in the isolated TEST workbook and the routes still require Apps Script runtime and security regression tests.
 - This is source-level independence. A fresh standalone Apps Script TEST project, live Web App deployment, Cloudflare upstream and Blogger end-to-end path have not yet been verified. Do not infer that the old deployed route has been switched or retired.
 - Static JavaScript syntax checks passed for the previously changed frontend files. Apps Script runtime, browser end-to-end behavior, proxy routing and deployment configuration have not been verified.
-- Staff login and initial RBAC primitives now exist in Backend 2 source, but no business routes are protected yet. This is not a completed/verified RBAC layer. Existing legacy business actions remain out of scope and are not secured by Backend 2.
+- Staff login, session restoration for CUSTOMER/STAFF/ADMIN, RBAC primitives and protected business routes now exist in Backend 2 source. This is not yet a runtime-verified RBAC/security certification. Existing legacy business actions remain out of scope and are not secured by Backend 2.
 
 ## 3. Backend 2 target request pipeline
 
@@ -66,7 +66,7 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 
 ### Phase A — independent Backend 2 gateway
 - [x] Add Backend 2's own `doGet/doPost` entry points in `gas/db/06_ApiGateway.gs`.
-- [x] Add a Backend 2 route registry for the four `mnAuth*` routes; no Backend 1 handler is called.
+- [x] Add a Backend 2 allowlist with 79 POST actions (5 auth + 74 business/admin); no Backend 1 handler is called.
 - [ ] Load/deploy/test in a fresh Apps Script project containing only Backend 2 files and the TEST workbook.
 - [ ] Verify versioned request/response contracts through the TEST Cloudflare/Blogger path.
 - [x] Add JSON parsing guards, request IDs, unknown-route rejection and safe generic errors for internal failures.
@@ -75,22 +75,22 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 - [x] Add reusable session-to-principal resolution and permission/role checks in `17_AuthorizationService.gs`.
 - [x] Add initial record-scope predicates for customer, order and shipment records.
 - [x] Add staff login requiring at least one active role assignment.
-- [ ] Wire middleware into each business service/API handler and derive actor identity server-side.
+- [ ] Wire session/principal middleware into all currently exposed business routes; service-level permission and record-scope checks remain required and need runtime regression.
 - [x] Add idempotent role/permission catalogue seed in `19_AuthorizationSeed.gs`; it does not assign users and preserves revoked grants.
-- [ ] Run and verify the seed against the isolated TEST workbook.
+- [ ] Run and verify the 6-role / 76-permission / 138-grant seed against the isolated TEST workbook.
 - Apply default deny and independent record-scope predicates.
 - Add brute-force protection, safe session lifecycle and audit controls.
 - Do not claim complete authorization until all protected routes pass regression tests.
 
 ### Phase C — implement Backend 2 business routes
-1. Customer profile and CRM.
-2. Public catalogue and price-list resolution.
-3. Customer and staff order operations.
-4. Inventory, receipt, reservation and allocation.
-5. Shipment, driver assignment and proof of delivery.
-6. Receipts, CustomerLedger and SupplierLedger.
-7. VAT, loyalty and promotions.
-8. KiotViet import and admin/security routes.
+1. Customer profile/CRM and permission-checked KiotViet customer import wrappers.
+2. Catalogue, price lists, VAT and delivery fee.
+3. Internal orders and inbound-only KiotViet order import.
+4. Inventory, inbound reservations, physical receipt and allocation.
+5. Shipment, driver assignment, stock issue/return, proof and GPS.
+6. Customer receipts, allocation, CustomerLedger and VAT/e-invoice metadata.
+7. Loyalty and promotion source/campaign governance.
+8. Remaining SupplierLedger posting/reconciliation, payment reversal, outbound promotion dispatch, snapshots and reporting.
 
 Each route is enabled only after service-level, authorization, idempotency and regression tests pass.
 
