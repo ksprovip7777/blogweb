@@ -722,8 +722,9 @@ function mnSyntheticResetAndStart() {
         if (!parentRows) return;
         const parentDef = parentRows.def;
         const parentIndex = parentRows.index || {};
-        const refIndex = parentIndex[fk.ref];
-        if (refIndex === undefined) return;
+        const parentHasRef = parentIndex[fk.ref] !== undefined ||
+          (parentRows.rows.length > 0 && Object.prototype.hasOwnProperty.call(parentRows.rows[0].obj, fk.ref));
+        if (!parentHasRef || !fk.column) return;
         const refSet = doomedRefs[fk.table];
         parentRows.rows.forEach(parent => {
           const parentPk = String(parent.obj[parentDef.pk] == null ? '' : parent.obj[parentDef.pk]);
@@ -732,8 +733,10 @@ function mnSyntheticResetAndStart() {
             if (refValue) refSet[refValue] = true;
           }
         });
-        const childIndex = snap.index[fk.column];
-        if (childIndex === undefined) return;
+        const childIndex = (snap.index || {})[fk.column];
+        const childHasColumn = childIndex !== undefined ||
+          (snap.rows.length > 0 && Object.prototype.hasOwnProperty.call(snap.rows[0].obj, fk.column));
+        if (!childHasColumn) return;
         snap.rows.forEach(child => {
           const childPk = String(child.obj[snap.def.pk] == null ? '' : child.obj[snap.def.pk]);
           const fkValue = String(child.obj[fk.column] == null ? '' : child.obj[fk.column]);
