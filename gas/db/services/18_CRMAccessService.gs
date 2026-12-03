@@ -172,3 +172,28 @@ function mnCrmSetDefaultCustomerAddressForPrincipal_(addressId,principal) {
     principal.userId,'Set default delivery address');
   return {success:true,customerId,addressId};
 }
+
+
+/** Search active customers within the authenticated staff member's record scope. */
+function mnCrmSearchCustomersForPrincipal_(filters,principal) {
+  mnAuthzRequirePermission_(principal,'CUSTOMER.READ');
+  mnAssert_(principal.userType==='STAFF','Chức năng chỉ dành cho nhân viên.');
+  filters=filters||{};
+  const query=String(filters.query||'').trim().toLocaleLowerCase('vi');
+  mnAssert_(query.length>=2,'Nhập ít nhất 2 ký tự để tìm khách hàng.');
+  const rows=MN_DB.all('Customers').filter(row=>
+    String(row.status)==='ACTIVE' &&
+    mnAuthzCanAccessCustomer_(principal,row.customer_id) &&
+    (!query || [
+      row.customer_code,row.customer_name,row.phone,row.tax_code
+    ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
+  ).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
+  const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
+  const limit=Math.min(50,Math.max(1,Math.floor(Number(filters.limit)||20)));
+  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>({
+    customerId:row.customer_id,customerCode:row.customer_code,
+    customerName:row.customer_name,phone:row.phone,
+    customerType:row.customer_type
+  }))};
+}
+
