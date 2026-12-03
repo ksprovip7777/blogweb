@@ -3974,6 +3974,8 @@ function mnAuditIdentifierColumnsReadOnly(options) {
   const tableReports = [];
   const maxFindings = Math.max(1, Number(options.maxFindings) || 500);
   const identifierName = /(code|_id$|^id$|phone|mobile|tel|tax|mst|citizen|identity|cccd|cmnd|sku|account|bank|postal|zip|order_no|order_number|tracking|license|plate|card|barcode|serial|member_no|customer_no|product_no|invoice_no|waybill)/i;
+  // Exclude semantic fields whose names contain identifier keywords but are not identifiers.
+  const nonIdentifierName = /(^|_)(verified_at|tax_rate|tax_included|tax_snapshot_json|tax_amount|identity_confidence|matched_rule_codes_json)(_|$)/i;
   const textTypes = ['ID','TEXT','URL'];
   let scannedTables = 0, scannedRows = 0, scannedColumns = 0;
   let schemaTypeIssues = 0, nonTextValues = 0, formatIssues = 0;
@@ -3998,7 +4000,7 @@ function mnAuditIdentifierColumnsReadOnly(options) {
     const tableColumns = [];
 
     def.columns.forEach(column => {
-      const isNamedIdentifier = identifierName.test(column.name);
+      const isNamedIdentifier = identifierName.test(column.name) && !nonIdentifierName.test(column.name);
       const isIdentifier = column.type === 'ID' || (isNamedIdentifier && textTypes.includes(column.type));
       if (!isIdentifier) {
         if (isNamedIdentifier && !textTypes.includes(column.type)) {
