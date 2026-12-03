@@ -1,169 +1,130 @@
-# API Gateway Security Baseline & Route Inventory
+# Backend 2 API Security Baseline & Route Plan
 
-- Project: MN_PPTANSAIGON / Lotus Glass
+- Project: MN_PPTANSAIGON
 - Branch: `feature/blogger-cdn-assets`
 - Review date: 2026-12-03
-- Status: source-level audit; not a runtime or deployment security certification
-- Scope: inspected `gas/src/02_Security.gs`, `gas/src/04_ApiGateway.gs`, `gas/db/services/16_AuthenticationService.gs`, `api.js`, and `gas/db/AUTHORIZATION-MATRIX-MN-PPTANSAIGON.md`
+- Status: source-level baseline; not a runtime or deployment security certification
 
-## 1. Executive finding
+## 1. Architecture decision
 
-The repository currently contains two API/backend generations:
+**Backend 2 (`gas/db/`) is the only active product backend.** Backend 1 (`gas/src/`) is frozen and retained solely as a historical/business-rule reference. Do not modify Backend 1, add routes to it, or make Backend 2 depend on its handlers or legacy tables.
 
-1. Legacy gateway in `gas/src`.
-2. MN database platform and customer-authentication service in `gas/db`.
+Backend 2 must own its complete API boundary: request entry point, route registry, authentication/session resolution, RBAC, record-scope checks, validation, idempotency, audit and response envelope. It must be independently deployable and testable without loading Backend 1.
 
-They are not yet one consistently authenticated API surface. The customer authentication MVP proves only customer registration/login/session restoration/logout logic at source level. It does **not** secure legacy dashboard, order, payment, import, VAT, or other actions.
+## 2. Current implementation facts and known coupling
 
-Do not describe the platform as having complete authentication or RBAC until the middleware and protected routes below are implemented and runtime-tested.
+- `gas/db/services/16_AuthenticationService.gs` contains the customer authentication MVP: phone/password registration and login, optional email, PBKDF2-HMAC-SHA256 password hash, per-user salt, Script Properties pepper, opaque 30-day session and logout revocation.
+- The four `mnAuth*` actions are currently dispatched from `gas/src/04_ApiGateway.gs`. This means the authentication service is in Backend 2 but its HTTP entry point still depends on Backend 1.
+- This is a transitional dependency to remove. Move the dispatch into the independent Backend 2 API Gateway. Do not extend or refactor Backend 1 to accommodate future routes.
+- Static JavaScript syntax checks passed for the previously changed frontend files. Apps Script runtime, browser end-to-end behavior, proxy routing and deployment configuration have not been verified.
+- The authentication MVP is not a completed staff authentication or RBAC layer. Existing legacy business actions are not secured by it.
 
-## 2. Observed route inventory
+## 3. Backend 2 target request pipeline
 
-### 2.1 Legacy GET routes
+Every Backend 2 request must pass through one route registry and a shared server-side pipeline:
 
-The inspected `doGet` currently exposes these action names:
-
-| Action | Current gateway behavior | Security work required |
-|---|---|---|
-| `ping` | Returns service/version/time | Public health route; restrict output to non-sensitive metadata |
-| `health` | Calls system health function | Review whether diagnostics disclose internal data |
-| `getDashboard` | Returns dashboard data | Require staff session, permission and record scope |
-| `getSnapshotManifest` | Returns snapshot manifest | Decide public vs staff-only fields; default to staff-only until reviewed |
-| `getSnapshotDashboard` | Returns period dashboard | Require staff session, permission and record scope |
-| `getOrderDetail` | Returns order detail by supplied ID | Require authenticated actor and ownership/assignment scope |
-| `getImportBatchStatus` | Returns import batch status | Require import permission and NPP scope |
-
-The gateway code shown in this review does not resolve an authenticated actor or enforce role/record-scope checks for these GET routes. Actual exposure depends on the deployed Web App access setting and any proxy-level controls; deployment settings have not been verified.
-
-### 2.2 MN customer-authentication POST routes
-
-These actions are dispatched before the legacy action allowlist and legacy request lock:
-
-- `mnAuthRegister`
-- `mnAuthLogin`
-- `mnAuthMe`
-- `mnAuthLogout`
-
-They validate their own fields in the authentication service and are intended as public customer-account actions. They must remain isolated from staff-only permissions. The gateway bypass is deliberate for this auth slice, not a general exemption for future actions.
-
-### 2.3 Legacy POST routes
-
-The inspected `validateActionPayload_` checks only whether the action name is in a static allowlist. It does not authenticate the caller or authorize the requested record. The current allowlist is:
-
-- `importOrders`
-- `enqueueImportChunk`
-- `uploadEvidence`
-- `retryImportBatch`
-- `saveDeliveryAndPayment`
-- `saveTaxProfile`
-- `createVatRequest`
-- `accountantUpdateVat`
-- `clearNeedRecheck`
-- `importHandoverDebtSlips`
-- `reconcileHandoverSlip`
-- `applyMultiOrderPayment`
-
-The dispatch code passes caller-supplied `body.user` to some legacy functions. Such a field is untrusted input and must never be treated as proof of identity, role, or authorization. It must eventually be replaced by a server-derived actor context.
-
-### 2.4 Frontend/backend contract mismatch
-
-The inspected `api.js` calls these storefront actions:
-
-- GET: `getFeaturedProducts`, `getProducts`, `getProduct`, `getCategories`, `getConfig`, `getOrder`
-- POST: `createOrder`
-- Customer authentication: the four `mnAuth*` actions above
-
-The inspected legacy GAS gateway does not list the storefront GET actions or `createOrder`. The Cloudflare proxy may route to another deployment or code version, but this has not been verified. Do not assume the frontend and this gateway are connected to the same deployment until the proxy target and deployed script version are checked.
-
-## 3. Required target request pipeline
-
-Every protected request must pass through the same server-side sequence:
-
-1. Parse request and enforce payload size/content type.
-2. Resolve the action from a versioned route registry.
-3. Validate the action-specific request schema.
-4. Resolve the session token to an active user; never accept actor identity from JSON.
-5. Resolve active role assignments and permissions.
-6. Check record scope independently of permission (customer ownership, Sales assignment, driver shipment assignment, operational/finance scope).
-7. Invoke the domain service with a trusted `actorContext`.
+1. Parse request; enforce method, content type and payload size.
+2. Resolve action from the Backend 2 route registry.
+3. Validate the action-specific input schema.
+4. Resolve session token to an active user; never accept actor identity from request JSON.
+5. Resolve active roles and permissions.
+6. Enforce record scope independently of permission (customer ownership, Sales assignment, driver shipment assignment and operational/finance scope).
+7. Invoke a Backend 2 domain service with a trusted immutable `actorContext`.
 8. Apply idempotency to retryable writes.
-9. Append audit outcome without logging passwords, raw session tokens, or other secrets.
+9. Append audit outcome without logging passwords, raw session tokens, pepper or payment credentials.
 10. Return a stable response envelope and safe error code.
 
 Default behavior is deny. Frontend hiding is not an authorization control.
 
-## 4. Route classification for implementation
+## 4. Route groups to implement in Backend 2
 
 | Route group | Authentication | Authorization |
 |---|---|---|
 | Health/ping | Public, narrowly scoped | No internal diagnostics or data |
-| Customer register/login | Public | Input validation, duplicate protection, abuse controls |
+| Customer register/login | Public | Input validation, duplicate protection and abuse controls |
 | Customer session restore/logout | Customer session | Session must resolve to active CUSTOMER |
 | Customer profile/order/loyalty | Customer session | Own customer records only |
+| Public product catalogue | Public, allowlisted | Only published fields; pagination and rate limits |
 | Staff dashboard and operational reads | Staff session | Explicit permission + record scope |
-| Staff writes (orders, stock, delivery, finance, VAT) | Staff session | Explicit permission + state transition + scope + audit |
+| Staff writes (CRM, orders, stock, delivery, finance, VAT) | Staff session | Explicit permission + state transition + scope + audit |
 | KiotViet import | Staff session | Explicit import permission; inbound-only |
 | Admin/security configuration | Staff session | ADMIN-only permission and audit |
 
-## 5. Implementation sequence
+## 5. Role and record-scope requirements
 
-### Phase A — route registry and trusted actor context
-- Add a single route registry with action, HTTP method, audience, authentication mode, permission code, request validator, and handler.
-- Add a session resolver that returns a server-created immutable actor context.
-- Reject client-supplied `user`, `userId`, `role`, `isAdmin`, or Sales-owner claims when they are used as authorization inputs.
-- Keep the current four customer-auth actions explicitly public/session routes; do not allow arbitrary actions to bypass the registry.
+- ADMIN: all explicitly granted platform operations.
+- SALES: assigned customers and related orders only.
+- WAREHOUSE/DISPATCHER: receiving, stock, allocation and dispatch operations; no finance access unless separately granted.
+- DRIVER: assigned shipments and permitted delivery evidence/GPS actions only.
+- ACCOUNTANT: finance, receipts, ledgers and VAT workflows; no user administration or product-price administration unless separately granted.
+- CUSTOMER: own profile, addresses, orders, payment records and loyalty only.
 
-### Phase B — executable RBAC
-- Seed roles and permission definitions idempotently.
-- Resolve active `UserRoles` and `RolePermissions`.
+Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles` and `RolePermissions` data. Never trust `user`, `userId`, `role`, `isAdmin` or owner claims supplied by the client.
+
+## 6. Implementation sequence
+
+### Phase A — independent Backend 2 gateway
+- Create Backend 2's own `doGet/doPost` entry points in a standalone Backend 2 Apps Script project/source bundle.
+- Move the four `mnAuth*` routes out of the legacy gateway and into the Backend 2 route registry.
+- Ensure Backend 2 can be loaded, deployed and tested without any file from `gas/src/`.
+- Establish versioned request/response contracts and safe error codes.
+
+### Phase B — executable authentication and RBAC
+- Resolve sessions centrally and derive actor identity server-side.
+- Seed role and permission definitions idempotently.
 - Apply default deny and independent record-scope predicates.
-- Ensure CUSTOMER cannot receive staff roles; DRIVER and ACCOUNTANT cannot cross into unrelated domains.
-- Never create a `KV_WRITEBACK` permission.
+- Add brute-force protection, safe session lifecycle and audit controls.
+- Do not claim complete authorization until all protected routes pass regression tests.
 
-### Phase C — migrate routes in controlled groups
-1. Health and read-only public catalogue.
-2. Customer-owned profile and order routes.
-3. Staff CRM and order routes.
-4. Inventory, allocation and delivery.
-5. Finance, VAT, loyalty and promotions.
-6. KiotViet import and admin/security routes.
+### Phase C — implement Backend 2 business routes
+1. Customer profile and CRM.
+2. Public catalogue and price-list resolution.
+3. Customer and staff order operations.
+4. Inventory, receipt, reservation and allocation.
+5. Shipment, driver assignment and proof of delivery.
+6. Receipts, CustomerLedger and SupplierLedger.
+7. VAT, loyalty and promotions.
+8. KiotViet import and admin/security routes.
 
-Each route is enabled only after tests pass. Do not globally switch off legacy routes until the replacement routes and frontend/proxy routing have been verified.
+Each route is enabled only after service-level, authorization, idempotency and regression tests pass.
 
-### Phase D — retire legacy identity claims
-- Remove use of caller-supplied `body.user` for actor attribution.
-- Use `actorContext.userId` generated by the gateway.
-- Keep compatibility adapters only where required and document their removal date.
+### Phase D — Blogger integration
+- Identify the authoritative Cloudflare proxy/upstream and remove unverified endpoint fallback.
+- Map Blogger actions to the versioned Backend 2 contract.
+- Test customer registration, login, session restoration, logout, catalogue, order creation and protected account actions end-to-end against TEST.
+- Do not expose workbook IDs, raw Sheets rows, password hashes, salts, internal notes or ledgers to the browser.
 
-## 6. Minimum security regression tests
+## 7. Minimum security regression tests
 
-- Anonymous caller cannot access staff dashboard, order detail, import status, or any staff write route.
+- Backend 2 starts and serves requests without loading Backend 1.
+- Anonymous callers cannot access protected customer/staff data or write routes.
 - Customer session cannot call staff routes.
-- Customer A cannot read or mutate Customer B's profile, addresses, orders, payments, or loyalty.
-- Disabled user, expired session, deleted customer profile, revoked role and revoked permission are denied.
+- Customer A cannot read or mutate Customer B's profile, addresses, orders, payments or loyalty.
+- Disabled user, expired/revoked session, deleted customer profile and revoked role/permission are denied.
 - Sales user cannot access an unassigned customer/order.
-- Driver cannot access a shipment assigned to another driver or write GPS outside an active delivery.
-- Accountant cannot administer users, change product prices, or manage inventory.
+- Driver cannot access a shipment assigned to another driver.
+- Accountant cannot administer users, change product prices or manage inventory unless explicitly granted.
 - Warehouse/dispatcher cannot read or mutate finance ledgers unless explicitly granted.
-- Caller-supplied `user`, `userId`, `role`, `isAdmin` cannot elevate privileges or alter audit attribution.
+- Caller-supplied identity/role fields cannot elevate privileges or alter audit attribution.
 - Replayed writes respect idempotency and do not duplicate financial or stock events.
-- Error/log output contains no password, raw token, pepper, or payment credential.
+- Logs contain no password, raw token, pepper or payment credential.
 - No route can write back to KiotViet.
+- No Backend 2 route reads/writes legacy Backend 1 tables or invokes legacy handlers.
 
-## 7. Explicit non-goals for this step
+## 8. Explicit non-goals
 
-- Do not change production deployment settings.
-- Do not disable existing legacy endpoints before the replacement path is verified.
-- Do not add OTP, password reset, multi-device management UI, or other deferred customer UX features in this phase.
-- Do not claim the current customer-auth MVP is a complete RBAC implementation.
-- Do not run migrations or alter workbook data as part of this source-level baseline.
+- Do not modify, refactor, extend, merge or delete Backend 1.
+- Do not change production deployment settings or production workbook data.
+- Do not add OTP, password reset or multi-device management UI in this phase unless separately approved.
+- Do not treat the customer-auth MVP as complete RBAC.
+- Do not merge to the main branch or deploy to production without separate explicit approval.
 
-## 8. Exit criteria
+## 9. Exit criteria
 
-This baseline is complete when:
-- Every API action is present in the route registry.
-- Every protected route uses the shared session resolver and RBAC/scope middleware.
-- Actor identity comes only from the verified session.
-- All security regression tests pass on an isolated TEST Apps Script project and TEST workbook.
-- Cloudflare proxy target, GAS deployment version, and Blogger frontend contract are verified end-to-end.
+- Backend 2 has an independent API entry point and route registry.
+- No runtime dependency on Backend 1 remains.
+- Every protected route uses shared session resolution, RBAC and record-scope middleware.
+- Actor identity comes only from a verified session.
+- Security regression tests pass on an isolated TEST Apps Script project and TEST workbook.
+- Cloudflare proxy target and Blogger frontend contract are verified end-to-end.
 - Production rollout is separately approved by the owner.
