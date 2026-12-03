@@ -23,6 +23,8 @@
 | DD-08 | Hai sổ công nợ | Công ty ↔ NPP tách khỏi NPP ↔ khách hàng |
 | DD-09 | Versioning KiotViet | Chỉ tạo version khi payload chuẩn hóa thay đổi; import không đổi chỉ cập nhật dấu vết nhập |
 | DD-10 | Ghi chú KiotViet | Tự nhận diện và đề xuất; quản lý xác nhận trước khi ảnh hưởng nghiệp vụ |
+| DD-11 | Khách hàng KiotViet là dữ liệu tham chiếu | Lưu nguyên bản theo scope MN_PPTANSAIGON; version chỉ tăng khi payload đổi; không tự ghi đè CRM nội bộ |
+| DD-12 | Đối chiếu khách hàng nguồn với CRM | Liên kết qua KVCustomerLinks; chỉ liên kết APPROVED sau khi người có quyền duyệt; cho phép nhiều mã nguồn cùng quy về một hồ sơ CRM |
 
 ### 1.1. Phân biệt hai loại giữ chỗ
 
@@ -83,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **59 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 61. Không tạo tab chỉ để trang trí.
+Dự kiến có **62 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `DATA_DICTIONARY` là tài liệu/schema có thể lưu trong cùng file hoặc duy trì trong repository; nếu đặt thành tab thì tổng số tab workbook là 61. Không tạo tab chỉ để trang trí.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -116,36 +118,39 @@ Dự kiến có **59 tab dữ liệu** và 1 tab `README` hướng dẫn. Tab `D
 | KiotViet | 27 | KVSourceOrders | Đơn nguồn hiện hành |
 | KiotViet | 28 | KVSourceItems | Dòng nguồn hiện hành |
 | KiotViet | 29 | KVSourceOrderVersions | Phiên bản đơn nguồn |
-| Phân bổ | 30 | InboundReservations | Cam kết hàng chờ về |
-| Phân bổ | 31 | Allocations | Liên kết hàng thực nhận với dòng đơn |
-| Phân bổ | 32 | AllocationEvents | Lịch sử phân bổ |
-| Kho | 33 | Warehouses | Kho |
-| Kho | 34 | StockReceipts | Phiếu nhập |
-| Kho | 35 | StockReceiptItems | Dòng nhập |
-| Kho | 36 | StockMovements | Sổ biến động kho |
-| Kho | 37 | StockReservations | Giữ chỗ tồn thực |
-| Giao hàng | 38 | Vehicles | Phương tiện |
-| Giao hàng | 39 | Shipments | Chuyến giao |
-| Giao hàng | 40 | ShipmentItems | Dòng giao |
-| Giao hàng | 41 | DeliveryProofs | Bằng chứng giao |
-| Giao hàng | 42 | DriverLocationLogs | GPS theo nhiệm vụ |
-| Tài chính | 43 | Receipts | Phiếu thu |
-| Tài chính | 44 | ReceiptAllocations | Phân bổ tiền thu |
-| Tài chính | 45 | PaymentEvents | Lịch sử thu/hoàn/đảo |
-| Tài chính | 46 | CustomerLedger | Công nợ khách |
-| Tài chính | 47 | SupplierLedger | Công nợ công ty |
-| VAT | 48 | VATRequests | Yêu cầu hóa đơn |
-| VAT | 49 | EInvoices | Hóa đơn điện tử |
-| Loyalty | 50 | PointTransactions | Sổ điểm |
-| Loyalty | 51 | RewardCatalog | Danh mục đổi thưởng |
-| Loyalty | 52 | RewardRedemptions | Lịch sử đổi thưởng |
-| KPI | 53 | WorkSchedules | Lịch làm |
-| KPI | 54 | SalesBacklog | Đơn tích lũy |
-| KPI | 55 | SubmissionBatches | Đợt gửi công ty |
-| KPI | 56 | SubmissionBatchItems | Đơn thuộc đợt gửi |
-| Hệ thống | 57 | AuditLogs | Nhật ký kiểm toán |
-| Hệ thống | 58 | Notifications | Thông báo |
-| Hệ thống | 59 | Files | Metadata tệp |
+| KiotViet | 30 | KVSourceCustomers | Hồ sơ khách hàng KiotViet nguyên bản, phạm vi MN_PPTANSAIGON |
+| KiotViet | 31 | KVSourceCustomerVersions | Lịch sử phiên bản dữ liệu khách hàng nguồn |
+| KiotViet | 32 | KVCustomerLinks | Liên kết đã rà soát giữa khách hàng nguồn và CRM nội bộ |
+| Phân bổ | 33 | InboundReservations | Cam kết hàng chờ về |
+| Phân bổ | 34 | Allocations | Liên kết hàng thực nhận với dòng đơn |
+| Phân bổ | 35 | AllocationEvents | Lịch sử phân bổ |
+| Kho | 36 | Warehouses | Kho |
+| Kho | 37 | StockReceipts | Phiếu nhập |
+| Kho | 38 | StockReceiptItems | Dòng nhập |
+| Kho | 39 | StockMovements | Sổ biến động kho |
+| Kho | 40 | StockReservations | Giữ chỗ tồn thực |
+| Giao hàng | 41 | Vehicles | Phương tiện |
+| Giao hàng | 42 | Shipments | Chuyến giao |
+| Giao hàng | 43 | ShipmentItems | Dòng giao |
+| Giao hàng | 44 | DeliveryProofs | Bằng chứng giao |
+| Giao hàng | 45 | DriverLocationLogs | GPS theo nhiệm vụ |
+| Tài chính | 46 | Receipts | Phiếu thu |
+| Tài chính | 47 | ReceiptAllocations | Phân bổ tiền thu |
+| Tài chính | 48 | PaymentEvents | Lịch sử thu/hoàn/đảo |
+| Tài chính | 49 | CustomerLedger | Công nợ khách |
+| Tài chính | 50 | SupplierLedger | Công nợ công ty |
+| VAT | 51 | VATRequests | Yêu cầu hóa đơn |
+| VAT | 52 | EInvoices | Hóa đơn điện tử |
+| Loyalty | 53 | PointTransactions | Sổ điểm |
+| Loyalty | 54 | RewardCatalog | Danh mục đổi thưởng |
+| Loyalty | 55 | RewardRedemptions | Lịch sử đổi thưởng |
+| KPI | 56 | WorkSchedules | Lịch làm |
+| KPI | 57 | SalesBacklog | Đơn tích lũy |
+| KPI | 58 | SubmissionBatches | Đợt gửi công ty |
+| KPI | 59 | SubmissionBatchItems | Đơn thuộc đợt gửi |
+| Hệ thống | 60 | AuditLogs | Nhật ký kiểm toán |
+| Hệ thống | 61 | Notifications | Thông báo |
+| Hệ thống | 62 | Files | Metadata tệp |
 | Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
 
 **Lưu ý đếm:** 59 tab dữ liệu ở trên đã bao gồm các bảng bổ sung và hai loại giữ chỗ tách biệt. README là tab hướng dẫn, không phải bảng nghiệp vụ. DATA_DICTIONARY có thể được duy trì trong tài liệu này hoặc thêm thành tab tra cứu riêng.
@@ -209,6 +214,10 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `total_eligible_purchase: MONEY [REQ, default 0]` – cache tổng hợp, không phải sổ gốc.
 - `status: TEXT [REQ]` – ACTIVE/INACTIVE/BLOCKED; `notes: TEXT [OPT]`.
 - Unique có điều kiện: một user không gắn vào nhiều hồ sơ khách đang hoạt động, trừ luồng liên kết được Admin duyệt.
+
+- Không lưu mã khách KiotViet làm PK hoặc customer_code nội bộ. Dữ liệu nguồn được lưu tại KVSourceCustomers; hồ sơ CRM chỉ được tạo/chỉnh sửa theo quy trình nội bộ.
+- Một hồ sơ CRM có thể được liên kết với nhiều mã khách KiotViet thông qua KVCustomerLinks sau khi Admin/người được phân quyền duyệt. Không tự ghép chỉ vì trùng tên hoặc số điện thoại; dùng số điện thoại/MST/địa chỉ làm gợi ý đối chiếu, cần xác minh.
+- Thông tin nguồn không được ghi đè lên tên, điện thoại, địa chỉ, nhóm khách, Sales owner, giá bán hoặc công nợ nội bộ.
 
 #### CustomerContacts
 - `contact_id: ID [PK]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
@@ -373,6 +382,33 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE.
 - `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`.
 - Unique composite `kv_item_id + version_number`; chỉ tạo khi hash dòng thay đổi.
+
+
+#### KVSourceCustomers
+- `kv_customer_id: ID [PK]`; `source_system: TEXT [REQ, default KIOTVIET]`; `source_scope_code: TEXT [REQ, default MN_PPTANSAIGON]`.
+- `source_customer_id: TEXT [OPT]` – ID khách hàng nguồn nếu file/API cung cấp; `source_customer_code: TEXT [REQ]` – mã khách hàng KiotViet, lưu TEXT nguyên dạng.
+- `source_customer_type: TEXT [OPT]`; `source_created_branch: TEXT [OPT]`; `source_customer_name: TEXT [REQ]`; `source_phone: TEXT [OPT]`.
+- `source_address: TEXT [OPT]`; `source_delivery_area: TEXT [OPT]`; `source_ward: TEXT [OPT]`; `source_birth_date: TEXT [OPT]`; `source_gender: TEXT [OPT]`.
+- `source_email: TEXT [OPT]`; `source_facebook: TEXT [OPT]`; `source_customer_group: TEXT [OPT]`; `source_note: TEXT [OPT]`.
+- `source_invoice_data_json: JSON [OPT]` – nhóm trường xuất hóa đơn (người mua, công ty, địa chỉ, tỉnh/phường, MST, CCCD/CMND, hộ chiếu, mã đơn vị quan hệ ngân sách, email, điện thoại, ngân hàng, số tài khoản); hạn chế quyền xem vì có dữ liệu cá nhân/nhạy cảm.
+- `current_payload_json: JSON [REQ]`; `current_payload_hash: TEXT [REQ]`; `current_version_id: ID [FK → KVSourceCustomerVersions.version_id, OPT]`.
+- `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`; `last_seen_batch_id: ID [FK → KVImportBatches.import_batch_id, OPT]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
+- Unique composite: `source_system + source_scope_code + source_customer_code`. Chỉ nhập khách thuộc scope `MN_PPTANSAIGON`; dữ liệu nguồn được bảo toàn, không cập nhật ngược KiotViet.
+- Các số liệu nguồn như nợ hiện tại, tổng bán, tổng bán trừ trả hàng và trạng thái phải giữ trong payload gốc/field tham chiếu; không ghi vào CustomerLedger và không xem là sổ kế toán nội bộ.
+
+#### KVSourceCustomerVersions
+- `version_id: ID [PK]`; `kv_customer_id: ID [FK → KVSourceCustomers.kv_customer_id, REQ]`; `version_number: INT [REQ]`.
+- `payload_json: JSON [REQ]`; `payload_hash: TEXT [REQ]`; `captured_at: TS [REQ]`; `change_type: TEXT [REQ]` – FIRST_IMPORT/UPDATE.
+- `import_batch_id: ID [FK → KVImportBatches.import_batch_id, REQ]`; `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `captured_by: ID [FK → Users.user_id, OPT]`.
+- Unique composite: `kv_customer_id + version_number`. Chỉ append version đầu tiên khi import mới và các version tiếp theo khi payload chuẩn hóa thay đổi. Nếu hash không đổi, chỉ cập nhật last_seen_batch_id/last_imported_at; không tạo version mới.
+
+#### KVCustomerLinks
+- `customer_link_id: ID [PK]`; `kv_customer_id: ID [FK → KVSourceCustomers.kv_customer_id, REQ]`; `customer_id: ID [FK → Customers.customer_id, REQ]`.
+- `link_status: TEXT [REQ]` – PENDING/APPROVED/REJECTED/REVOKED.
+- `match_method: TEXT [REQ]` – MANUAL/PHONE/TAX_CODE/NAME_ADDRESS/OTHER; `match_confidence: DECIMAL [OPT]`; `review_note: TEXT [OPT]`.
+- `reviewed_by: ID [FK → Users.user_id, OPT]`; `reviewed_at: TS [OPT]`; `created_at: TS [REQ]`; `created_by: ID [FK → Users.user_id, OPT]`; `revoked_at: TS [OPT]`; `revoked_by: ID [FK → Users.user_id, OPT]`.
+- Mỗi bản ghi khách nguồn chỉ có tối đa một liên kết APPROVED tại một thời điểm; nhiều khách nguồn có thể liên kết cùng một hồ sơ CRM khi đã xác minh là cùng khách. Liên kết APPROVED bắt buộc có người duyệt và thời điểm duyệt.
+- Tự động dò trùng chỉ tạo gợi ý/PENDING; không tự động hợp nhất hồ sơ CRM, không tự chuyển nhóm khách, giá, Sales owner hoặc công nợ.
 
 #### KVFieldMappings
 - `field_mapping_id: ID [PK]`; `source_system: TEXT [REQ]`; `source_scope_code: TEXT [REQ]`.
@@ -950,7 +986,7 @@ Nghiệm thu: SKU, bảng giá, snapshot giá/VAT/phí, đơn website/Sales/NPP 
 ### Đợt 3 – KiotViet và hàng chờ về
 Tạo KVImportBatches → KVSourceFiles → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → KVSourceItemVersions → KVFieldMappings → KVNoteReviews → InboundReservations.
 
-Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, không import khách thật, không ghi ngược.
+Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, không tự động tạo hồ sơ CRM từ khách nguồn; chỉ tạo bản lưu tham chiếu và hàng chờ đối chiếu, không ghi ngược.
 
 ### Đợt 4 – Nhận hàng và phân bổ tồn thực
 Tạo Warehouses → StockReceipts → StockReceiptItems → StockMovements → StockReservations → Allocations → AllocationEvents.
@@ -1011,7 +1047,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 - Bổ sung snapshot địa chỉ, giá, thuế và phí giao trên đơn.
 - Bổ sung PaymentEvents và SalesOrderEvents để có lịch sử nghiệp vụ.
 - Bổ sung RolePermissions, SubmissionBatchItems, Files và DriverLocationLogs.
-- Không dùng KV customer/payment làm CRM hoặc công nợ khách nội bộ.
+- Không dùng KV customer/payment làm CRM hoặc công nợ khách nội bộ; bổ sung KVSourceCustomers/KVSourceCustomerVersions để lưu tham chiếu và KVCustomerLinks để duyệt liên kết sang CRM.
 - Tách CustomerLedger và SupplierLedger.
 - Chốt điều kiện cộng điểm giao thành công + thanh toán đủ.
 
@@ -1030,7 +1066,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 ### 13.1. Nguyên tắc tổ chức
 
 - Google Sheets là kho dữ liệu giai đoạn đầu; GAS là lớp backend duy nhất được phép ghi dữ liệu. Frontend Blogger chỉ gọi GAS API, không đọc/ghi Spreadsheet trực tiếp.
-- Giữ 59 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
+- Giữ 62 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
 - Mỗi tab là một bảng dữ liệu, mỗi dòng là một bản ghi; không dùng màu nền, vị trí dòng hoặc công thức trình bày làm dữ liệu nghiệp vụ.
 - Khóa chính ID phải là giá trị text bất biến do GAS cấp; không dùng số thứ tự dòng, số dòng Sheets hoặc công thức ROW() làm ID.
 - Các cột mã, số điện thoại, SKU, barcode, mã đơn và ID luôn lưu dạng TEXT để giữ số 0 đầu và nguyên dạng nguồn.
@@ -1047,7 +1083,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 
 Bên trong gồm:
 
-1. `MN_PPTANSAIGON_DB` – workbook dữ liệu vận hành, chứa 59 tab theo danh mục. Đây là nguồn dữ liệu chuẩn cho CRM, catalog, đơn nội bộ, phân bổ, kho, giao hàng, tài chính, VAT, loyalty và KPI.
+1. `MN_PPTANSAIGON_DB` – workbook dữ liệu vận hành, chứa 62 tab theo danh mục. Đây là nguồn dữ liệu chuẩn cho CRM, catalog, đơn nội bộ, phân bổ, kho, giao hàng, tài chính, VAT, loyalty và KPI.
 2. `MN_PPTANSAIGON_CONFIG` – workbook cấu hình triển khai và môi trường (ID workbook, schema version, feature flags, folder IDs, cấu hình batch). Không lưu bí mật/token dạng rõ trong sheet.
 3. `MN_PPTANSAIGON_REPORTS` – workbook báo cáo/tổng hợp chỉ đọc, nhận dữ liệu tổng hợp từ GAS; không ghi ngược vào bảng nghiệp vụ.
 4. `KV_RAW_ARCHIVE/YYYY/MM/` – thư mục Drive lưu file XLSX gốc và JSON payload/snapshot KiotViet theo tháng. Có thể gom quý nếu lượng file thấp; không nhét payload lớn vào một ô Sheets.
@@ -1086,7 +1122,7 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 ### 13.6. Lộ trình tạo workbook
 
-1. Chốt thiết kế logic 59 tab, header, PK/FK, enum và trạng thái.
+1. Chốt thiết kế logic 62 tab, header, PK/FK, enum và trạng thái.
 2. Tạo workbook DB trống với đúng header, freeze row 1, filter, định dạng cột và bảo vệ vùng kỹ thuật.
 3. Tạo README và DATA_DICTIONARY tham chiếu tài liệu versioned trong GitHub.
 4. Tạo GAS repository adapter đọc/ghi theo schema; kiểm tra FK, unique, idempotency và lock.
