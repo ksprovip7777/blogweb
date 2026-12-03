@@ -35,6 +35,41 @@ const MN_SCHEMA = {
     return d;
   },
 
+  validateAll() {
+    const names = this.names();
+    let foreignKeyCount = 0;
+    names.forEach(tableName => {
+      const d = this.table(tableName);
+      const columns = d.columns.map(c => c.name);
+      (d.unique || []).forEach(fields => {
+        fields.forEach(field => mnAssert_(columns.includes(field),
+          'UNIQUE tham chiếu cột không tồn tại: ' + tableName + '.' + field));
+      });
+      (d.uniqueActive || []).forEach(rule => {
+        mnAssert_(columns.includes(rule.activeColumn),
+          'uniqueActive thiếu activeColumn: ' + tableName + '.' + rule.activeColumn);
+        rule.columns.forEach(field => mnAssert_(columns.includes(field),
+          'uniqueActive tham chiếu cột không tồn tại: ' + tableName + '.' + field));
+      });
+      (d.foreignKeys || []).forEach(fk => {
+        foreignKeyCount++;
+        mnAssert_(columns.includes(fk.column),
+          'FK source column không tồn tại: ' + tableName + '.' + fk.column);
+        mnAssert_(!!this._tables[fk.table],
+          'FK target table chưa đăng ký: ' + tableName + '.' + fk.column + ' → ' + fk.table);
+        const target = this.table(fk.table);
+        mnAssert_(target.columns.some(c => c.name === fk.ref),
+          'FK target column không tồn tại: ' + fk.table + '.' + fk.ref);
+        if (!fk.nullable) {
+          const sourceColumn = d.columns.find(c => c.name === fk.column);
+          mnAssert_(sourceColumn.required,
+            'FK bắt buộc phải có cột required: ' + tableName + '.' + fk.column);
+        }
+      });
+    });
+    return {valid:true, tableCount:names.length, foreignKeyCount};
+  },
+
   names() { return Object.keys(this._tables); },
   modules() { return JSON.parse(JSON.stringify(this._modules)); },
 
