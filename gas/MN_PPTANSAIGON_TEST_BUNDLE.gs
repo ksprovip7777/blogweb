@@ -4347,7 +4347,6 @@ function mnRunSyntheticBusinessFlowTests() {
       'Chỉ được import scope MN_PPTANSAIGON');
 
     // 5. Internal sales order with immutable pricing/tax/recipient snapshots.
-    const otherAddressId = runId + '_ADDR_OTHER';
     const orderId = runId + '_ORDER';
     const orderItemId = runId + '_ORDER_ITEM';
     const subtotal = 1000000, taxAmount = 100000, deliveryFee = 20000;
@@ -4984,6 +4983,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       'Chỉ được import scope MN_PPTANSAIGON');
 
     // 5. Internal sales order with immutable pricing/tax/recipient snapshots.
+    const otherAddressId = runId + '_ADDR_OTHER';
     const orderId = runId + '_ORDER';
     const orderItemId = runId + '_ORDER_ITEM';
     const subtotal = 1000000, taxAmount = 100000, deliveryFee = 20000;
@@ -5174,7 +5174,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       earnedPoints === 10);
     put('LoyaltyPrograms', runId + '_LOYALTY_PROGRAM', {
       program_code:runId + '_LOYALTY', program_name:'Synthetic 100k per point',
-      currency_basis:'VND', base_amount_per_point:100000,
+      program_issuer:'NPP_INTERNAL', currency_basis:'VND', base_amount_per_point:100000,
       qualifying_event:'DELIVERED_AND_FULLY_PAID',
       requires_successful_delivery:true, requires_full_payment:true,
       valid_from:iso, program_status:'ACTIVE'
