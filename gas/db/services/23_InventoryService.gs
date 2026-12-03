@@ -161,7 +161,7 @@ function mnInventoryIssueShipmentItemUnlocked_(shipment,shipmentItem,actorId) {
   mnAssert_(available>=remainingToIssue,
     'Tồn đã phân bổ không đủ để xuất kho cho chuyến giao.');
 
-  let remaining=remainingToIssue;
+  let remaining=Number(shipmentItem.quantity_loaded);
   allocations.forEach(entry=>{
     if (remaining<=0) return;
     const allocation=MN_DB.byId('Allocations',entry.allocation.allocation_id);
@@ -248,14 +248,16 @@ function mnInventoryReturnShipmentItemUnlocked_(shipment,shipmentItem,quantity,k
   issues.slice().reverse().forEach(issue=>{
     if (remaining<=0) return;
     const allocationId=String(issue.movement_id).slice(issuePrefix.length);
-    const alreadyReturned=Number(returnedByAllocation[allocationId]||0);
     const issueQty=-Number(issue.quantity_change);
-    const availableReturn=Math.max(0,issueQty-alreadyReturned);
-    const qty=Math.min(remaining,availableReturn);
-    if (qty<=0) return;
     const returnId=String(shipmentItem.shipment_item_id)+':RETURN:'+String(keyHash)+':'+allocationId;
     let movement=MN_DB.byId('StockMovements',returnId);
+    const alreadyReturned=Math.max(0,Number(returnedByAllocation[allocationId]||0)-
+      (movement?Number(movement.quantity_change):0));
+    const availableReturn=Math.max(0,issueQty-alreadyReturned);
+    const qty=movement?Number(movement.quantity_change):Math.min(remaining,availableReturn);
+    if (qty<=0) return;
     if (!movement) {
+      mnAssert_(qty<=availableReturn,'Số lượng trả vượt số đã xuất trong chuyến.');
       const before=mnInventoryGetOnHand_(shipment.warehouse_id,issue.product_id);
       movement=MN_DB.insertUnlocked_('StockMovements',{
         movement_id:returnId,warehouse_id:shipment.warehouse_id,
@@ -266,8 +268,8 @@ function mnInventoryReturnShipmentItemUnlocked_(shipment,shipmentItem,quantity,k
         performed_by:actorId,reason:'Hàng giao thất bại được trả về kho'
       },actorId).data;
     } else {
-      mnAssert_(Number(movement.quantity_change)===qty,
-        'StockMovement trả hàng đã tồn tại nhưng không khớp.');
+      mnAssert_(Number(movement.quantity_change)===qty &&
+        qty<=availableReturn,'StockMovement trả hàng đã tồn tại nhưng không khớp.');
     }
     const allocation=MN_DB.byId('Allocations',allocationId);
     mnAssert_(allocation&&Number(allocation.quantity_fulfilled)>=qty,
