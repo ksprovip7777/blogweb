@@ -162,4 +162,4 @@ const MN_SCHEMA_INVENTORY = {
     }
   }
 };
-MN_SCHEMA.registerModule('INVENTORY','1.0.0',MN_SCHEMA_INVENTORY);
+function mnRegisterInventorySchema_(){ MN_SCHEMA.registerModule('INVENTORY','1.0.0',MN_SCHEMA_INVENTORY); }
