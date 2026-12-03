@@ -1,0 +1,701 @@
+/**
+ * MN_PPTANSAIGON – Inventory, inbound commitments and allocation service.
+ * Backend 2 only. Physical stock is derived from append-only StockMovements.
+ * InboundReservations are commitments, never stock. A confirmed receipt adds
+ * accepted quantity only, then converts matching inbound commitments into
+ * Allocations + StockReservations under the ScriptLock.
+ *
+ * Google Sheets compound writes are serialized and recoverable, not ACID.
+ */
+
+function mnInventoryRequire_(principal,permission) {
+  mnAuthzRequirePermission_(principal,permission);
+  return principal;
+}
+
+function mnInventoryQty_(value,label,allowZero) {
+  mnAssert_(value!=='' && value!==null && value!==undefined,label+' không được để trống.');
+  const n=Number(value);
+  mnAssert_(Number.isFinite(n) && (allowZero?n>=0:n>0),label+' không hợp lệ.');
+  return n;
+}
+
+function mnInventoryAcceptedQty_(item) {
+  return Number(item.quantity_received)-Number(item.quantity_damaged)-Number(item.quantity_rejected);
+}
+
+function mnInventoryGetOnHand_(warehouseId,productId) {
+  return MN_DB.all('StockMovements').filter(row=>
+    String(row.warehouse_id)===String(warehouseId) &&
+    String(row.product_id)===String(productId)
+  ).reduce((sum,row)=>sum+Number(row.quantity_change||0),0);
+}
+
+function mnInventoryGetReserved_(warehouseId,productId) {
+  const allocations=MN_DB.all('Allocations').filter(row=>{
+    const receiptItem=MN_DB.byId('StockReceiptItems',row.receipt_item_id);
+    if (!receiptItem) return false;
+    const receipt=MN_DB.byId('StockReceipts',receiptItem.receipt_id);
+    return receipt && String(receipt.warehouse_id)===String(warehouseId) &&
+      String(receiptItem.product_id)===String(productId);
+  });
+  const allocatedOutstanding=allocations.reduce((sum,row)=>
+    sum+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0
+  );
+  // Include any legacy/manual reservation not backed by an Allocation row;
+  // allocation-backed reservations are mirrors and must not be double-counted.
+  const standalone=MN_DB.all('StockReservations').filter(row=>
+    String(row.warehouse_id)===String(warehouseId) &&
+    String(row.product_id)===String(productId) &&
+    !MN_DB.all('Allocations').some(a=>String(a.allocation_id)+':SR'===String(row.stock_reservation_id))
+  ).reduce((sum,row)=>
+    sum+Math.max(0,Number(row.quantity_reserved)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0
+  );
+  return allocatedOutstanding+standalone;
+}
+
+function mnInventoryAllocationEvent_(allocationId,eventType,quantityChange,before,after,actorId,reason,referenceType,referenceId) {
+  const eventId=String(allocationId)+':'+String(eventType);
+  const existing=MN_DB.byId('AllocationEvents',eventId);
+  if (existing) {
+    mnAssert_(String(existing.allocation_id)===String(allocationId) &&
+      String(existing.event_type)===String(eventType),
+      'Allocation event ID đã tồn tại nhưng không khớp.');
+    return existing;
+  }
+  return MN_DB.insertUnlocked_('AllocationEvents',{
+    allocation_event_id:eventId,allocation_id:String(allocationId),
+    event_type:String(eventType),quantity_change:Number(quantityChange),
+    quantity_before:Number(before),quantity_after:Number(after),
+    reference_type:referenceType||'',reference_id:referenceId||'',
+    reason:String(reason||''),event_at:mnNow_(),event_by:actorId||'',
+    event_payload_json:''
+  },actorId||null).data;
+}
+
+function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,referenceType,referenceId,reason) {
+  const reservationId=String(allocation.allocation_id)+':SR';
+  let reservation=MN_DB.byId('StockReservations',reservationId);
+  const status=allocation.allocation_status==='FULFILLED'?'FULFILLED':
+    (allocation.allocation_status==='RELEASED'?'RELEASED':
+      (allocation.allocation_status==='PARTIAL'?'PARTIAL':'ACTIVE'));
+  if (!reservation) {
+    reservation=MN_DB.insertUnlocked_('StockReservations',{
+      stock_reservation_id:reservationId,
+      warehouse_id:MN_DB.byId('StockReceipts',MN_DB.byId('StockReceiptItems',allocation.receipt_item_id).receipt_id).warehouse_id,
+      product_id:MN_DB.byId('StockReceiptItems',allocation.receipt_item_id).product_id,
+      order_item_id:allocation.order_item_id,
+      quantity_reserved:Number(allocation.quantity_allocated),
+      quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
+      quantity_released:Number(allocation.quantity_released||0),
+      reserved_at:allocation.allocated_at,reserved_by:allocation.allocated_by||'',
+      released_at:status==='RELEASED'?mnNow_():'',reservation_status:status
+    },actorId||null).data;
+  } else {
+    mnAssert_(String(reservation.order_item_id)===String(allocation.order_item_id) &&
+      Number(reservation.quantity_reserved)===Number(allocation.quantity_allocated),
+      'StockReservation mirror không khớp Allocation.');
+    const changes={
+      quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
+      quantity_released:Number(allocation.quantity_released||0),
+      reservation_status:status,
+      released_at:status==='RELEASED'?(reservation.released_at||mnNow_()):reservation.released_at
+    };
+    if (Object.keys(changes).some(k=>String(reservation[k]??'')!==String(changes[k]??''))) {
+      MN_DB.updateUnlocked_('StockReservations',reservationId,changes,actorId,'Synchronize allocation reservation mirror');
+    }
+  }
+  mnInventoryAllocationEvent_(
+    allocation.allocation_id,eventType,
+    Number(allocation.quantity_allocated),0,Number(allocation.quantity_allocated),
+    actorId,reason,referenceType,referenceId
+  );
+  return reservation;
+}
+
+function mnInventoryCreateWarehouse_(input,principal) {
+  mnInventoryRequire_(principal,'WAREHOUSE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được tạo kho.');
+  input=input||{};
+  const latitude=input.latitude===''||input.latitude==null?'':Number(input.latitude);
+  const longitude=input.longitude===''||input.longitude==null?'':Number(input.longitude);
+  if (latitude!=='') mnAssert_(Number.isFinite(latitude)&&latitude>=-90&&latitude<=90,'Latitude không hợp lệ.');
+  if (longitude!=='') mnAssert_(Number.isFinite(longitude)&&longitude>=-180&&longitude<=180,'Longitude không hợp lệ.');
+  return MN_DB.insert('Warehouses',{
+    warehouse_id:mnId_(),warehouse_code:mnCatalogText_(input.warehouse_code,'mã kho').toUpperCase(),
+    warehouse_name:mnCatalogText_(input.warehouse_name,'tên kho'),
+    address_text:mnCatalogText_(input.address_text,'địa chỉ kho'),
+    latitude:latitude,longitude:longitude,
+    manager_user_id:input.manager_user_id||'',status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,
+    updated_at:mnNow_(),updated_by:principal.userId
+  },principal.userId);
+}
+
+function mnInventoryListWarehouses_(principal) {
+  mnInventoryRequire_(principal,'WAREHOUSE.READ');
+  return {
+    success:true,
+    items:MN_DB.all('Warehouses').filter(row=>String(row.status)==='ACTIVE')
+      .map(row=>({
+        warehouseId:row.warehouse_id,warehouseCode:row.warehouse_code,
+        warehouseName:row.warehouse_name,address:row.address_text,
+        managerUserId:row.manager_user_id
+      }))
+  };
+}
+
+function mnInventorySetWarehouseStatus_(warehouseId,status,reason,principal) {
+  mnInventoryRequire_(principal,'WAREHOUSE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được đổi trạng thái kho.');
+  mnAssert_(['ACTIVE','INACTIVE'].includes(String(status)),'Trạng thái kho không hợp lệ.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do thay đổi kho.');
+  const warehouse=MN_DB.byId('Warehouses',warehouseId);
+  mnAssert_(warehouse,'Không tìm thấy kho.');
+  if (status==='INACTIVE') {
+    const activeReservations=MN_DB.all('StockReservations').some(row=>
+      String(row.warehouse_id)===String(warehouseId) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status)) &&
+      Number(row.quantity_reserved)>Number(row.quantity_fulfilled||0)+Number(row.quantity_released||0)
+    );
+    mnAssert_(!activeReservations,'Không thể ngừng kho khi còn tồn đã giữ chỗ.');
+  }
+  return MN_DB.update('Warehouses',warehouseId,{status:String(status)},principal.userId,String(reason).trim());
+}
+
+function mnInventorySourceItemMatches_(sourceItem,product,unit) {
+  const sku=String(sourceItem.source_sku||'').trim().toUpperCase();
+  const barcode=String((JSON.parse(sourceItem.raw_item_json||'{}'))['Mã vạch']||'').trim();
+  const productSku=String(product.sku||'').trim().toUpperCase();
+  const productBarcode=String(product.barcode||'').trim();
+  mnAssert_((sku && sku===productSku) || (barcode && productBarcode && barcode===productBarcode),
+    'SKU/barcode KiotViet chưa khớp duy nhất với sản phẩm nội bộ; cần hoàn thiện mapping trước khi nhập kho.');
+  const sourceUnit=mnKvNormalizeText_(sourceItem.source_unit);
+  mnAssert_(sourceUnit && (
+    sourceUnit===mnKvNormalizeText_(unit.unit_code) ||
+    sourceUnit===mnKvNormalizeText_(unit.unit_name)
+  ),'Đơn vị nguồn chưa khớp đơn vị nội bộ; chưa có quy đổi đơn vị tự động.');
+}
+
+/**
+ * Create a draft receipt. Same idempotency key + same payload resumes missing
+ * receipt-item rows. Header notes carry only a reserved internal metadata JSON.
+ */
+function mnInventoryCreateStockReceipt_(input,principal) {
+  mnInventoryRequire_(principal,'STOCK_RECEIPT.CREATE');
+  input=input||{};
+  const key=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  mnAssert_(Array.isArray(input.items)&&input.items.length>0&&input.items.length<=200,
+    'Phiếu nhập phải có từ 1 đến 200 dòng.');
+  const warehouse=MN_DB.byId('Warehouses',mnCatalogText_(input.warehouse_id,'kho'));
+  mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE','Kho không hoạt động.');
+  const sourceType=mnCatalogText_(input.source_type,'loại nguồn').toUpperCase();
+  mnAssert_(['KV_ORDER','PURCHASE','RETURN','ADJUSTMENT'].includes(sourceType),'Loại nguồn phiếu nhập không hợp lệ.');
+  const sourceReferenceId=String(input.source_reference_id||'');
+  let sourceOrder=null;
+  if (sourceType==='KV_ORDER') {
+    sourceOrder=MN_DB.byId('KVSourceOrders',sourceReferenceId);
+    mnAssert_(sourceOrder&&String(sourceOrder.source_scope_code)==='MN_PPTANSAIGON',
+      'Đơn nguồn KiotViet không tồn tại hoặc sai phạm vi.');
+  }
+  const itemPayload=input.items.map((raw,index)=>{
+    const product=MN_DB.byId('Products',mnCatalogText_(raw.product_id,'sản phẩm dòng '+(index+1)));
+    const unit=MN_DB.byId('Units',mnCatalogText_(raw.unit_id,'đơn vị dòng '+(index+1)));
+    mnAssert_(mnCatalogActive_(product)&&mnCatalogActive_(unit),'Sản phẩm hoặc đơn vị không hoạt động.');
+    const expected=mnInventoryQty_(raw.quantity_expected,'Số lượng dự kiến',true);
+    const received=mnInventoryQty_(raw.quantity_received,'Số lượng thực nhận',true);
+    const damaged=raw.quantity_damaged==null||raw.quantity_damaged===''?0:mnInventoryQty_(raw.quantity_damaged,'Số lượng hỏng',true);
+    const rejected=raw.quantity_rejected==null||raw.quantity_rejected===''?0:mnInventoryQty_(raw.quantity_rejected,'Số lượng từ chối',true);
+    mnAssert_(damaged+rejected<=received,'Số lượng hỏng/từ chối vượt số lượng thực nhận.');
+    if (received>expected) mnAssert_(String(raw.notes||'').trim(),
+      'Nhận vượt số lượng dự kiến phải ghi rõ lý do tại ghi chú dòng.');
+    const sourceKvItemId=String(raw.source_kv_item_id||'');
+    if (sourceType==='KV_ORDER') {
+      if (sourceKvItemId) {
+        const sourceItem=MN_DB.byId('KVSourceItems',sourceKvItemId);
+        mnAssert_(sourceItem&&String(sourceItem.kv_order_id)===String(sourceOrder.kv_order_id),
+          'Dòng nguồn KiotViet không thuộc đơn nguồn đã chọn.');
+        mnInventorySourceItemMatches_(sourceItem,product,unit);
+      }
+    } else {
+      mnAssert_(!sourceKvItemId,'Chỉ phiếu KV_ORDER mới được gắn source_kv_item_id.');
+    }
+    return {
+      product_id:product.product_id,source_kv_item_id:sourceKvItemId,
+      quantity_expected:expected,quantity_received:received,
+      quantity_damaged:damaged,quantity_rejected:rejected,
+      unit_id:unit.unit_id,notes:String(raw.notes||'')
+    };
+  });
+  const canonical={
+    warehouse_id:warehouse.warehouse_id,source_type:sourceType,
+    source_reference_id:sourceReferenceId,items:itemPayload,
+    user_note:String(input.notes||'')
+  };
+  const keyHash=mnOrderHash_(key),requestHash=mnOrderHash_(canonical);
+  const receiptCode='RCV-'+keyHash.slice(0,24).toUpperCase();
+  const metaNotes=JSON.stringify({
+    _mn_receipt_meta:{key_hash:keyHash,request_hash:requestHash,version:1},
+    user_note:String(input.notes||'')
+  });
+  return MN_DB.withLock(()=>{
+    let receipt=MN_DB.all('StockReceipts').find(row=>String(row.receipt_code)===receiptCode);
+    const wasExisting=!!receipt;
+    if (receipt) {
+      let saved;
+      try { saved=JSON.parse(receipt.notes||'{}'); } catch(e) { saved={}; }
+      mnAssert_(saved._mn_receipt_meta &&
+        saved._mn_receipt_meta.key_hash===keyHash &&
+        saved._mn_receipt_meta.request_hash===requestHash,
+        'Idempotency key phiếu nhập đã được dùng cho nội dung khác.');
+      mnAssert_(String(receipt.receipt_status)==='DRAFT',
+        'Phiếu nhập đã xác nhận; không thể thay đổi nội dung.');
+    } else {
+      const receiptId=mnId_();
+      receipt=MN_DB.insertUnlocked_('StockReceipts',{
+        receipt_id:receiptId,receipt_code:receiptCode,
+        warehouse_id:warehouse.warehouse_id,source_type:sourceType,
+        source_reference_id:sourceReferenceId,
+        received_at:'',received_by:'',checked_by:'',
+        receipt_status:'DRAFT',notes:metaNotes,
+        created_at:mnNow_(),created_by:principal.userId,
+        updated_at:mnNow_(),updated_by:principal.userId
+      },principal.userId).data;
+    }
+    const receiptItems=[];
+    itemPayload.forEach((item,index)=>{
+      const itemId=String(receipt.receipt_id)+'-I'+String(index+1).padStart(3,'0');
+      let existing=MN_DB.byId('StockReceiptItems',itemId);
+      const row=Object.assign({receipt_item_id:itemId,receipt_id:receipt.receipt_id},item);
+      if (existing) {
+        mnAssert_(String(existing.receipt_id)===String(receipt.receipt_id) &&
+          String(existing.product_id)===String(row.product_id) &&
+          Number(existing.quantity_received)===Number(row.quantity_received) &&
+          Number(existing.quantity_expected)===Number(row.quantity_expected),
+          'Dòng phiếu nhập hiện có không khớp payload; dừng phục hồi.');
+      } else {
+        existing=MN_DB.insertUnlocked_('StockReceiptItems',row,principal.userId).data;
+      }
+      receiptItems.push(existing);
+    });
+    return {success:true,recovered:wasExisting,receiptId:receipt.receipt_id,
+      receiptCode:receipt.receipt_code,itemCount:receiptItems.length,status:receipt.receipt_status};
+  });
+}
+
+function mnInventoryValidateInboundForReceipt_(receiptItem) {
+  if (!receiptItem.source_kv_item_id) return;
+  const inbound=MN_DB.all('InboundReservations').filter(row=>
+    String(row.kv_item_id)===String(receiptItem.source_kv_item_id) &&
+    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+  );
+  inbound.forEach(row=>{
+    const orderItem=MN_DB.byId('SalesOrderItems',row.order_item_id);
+    mnAssert_(orderItem&&String(orderItem.product_id)===String(receiptItem.product_id),
+      'Sản phẩm phiếu nhập không khớp đơn bán đã giữ chỗ hàng chờ về.');
+  });
+}
+
+function mnInventoryEnsureInboundAllocation_(inbound,receiptItem,quantity,actorId) {
+  const allocationId='INB-'+mnOrderHash_({
+    inbound_reservation_id:inbound.inbound_reservation_id,
+    receipt_item_id:receiptItem.receipt_item_id
+  }).slice(0,28).toUpperCase();
+  let allocation=MN_DB.byId('Allocations',allocationId);
+  if (!allocation && quantity>0) {
+    allocation=MN_DB.insertUnlocked_('Allocations',{
+      allocation_id:allocationId,receipt_item_id:receiptItem.receipt_item_id,
+      order_item_id:inbound.order_item_id,quantity_allocated:quantity,
+      quantity_fulfilled:0,quantity_released:0,
+      allocation_status:'RESERVED',allocated_at:mnNow_(),
+      allocated_by:actorId,notes:'INBOUND_RESERVATION:'+inbound.inbound_reservation_id
+    },actorId).data;
+  }
+  if (allocation) {
+    mnInventoryEnsureAllocationArtifacts_(allocation,actorId,'RECEIVE',
+      'INBOUND_RESERVATION',inbound.inbound_reservation_id,
+      'Tự động chuyển hàng chờ về thành hàng thực nhận');
+  }
+  return allocation;
+}
+
+function mnInventoryAutoConvertInboundForReceipt_(receiptItem,actorId) {
+  if (!receiptItem.source_kv_item_id) return [];
+  const receipt=MN_DB.byId('StockReceipts',receiptItem.receipt_id);
+  const accepted=mnInventoryAcceptedQty_(receiptItem);
+  if (accepted<=0) return [];
+  const rows=MN_DB.all('InboundReservations').filter(row=>
+    String(row.kv_item_id)===String(receiptItem.source_kv_item_id) &&
+    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+  ).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const converted=[];
+  rows.forEach(inbound=>{
+    const allocations=MN_DB.all('Allocations').filter(row=>
+      String(row.notes||'')==='INBOUND_RESERVATION:'+String(inbound.inbound_reservation_id)
+    );
+    const alreadyLinked=allocations.reduce((sum,row)=>sum+Number(row.quantity_allocated),0);
+    const pending=Math.max(0,Number(inbound.quantity_committed)-alreadyLinked);
+    if (pending<=0) {
+      if (Number(inbound.quantity_received_linked)!==alreadyLinked) {
+        MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
+          quantity_received_linked:alreadyLinked,
+          reservation_status:alreadyLinked>=Number(inbound.quantity_committed)?'CONVERTED':'PARTIAL'
+        },actorId,'Repair inbound reservation linked quantity');
+      }
+      return;
+    }
+    const allocatedFromReceipt=MN_DB.all('Allocations').filter(row=>
+      String(row.receipt_item_id)===String(receiptItem.receipt_item_id)
+    ).reduce((sum,row)=>sum+Number(row.quantity_allocated)-Number(row.quantity_released||0),0);
+    const available=Math.max(0,accepted-allocatedFromReceipt);
+    const quantity=Math.min(pending,available);
+    if (quantity<=0) return;
+    const allocation=mnInventoryEnsureInboundAllocation_(inbound,receiptItem,quantity,actorId);
+    const totalLinked=alreadyLinked+Number(allocation.quantity_allocated);
+    MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
+      quantity_received_linked:totalLinked,
+      reservation_status:totalLinked>=Number(inbound.quantity_committed)?'CONVERTED':'PARTIAL'
+    },actorId,'Convert received KV goods into physical allocation');
+    converted.push({inboundReservationId:inbound.inbound_reservation_id,
+      allocationId:allocation.allocation_id,quantity:Number(allocation.quantity_allocated)});
+  });
+  return converted;
+}
+
+function mnInventoryRefreshOrderFulfillment_(orderId,actorId) {
+  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  if (!items.length) return 'CONFIRMED';
+  let anyAllocated=false,anyInbound=false,allAllocated=true;
+  items.forEach(item=>{
+    const target=Math.max(0,Number(item.quantity_confirmed)-Number(item.quantity_delivered||0)-Number(item.quantity_returned||0));
+    const allocations=MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===String(item.order_item_id));
+    const allocated=allocations.reduce((sum,row)=>
+      sum+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0
+    );
+    const inbound=MN_DB.all('InboundReservations').filter(row=>
+      String(row.order_item_id)===String(item.order_item_id) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    ).reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_committed)-Number(row.quantity_received_linked||0)),0);
+    if (allocated>0) anyAllocated=true;
+    if (inbound>0) anyInbound=true;
+    if (allocated<target) allAllocated=false;
+  });
+  const next=allAllocated?'ALLOCATED':
+    (anyAllocated?'PARTIALLY_ALLOCATED':(anyInbound?'WAITING_INBOUND':'CONFIRMED'));
+  const order=MN_DB.byId('SalesOrders',orderId);
+  if (order && String(order.fulfillment_status)!==next) {
+    MN_DB.updateUnlocked_('SalesOrders',orderId,{fulfillment_status:next},actorId,
+      'Refresh fulfillment status from stock allocations and inbound commitments');
+  }
+  return next;
+}
+
+/** Confirm receipt and append stock movements; inbound commitments auto-convert. */
+function mnInventoryConfirmStockReceipt_(receiptId,reason,principal) {
+  mnInventoryRequire_(principal,'STOCK_RECEIPT.CONFIRM');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được xác nhận phiếu nhập.');
+  const note=String(reason||'').trim();
+  return MN_DB.withLock(()=>{
+    const receipt=MN_DB.byId('StockReceipts',receiptId);
+    mnAssert_(receipt,'Không tìm thấy phiếu nhập.');
+    mnAssert_(['DRAFT','RECEIVED'].includes(String(receipt.receipt_status)),
+      'Phiếu nhập không ở trạng thái có thể xác nhận.');
+    const warehouse=MN_DB.byId('Warehouses',receipt.warehouse_id);
+    mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE','Kho đã ngừng hoạt động.');
+    const items=MN_DB.all('StockReceiptItems').filter(row=>String(row.receipt_id)===String(receiptId));
+    mnAssert_(items.length>0,'Phiếu nhập không có dòng hàng.');
+    items.forEach(mnInventoryValidateInboundForReceipt_);
+    const affectedOrders=new Set();
+    items.forEach(item=>{
+      const accepted=mnInventoryAcceptedQty_(item);
+      if (accepted>0) {
+        const movementId=String(item.receipt_item_id)+':RECEIPT';
+        const existing=MN_DB.byId('StockMovements',movementId);
+        if (existing) {
+          mnAssert_(String(existing.reference_id)===String(item.receipt_item_id) &&
+            Number(existing.quantity_change)===accepted,
+            'StockMovement đã tồn tại nhưng không khớp dòng phiếu nhập.');
+        } else {
+          const before=mnInventoryGetOnHand_(receipt.warehouse_id,item.product_id);
+          MN_DB.insertUnlocked_('StockMovements',{
+            movement_id:movementId,warehouse_id:receipt.warehouse_id,
+            product_id:item.product_id,movement_type:'RECEIPT',
+            quantity_change:accepted,quantity_before:before,
+            quantity_after:before+accepted,reference_type:'STOCK_RECEIPT_ITEM',
+            reference_id:item.receipt_item_id,movement_at:mnNow_(),
+            performed_by:principal.userId,reason:note||'Xác nhận phiếu nhập'
+          },principal.userId);
+        }
+        const converted=mnInventoryAutoConvertInboundForReceipt_(item,principal.userId);
+        converted.forEach(x=>{
+          const allocation=MN_DB.byId('Allocations',x.allocationId);
+          const orderItem=allocation?MN_DB.byId('SalesOrderItems',allocation.order_item_id):null;
+          if (orderItem) affectedOrders.add(String(orderItem.sales_order_id));
+        });
+      }
+    });
+    if (String(receipt.receipt_status)==='DRAFT') {
+      MN_DB.updateUnlocked_('StockReceipts',receiptId,{
+        receipt_status:'RECEIVED',received_at:mnNow_(),
+        received_by:principal.userId,checked_by:principal.userId
+      },principal.userId,note||'Confirm stock receipt');
+    }
+    affectedOrders.forEach(orderId=>mnInventoryRefreshOrderFulfillment_(orderId,principal.userId));
+    return {success:true,receiptId:receiptId,status:'RECEIVED',
+      acceptedQuantity:items.reduce((sum,item)=>sum+mnInventoryAcceptedQty_(item),0),
+      movements:items.filter(item=>mnInventoryAcceptedQty_(item)>0).length,
+      convertedInboundOrders:Array.from(affectedOrders)};
+  });
+}
+
+function mnInventoryGetStockBalance_(warehouseId,productId,principal) {
+  mnInventoryRequire_(principal,'INVENTORY.READ');
+  const warehouse=MN_DB.byId('Warehouses',warehouseId);
+  const product=MN_DB.byId('Products',productId);
+  mnAssert_(warehouse&&product,'Không tìm thấy kho hoặc sản phẩm.');
+  const onHand=mnInventoryGetOnHand_(warehouseId,productId);
+  const reserved=mnInventoryGetReserved_(warehouseId,productId);
+  return {success:true,warehouseId,productId,onHand:onHand,reserved:reserved,
+    available:onHand-reserved};
+}
+
+function mnInventoryGetProductAvailability_(productId,principal) {
+  mnInventoryRequire_(principal,'INVENTORY.READ');
+  const product=MN_DB.byId('Products',productId);
+  mnAssert_(product,'Không tìm thấy sản phẩm.');
+  return {
+    success:true,productId:productId,sku:product.sku,
+    warehouses:MN_DB.all('Warehouses').filter(row=>String(row.status)==='ACTIVE').map(warehouse=>{
+      const onHand=mnInventoryGetOnHand_(warehouse.warehouse_id,productId);
+      const reserved=mnInventoryGetReserved_(warehouse.warehouse_id,productId);
+      return {warehouseId:warehouse.warehouse_id,warehouseCode:warehouse.warehouse_code,
+        warehouseName:warehouse.warehouse_name,onHand:onHand,reserved:reserved,
+        available:onHand-reserved};
+    })
+  };
+}
+
+/** Create a commitment against a KiotViet source line; it is not physical stock. */
+function mnInventoryCreateInboundReservation_(input,principal) {
+  mnInventoryRequire_(principal,'ALLOCATION.CREATE');
+  input=input||{};
+  const key=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const kvItem=MN_DB.byId('KVSourceItems',mnCatalogText_(input.kv_item_id,'dòng nguồn KiotViet'));
+  const orderItem=MN_DB.byId('SalesOrderItems',mnCatalogText_(input.order_item_id,'dòng đơn bán'));
+  mnAssert_(kvItem&&orderItem,'Không tìm thấy dòng nguồn hoặc dòng đơn bán.');
+  const order=MN_DB.byId('SalesOrders',orderItem.sales_order_id);
+  mnAuthzRequireOrderScope_(principal,order.sales_order_id);
+  mnAssert_(['CONFIRMED','WAITING_INBOUND','PARTIALLY_ALLOCATED','ALLOCATED'].includes(String(order.fulfillment_status)),
+    'Chỉ tạo cam kết hàng chờ về cho đơn đã xác nhận.');
+  const product=MN_DB.byId('Products',orderItem.product_id);
+  const unit=MN_DB.byId('Units',orderItem.unit_id);
+  const sourceSku=String(kvItem.source_sku||'').trim().toUpperCase();
+  mnAssert_(sourceSku&&sourceSku===String(product.sku||'').trim().toUpperCase(),
+    'SKU dòng nguồn chưa khớp SKU sản phẩm nội bộ.');
+  mnAssert_(mnKvNormalizeText_(kvItem.source_unit)===mnKvNormalizeText_(unit.unit_code) ||
+    mnKvNormalizeText_(kvItem.source_unit)===mnKvNormalizeText_(unit.unit_name),
+    'Đơn vị dòng nguồn chưa khớp đơn vị nội bộ.');
+  const quantity=mnInventoryQty_(input.quantity_committed,'Số lượng cam kết',false);
+  const keyHash=mnOrderHash_(key);
+  const requestHash=mnOrderHash_({kv_item_id:kvItem.kv_item_id,order_item_id:orderItem.order_item_id,quantity:quantity});
+  const id='INB-'+mnOrderHash_({key_hash:keyHash,request_hash:requestHash}).slice(0,28).toUpperCase();
+  return MN_DB.withLock(()=>{
+    const idemKey='INBOUND_RESERVE:'+keyHash;
+    const idem=MN_DB.idempotencyGet_(idemKey);
+    if (idem) {
+      mnAssert_(idem.result.requestHash===requestHash,'idempotency_key đã dùng cho cam kết khác.');
+      return Object.assign({replayed:true},idem.result);
+    }
+    const sourceCommitted=MN_DB.all('InboundReservations').filter(row=>
+      String(row.kv_item_id)===String(kvItem.kv_item_id) &&
+      !['RELEASED','CANCELLED'].includes(String(row.reservation_status))
+    ).reduce((sum,row)=>sum+Number(row.quantity_committed),0);
+    mnAssert_(sourceCommitted+quantity<=Number(kvItem.source_quantity),
+      'Tổng cam kết vượt số lượng của dòng nguồn KiotViet.');
+    const allocated=MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===String(orderItem.order_item_id))
+      .reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0);
+    const inboundPending=MN_DB.all('InboundReservations').filter(row=>
+      String(row.order_item_id)===String(orderItem.order_item_id) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    ).reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_committed)-Number(row.quantity_received_linked||0)),0);
+    const target=Math.max(0,Number(orderItem.quantity_confirmed)-Number(orderItem.quantity_delivered||0)-Number(orderItem.quantity_returned||0));
+    mnAssert_(allocated+inboundPending+quantity<=target,
+      'Cam kết hàng chờ về vượt số lượng đơn còn cần giao.');
+    const row=MN_DB.insertUnlocked_('InboundReservations',{
+      inbound_reservation_id:id,kv_item_id:kvItem.kv_item_id,
+      order_item_id:orderItem.order_item_id,quantity_committed:quantity,
+      quantity_received_linked:0,reservation_status:'ACTIVE',
+      created_at:mnNow_(),created_by:principal.userId,released_at:'',
+      reason:String(input.reason||'')
+    },principal.userId).data;
+    const status=mnInventoryRefreshOrderFulfillment_(order.sales_order_id,principal.userId);
+    const result={success:true,inboundReservationId:row.inbound_reservation_id,
+      orderId:order.sales_order_id,quantityCommitted:quantity,fulfillmentStatus:status,
+      requestHash:requestHash};
+    MN_DB.idempotencyPut_(idemKey,result);
+    return result;
+  });
+}
+
+/**
+ * Allocate received stock to confirmed order lines, FIFO by receipt date.
+ * Same idempotency key resumes missing AllocationEvents/StockReservations.
+ */
+function mnInventoryAllocateOrder_(orderId,warehouseId,idempotencyKey,principal) {
+  mnInventoryRequire_(principal,'ALLOCATION.CREATE');
+  const key=mnCatalogText_(idempotencyKey,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng.');
+  mnAuthzRequireOrderScope_(principal,orderId);
+  mnAssert_(['CONFIRMED','WAITING_INBOUND','PARTIALLY_ALLOCATED','ALLOCATED'].includes(String(order.fulfillment_status)),
+    'Đơn chưa ở trạng thái có thể phân bổ.');
+  const warehouse=MN_DB.byId('Warehouses',warehouseId);
+  mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE','Kho không hoạt động.');
+  const keyHash=mnOrderHash_(key);
+  const requestHash=mnOrderHash_({order_id:orderId,warehouse_id:warehouseId});
+  const idemKey='ALLOCATE_ORDER:'+keyHash;
+  return MN_DB.withLock(()=>{
+    const idem=MN_DB.idempotencyGet_(idemKey);
+    if (idem) {
+      mnAssert_(idem.result.requestHash===requestHash,'idempotency_key đã dùng cho thao tác phân bổ khác.');
+      return Object.assign({replayed:true},idem.result);
+    }
+    // Repair artifacts for any Allocation rows already written by an interrupted attempt.
+    MN_DB.all('Allocations').filter(row=>
+      String(row.order_item_id) && String(row.notes||'').startsWith('ORDER_ALLOC|'+keyHash+'|')
+    ).forEach(row=>mnInventoryEnsureAllocationArtifacts_(row,principal.userId,'ALLOCATE',
+      'SALES_ORDER',orderId,'Resume interrupted order allocation'));
+    const orderItems=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+    let allocatedNow=0,remainingTotal=0;
+    orderItems.forEach(orderItem=>{
+      const target=Math.max(0,Number(orderItem.quantity_confirmed)-Number(orderItem.quantity_delivered||0)-Number(orderItem.quantity_returned||0));
+      const allocations=MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===String(orderItem.order_item_id));
+      const physicalOutstanding=allocations.reduce((sum,row)=>
+        sum+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0
+      );
+      const inboundPending=MN_DB.all('InboundReservations').filter(row=>
+        String(row.order_item_id)===String(orderItem.order_item_id) &&
+        ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+      ).reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_committed)-Number(row.quantity_received_linked||0)),0);
+      let need=Math.max(0,target-physicalOutstanding-inboundPending);
+      if (need<=0) return;
+      const receipts=MN_DB.all('StockReceiptItems').filter(item=>
+        String(item.product_id)===String(orderItem.product_id)
+      ).map(item=>({item:item,receipt:MN_DB.byId('StockReceipts',item.receipt_id)}))
+        .filter(x=>x.receipt && String(x.receipt.warehouse_id)===String(warehouseId) &&
+          String(x.receipt.receipt_status)==='RECEIVED')
+        .sort((a,b)=>String(a.receipt.received_at||a.receipt.created_at)
+          .localeCompare(String(b.receipt.received_at||b.receipt.created_at)));
+      receipts.forEach(candidate=>{
+        if (need<=0) return;
+        const receiptItem=candidate.item;
+        const accepted=mnInventoryAcceptedQty_(receiptItem);
+        const consumed=MN_DB.all('Allocations').filter(row=>
+          String(row.receipt_item_id)===String(receiptItem.receipt_item_id)
+        ).reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_allocated)-Number(row.quantity_released||0)),0);
+        const available=Math.max(0,accepted-consumed);
+        const quantity=Math.min(need,available);
+        if (quantity<=0) return;
+        const allocationId='ALC-'+mnOrderHash_({
+          key_hash:keyHash,receipt_item_id:receiptItem.receipt_item_id,
+          order_item_id:orderItem.order_item_id
+        }).slice(0,28).toUpperCase();
+        let allocation=MN_DB.byId('Allocations',allocationId);
+        if (!allocation) {
+          allocation=MN_DB.insertUnlocked_('Allocations',{
+            allocation_id:allocationId,receipt_item_id:receiptItem.receipt_item_id,
+            order_item_id:orderItem.order_item_id,quantity_allocated:quantity,
+            quantity_fulfilled:0,quantity_released:0,allocation_status:'RESERVED',
+            allocated_at:mnNow_(),allocated_by:principal.userId,
+            notes:'ORDER_ALLOC|'+keyHash+'|'+requestHash
+          },principal.userId).data;
+        } else {
+          mnAssert_(Number(allocation.quantity_allocated)===quantity,
+            'Allocation idempotent hiện có không khớp số lượng dự kiến.');
+        }
+        mnInventoryEnsureAllocationArtifacts_(allocation,principal.userId,'ALLOCATE',
+          'SALES_ORDER',orderId,'Phân bổ tồn thực nhận cho đơn bán');
+        allocatedNow+=Number(allocation.quantity_allocated);
+        need-=Number(allocation.quantity_allocated);
+      });
+      remainingTotal+=need;
+    });
+    const status=mnInventoryRefreshOrderFulfillment_(orderId,principal.userId);
+    const result={success:true,orderId:orderId,warehouseId:warehouseId,
+      allocatedQuantity:allocatedNow,remainingUnallocated:remainingTotal,
+      fulfillmentStatus:status,requestHash:requestHash};
+    MN_DB.idempotencyPut_(idemKey,result);
+    return result;
+  });
+}
+
+/** Release unfulfilled physical allocations and outstanding inbound commitments before order cancellation. */
+function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
+  mnInventoryRequire_(principal,'ALLOCATION.RELEASE');
+  mnAuthzRequireOrderScope_(principal,orderId);
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do giải phóng giữ chỗ.');
+  return MN_DB.withLock(()=>{
+    const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+    const itemIds=new Set(items.map(row=>String(row.order_item_id)));
+    let allocationCount=0,reservationCount=0,inboundCount=0,releasedQuantity=0;
+    const allocations=MN_DB.all('Allocations').filter(row=>itemIds.has(String(row.order_item_id)));
+    allocations.forEach(allocation=>{
+      const outstanding=Math.max(0,Number(allocation.quantity_allocated)-
+        Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
+      if (outstanding<=0) return;
+      const released=Number(allocation.quantity_released||0)+outstanding;
+      const status=Number(allocation.quantity_fulfilled||0)>0?'RELEASED':'RELEASED';
+      MN_DB.updateUnlocked_('Allocations',allocation.allocation_id,{
+        quantity_released:released,allocation_status:status
+      },principal.userId,String(reason).trim());
+      mnInventoryAllocationEvent_(allocation.allocation_id,'RELEASE',-outstanding,
+        outstanding,0,principal.userId,String(reason).trim(),'SALES_ORDER',orderId);
+      const reservationId=String(allocation.allocation_id)+':SR';
+      const reservation=MN_DB.byId('StockReservations',reservationId);
+      if (reservation) {
+        const reservationOutstanding=Math.max(0,Number(reservation.quantity_reserved)-
+          Number(reservation.quantity_fulfilled||0)-Number(reservation.quantity_released||0));
+        if (reservationOutstanding>0) {
+          MN_DB.updateUnlocked_('StockReservations',reservationId,{
+            quantity_released:Number(reservation.quantity_released||0)+reservationOutstanding,
+            reservation_status:'RELEASED',released_at:mnNow_()
+          },principal.userId,String(reason).trim());
+          reservationCount++;
+        }
+      }
+      allocationCount++;releasedQuantity+=outstanding;
+    });
+    const stockReservations=MN_DB.all('StockReservations').filter(row=>
+      itemIds.has(String(row.order_item_id)) &&
+      !allocations.some(a=>String(a.allocation_id)+':SR'===String(row.stock_reservation_id))
+    );
+    stockReservations.forEach(reservation=>{
+      const outstanding=Math.max(0,Number(reservation.quantity_reserved)-
+        Number(reservation.quantity_fulfilled||0)-Number(reservation.quantity_released||0));
+      if (outstanding<=0) return;
+      MN_DB.updateUnlocked_('StockReservations',reservation.stock_reservation_id,{
+        quantity_released:Number(reservation.quantity_released||0)+outstanding,
+        reservation_status:'RELEASED',released_at:mnNow_()
+      },principal.userId,String(reason).trim());
+      reservationCount++;releasedQuantity+=outstanding;
+    });
+    MN_DB.all('InboundReservations').filter(row=>
+      itemIds.has(String(row.order_item_id)) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    ).forEach(inbound=>{
+      MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
+        reservation_status:'RELEASED',released_at:mnNow_(),
+        reason:String(reason).trim()
+      },principal.userId,String(reason).trim());
+      inboundCount++;
+    });
+    const status=mnInventoryRefreshOrderFulfillment_(orderId,principal.userId);
+    return {success:true,orderId:orderId,allocationsReleased:allocationCount,
+      stockReservationsReleased:reservationCount,inboundReservationsReleased:inboundCount,
+      quantityReleased:releasedQuantity,fulfillmentStatus:status};
+  });
+}
