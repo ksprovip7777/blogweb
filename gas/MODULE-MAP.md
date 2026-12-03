@@ -213,7 +213,7 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Delivery | `db/services/24_DeliveryService.gs`, `db/schema/06_Delivery.gs` | Phương tiện, chuyến giao, xuất kho theo allocation, giao/thất bại/hoàn hàng, proof, GPS và event history |
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
-Gateway Backend 2 hiện có allowlist 97 POST actions (5 auth + 91 business/admin), middleware session/principal và các domain route cho CRM/address, catalog/pricing/VAT/fee, orders, KiotViet import, inventory, delivery, finance, promotions và snapshot export. Đây là source-level implementation; Apps Script runtime, proxy CORS/upstream và Blogger E2E vẫn chưa được nghiệm thu. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+Gateway Backend 2 hiện có allowlist 97 POST actions (5 auth + 92 business/admin), middleware session/principal và các domain route cho CRM/address, catalog/pricing/VAT/fee, orders, KiotViet import, inventory, delivery, finance, promotions và snapshot export. Đây là source-level implementation; Apps Script runtime, proxy CORS/upstream và Blogger E2E vẫn chưa được nghiệm thu. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
 
 
 ---
