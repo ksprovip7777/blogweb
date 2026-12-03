@@ -376,12 +376,12 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `current_payload_json: JSON [REQ]`; `current_payload_hash: TEXT [REQ]` – hash payload chuẩn hóa ổn định.
 - `first_imported_at: TS [REQ]`; `last_imported_at: TS [REQ]`; `last_seen_batch_id: ID [FK → KVImportBatches.import_batch_id, OPT]`.
 - `source_file_id: ID [FK → KVSourceFiles.source_file_id, OPT]`; `source_row_number: INT [OPT]`.
-- Unique composite: `source_system + source_scope_code + source_order_id`. Không dùng source customer làm hồ sơ CRM.
+- Unique composite: `source_system + source_scope_code + source_order_id`. Importer hiện map `source_total_amount` từ `kv_amount_due` (Khách cần trả), `source_paid_amount` từ `kv_amount_paid`; toàn bộ các trường tổng tiền khác vẫn được bảo toàn trong `current_payload_json`. Không dùng source customer làm hồ sơ CRM.
 - Mã đơn nguồn lưu TEXT nguyên dạng, không parse theo độ dài/prefix. Thời gian đơn và thời gian tạo giữ riêng.
 
 #### KVSourceItems
 - `kv_item_id: ID [PK]`; `kv_order_id: ID [FK → KVSourceOrders.kv_order_id, REQ]`.
-- `source_item_id: TEXT [REQ]` – identity ổn định nội bộ của dòng nguồn; ưu tiên ID dòng từ KV, nếu không có thì dùng fingerprint có version thuật toán và mapping đã xác minh.
+- `source_item_id: TEXT [REQ]` – identity ổn định nội bộ của dòng nguồn; ưu tiên ID dòng từ KV, nếu không có thì dùng fingerprint `FP1` có version thuật toán. Nếu nhiều dòng trùng fingerprint hoặc không ghép duy nhất được khi dữ liệu thay đổi, import bị chặn để đối soát thủ công.
 - `source_line_id_raw: TEXT [OPT]` – ID dòng nguyên bản nếu nguồn có; `identity_method: TEXT [REQ]` – SOURCE_ID/FINGERPRINT/MANUAL_MATCH; `identity_confidence: DECIMAL [OPT]`.
 - `source_product_id: TEXT [OPT]`; `source_sku: TEXT [OPT]`; `source_product_name: TEXT [OPT]`.
 - `source_quantity: DECIMAL [REQ]`; `source_unit: TEXT [OPT]`; `source_unit_price: DECIMAL(18,2) [OPT]`; `source_sell_price: DECIMAL(18,2) [OPT]`; `source_line_total: MONEY [OPT]`.
@@ -582,7 +582,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | AL | `Giá bán` | `kv_sell_price` | DECIMAL(18,2) | 9/9 |
 | AM | `Thành tiền` | `kv_line_total` | MONEY VND | 9/9 |
 
-Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồn → trường đích và ý nghĩa cột Z theo xác nhận của người quản lý**. Cột Z `Điểm` được xác định là số điểm loyalty khách dùng để thanh toán; kiểu đích `INT`. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
+Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồn → trường đích và ý nghĩa cột Z theo xác nhận của người quản lý**. Backend 2 importer `services/22_KiotVietOrderImport.gs` khóa chính xác 39 header theo vị trí A:AM; chỉ nhận đơn có `Chi nhánh xử lý` là `MN_PPTANSAIGON`; `Chi nhánh tạo` được lưu raw để đối chiếu, không dùng làm khóa sở hữu. Cột Z `Điểm` được xác định là số điểm loyalty khách dùng để thanh toán; kiểu đích `INT`. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
 
 **Kết quả kiểm tra workbook mẫu**
 - File: `DanhSachChiTietDatHang_KV01122026-090258-777.xlsx`; sheet `DanhSachChiTietDatHang_KV011220`; vùng dữ liệu A1:AM10; 39 header duy nhất, không có header trùng; 9 dòng chi tiết; 6 mã đặt hàng; không có công thức trong vùng dữ liệu.
