@@ -1,7 +1,7 @@
 # AUTHORIZATION MATRIX — MN_PPTANSAIGON
 ## Draft for implementation against Roles / Permissions / UserRoles / RolePermissions
 
-> Status: policy plus Backend 2 authorization primitives and protected route wrappers. The route handlers resolve active sessions, roles and permissions and apply record-scope predicates. The 6-role/76-permission/139-grant seed and Apps Script runtime regression still require TEST execution.
+> Status: policy plus Backend 2 authorization primitives and protected route wrappers. The route handlers resolve active sessions, roles and permissions and apply record-scope predicates. The 6-role/77-permission/139-grant seed and Apps Script runtime regression still require TEST execution.
 
 ## 1. Security principles
 
@@ -75,7 +75,7 @@ Use stable permission codes in `Permissions.permission_code`. Suggested codes:
 ### Finance / VAT / loyalty
 - `RECEIPT.READ`, `RECEIPT.CREATE`, `RECEIPT.CONFIRM`
 - `PAYMENT.ALLOCATE`, `PAYMENT.REVERSE`
-- `CUSTOMER_LEDGER.READ`, `SUPPLIER_LEDGER.READ`
+- `CUSTOMER_LEDGER.READ`, `SUPPLIER_LEDGER.READ`, `SUPPLIER_LEDGER.POST`
 - `VAT_REQUEST.CREATE`, `VAT_REQUEST.REVIEW`, `EINVOICE.UPDATE`
 - `LOYALTY.READ_OWN`, `LOYALTY.ADJUST`, `LOYALTY.REDEEM`
 
@@ -140,7 +140,7 @@ This matrix is intentionally conservative. It is a starting point for explicit s
 ## 7. Implementation and test requirements
 
 Current source implementation:
-- `mnSeedAuthorizationCatalog_()` in `19_AuthorizationSeed.gs` seeds six role definitions, 76 unique permissions and 139 baseline role-permission grants idempotently. It never assigns ADMIN to a user and preserves revoked grants. Run only against TEST until reviewed.
+- `mnSeedAuthorizationCatalog_()` in `19_AuthorizationSeed.gs` seeds six role definitions, 77 unique permissions and 139 baseline role-permission grants idempotently. It never assigns ADMIN to a user and preserves revoked grants. Run only against TEST until reviewed.
 - `mnAuthzEnsureCustomerRole_()` assigns only the limited CUSTOMER role at registration/login; staff roles require explicit Admin assignment.
 - `23_InventoryService.gs` enforces WAREHOUSE.READ/MANAGE, STOCK_RECEIPT.CREATE/CONFIRM, ALLOCATION.CREATE/RELEASE and separate Admin-only STOCK_ADJUSTMENT.APPROVE.
 - `mnAuthzResolvePrincipal_` derives identity and active grants from the verified session and platform tables.
