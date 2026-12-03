@@ -196,7 +196,7 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Thành phần | File | Vai trò |
 |---|---|---|
 | Cấu hình | `db/00_Config.gs` | Hằng số nền tảng, cấu hình DB và tiện ích chung |
-| Schema registry | `db/01_SchemaRegistry.gs`, `db/schema/*.gs` | Định nghĩa và kiểm tra 76 bảng nghiệp vụ |
+| Schema registry | `db/01_SchemaRegistry.gs`, `db/schema/*.gs` | Định nghĩa và kiểm tra 77 bảng nghiệp vụ |
 | Sheets repository | `db/02_Database.gs` | Adapter đọc/ghi Google Sheets qua `MN_DB` |
 | Migration | `db/03_Migrations.gs` | Quản lý thay đổi cấu trúc dữ liệu |
 | Tạo bảng / kiểm thử schema | `db/04_BusinessTables.gs`, `db/05_SchemaTests.gs` | Khởi tạo và nghiệm thu workbook TEST |
