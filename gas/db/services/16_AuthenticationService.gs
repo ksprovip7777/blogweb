@@ -23,19 +23,23 @@ function mnAuthRegisterCustomer_(input) {
   input = input || {};
   const phone = mnAuthNormalizePhone_(input.phone);
   const fullName = String(input.fullName || '').trim();
+  const email = String(input.email || '').trim().toLowerCase();
   const password = String(input.password || '');
   mnAssert_(phone.length >= 9 && phone.length <= 15 && /^\+?[0-9]+$/.test(phone), 'Số điện thoại chưa hợp lệ.');
+  mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
   mnAssert_(fullName.length >= 2 && fullName.length <= 120, 'Vui lòng nhập họ tên.');
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
   mnRegisterAllSchemas();
   const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
   mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
+  const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
+  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
   mnAuthzAssertCustomerRoleCatalogReady_();
   const userId = mnId_(), customerId = mnId_(), now = mnNow_();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
   MN_DB.insert('Users', {
-      user_id:userId, username:phone, phone:phone, email:String(input.email || '').trim(),
+      user_id:userId, username:phone, phone:phone, email:email,
       password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
       avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
       status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
