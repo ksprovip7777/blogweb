@@ -385,6 +385,7 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
   });
   return MN_DB.withLock(()=>{
     const currentShipment=MN_DB.byId('Shipments',shipment.shipment_id);
+    mnAssert_(currentShipment,'Không tìm thấy chuyến giao.');
     const currentEvent=MN_DB.byId('ShipmentEvents',String(shipmentItemId)+':OUTCOME:'+outcomeHash);
     mnAuthzRequireShipmentScope_(principal,shipment.shipment_id);
     if(mnAuthzHasRole_(principal,'DRIVER'))
@@ -585,25 +586,28 @@ function mnDeliveryRecordDriverLocation_(input, principal) {
   mnDeliveryRequire_(principal,'DRIVER_GPS.WRITE_ASSIGNED');
   mnAssert_(mnAuthzHasRole_(principal,'DRIVER'),'Chỉ tài xế được ghi nhận GPS.');
   input=input||{};
-  const shipment=MN_DB.byId('Shipments',mnCatalogText_(input.shipment_id,'chuyến giao'));
-  mnAssert_(shipment && String(shipment.driver_user_id)===String(principal.userId),
-    'Chỉ được ghi GPS cho chuyến được phân công.');
-  mnAuthzRequireShipmentScope_(principal,shipment.shipment_id);
-  mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
-    !!shipment.gps_share_started_at && !shipment.gps_share_ended_at,
-    'GPS chỉ được ghi khi chuyến đang hoạt động và bật chia sẻ vị trí.');
+  const shipmentId=mnCatalogText_(input.shipment_id,'chuyến giao');
   const latitude=Number(input.latitude),longitude=Number(input.longitude);
   const accuracy=input.accuracy_m==null||input.accuracy_m===''?'':Number(input.accuracy_m);
   mnAssert_(Number.isFinite(latitude)&&latitude>=-90&&latitude<=90,'Latitude không hợp lệ.');
   mnAssert_(Number.isFinite(longitude)&&longitude>=-180&&longitude<=180,'Longitude không hợp lệ.');
-  if(accuracy!=='') mnAssert_(Number.isFinite(accuracy)&&accuracy>=0,'Độ chính xác GPS không hợp lệ.');
-  return MN_DB.insert('DriverLocationLogs',{
-    location_log_id:mnId_(),shipment_id:shipment.shipment_id,
-    driver_user_id:principal.userId,latitude:latitude,longitude:longitude,
-    accuracy_m:accuracy,recorded_at:mnNow_()
-  },principal.userId);
+  if(accuracy!=='')mnAssert_(Number.isFinite(accuracy)&&accuracy>=0,'Độ chính xác GPS không hợp lệ.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&String(shipment.driver_user_id)===String(principal.userId),
+      'Chỉ được ghi GPS cho chuyến được phân công.');
+    mnAuthzRequireShipmentScope_(principal,shipmentId);
+    mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
+      !!shipment.gps_share_started_at && !shipment.gps_share_ended_at,
+      'GPS chỉ được ghi trong cửa sổ chia sẻ của chuyến đang hoạt động.');
+    const row=MN_DB.insertUnlocked_('DriverLocationLogs',{
+      location_log_id:mnId_(),shipment_id:shipment.shipment_id,
+      driver_user_id:principal.userId,latitude:latitude,longitude:longitude,
+      accuracy_m:accuracy,recorded_at:mnNow_()
+    },principal.userId).data;
+    return {success:true,locationLogId:row.location_log_id,recordedAt:row.recorded_at};
+  });
 }
-
 
 function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,principal) {
   mnDeliveryRequire_(principal,'SHIPMENT.ASSIGN_DRIVER');
@@ -615,6 +619,8 @@ function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,princi
   mnAssert_(mnDeliveryActive_(vehicle),'Phương tiện không hoạt động.');
   return MN_DB.withLock(()=>{
     const shipment=MN_DB.byId('Shipments',shipmentId);
+    if(shipment&&String(shipment.shipment_status)==='CANCELLED')
+      return {success:true,unchanged:true,shipmentId:shipmentId,status:'CANCELLED'};
     mnAssert_(shipment&&String(shipment.shipment_status)==='PLANNED',
       'Chỉ được đổi tài xế/phương tiện khi chuyến còn PLANNED.');
     mnAssert_(Number(shipment.total_weight_kg)<=Number(vehicle.payload_capacity_kg),
@@ -743,6 +749,7 @@ function mnDeliveryCloseShipment_(shipmentId,reason,principal) {
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do đóng chuyến.');
   return MN_DB.withLock(()=>{
     const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAuthzRequireShipmentScope_(principal,shipmentId);
     mnAssert_(shipment&&['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)),
       'Chuyến không ở trạng thái có thể đóng.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
