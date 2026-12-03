@@ -42,9 +42,9 @@ expected_markers = [p.relative_to(ROOT).as_posix() for p in sources]
 digest = hashlib.sha256()
 for path in sources:
     digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
-    digest.update(b"\\0")
+    digest.update(b"\0")
     digest.update(path.read_bytes())
-    digest.update(b"\\0")
+    digest.update(b"\0")
 digest_match = re.search(r"Source SHA-256: ([0-9a-f]{64})", bundle_text)
 
 errors = []
