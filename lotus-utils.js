@@ -396,6 +396,9 @@ function setCurrentUser(user) {
  * Logout user
  */
 function logout() {
+    if (typeof logoutCustomer === 'function') {
+        logoutCustomer().catch(error => console.warn('Không thể thu hồi phiên đăng nhập:', error));
+    }
     LotusStorage.remove('user');
     updateUserUI();
     showToast('Đã đăng xuất thành công', 'success');
