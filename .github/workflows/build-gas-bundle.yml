@@ -52,7 +52,7 @@ jobs:
           import subprocess
           files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')] + sorted(Path('assets/mn-platform').rglob('*.js')) + sorted(Path('workers').rglob('*.js'))
           for path in files:
-              result = subprocess.run(['node', '--check'], input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
+              command = ['node', '--input-type=module', '--check'] if 'workers/' in path.as_posix() else ['node', '--check']\n              result = subprocess.run(command, input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
               if result.returncode:
                   print(f'SYNTAX ERROR: {path}')
                   print(result.stderr)
