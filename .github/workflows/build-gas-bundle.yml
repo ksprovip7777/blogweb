@@ -8,6 +8,8 @@ on:
       - "gas/db/**/*.gs"
       - "gas/MN_PPTANSAIGON_TEST_RUNNERS.gs"
       - "api.js"
+      - "assets/mn-platform/**/*.js"
+      - "theme.xml"
       - "scripts/build_gas_bundle.py"
       - "scripts/validate_backend2_contract.py"
       - ".github/workflows/build-gas-bundle.yml"
@@ -44,7 +46,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import subprocess
-          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')]
+          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')] + sorted(Path('assets/mn-platform').rglob('*.js')) + [Path('theme.xml')]]
           for path in files:
               result = subprocess.run(['node', '--check'], input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
               if result.returncode:
