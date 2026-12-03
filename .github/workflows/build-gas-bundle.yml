@@ -36,6 +36,22 @@ jobs:
       - name: Generate bundle
         run: python scripts/build_gas_bundle.py
 
+      - name: Validate JavaScript syntax
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs')]
+          for path in files:
+              result = subprocess.run(['node', '--check'], input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
+              if result.returncode:
+                  print(f'SYNTAX ERROR: {path}')
+                  print(result.stderr)
+                  raise SystemExit(result.returncode)
+          print(f'JavaScript syntax OK: {len(files)} files')
+          PY
+
       - name: Commit generated bundle
         run: |
           if git diff --quiet -- gas/MN_PPTANSAIGON_TEST_BUNDLE.gs; then
