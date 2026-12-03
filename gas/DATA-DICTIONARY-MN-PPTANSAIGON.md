@@ -657,7 +657,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - `movement_type: TEXT [REQ]` – RECEIPT/ISSUE/RETURN/DAMAGE/ADJUSTMENT.
 - `quantity_change: DECIMAL [REQ, signed]`; `quantity_before: DECIMAL [REQ]`; `quantity_after: DECIMAL [REQ]`.
 - `reference_type: TEXT [REQ]`; `reference_id: ID [REQ]`; `movement_at: TS [REQ]`; `performed_by: ID [FK → Users.user_id, OPT]`; `reason: TEXT [OPT]`.
-- Reserve/release không làm thay đổi tồn vật lý; số lượng giữ chỗ được tính từ StockReservations. Không ghi movement giả cho cam kết hàng chờ về.
+- Reserve/release không làm thay đổi tồn vật lý; không ghi movement giả cho cam kết hàng chờ về. Allocations là liên kết nguồn phiếu nhập → dòng đơn; StockReservations là mirror theo kho/sản phẩm/dòng đơn. Khi tính khả dụng, không cộng trùng hai bảng.
 
 #### StockReservations
 - `stock_reservation_id: ID [PK]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`.
@@ -665,7 +665,15 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - `quantity_reserved: DECIMAL [REQ]`; `quantity_fulfilled: DECIMAL [REQ, default 0]`; `quantity_released: DECIMAL [REQ, default 0]`.
 - `reserved_at: TS [REQ]`; `reserved_by: ID [FK → Users.user_id, OPT]`; `released_at: TS [OPT]`.
 - `reservation_status: TEXT [REQ]` – ACTIVE/PARTIAL/RELEASED/FULFILLED.
-- Tổng giữ chỗ đang hiệu lực không được vượt tồn thực khả dụng tại thời điểm commit; cần kiểm tra đồng thời bằng LockService ở GAS.
+- Tổng giữ chỗ đang hiệu lực không được vượt tồn thực khả dụng tại thời điểm commit; thao tác phân bổ chạy dưới ScriptLock và dùng primitive write không khóa lồng nhau. Đây là tuần tự hóa ghi, không phải transaction ACID.
+
+#### StockAdjustmentRequests
+- `adjustment_request_id: ID [PK]`; `adjustment_code: TEXT [UK, REQ]`; `warehouse_id: ID [FK → Warehouses.warehouse_id, REQ]`.
+- `product_id: ID [FK → Products.product_id, REQ]`; `unit_id: ID [FK → Units.unit_id, REQ]`; `quantity_change: DECIMAL [REQ, signed, non-zero]`.
+- `reason: TEXT [REQ]`; `request_status: TEXT [REQ]` – REQUESTED/APPROVED/REJECTED/APPLIED.
+- `requested_by: ID [FK → Users.user_id, REQ]`; `requested_at: TS [REQ]`; `reviewed_by: ID [FK → Users.user_id, OPT]`; `reviewed_at: TS [OPT]`.
+- `review_note: TEXT [OPT]`; `applied_movement_id: ID [FK → StockMovements.movement_id, OPT]`; `applied_at: TS [OPT]`.
+- Người tạo không được tự duyệt. Chỉ Admin duyệt; điều chỉnh âm không được làm tồn vật lý thấp hơn lượng đang giữ chỗ. Khi áp dụng mới tạo StockMovement ADJUSTMENT.
 
 ### 4.7. Phương tiện, chuyến giao và GPS
 
