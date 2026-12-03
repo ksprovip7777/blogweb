@@ -4,7 +4,7 @@
 
 - Backend 2 tại `gas/db/` là nền tảng phát triển duy nhất. Backend 1 tại `gas/src/` đã đóng băng, chỉ đọc để tham khảo nghiệp vụ; không import, gọi hàm hoặc dùng dữ liệu Backend 1 trong Backend 2.
 - Schema hiện có **78 bảng nghiệp vụ**, 10 module schema và 220 quan hệ FK đã qua kiểm tra đăng ký schema tĩnh.
-- API Gateway Backend 2 có 96 action POST trong allowlist: 5 action xác thực và 91 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
+- API Gateway Backend 2 có 97 action POST trong allowlist: 5 action xác thực và 92 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
 - Đã chạy kiểm tra cú pháp JavaScript tĩnh cho Gateway và các service; kiểm tra schema registry tĩnh đạt 78/78 bảng, 220 FK, không phát hiện lỗi schema.
 - Bộ kiểm thử nghiệp vụ tổng hợp 25 ca trước đó đã đạt 25/25 và đã cleanup fixture. Không chạy lại bộ 25 ca này.
 - Các kiểm tra mới ở đây là kiểm tra mã nguồn/mô phỏng JavaScript, **không phải Apps Script runtime, không phải browser E2E và không phải chứng nhận bảo mật**.
@@ -41,7 +41,7 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/11_CRMService.gs` + `18_CRMAccessService.gs` – CRM, tạo/liệt kê/đặt địa chỉ mặc định theo phạm vi, phân công Sales và wrapper lấy actor từ principal.
 - `services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` – audit dữ liệu và quan hệ.
 - `services/14_SyntheticBusinessFlowTests.gs`, `15_SyntheticBusinessFlowStages.gs` – bộ kiểm thử tổng hợp theo giai đoạn; không chạy lại 25 ca đã đạt nếu không có lý do mới.
-- `services/16_AuthenticationService.gs` – đăng ký/đăng nhập CUSTOMER, STAFF/ADMIN, PBKDF2, phiên 30 ngày, khôi phục phiên, cập nhật hồ sơ/email sau đăng ký và logout.
+- `services/16_AuthenticationService.gs` – đăng ký/đăng nhập CUSTOMER, STAFF/ADMIN, bootstrap Admin TEST một lần, Admin tạo tài khoản STAFF, PBKDF2, phiên 30 ngày, cập nhật hồ sơ/email và logout.
 - `services/17_AuthorizationService.gs` – principal, RBAC default-deny, role assignment/revoke và record-scope.
 - `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, 77 permissions, 140 grants; không tự gán ADMIN. Bootstrap Admin đầu tiên chỉ chạy thủ công trong workbook TEST qua `mnAuthBootstrapFirstAdmin_()`.
 - `services/20_CatalogPricingService.gs` – danh mục/sản phẩm, bảng giá, VAT, vùng và phí giao.
@@ -88,7 +88,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 ## Tình trạng triển khai và giới hạn còn lại
 
 ### Đã có mã nguồn và kiểm tra tĩnh
-- API Gateway độc lập Backend 2 với 96 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
+- API Gateway độc lập Backend 2 với 97 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
 - CRM wrapper, customer profile/address APIs, customer import wrappers, import đơn KiotViet, Catalog/Pricing/VAT/Delivery Fee, Sales Orders, Inventory, Delivery, Finance/Loyalty, Promotion governance và snapshot archive.
 - Kiểm tra cú pháp cho Gateway và service files: đạt; không trùng tên hàm cấp cao trong các service đã kiểm tra.
 - Schema registry static: 78/78 bảng, 220 FK; schema static tests 0 lỗi.
