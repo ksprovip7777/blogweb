@@ -121,9 +121,11 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   const allocationId=runId+'_ALLOCATION', shipmentId=runId+'_SHIPMENT', shipmentItemId=runId+'_SHIPMENT_ITEM';
   const passed=state.passed, failures=state.failures;
   function save(){ props.setProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1', JSON.stringify(state)); }
-  if(stage!=='CLEANUP' && !state.activeStageJournal) { state.activeStageJournal={stage:stage,created:[],updated:{}}; save(); }
-  if(stage!=='CLEANUP' && state.activeStageJournal && state.activeStageJournal.stage!==stage)
-    throw new Error('Có stage journal chưa xử lý: '+state.activeStageJournal.stage+'; không được chạy chặng khác.');
+  if(state.rollbackFailed && stage!=='CLEANUP')
+    throw new Error('Rollback chặng trước chưa hoàn tất; không được chạy tiếp. Hãy kiểm tra state và xử lý cleanup.');
+  if(stage!=='CLEANUP' && state.activeStageJournal)
+    throw new Error('Phát hiện stage journal dở dang của '+state.activeStageJournal.stage+'. Hãy chạy mnSyntheticRollbackInterruptedStage() trước khi chạy lại.');
+  if(stage!=='CLEANUP') { state.activeStageJournal={stage:stage,created:[],updated:{}}; save(); }
   function put(table,id,fields,writeActor) {
     const def=MN_SCHEMA.table(table), row=Object.assign({},fields||{});
     row[def.pk]=id;
@@ -794,6 +796,16 @@ function mnSyntheticCleanup(){return mnRunSyntheticBusinessFlowStage('CLEANUP');
 /** Cleanup a known orphaned synthetic run after a hard timeout. */
 function mnSyntheticCleanupRun(runId) {
   return mnRunSyntheticBusinessFlowStage('CLEANUP', runId);
+}
+
+/** Recover a stage interrupted by a hard Apps Script timeout, then rerun that same stage. */
+function mnSyntheticRollbackInterruptedStage() {
+  const props=PropertiesService.getScriptProperties();
+  const raw=props.getProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
+  if(!raw) return {success:false,reason:'Không có phiên kiểm thử đang lưu.'};
+  const state=JSON.parse(raw);
+  if(!state.activeStageJournal) return {success:false,reason:'Không có stage journal dở dang.'};
+  return mnSyntheticRollbackActiveStage_(state,props);
 }
 
 
