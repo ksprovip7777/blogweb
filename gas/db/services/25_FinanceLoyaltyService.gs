@@ -126,8 +126,10 @@ function mnFinanceAllocateReceipt_(input,principal) {
     const receipt=MN_DB.byId('Receipts',receiptId);
     const order=MN_DB.byId('SalesOrders',orderId);
     mnAssert_(receipt&&order,'Không tìm thấy phiếu thu hoặc đơn hàng.');
-    mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
-    mnAuthzRequireOrderScope_(principal,orderId);
+    if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT')) {
+      mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
+      mnAuthzRequireOrderScope_(principal,orderId);
+    }
     if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
       mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
     mnAssert_(String(receipt.customer_id)===String(order.customer_id),
