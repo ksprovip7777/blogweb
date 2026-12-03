@@ -14,6 +14,8 @@ on:
       - "workers/**/*.md"
       - "gas/db/BLOGGER-PORTAL-TEST-RUNBOOK.md"
       - "theme.xml"
+      - "theme-customer.xml"
+      - "theme-internal.xml"
       - "scripts/build_gas_bundle.py"
       - "scripts/validate_backend2_contract.py"
       - ".github/workflows/build-gas-bundle.yml"
@@ -62,7 +64,13 @@ jobs:
           PY
 
       - name: Validate Blogger theme XML
-        run: python -c "import xml.etree.ElementTree as ET; ET.parse('theme.xml'); print('Blogger theme XML is well-formed')"
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          for name in ('theme.xml', 'theme-customer.xml', 'theme-internal.xml'):
+              ET.parse(name)
+              print(f'{name}: XML well-formed')
+          PY
 
       - name: Validate API and bundle contract
         run: python scripts/validate_backend2_contract.py
