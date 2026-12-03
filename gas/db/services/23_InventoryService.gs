@@ -727,16 +727,6 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
     let allocationCount=0,reservationCount=0,inboundCount=0,releasedQuantity=0;
     // Mark inbound commitments released first. A retry then cannot auto-convert
     // a receipt into an order allocation while the release is being recovered.
-    MN_DB.all('InboundReservations').filter(row=>
-      itemIds.has(String(row.order_item_id)) &&
-      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
-    ).forEach(inbound=>{
-      MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
-        reservation_status:'RELEASED',released_at:mnNow_(),
-        reason:String(reason).trim()
-      },principal.userId,String(reason).trim());
-      inboundCount++;
-    });
 
     const allocations=MN_DB.all('Allocations').filter(row=>itemIds.has(String(row.order_item_id)));
     allocations.forEach(allocation=>{
@@ -750,6 +740,13 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
         allocationCount++;releasedQuantity+=outstanding;
       }
       const releasedTotal=Number(allocation.quantity_released||0)+outstanding;
+      const allocationEventType=String(allocation.notes||'').startsWith('INBOUND_RESERVATION:')?'RECEIVE':'ALLOCATE';
+      if (!MN_DB.byId('AllocationEvents',String(allocation.allocation_id)+':'+allocationEventType)) {
+        mnInventoryAllocationEvent_(allocation.allocation_id,allocationEventType,
+          Number(allocation.quantity_allocated),0,Number(allocation.quantity_allocated),
+          principal.userId,'Repair missing allocation event before release',
+          'SALES_ORDER',orderId);
+      }
       if (releasedTotal>0 && !MN_DB.byId('AllocationEvents',String(allocation.allocation_id)+':RELEASE')) {
         mnInventoryAllocationEvent_(allocation.allocation_id,'RELEASE',-releasedTotal,
           Number(allocation.quantity_allocated)-Number(allocation.quantity_fulfilled||0),
@@ -775,17 +772,12 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
         const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
         const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
         mnAssert_(receiptItem&&receipt,'Allocation thiếu phiếu nhập nguồn; cần đối soát.');
-        const eventType=String(allocation.notes||'').startsWith('INBOUND_RESERVATION:')?'RECEIVE':'ALLOCATE';
-        mnInventoryAllocationEvent_(allocation.allocation_id,eventType,
-          Number(allocation.quantity_allocated),0,Number(allocation.quantity_allocated),
-          principal.userId,'Repair missing allocation event before release',
-          'SALES_ORDER',orderId);
         MN_DB.insertUnlocked_('StockReservations',{
           stock_reservation_id:reservationId,warehouse_id:receipt.warehouse_id,
           product_id:receiptItem.product_id,order_item_id:allocation.order_item_id,
           quantity_reserved:Number(allocation.quantity_allocated),
           quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
-          quantity_released:Number(allocation.quantity_released||0),
+          quantity_released:releasedTotal,
           reserved_at:allocation.allocated_at,reserved_by:allocation.allocated_by||'',
           released_at:allocation.allocation_status==='FULFILLED'?'':mnNow_(),
           reservation_status:allocation.allocation_status==='FULFILLED'?'FULFILLED':'RELEASED'
