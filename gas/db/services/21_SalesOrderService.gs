@@ -70,6 +70,8 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
   mnAssert_(Array.isArray(input.items) && input.items.length>0 && input.items.length<=100,
     'Đơn hàng phải có từ 1 đến 100 dòng hàng.');
   const builtItems=[];
+  const priceQuotes=[];
+  const taxQuotes=[];
   let subtotal=0,taxTotal=0,lineTotal=0;
   input.items.forEach((raw,index)=>{
     const quantity=Number(raw.quantity);
@@ -78,10 +80,12 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
       customer_id:customer.customer_id,product_id:raw.product_id,
       unit_id:raw.unit_id,quantity:quantity
     },principal);
+    priceQuotes.push(price);
     const gross=mnOrderMoney_(Math.round(price.unitPrice*quantity),'Thành tiền dòng '+(index+1));
     const tax=mnCatalogQuoteTax_({
       customer_id:customer.customer_id,product_id:price.productId,amount:gross
     },principal);
+    taxQuotes.push(tax);
     const net=tax.taxIncluded?gross-tax.taxAmount:gross;
     const finalLine=net+tax.taxAmount;
     subtotal+=net;
@@ -133,8 +137,13 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
       product_name:item.product_name_snapshot,unit_id:item.unit_id,unit:item.unit_snapshot,
       quantity:item.quantity_ordered,unit_price:item.unit_price,
       price_line_total:Math.round(item.unit_price*item.quantity_ordered),
-      price_item_id:MN_DB.all('PriceListItems').find(p=>String(p.product_id)===String(item.product_id) &&
-        String(p.unit_id)===String(item.unit_id) && String(p.status)==='ACTIVE')?.price_item_id || '',
+      price_list_id:priceQuotes[index].priceListId,
+      price_item_id:priceQuotes[index].priceItemId,
+      kv_reference_sku:item.kv_reference_sku,
+      tax_rule_id:taxQuotes[index].taxRuleId,
+      tax_rate_percent:taxQuotes[index].taxRatePercent,
+      tax_included:taxQuotes[index].taxIncluded,
+      tax_amount:taxQuotes[index].taxAmount,
       line_total:item.line_total
     })),
     subtotal:subtotal,discount_amount:0,tax_amount:taxTotal,
@@ -196,15 +205,20 @@ function mnOrderCreateDraft_(input,principal) {
     delivery_type:String(input.delivery_type||'').toUpperCase(),
     requested_delivery_at:String(input.requested_delivery_at||''),
     customer_note:String(input.customer_note||''),
-    items:(input.items||[]).map(item=>({
+    order_source:String(input.order_source||''),
+    sales_user_id:String(input.sales_user_id||''),
+    internal_note:String(input.internal_note||''),
+    items:(Array.isArray(input.items)?input.items:[]).map(item=>({
       product_id:String(item.product_id||''),unit_id:String(item.unit_id||''),
       quantity:Number(item.quantity),kv_reference_sku:String(item.kv_reference_sku||'')
     }))
   };
   const keyHash=mnOrderHash_(idempotencyKey);
+  mnAssert_(Array.isArray(input.items),'Danh sách dòng hàng không hợp lệ.');
   const requestHash=mnOrderHash_(normalizedRequest);
   const orderCode='ORD-'+keyHash.slice(0,24).toUpperCase();
   let order=MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode);
+  const wasExisting=!!order;
   let itemRows=[];
   if (order) {
     const saved=JSON.parse(order.pricing_snapshot_json);
@@ -219,7 +233,7 @@ function mnOrderCreateDraft_(input,principal) {
       unit_price:line.unit_price,discount_amount:0,
       tax_rate:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_rate_percent||0),
       tax_amount:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_amount||0),
-      line_total:line.line_total,kv_reference_sku:'',line_status:'DRAFT'
+      line_total:line.line_total,kv_reference_sku:String(line.kv_reference_sku||''),line_status:'DRAFT'
     }));
   } else {
     const orderId=mnId_();
@@ -266,7 +280,8 @@ function mnOrderConfirm_(orderId,reason,principal) {
   mnAuthzRequireOrderScope_(principal,orderId);
   const order=MN_DB.byId('SalesOrders',orderId);
   mnAssert_(order,'Không tìm thấy đơn hàng.');
-  mnAssert_(String(order.fulfillment_status)!=='CANCELLED','Đơn hàng đã hủy.');
+  mnAssert_(['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
+    'Chỉ xác nhận được đơn ở trạng thái DRAFT hoặc CONFIRMED.');
   mnAssert_(!!MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED'),
     'Đơn hàng chưa hoàn tất khởi tạo.');
   const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
@@ -297,27 +312,27 @@ function mnOrderCancel_(orderId,reason,principal) {
   mnAssert_(order,'Không tìm thấy đơn hàng.');
   mnAssert_(String(order.fulfillment_status)!=='DELIVERED',
     'Không thể hủy đơn đã giao; phải xử lý trả hàng/đảo nghiệp vụ.');
+  const orderItems=MN_DB.all('SalesOrderItems').filter(item=>String(item.sales_order_id)===String(orderId));
+  const orderItemIds=new Set(orderItems.map(item=>String(item.order_item_id)));
   const activeReservations=MN_DB.all('StockReservations').filter(row=>
-    MN_DB.all('SalesOrderItems').some(item=>String(item.sales_order_id)===String(orderId) &&
-      String(item.order_item_id)===String(row.order_item_id)) &&
+    orderItemIds.has(String(row.order_item_id)) &&
     ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
   );
   const activeAllocations=MN_DB.all('Allocations').filter(row=>
-    MN_DB.all('SalesOrderItems').some(item=>String(item.sales_order_id)===String(orderId) &&
-      String(item.order_item_id)===String(row.order_item_id)) &&
+    orderItemIds.has(String(row.order_item_id)) &&
     ['RESERVED','PARTIAL'].includes(String(row.allocation_status))
   );
   mnAssert_(!activeReservations.length && !activeAllocations.length,
     'Đơn đã giữ chỗ/phân bổ tồn; phải giải phóng qua Inventory Service trước khi hủy.');
-  if (String(order.fulfillment_status)==='CANCELLED') {
-    return {success:true,unchanged:true,orderId,fulfillmentStatus:'CANCELLED'};
-  }
-  mnAssert_(['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
+  const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
+  mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
     'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
-  MN_DB.update('SalesOrders',orderId,{
-    fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
-    cancelled_by:principal.userId,cancel_reason:String(reason).trim()
-  },principal.userId,String(reason).trim());
+  if (!alreadyCancelled) {
+    MN_DB.update('SalesOrders',orderId,{
+      fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
+      cancelled_by:principal.userId,cancel_reason:String(reason).trim()
+    },principal.userId,String(reason).trim());
+  }
   const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
   items.forEach(item=>{
     if (String(item.line_status)!=='CANCELLED') {
@@ -327,5 +342,5 @@ function mnOrderCancel_(orderId,reason,principal) {
   });
   mnOrderEvent_(orderId,'CANCELLED',principal.userId,String(reason).trim(),
     {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
-  return {success:true,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:items.length};
+  return {success:true,recovered:alreadyCancelled,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:items.length};
 }
