@@ -1,0 +1,225 @@
+/**
+ * MN_PPTANSAIGON – promotion notice and campaign governance.
+ * Source wording is retained. No unknown promotion formula, stacking or point
+ * conversion is inferred; unconfirmed rules are never auto-applied to orders.
+ */
+
+function mnPromotionRequire_(principal,permission) {
+  mnAuthzRequirePermission_(principal,permission);
+}
+
+function mnPromotionCreateNotice_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được nhập thông báo khuyến mãi.');
+  input=input||{};
+  const checksum=mnCatalogText_(input.source_checksum,'checksum tệp nguồn');
+  mnAssert_(/^[a-f0-9]{64}$/i.test(checksum),'Checksum nguồn phải là SHA-256 64 ký tự hex.');
+  const noticeId=mnId_();
+  const version=Number(input.notice_version||1);
+  mnAssert_(Number.isInteger(version)&&version>0,'Phiên bản thông báo không hợp lệ.');
+  if(input.source_file_id) mnAssert_(MN_DB.byId('Files',input.source_file_id),'Không tìm thấy tệp nguồn.');
+  return MN_DB.insert('PromotionNotices',{
+    notice_id:noticeId,notice_code:mnCatalogText_(input.notice_code,'mã thông báo'),
+    notice_version:version,issuer_name:mnCatalogText_(input.issuer_name,'đơn vị ban hành'),
+    brand_name:String(input.brand_name||''),notice_title:mnCatalogText_(input.notice_title,'tiêu đề thông báo'),
+    notice_date:input.notice_date||'',received_at:mnNow_(),
+    source_file_id:input.source_file_id||'',source_checksum:checksum.toLowerCase(),
+    source_format:mnCatalogText_(input.source_format,'định dạng nguồn').toUpperCase(),
+    transcription_text:String(input.transcription_text||''),
+    review_status:'RECEIVED',reviewed_by:'',reviewed_at:'',review_notes:''
+  },principal.userId);
+}
+
+function mnPromotionReviewNotice_(noticeId,decision,note,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được duyệt thông báo khuyến mãi.');
+  decision=String(decision||'').toUpperCase();
+  mnAssert_(['APPROVE','NEEDS_REVIEW','REJECT'].includes(decision),'Trạng thái rà soát không hợp lệ.');
+  const notice=MN_DB.byId('PromotionNotices',noticeId);
+  mnAssert_(notice,'Không tìm thấy thông báo khuyến mãi.');
+  mnAssert_(['RECEIVED','TRANSCRIBED','NEEDS_REVIEW'].includes(String(notice.review_status)),
+    'Thông báo không ở trạng thái có thể rà soát.');
+  if(decision==='APPROVE') mnAssert_(String(notice.transcription_text||'').trim(),
+    'Phải lưu nội dung trích xuất trước khi duyệt.');
+  return MN_DB.update('PromotionNotices',noticeId,{
+    review_status:decision==='APPROVE'?'APPROVED':(decision==='REJECT'?'REJECTED':'NEEDS_REVIEW'),
+    reviewed_by:principal.userId,reviewed_at:mnNow_(),review_notes:String(note||'')
+  },principal.userId,'Review promotion source notice');
+}
+
+function mnPromotionCreateCampaign_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được tạo chiến dịch.');
+  input=input||{};
+  const notice=MN_DB.byId('PromotionNotices',mnCatalogText_(input.notice_id,'thông báo nguồn'));
+  mnAssert_(notice&&notice.review_status==='APPROVED',
+    'Chỉ tạo chiến dịch từ thông báo nguồn đã được duyệt.');
+  const type=String(input.campaign_type||'OTHER').toUpperCase();
+  mnAssert_(['MEGA_LIVE','FLASH_SALE','HORECA','ORDER_BUNDLE','SEASONAL','LOYALTY_MULTIPLIER','OTHER'].includes(type),
+    'Loại chiến dịch không hợp lệ.');
+  const stacking=String(input.stacking_mode||'UNCONFIRMED').toUpperCase();
+  mnAssert_(['EXCLUSIVE','ALLOW_LIST_ONLY','ALLOW_ALL','UNCONFIRMED'].includes(stacking),
+    'Chính sách cộng dồn không hợp lệ.');
+  const id=mnId_();
+  return MN_DB.insert('PromotionCampaigns',{
+    campaign_id:id,notice_id:notice.notice_id,
+    campaign_code:mnCatalogText_(input.campaign_code,'mã chiến dịch').toUpperCase(),
+    campaign_version:Number(input.campaign_version||1),
+    campaign_name:mnCatalogText_(input.campaign_name,'tên chiến dịch'),
+    campaign_type:type,issuer_program_code:String(input.issuer_program_code||''),
+    campaign_description:String(input.campaign_description||''),
+    audience_summary:String(input.audience_summary||''),stacking_mode:stacking,
+    campaign_priority:Number.isInteger(Number(input.campaign_priority))?Number(input.campaign_priority):0,
+    campaign_status:'DRAFT',
+    source_rule_completeness:String(input.source_rule_completeness||'PARTIAL').toUpperCase(),
+    admin_notes:String(input.admin_notes||''),approved_by:'',approved_at:'',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  },principal.userId);
+}
+
+function mnPromotionCreateWindow_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được cấu hình thời hạn chiến dịch.');
+  input=input||{};
+  const campaign=MN_DB.byId('PromotionCampaigns',mnCatalogText_(input.campaign_id,'chiến dịch'));
+  mnAssert_(campaign&&['DRAFT','REVIEW'].includes(String(campaign.campaign_status)),
+    'Chỉ cấu hình thời hạn cho chiến dịch DRAFT/REVIEW.');
+  const start=mnCatalogDateMs_(input.starts_at,null),end=mnCatalogDateMs_(input.ends_at,null);
+  mnAssert_(start<=end,'Thời điểm kết thúc phải sau thời điểm bắt đầu.');
+  return MN_DB.insert('PromotionWindows',{
+    promotion_window_id:mnId_(),campaign_id:campaign.campaign_id,
+    window_type:mnCatalogText_(input.window_type,'loại thời hạn').toUpperCase(),
+    starts_at:input.starts_at,ends_at:input.ends_at,
+    timezone:String(input.timezone||'Asia/Ho_Chi_Minh'),
+    deadline_note:String(input.deadline_note||''),
+    source_reference:String(input.source_reference||''),
+    is_hard_deadline:input.is_hard_deadline===true,window_status:'ACTIVE'
+  },principal.userId);
+}
+
+function mnPromotionCreateRule_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được cấu hình quy tắc chiến dịch.');
+  input=input||{};
+  const campaign=MN_DB.byId('PromotionCampaigns',mnCatalogText_(input.campaign_id,'chiến dịch'));
+  mnAssert_(campaign&&['DRAFT','REVIEW'].includes(String(campaign.campaign_status)),
+    'Không thể thêm quy tắc cho chiến dịch đã duyệt/kích hoạt.');
+  const conditions=mnCatalogJson_(input.conditions_json,'Điều kiện khuyến mãi');
+  mnAssert_(conditions,'Điều kiện khuyến mãi là bắt buộc.');
+  const calculation=mnCatalogJson_(input.calculation_json,'Công thức khuyến mãi');
+  const type=String(input.rule_type||'CUSTOM').toUpperCase();
+  mnAssert_(['MIN_ORDER','PRODUCT_QUANTITY','BUNDLE','TIERED_GIFT','VOUCHER',
+    'PERCENT_DISCOUNT','FIXED_DISCOUNT','LIVE_PARTICIPATION','LOTTERY',
+    'POINT_MULTIPLIER','PRICE_OVERRIDE','CUSTOM'].includes(type),'Loại quy tắc không hợp lệ.');
+  return MN_DB.insert('PromotionRules',{
+    promotion_rule_id:mnId_(),campaign_id:campaign.campaign_id,
+    rule_code:mnCatalogText_(input.rule_code,'mã quy tắc'),
+    rule_name:mnCatalogText_(input.rule_name,'tên quy tắc'),rule_type:type,
+    rule_group:mnCatalogText_(input.rule_group,'nhóm quy tắc'),
+    priority:Number.isInteger(Number(input.priority))?Number(input.priority):0,
+    conditions_json:conditions,calculation_json:calculation,
+    max_uses_per_customer:input.max_uses_per_customer==null||input.max_uses_per_customer===''?'':Number(input.max_uses_per_customer),
+    max_uses_total:input.max_uses_total==null||input.max_uses_total===''?'':Number(input.max_uses_total),
+    requires_manual_confirmation:input.requires_manual_confirmation!==false,
+    rule_status:'UNCONFIRMED',source_clause:String(input.source_clause||''),
+    created_at:mnNow_(),created_by:principal.userId
+  },principal.userId);
+}
+
+function mnPromotionCreateBenefit_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được cấu hình quyền lợi.');
+  input=input||{};
+  const rule=MN_DB.byId('PromotionRules',mnCatalogText_(input.promotion_rule_id,'quy tắc'));
+  mnAssert_(rule&&['DRAFT','UNCONFIRMED'].includes(String(rule.rule_status)),
+    'Chỉ bổ sung quyền lợi cho quy tắc chưa kích hoạt.');
+  const type=String(input.benefit_type||'OTHER').toUpperCase();
+  mnAssert_(['FREE_GOODS','FIXED_VOUCHER','PERCENT_VOUCHER','DIRECT_DISCOUNT',
+    'PRICE_OVERRIDE','POINT_MULTIPLIER','LOTTERY_ENTRY','LIVE_GIFT','OTHER'].includes(type),
+    'Loại quyền lợi không hợp lệ.');
+  if(input.gift_product_id) mnAssert_(MN_DB.byId('Products',input.gift_product_id),'Không tìm thấy sản phẩm quà tặng.');
+  const value=input.benefit_value==null||input.benefit_value===''?'':Number(input.benefit_value);
+  if(value!=='') mnAssert_(Number.isFinite(value)&&value>=0,'Giá trị quyền lợi không hợp lệ.');
+  const amount=input.benefit_amount==null||input.benefit_amount===''?'':mnFinanceMoney_(input.benefit_amount,'Giá trị tiền quyền lợi',true);
+  return MN_DB.insert('PromotionBenefits',{
+    promotion_benefit_id:mnId_(),promotion_rule_id:rule.promotion_rule_id,
+    benefit_type:type,benefit_value:value,benefit_amount:amount,
+    gift_product_id:input.gift_product_id||'',gift_source_sku:String(input.gift_source_sku||''),
+    gift_quantity:input.gift_quantity==null||input.gift_quantity===''?'':Number(input.gift_quantity),
+    gift_unit:String(input.gift_unit||''),voucher_code_prefix:String(input.voucher_code_prefix||''),
+    benefit_cap:input.benefit_cap==null||input.benefit_cap===''?'':mnFinanceMoney_(input.benefit_cap,'Giới hạn quyền lợi',true),
+    benefit_conditions_json:mnCatalogJson_(input.benefit_conditions_json,'Điều kiện quyền lợi'),
+    fulfillment_method:mnCatalogText_(input.fulfillment_method,'cách thực hiện quyền lợi'),
+    source_wording:String(input.source_wording||''),is_confirmed:input.is_confirmed===true
+  },principal.userId);
+}
+
+/** Activation is blocked until every source rule and benefit is explicitly confirmed. */
+function mnPromotionApproveCampaign_(campaignId,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được duyệt chiến dịch.');
+  const campaign=MN_DB.byId('PromotionCampaigns',campaignId);
+  mnAssert_(campaign&&['DRAFT','REVIEW'].includes(String(campaign.campaign_status)),
+    'Chiến dịch không ở trạng thái có thể duyệt.');
+  const notice=MN_DB.byId('PromotionNotices',campaign.notice_id);
+  mnAssert_(notice&&notice.review_status==='APPROVED','Thông báo nguồn chưa được duyệt.');
+  mnAssert_(campaign.source_rule_completeness==='COMPLETE'&&campaign.stacking_mode!=='UNCONFIRMED',
+    'Thiếu điều khoản hoặc chính sách cộng dồn đã xác nhận.');
+  const rules=MN_DB.all('PromotionRules').filter(row=>String(row.campaign_id)===String(campaignId));
+  mnAssert_(rules.length>0,'Chiến dịch chưa có quy tắc.');
+  rules.forEach(rule=>{
+    mnAssert_(rule.rule_status==='ACTIVE'&&rule.requires_manual_confirmation===false,
+      'Tất cả quy tắc phải được xác nhận và chuyển ACTIVE trước khi duyệt chiến dịch.');
+    const benefits=MN_DB.all('PromotionBenefits').filter(row=>String(row.promotion_rule_id)===String(rule.promotion_rule_id));
+    mnAssert_(benefits.length>0&&benefits.every(row=>row.is_confirmed===true),
+      'Thiếu quyền lợi đã xác nhận cho quy tắc '+rule.rule_code+'.');
+  });
+  const windows=MN_DB.all('PromotionWindows').filter(row=>String(row.campaign_id)===String(campaignId)&&row.window_status==='ACTIVE');
+  mnAssert_(windows.length>0,'Chiến dịch phải có ít nhất một khung thời gian hoạt động.');
+  return MN_DB.update('PromotionCampaigns',campaignId,{
+    campaign_status:'APPROVED',approved_by:principal.userId,approved_at:mnNow_(),
+    updated_at:mnNow_(),updated_by:principal.userId
+  },principal.userId,'Approve promotion campaign');
+}
+
+/** Human-reviewed eligibility record; no unknown promotion formula is executed. */
+function mnPromotionRecordEvaluation_(input,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được ghi nhận kết quả đối soát khuyến mãi.');
+  input=input||{};
+  const campaign=MN_DB.byId('PromotionCampaigns',mnCatalogText_(input.campaign_id,'chiến dịch'));
+  mnAssert_(campaign,'Không tìm thấy chiến dịch.');
+  const customer=MN_DB.byId('Customers',mnCatalogText_(input.customer_id,'khách hàng'));
+  mnAssert_(customer,'Không tìm thấy khách hàng.');
+  const orderId=String(input.sales_order_id||''),kvOrderId=String(input.kv_order_id||'');
+  mnAssert_(!!orderId||!!kvOrderId,'Đối soát phải gắn đơn nội bộ hoặc đơn KiotViet.');
+  if(orderId) mnAssert_(MN_DB.byId('SalesOrders',orderId),'Không tìm thấy đơn nội bộ.');
+  if(kvOrderId) mnAssert_(MN_DB.byId('KVSourceOrders',kvOrderId),'Không tìm thấy đơn KiotViet.');
+  const status=String(input.eligibility_status||'NEEDS_REVIEW').toUpperCase();
+  mnAssert_(['ELIGIBLE','INELIGIBLE','PARTIAL','NEEDS_REVIEW','PENDING_SOURCE_CONFIRMATION'].includes(status),
+    'Trạng thái đối soát không hợp lệ.');
+  const amount=input.eligible_order_amount==null||input.eligible_order_amount===''?'':mnFinanceMoney_(input.eligible_order_amount,'Giá trị đủ điều kiện',true);
+  return MN_DB.insert('PromotionOrderEvaluations',{
+    promotion_evaluation_id:mnId_(),campaign_id:campaign.campaign_id,
+    sales_order_id:orderId,kv_order_id:kvOrderId,customer_id:customer.customer_id,
+    evaluated_at:mnNow_(),evaluation_version:1,eligibility_status:status,
+    matched_rule_codes_json:mnCatalogJson_(input.matched_rule_codes_json,'Mã quy tắc khớp'),
+    benefits_snapshot_json:mnCatalogJson_(input.benefits_snapshot_json,'Snapshot quyền lợi'),
+    stacking_result_json:mnCatalogJson_(input.stacking_result_json,'Kết quả cộng dồn'),
+    eligible_order_amount:amount,
+    qualified_quantity_json:mnCatalogJson_(input.qualified_quantity_json,'Số lượng đủ điều kiện'),
+    evidence_json:mnCatalogJson_(input.evidence_json,'Bằng chứng'),
+    reviewed_by:principal.userId,reviewed_at:mnNow_(),review_notes:String(input.review_notes||'')
+  },principal.userId);
+}
+
+function mnPromotionListCampaigns_(filters,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.READ');
+  filters=filters||{};
+  const status=String(filters.status||'');
+  const rows=MN_DB.all('PromotionCampaigns').filter(row=>!status||String(row.campaign_status)===status);
+  rows.sort((a,b)=>Number(b.campaign_priority||0)-Number(a.campaign_priority||0)||
+    String(a.campaign_name).localeCompare(String(b.campaign_name),'vi'));
+  const offset=Math.max(0,Number(filters.offset)||0),limit=Math.min(100,Math.max(1,Number(filters.limit)||50));
+  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit)};
+}
