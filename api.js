@@ -191,6 +191,7 @@ async function getOrder(orderId) {
 }
 
 // ====================== BACKEND 2 TRANSPORT ======================
+// Separate TEST endpoint; legacy Worker is reserved for frozen KV Debt calls.
 /**
  * Backend 2 has an independent endpoint. Configure
  * window.MN_BACKEND2_API_URL with the TEST Worker URL before enabling the portal.
