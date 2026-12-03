@@ -19,7 +19,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 12. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
 13. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
 14. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
-15. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
+15. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
+16. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -30,7 +31,8 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 4. Thêm lần lượt các file trong `schema/` theo danh sách phía trên; Apps Script cho phép đặt tên file khác nhau nhưng phải giữ nguyên nội dung.
 5. Chạy `mnRunMigrations()` một lần và cấp quyền.
 6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
-7. Chưa chạy `mnCreateBusinessTables()` vì cần hoàn thiện bộ sinh header, kiểm tra schema và nghiệm thu trên workbook thử nghiệm.
+7. Chạy `mnPlanBusinessTables()` để xem trước tab cần tạo và tab có header không khớp.
+8. Chỉ trên workbook thử nghiệm riêng: chạy `mnCreateBusinessTables()` để tạo 62 tab và header; sau đó chạy `mnValidateBusinessTableHeaders()` để nghiệm thu. Không chạy trên workbook production.
 
 Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
 
@@ -49,7 +51,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 
 ## Những việc chưa được bật
 - Đã khai báo đủ 62/62 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa có workbook nghiệp vụ, service, seed, kiểm thử runtime hoặc dữ liệu thật.
-- Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
+- Bộ tạo tab nghiệp vụ từ schema đã có; chưa chạy trên workbook thật. Quy trình seed dữ liệu chuẩn chưa xây dựng.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Bộ schema KiotViet đã khai báo; nhưng dịch vụ import, kiểm tra hash và xử lý batch chưa được viết.
