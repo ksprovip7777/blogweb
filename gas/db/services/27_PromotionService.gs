@@ -307,3 +307,40 @@ function mnPromotionListCampaigns_(filters,principal) {
   const offset=Math.max(0,Number(filters.offset)||0),limit=Math.min(100,Math.max(1,Number(filters.limit)||50));
   return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit)};
 }
+
+
+/**
+ * Customer-safe campaign feed. Exposes only ACTIVE campaigns with an ACTIVE
+ * time window containing the current server time; never returns admin/source fields.
+ */
+function mnPromotionListCustomerCampaigns_(filters,principal) {
+  mnAuthzRequireRole_(principal,'CUSTOMER');
+  filters=filters||{};
+  const now=Date.now();
+  const windows=MN_DB.all('PromotionWindows').filter(row=>
+    String(row.window_status)==='ACTIVE' &&
+    Number.isFinite(Date.parse(row.starts_at)) &&
+    Number.isFinite(Date.parse(row.ends_at)) &&
+    Date.parse(row.starts_at)<=now && now<=Date.parse(row.ends_at)
+  );
+  const activeIds=new Set(windows.map(row=>String(row.campaign_id)));
+  const rows=MN_DB.all('PromotionCampaigns').filter(row=>
+    String(row.campaign_status)==='ACTIVE' && activeIds.has(String(row.campaign_id))
+  ).sort((a,b)=>Number(b.campaign_priority||0)-Number(a.campaign_priority||0)||
+    String(a.campaign_name).localeCompare(String(b.campaign_name),'vi'));
+  const offset=Math.max(0,Number(filters.offset)||0);
+  const limit=Math.min(50,Math.max(1,Number(filters.limit)||20));
+  const items=rows.slice(offset,offset+limit).map(row=>{
+    const current=windows.filter(w=>String(w.campaign_id)===String(row.campaign_id));
+    current.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+    return {
+      campaignId:row.campaign_id,campaignCode:row.campaign_code,
+      campaignName:row.campaign_name,campaignType:row.campaign_type,
+      description:row.campaign_description,
+      startsAt:current[0]&&current[0].starts_at||'',
+      endsAt:current[current.length-1]&&current[current.length-1].ends_at||''
+    };
+  });
+  return {success:true,total:rows.length,offset,limit,items};
+}
+
