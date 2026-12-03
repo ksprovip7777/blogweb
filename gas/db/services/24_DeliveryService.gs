@@ -196,11 +196,19 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
       notes:input.notes===undefined?current.notes:String(input.notes)
     },principal.userId,'Update delivery result');
     const orderItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
-    const previous=Number(orderItem.quantity_delivered||0);
-    const delta=delivered-previous;
-    if(delta!==0) MN_DB.updateUnlocked_('SalesOrderItems',orderItem.order_item_id,{
-      quantity_delivered:delivered,line_status:status
-    },principal.userId,'Update delivered quantity');
+    const deliveredAcrossShipments=MN_DB.all('ShipmentItems').filter(row=>
+      String(row.order_item_id)===String(orderItem.order_item_id)
+    ).reduce((sum,row)=>sum+Number(row.quantity_delivered||0),0);
+    const failedAcrossShipments=MN_DB.all('ShipmentItems').filter(row=>
+      String(row.order_item_id)===String(orderItem.order_item_id)
+    ).reduce((sum,row)=>sum+Number(row.quantity_failed||0),0);
+    const priorDelivered=Number(orderItem.quantity_delivered||0);
+    const nextLineStatus=deliveredAcrossShipments>=Number(orderItem.quantity_confirmed)
+      ? 'DELIVERED' : (deliveredAcrossShipments>0?'PARTIAL':(failedAcrossShipments>0?'DELIVERY_FAILED':'CONFIRMED'));
+    if(deliveredAcrossShipments!==priorDelivered || String(orderItem.line_status)!==nextLineStatus)
+      MN_DB.updateUnlocked_('SalesOrderItems',orderItem.order_item_id,{
+        quantity_delivered:deliveredAcrossShipments,line_status:nextLineStatus
+      },principal.userId,'Aggregate delivered quantity across shipments');
     const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipment.shipment_id));
     const allDone=shipmentItems.every(row=>row.shipment_item_id===shipmentItemId
       ? status==='DELIVERED'||status==='FAILED'
