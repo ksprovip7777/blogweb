@@ -174,6 +174,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       if(col.type==='JSON') { mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be JSON text'); try { JSON.parse(value); } catch(e) { throw new Error('FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid JSON'); } }
       if(Array.isArray(col.enum)) mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
     });
+    const existing=MN_DB.byId(table,id);
+    mnAssert_(!existing,'FIXTURE_ID_COLLISION '+table+'.'+def.pk+'='+id+' already exists; refusing to journal/delete a pre-existing row.');
     const journal=state.activeStageJournal;
     if(journal) { journal.created.push({table:table,id:id}); save(); }
     const result=MN_DB.insert(table,row,effectiveActor);
