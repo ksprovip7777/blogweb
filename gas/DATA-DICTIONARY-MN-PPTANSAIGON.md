@@ -1376,6 +1376,7 @@ Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. B�
 - Endpoint gọi các hàm duyệt liên kết phải kiểm tra quyền server-side `CRM_LINK_REVIEW`; chưa coi việc ẩn tab hoặc nút giao diện là phân quyền.
 
 ### 14.5. Nguyên tắc nghiệm thu
+- Cách chạy thử: upload XLSX vào Drive, đặt Script Property `MN_KV_IMPORT_FILE_ID` bằng file ID, chạy `mnKvImportCustomerXlsxFromProperty()` trong workbook TEST.
 - Không ghi dữ liệu khách KiotViet vào `Customers` tự động.
 - Không ghi đè tên, số điện thoại, địa chỉ, loại khách, tier, Sales owner, giá bán hoặc công nợ CRM nội bộ bằng dữ liệu nguồn.
 - Không đưa số nợ/tổng bán từ KiotViet vào `CustomerLedger`.
