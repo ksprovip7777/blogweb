@@ -185,6 +185,69 @@ async function getOrder(orderId) {
 
 // ====================== CUSTOMER API ======================
 const MN_CUSTOMER_SESSION_KEY = 'mn_customer_session_v1';
+const MN_STAFF_SESSION_KEY = 'mn_staff_session_v1';
+
+function saveStaffSession_(result) {
+    if (result && result.success && result.sessionToken) localStorage.setItem(MN_STAFF_SESSION_KEY, result.sessionToken);
+    return result;
+}
+function clearStaffSession_() { localStorage.removeItem(MN_STAFF_SESSION_KEY); }
+
+async function loginStaff(phone, password) {
+    const result = await apiCall('mnAuthStaffLogin', {}, {
+        method:'POST', body:{action:'mnAuthStaffLogin',phone,password}
+    });
+    if (!result || !result.success || !result.user || !['STAFF','ADMIN'].includes(result.user.userType)) {
+        throw new Error((result && (result.error || result.message)) || 'Đăng nhập nhân viên chưa thành công.');
+    }
+    return saveStaffSession_(result);
+}
+
+async function getCurrentStaffSession() {
+    const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
+    if (!sessionToken) return {success:true,authenticated:false};
+    try {
+        const result = await apiCallWithRetry('mnAuthMe', {}, {
+            method:'POST', body:{action:'mnAuthMe',sessionToken}
+        });
+        if (!result || !result.authenticated || !result.user || !['STAFF','ADMIN'].includes(result.user.userType)) {
+            clearStaffSession_();
+            return {success:true,authenticated:false};
+        }
+        return result;
+    } catch (error) { clearStaffSession_(); throw error; }
+}
+
+async function logoutStaff() {
+    const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
+    try {
+        if (sessionToken) await apiCallWithRetry('mnAuthLogout', {}, {
+            method:'POST', body:{action:'mnAuthLogout',sessionToken}
+        });
+    } finally { clearStaffSession_(); }
+}
+
+async function mnBackend2StaffRequest(action, payload = {}) {
+    const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
+    if (!sessionToken) throw new Error('Vui lòng đăng nhập tài khoản nhân viên/Admin.');
+    const body = { ...payload, action, sessionToken };
+    const result = await apiCall(action, {}, { method:'POST', body });
+    if (!result || result.success === false) {
+        throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
+    }
+    return result;
+}
+
+async function createStaffUser(staff = {}) {
+    return mnBackend2StaffRequest('mnAuthCreateStaff', { input: staff });
+}
+async function assignStaffRole(userId, roleCode, reason) {
+    return mnBackend2StaffRequest('mnAuthzAssignRole', { userId, roleCode, reason });
+}
+async function revokeStaffRole(userId, roleCode, reason) {
+    return mnBackend2StaffRequest('mnAuthzRevokeRole', { userId, roleCode, reason });
+}
+
 
 function saveCustomerSession_(result) {
     if (result && result.success && result.sessionToken) localStorage.setItem(MN_CUSTOMER_SESSION_KEY, result.sessionToken);
