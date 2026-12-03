@@ -76,13 +76,9 @@ export default {
           headers: { 'Accept': 'application/json' }
         });
         const text = await response.text();
-        return new Response(text, {
-          status: response.status,
-          headers: new Headers([
-            ...headers,
-            ['Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8']
-          ])
-        });
+        const responseHeaders = new Headers(headers);
+        responseHeaders.set('Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8');
+        return new Response(text, { status: response.status, headers: responseHeaders });
       } catch (_) {
         return jsonResponse({ success: false, error: 'BACKEND2_UPSTREAM_UNAVAILABLE' }, 502, headers);
       }
@@ -95,6 +91,11 @@ export default {
     const contentType = request.headers.get('Content-Type') || '';
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
       return jsonResponse({ success: false, error: 'JSON_CONTENT_TYPE_REQUIRED' }, 415, headers);
+    }
+
+    const declaredLength = Number(request.headers.get('Content-Length') || 0);
+    if (declaredLength > MAX_BODY_CHARS) {
+      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID' }, 413, headers);
     }
 
     let body;
@@ -124,13 +125,9 @@ export default {
         body
       });
       const text = await response.text();
-      return new Response(text, {
-        status: response.status,
-        headers: new Headers([
-          ...headers,
-          ['Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8']
-        ])
-      });
+      const responseHeaders = new Headers(headers);
+      responseHeaders.set('Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8');
+      return new Response(text, { status: response.status, headers: responseHeaders });
     } catch (_) {
       return jsonResponse({ success: false, error: 'BACKEND2_UPSTREAM_UNAVAILABLE' }, 502, headers);
     }
