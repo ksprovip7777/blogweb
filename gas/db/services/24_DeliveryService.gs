@@ -144,7 +144,7 @@ function mnDeliveryPlanShipment_(input, principal) {
     const orderItem=MN_DB.byId('SalesOrderItems',mnCatalogText_(raw.order_item_id,'dòng đơn '+(index+1)));
     mnAssert_(orderItem,'Không tìm thấy dòng đơn hàng.');
     const order=MN_DB.byId('SalesOrders',orderItem.sales_order_id);
-    mnAssert_(order && ['CONFIRMED','ALLOCATED','PARTIALLY_ALLOCATED'].includes(String(order.fulfillment_status)),
+    mnAssert_(order && ['CONFIRMED','ALLOCATED','PARTIALLY_ALLOCATED','PARTIALLY_DELIVERED','IN_TRANSIT','DELIVERY_EXCEPTION'].includes(String(order.fulfillment_status)),
       'Chỉ lập chuyến từ đơn đã xác nhận và chưa hoàn tất.');
     mnAuthzRequireOrderScope_(principal,order.sales_order_id);
     const id=String(orderItem.order_item_id);
