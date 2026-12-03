@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE html>
+<html b:css="false" b:defaultwidgetversion="2" b:js="false" b:layoutsVersion="3" b:responsive="true" expr:dir="data:blog.languageDirection" expr:lang="data:blog.locale" xmlns="http://www.w3.org/1999/xhtml" xmlns:b="http://www.google.com/2005/gml/b" xmlns:data="http://www.google.com/2005/gml/data" xmlns:expr="http://www.google.com/2005/gml/expr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f7fa" />
+  <title><data:blog.pageTitle/></title>
+  <b:skin><![CDATA[
+    body{margin:0;background:#f4f7fa;color:#172b3a;font-family:Inter,system-ui,sans-serif}
+  ]]></b:skin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/assets/mn-platform/mn-portal.css" />
+</head>
+<body>
+  <div id="mn-platform-root" data-portal-mode="customer"></div>
+  <b:section id="main" class="main" maxwidgets="1" showaddelement="no"></b:section>
+  <script>
+    window.MN_BACKEND2_API_URL = 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+  </script>
+  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/api.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@de5d3856c2e0a6ac53b19c2ba1b6ba3762dcaded/assets/mn-platform/mn-portal.js"></script>
+</body>
+</html>
