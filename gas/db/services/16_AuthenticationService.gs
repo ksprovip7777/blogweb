@@ -158,6 +158,41 @@ function mnAuthGetCurrentUser_(token) {
   return {success:false,authenticated:false,message:'Loại tài khoản không hợp lệ.'};
 }
 
+/** Allow a signed-in customer to add/update optional email after registration. */
+function mnAuthUpdateProfile_(input,principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAssert_(principal.userType==='CUSTOMER',
+    'Chỉ khách hàng được cập nhật hồ sơ cá nhân qua luồng này.');
+  input=input||{};
+  const user=MN_DB.byId('Users',principal.userId);
+  const customer=MN_DB.byId('Customers',principal.customerId);
+  mnAssert_(user&&customer&&String(user.status)==='ACTIVE'&&String(customer.status)==='ACTIVE',
+    'Hồ sơ tài khoản không hoạt động.');
+  const userChanges={};
+  const customerChanges={};
+  if(input.full_name!==undefined) {
+    const name=String(input.full_name||'').trim();
+    mnAssert_(name.length>=2&&name.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
+    userChanges.full_name=name;
+    customerChanges.customer_name=name;
+  }
+  if(input.email!==undefined) {
+    const email=String(input.email||'').trim().toLowerCase();
+    mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),
+      'Email không hợp lệ.');
+    userChanges.email=email;
+  }
+  mnAssert_(Object.keys(userChanges).length>0,'Không có thông tin hồ sơ cần cập nhật.');
+  if(Object.keys(userChanges).length)
+    MN_DB.update('Users',user.user_id,userChanges,principal.userId,'Customer profile update');
+  if(Object.keys(customerChanges).length)
+    MN_DB.update('Customers',customer.customer_id,customerChanges,principal.userId,'Customer profile update');
+  const refreshed=MN_DB.byId('Users',user.user_id);
+  return {success:true,user:{userId:refreshed.user_id,customerId:customer.customer_id,
+    fullName:refreshed.full_name,phone:refreshed.phone,email:refreshed.email||'',
+    userType:'CUSTOMER'}};
+}
+
 function mnAuthLogout_(token) {
   mnAuthDeleteSession_(token);
   return {success:true,message:'Đã đăng xuất.'};
