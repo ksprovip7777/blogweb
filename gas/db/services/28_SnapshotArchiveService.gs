@@ -89,7 +89,12 @@ function mnSnapshotDateText_(value) {
 function mnSnapshotFolder_() {
   const id=PropertiesService.getScriptProperties().getProperty('MN_SNAPSHOT_FOLDER_ID');
   mnAssert_(!!id,'Thiếu Script Property MN_SNAPSHOT_FOLDER_ID.');
-  return DriveApp.getFolderById(id);
+  const folder=DriveApp.getFolderById(id);
+  mnAssert_(folder.getSharingAccess()===DriveApp.Access.PRIVATE,
+    'Thư mục snapshot phải ở chế độ PRIVATE, không chia sẻ công khai/toàn miền.');
+  mnAssert_(folder.getEditors().length===0&&folder.getViewers().length===0,
+    'Thư mục snapshot không được chia sẻ trực tiếp với tài khoản khác.');
+  return folder;
 }
 
 function mnSnapshotPersistFile_(file,actorId) {
