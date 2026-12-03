@@ -71,11 +71,20 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     row[def.pk]=id;
     // Fixture preflight: required columns and enum domains are checked against the live schema.
     def.columns.forEach(col => {
-      const value=row[col.name];
-      const empty=value===undefined || value===null || value==='';
+      let value=row[col.name];
+      let empty=value===undefined || value===null || value==='';
+      if(empty && col.default!==undefined) { row[col.name]=col.default; value=col.default; empty=false; }
       if(col.required) mnAssert_(!empty,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' is required');
-      if(!empty && Array.isArray(col.enum))
-        mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
+      if(empty) return;
+      const numeric=typeof value==='number' && Number.isFinite(value);
+      if(['ID','TEXT','URL'].includes(col.type)) mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be text');
+      if(['INT','MONEY'].includes(col.type)) mnAssert_(numeric && Number.isInteger(value),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be integer');
+      if(col.type==='DECIMAL') mnAssert_(numeric,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be numeric');
+      if(col.type==='BOOL') mnAssert_(typeof value==='boolean','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be boolean');
+      if(col.type==='DATE') mnAssert_(typeof value==='string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be YYYY-MM-DD');
+      if(col.type==='TS') mnAssert_((value instanceof Date && !isNaN(value.getTime())) || (typeof value==='string' && !isNaN(Date.parse(value))),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be timestamp');
+      if(col.type==='JSON') { mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be JSON text'); try { JSON.parse(value); } catch(e) { throw new Error('FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid JSON'); } }
+      if(Array.isArray(col.enum)) mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
     });
     const effectiveActor=arguments.length>=4?writeActor:actor;
     const result=MN_DB.insert(table,row,effectiveActor);
@@ -604,10 +613,9 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     } else if(stage==='CLEANUP') {
       const auditSheet=ss.getSheetByName('AuditLogs');
       if(auditSheet && auditSheet.getLastRow()>1) {
-        const h=auditSheet.getRange(1,1,1,auditSheet.getLastColumn()).getDisplayValues()[0];
-        const ai=h.indexOf('actor_user_id');
-        if(ai>=0) for(let r=auditSheet.getLastRow();r>=2;r--)
-          if(String(auditSheet.getRange(r,ai+1).getDisplayValue()).indexOf(runId)===0) auditSheet.deleteRow(r);
+        const auditData=auditSheet.getDataRange().getDisplayValues();
+        for(let r=auditData.length-1;r>=1;r--)
+          if(auditData[r].some(v=>String(v).indexOf(runId)>=0)) auditSheet.deleteRow(r+1);
       }
       const mainCustomers=MN_DB.all('Customers').filter(x=>String(x.customer_code||'').indexOf(runId)===0);
       const customerIds=mainCustomers.map(x=>String(x.customer_id));
@@ -657,6 +665,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     save();
     if (failures.length > 0) {
       const stageFailures=failures.slice();
+      props.setProperty('MN_SYNTHETIC_LAST_FAILURE_V1',JSON.stringify({runId:runId,stage:stage,failedAt:new Date().toISOString(),failures:stageFailures}));
       state.failures=[]; save();
       const rollback=mnRunSyntheticBusinessFlowStage('CLEANUP',runId);
       const failedOut={success:false,stage:stage,runId:runId,
@@ -677,6 +686,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     failures.push({test:'STAGE_'+stage+'_EXCEPTION',detail:String(e&&e.stack||e)});
     state.lastFailedStage=stage; state.lastError=String(e&&e.stack||e);
     const stageFailures=failures.slice();
+    props.setProperty('MN_SYNTHETIC_LAST_FAILURE_V1',JSON.stringify({runId:runId,stage:stage,failedAt:new Date().toISOString(),failures:stageFailures}));
     save();
     let rollback=null;
     if(stage!=='CLEANUP') {
