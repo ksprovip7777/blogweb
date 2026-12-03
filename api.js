@@ -184,30 +184,51 @@ async function getOrder(orderId) {
 }
 
 // ====================== CUSTOMER API ======================
+const MN_CUSTOMER_SESSION_KEY = 'mn_customer_session_v1';
 
-/**
- * Register new customer
- * @param {Object} customerData - Customer information
- * @returns {Promise<Object>} Registration result
- */
-async function registerCustomer(customerData) {
-    return await apiCallWithRetry('registerCustomer', {}, {
+function saveCustomerSession_(result) {
+    if (result && result.success && result.sessionToken) localStorage.setItem(MN_CUSTOMER_SESSION_KEY, result.sessionToken);
+    return result;
+}
+function clearCustomerSession_() { localStorage.removeItem(MN_CUSTOMER_SESSION_KEY); }
+
+async function registerCustomer(customerData = {}) {
+    const result = await apiCallWithRetry('mnAuthRegister', {}, {
         method: 'POST',
-        body: { action: 'registerCustomer', ...customerData }
+        body: { action:'mnAuthRegister', fullName:customerData.name || customerData.fullName || '',
+            phone:customerData.phone || '', email:customerData.email || '', password:customerData.password || '' }
     });
+    if (!result || !result.success) throw new Error((result && (result.error || result.message)) || 'Đăng ký chưa thành công.');
+    return saveCustomerSession_(result);
 }
 
-/**
- * Customer login
- * @param {string} email - Customer email
- * @param {string} password - Customer password
- * @returns {Promise<Object>} Login result
- */
-async function loginCustomer(email, password) {
-    return await apiCallWithRetry('loginCustomer', {}, {
-        method: 'POST',
-        body: { action: 'loginCustomer', email, password }
+async function loginCustomer(phone, password) {
+    const result = await apiCallWithRetry('mnAuthLogin', {}, {
+        method:'POST', body:{action:'mnAuthLogin',phone:phone,password:password}
     });
+    if (!result || !result.success) throw new Error((result && (result.error || result.message)) || 'Đăng nhập chưa thành công.');
+    return saveCustomerSession_(result);
+}
+
+async function getCurrentCustomerSession() {
+    const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
+    if (!sessionToken) return {success:true,authenticated:false};
+    try {
+        const result = await apiCallWithRetry('mnAuthMe', {}, {
+            method:'POST',body:{action:'mnAuthMe',sessionToken:sessionToken}
+        });
+        if (!result || !result.authenticated) clearCustomerSession_();
+        return result;
+    } catch (error) { clearCustomerSession_(); throw error; }
+}
+
+async function logoutCustomer() {
+    const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
+    try {
+        if (sessionToken) await apiCallWithRetry('mnAuthLogout', {}, {
+            method:'POST',body:{action:'mnAuthLogout',sessionToken:sessionToken}
+        });
+    } finally { clearCustomerSession_(); }
 }
 
 // ====================== UTILITY FUNCTIONS ======================
