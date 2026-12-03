@@ -180,6 +180,11 @@ function mnAuthUpdateProfile_(input,principal) {
     const email=String(input.email||'').trim().toLowerCase();
     mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
       'Email không hợp lệ.');
+    const duplicateEmail=email&&MN_DB.all('Users').find(row=>
+      String(row.user_id)!==String(user.user_id)&&
+      String(row.email||'').trim().toLowerCase()===email
+    );
+    mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
     userChanges.email=email;
   }
   mnAssert_(Object.keys(userChanges).length>0,'Không có thông tin hồ sơ cần cập nhật.');
