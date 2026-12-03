@@ -243,6 +243,60 @@ function mnAuthBootstrapFirstAdmin_(input) {
     message:'Đã bootstrap ADMIN đầu tiên. Hãy xóa hàm wrapper tạm và đăng nhập qua API TEST.'};
 }
 
+/** Admin-only staff provisioning; never accepts ADMIN as a self-service role. */
+function mnAuthCreateStaffUser_(input,principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal,'USER.CREATE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được tạo tài khoản nhân viên.');
+  input=input||{};
+  const phone=mnAuthNormalizePhone_(input.phone);
+  const fullName=String(input.fullName||'').trim();
+  const email=String(input.email||'').trim().toLowerCase();
+  const password=String(input.password||'');
+  const roleCodes=Array.isArray(input.roleCodes)?
+    Array.from(new Set(input.roleCodes.map(code=>String(code||'').trim().toUpperCase()).filter(Boolean))):[];
+  const allowedRoles=['SALES','WAREHOUSE_DISPATCH','DRIVER','ACCOUNTANT'];
+  mnAssert_(phone.length>=9&&phone.length<=15&&/^\\+?[0-9]+$/.test(phone),
+    'Số điện thoại chưa hợp lệ.');
+  mnAssert_(fullName.length>=2&&fullName.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
+  mnAssert_(password.length>=12&&password.length<=128,'Mật khẩu nhân viên phải từ 12 đến 128 ký tự.');
+  mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),'Email không hợp lệ.');
+  mnAssert_(roleCodes.length>0&&roleCodes.every(code=>allowedRoles.includes(code)),
+    'Chọn ít nhất một vai trò nhân viên hợp lệ; ADMIN chỉ được bootstrap/phân quyền riêng.');
+  mnAssert_(!MN_DB.all('Users').some(row=>
+    mnAuthNormalizePhone_(row.phone||row.username)===phone
+  ),'Số điện thoại đã được đăng ký.');
+  mnAssert_(!email||!MN_DB.all('Users').some(row=>
+    String(row.email||'').trim().toLowerCase()===email
+  ),'Email đã được sử dụng bởi tài khoản khác.');
+  const roles=MN_DB.all('Roles');
+  const selected=roleCodes.map(code=>{
+    const role=roles.find(row=>String(row.role_code)===code&&String(row.status)==='ACTIVE');
+    mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động: '+code);
+    return role;
+  });
+  const userId=mnId_(),now=mnNow_(),salt=mnAuthRandomSalt_();
+  MN_DB.insert('Users',{
+    user_id:userId,username:phone,phone:phone,email:email,
+    password_hash:mnAuthPasswordHash_(password,salt),password_salt:salt,
+    user_type:'STAFF',full_name:fullName,avatar_url:'',
+    phone_verified_at:'',email_verified_at:'',last_login_at:'',
+    status:'ACTIVE',created_at:now,created_by:principal.userId,
+    updated_at:now,updated_by:principal.userId
+  },principal.userId);
+  const assigned=[];
+  selected.forEach(role=>{
+    const result=MN_DB.insert('UserRoles',{
+      user_role_id:mnId_(),user_id:userId,role_id:role.role_id,
+      assigned_at:mnNow_(),assigned_by:principal.userId,
+      revoked_at:'',revoked_by:'',status:'ACTIVE'
+    },principal.userId);
+    assigned.push(String(role.role_code));
+  });
+  return {success:true,userId:userId,userType:'STAFF',phone:phone,
+    fullName:fullName,email:email,roleCodes:assigned};
+}
+
 /** Allow a signed-in customer to add/update optional email after registration. */
 function mnAuthUpdateProfile_(input,principal) {
   mnAuthzRequirePrincipal_(principal);
