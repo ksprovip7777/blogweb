@@ -983,6 +983,19 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 | AuditLogs | actor_user_id | Users | Người thao tác |
 | Notifications | user_id | Users | Người nhận |
 | Files | uploaded_by | Users | Người tải |
+| PromotionNotices | source_file_id/reviewed_by | Files/Users | Tệp gốc/người duyệt |
+| PromotionCampaigns | notice_id/approved_by/created_by | PromotionNotices/Users | Thông báo gốc/người duyệt/người tạo |
+| PromotionWindows | campaign_id | PromotionCampaigns | Các cửa sổ hiệu lực |
+| PromotionRules | campaign_id/created_by | PromotionCampaigns/Users | Điều kiện chương trình |
+| PromotionRuleProducts | promotion_rule_id/product_id | PromotionRules/Products | SKU/sản phẩm áp dụng |
+| PromotionBenefits | promotion_rule_id/gift_product_id | PromotionRules/Products | Quyền lợi và hàng tặng |
+| PromotionStackingRules | campaign_id | PromotionCampaigns | Quan hệ cộng dồn |
+| PromotionAudienceRules | campaign_id | PromotionCampaigns | Đối tượng khách |
+| PromotionDispatches | campaign_id/created_by | PromotionCampaigns/Users | Đợt gửi |
+| PromotionDeliveryLogs | dispatch_id/campaign_id/customer_id/contact_id/operator_user_id | PromotionDispatches/PromotionCampaigns/Customers/CustomerContacts/Users | Nhật ký gửi từng khách |
+| PromotionOrderEvaluations | campaign_id/sales_order_id/kv_order_id/customer_id/reviewed_by | PromotionCampaigns/SalesOrders/KVSourceOrders/Customers/Users | Đối soát quyền lợi |
+| PromotionClaims | campaign_id/benefit_id/evaluation_id/customer_id/sales_order_id/fulfilled_by | PromotionCampaigns/PromotionBenefits/PromotionOrderEvaluations/Customers/SalesOrders/Users | Cấp và thực hiện quyền lợi |
+| LoyaltyPrograms | source_notice_id | PromotionNotices | Nguồn thể lệ tích lũy |
 
 **Ràng buộc tham chiếu bổ sung:** với các cột `reference_type + reference_id` hoặc `entity_type + entity_id`, đây là polymorphic reference nên không thể khai báo FK vật lý duy nhất. GAS phải kiểm tra bảng đích theo loại đối tượng. Không xem chúng là FK đã được bảo đảm tự động.
 
@@ -1016,6 +1029,10 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 24. Nếu một đơn có nhiều dòng cùng SKU, không gộp theo SKU/tên hàng; identity từng dòng phải được đối soát riêng.
 25. `KVCustomerLinks` chỉ được APPROVED khi có reviewer và reviewed_at; tự động dò trùng chỉ tạo PENDING, không tự hợp nhất CRM.
 26. Dữ liệu nguồn KiotViet không ghi đè tên/điện thoại/địa chỉ/nhóm khách/Sales owner/giá/công nợ trong CRM nội bộ.
+27. Campaign chỉ được ACTIVE khi notice đã APPROVED, các window hợp lệ, rule và benefit áp dụng đã xác minh; tài liệu dẫn chiếu còn thiếu phải giữ NEEDS_REVIEW.
+28. Stacking phải được kiểm tra theo cặp campaign; thiếu một cạnh trong ma trận cộng dồn không đồng nghĩa được phép cộng.
+29. Một quyền lợi có giới hạn khách/đơn phải có idempotency key theo campaign + rule + customer + order/event để tránh cấp trùng khi import/retry.
+30. Mỗi dispatch phải chụp snapshot audience và nội dung; delivery log không được thay đổi nội dung đã gửi. Gửi lại là attempt mới.
 
 **Ghi chú triển khai:** Google Sheets không tự cưỡng chế FK/UNIQUE như RDBMS. Các ràng buộc trên phải được kiểm tra ở lớp GAS trước khi ghi, kèm audit log và cơ chế khóa/kiểm soát đồng thời phù hợp.
 
@@ -1055,6 +1072,21 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 
 ### 7.4. Điểm thưởng
 Chỉ tạo EARN khi cả hai điều kiện đúng: trạng thái giao hàng là DELIVERED/hoàn tất theo định nghĩa vận hành và số tiền đã thanh toán phân bổ đủ cho nghĩa vụ của đơn. Giao thành công nhưng còn nợ: chưa cộng. Đã trả đủ nhưng chưa giao: chưa cộng. Trả hàng/hoàn tiền sau cộng: tạo reversal/adjustment.
+
+
+### 7.6. Luồng thông báo và áp dụng khuyến mãi
+1. **Tiếp nhận:** Admin/Sales tải ảnh/PDF/email công ty lên; tạo PromotionNotice với checksum, ngày nhận, đơn vị phát hành và version. Không sửa bản gốc.
+2. **Bóc tách:** nhập từng chương trình, mã, nhóm khách, danh sách SKU, quà/chiết khấu, điều kiện đơn, hạn đặt/thanh toán/giao/live, điều kiện cộng dồn và điều khoản không đổi trả. Mỗi dữ kiện phải gắn nguồn điều khoản hoặc ảnh/trang tham chiếu.
+3. **Rà soát:** hệ thống đánh dấu thiếu thông tin, ngày mâu thuẫn, mã SKU chưa mapping, điều kiện cộng dồn chưa rõ và tài liệu dẫn chiếu còn thiếu. Admin duyệt từng campaign/rule; không tự kích hoạt bản OCR chưa duyệt.
+4. **Xác định khách:** audience được đối chiếu với CRM nội bộ và membership công ty. Ví dụ VIP Lotus Glass/Gắn kết 2026 không tự động đồng nghĩa với hạng khách nội bộ. Nếu chưa xác minh tư cách thành viên, thông báo chỉ mang tính giới thiệu, không khẳng định khách đủ điều kiện.
+5. **Lập lịch gửi:** khi campaign APPROVED và sắp/đang hiệu lực, tạo dispatch theo kênh phù hợp. Mốc mặc định đề xuất: thông báo ngay khi duyệt; nhắc trước hạn đặt 3 ngày và 1 ngày; nhắc hạn chuyển tiền 1 ngày; nhắc hạn giao 1 ngày. Tất cả mốc là cấu hình được Admin duyệt, bỏ qua nếu ngoài khoảng hiệu lực hoặc đã kết thúc; tránh gửi lặp bằng dedupe key và giới hạn tần suất.
+6. **Cá nhân hóa:** thông điệp nêu tên chương trình, nhóm hàng khách có thể quan tâm, điều kiện đơn, hạn đặt/thanh toán/giao, điều khoản cộng dồn, CTA liên hệ Sales/đặt hàng. Không gửi ưu đãi SKU không liên quan; không nêu khách chắc chắn được quà nếu còn điều kiện live, bốc thăm, hạn mức hoặc xác nhận.
+7. **Gửi và theo dõi:** ưu tiên thông báo trên website/tài khoản khách; tiếp theo Zalo/SMS/email nếu có tích hợp và có căn cứ sử dụng kênh; Sales task/phone/manual export nếu chưa có API. Lưu log từng khách, trạng thái gửi/đọc/thất bại và nhân viên xử lý.
+8. **Đối soát đơn:** khi đơn nội bộ hoặc đơn KiotViet được nhập, chạy PromotionOrderEvaluations theo đúng thời điểm đặt, thanh toán, giao, SKU, số lượng, giá trị, khách và stacking. Không chỉ dựa trên tổng tiền đơn nếu thể lệ yêu cầu mua đủ loại SKU hoặc tham gia live.
+9. **Cấp quyền lợi:** tạo PromotionClaims; quà hàng/voucher/giảm giá phải có trạng thái cấp và bằng chứng. Trả hàng/hủy đơn/gian lận được xác nhận thì thực hiện reversal theo chính sách, không xóa lịch sử.
+10. **Đo hiệu quả:** báo cáo khách đã tiếp cận, tỷ lệ gửi/đọc, đơn phát sinh, giá trị đơn đủ điều kiện, quyền lợi đã cấp/đã thực hiện, chi phí khuyến mãi và khách chưa chuyển đổi. Không ghi chi phí PLVT được công ty chi trả thành chi phí nội bộ nếu chưa có chứng từ/đối soát.
+
+**Phân vai:** Admin duyệt nguồn, điều khoản, lịch gửi và cộng dồn; Sales rà soát khách mục tiêu, gửi thủ công khi cần và theo dõi phản hồi; kế toán/đối soát xác nhận giá trị voucher/chi phí/điểm công ty; kho xác nhận hàng quà thực xuất. Khách chỉ xem thông tin và quyền lợi thuộc hồ sơ của mình.
 
 ### 7.5. Hai sổ công nợ
 - CustomerLedger chỉ phản ánh NPP ↔ khách.
