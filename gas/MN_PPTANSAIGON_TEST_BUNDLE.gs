@@ -1963,7 +1963,8 @@ const MN_SCHEMA_PROMOTIONS = {
       mnAssert_(!!row.source_sku || !!row.product_id || !!row.product_group_code || !!row.source_product_label,
         'Phải xác định SKU, sản phẩm, nhóm hoặc nhãn hàng nguồn.');
       if(row.min_quantity!=='' && row.max_quantity!=='' &&
-         row.min_quantity!==null && row.max_quantity!==null)
+         row.min_quantity!==null && row.max_quantity!==null &&
+         row.min_quantity!==undefined && row.max_quantity!==undefined)
         mnAssert_(row.min_quantity<=row.max_quantity,'Số lượng tối thiểu không được lớn hơn tối đa.');
     }
   },
