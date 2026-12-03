@@ -27,7 +27,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 20. `services/16_AuthenticationService.gs` – đăng ký/đăng nhập khách hàng, đăng nhập STAFF/ADMIN có role hoạt động, PBKDF2, phiên 30 ngày
 21. `services/17_AuthorizationService.gs` – phân giải principal từ session, RBAC mặc định từ chối và kiểm tra phạm vi CRM/đơn hàng/chuyến giao
 22. `services/18_CRMAccessService.gs` – wrapper CRM lấy actor từ principal, kiểm tra quyền tạo khách và phân công đúng nhân viên Sales
-23. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
+23. `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, permission catalogue và role-permission baseline; không tự gán user vào role
+24. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -61,7 +62,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Bộ tạo 76 tab, kiểm tra header/định dạng/dropdown và bộ test static đã có mã; chưa chạy runtime. Chỉ chạy nghiệm thu trong workbook TEST riêng.
 - Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Đã có entry point đọc XLSX qua Drive API v3, chuyển đổi bản tạm và đưa khách vào staging; importer đơn hàng/dòng hàng còn phải hoàn thiện.
 - Có service CRM cơ bản và wrapper truy cập yêu cầu principal/quyền; wrapper loại bỏ user_id/salesUserId do client truyền vào và xác minh Sales đích có role SALES hoạt động. CRM aggregate vẫn ghi nhiều bước, chưa có transaction/compensation hoàn chỉnh, chưa có giao diện quản trị và chưa kiểm thử runtime.
-- Xác thực Backend 2 có đăng ký/đăng nhập khách hàng, đăng nhập STAFF/ADMIN yêu cầu role đang hoạt động, và service RBAC/record-scope nền tảng. Chưa có seed role/permission idempotent, luồng tạo/quản trị nhân viên, rate limit/khóa đăng nhập, OTP/khôi phục mật khẩu hoặc kiểm thử runtime GAS/proxy. Chưa bật route nghiệp vụ được bảo vệ.
+- Xác thực Backend 2 có đăng ký/đăng nhập khách hàng, đăng nhập STAFF/ADMIN yêu cầu role đang hoạt động, và service RBAC/record-scope nền tảng. Đã có hàm seed idempotent role/permission baseline nhưng chưa chạy trong workbook TEST; chưa có luồng tạo/quản trị nhân viên, rate limit/khóa đăng nhập, OTP/khôi phục mật khẩu hoặc kiểm thử runtime GAS/proxy. Chưa bật route nghiệp vụ được bảo vệ.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Đã có service import danh sách khách KiotViet: staging → lọc Chi nhánh tạo → chuẩn hóa 35 cột → SHA-256 → version khi thay đổi → gợi ý/liên kết CRM chờ duyệt. Parser XLSX trực tiếp, import đơn/hàng và kiểm thử file thực tế còn ở bước tiếp.
 - Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
