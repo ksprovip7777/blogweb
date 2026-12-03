@@ -303,6 +303,7 @@ const MN_DB = {
       if (cols.includes('created_by') && actorId && !row.created_by) row.created_by = actorId;
       if (cols.includes('updated_by') && actorId) row.updated_by = actorId;
 
+      this.normalizeTextColumns_(table, row);
       this.validate(table, row);
       const headers = this.headers(table);
       mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
@@ -337,6 +338,7 @@ const MN_DB = {
       next[d.pk] = old[d.pk];
       if (headers.includes('updated_at')) next.updated_at = mnNow_();
       if (headers.includes('updated_by') && actorId) next.updated_by = actorId;
+      this.normalizeTextColumns_(table, next);
       this.validate(table, next, id);
 
       const values = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), headers.length).getValues();
@@ -350,6 +352,27 @@ const MN_DB = {
       this.journalFinish_(journalId, 'COMMITTED');
       this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
       return {success: true, id, data: next};
+    });
+  },
+
+  /**
+   * Canonicalize legacy values in schema-declared text columns before validation.
+   * Numeric-looking identifiers become strings; Date objects become explicit
+   * local-time text rather than causing an otherwise valid repair to fail.
+   */
+  normalizeTextColumns_(table, row) {
+    const d = MN_SCHEMA.table(table);
+    d.columns.forEach(column => {
+      if (!['ID', 'TEXT', 'URL'].includes(column.type)) return;
+      const value = row[column.name];
+      if (value === null || value === undefined || value === '') return;
+      if (value instanceof Date && !isNaN(value.getTime())) {
+        row[column.name] = Utilities.formatDate(
+          value, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss"
+        );
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        row[column.name] = String(value);
+      }
     });
   },
 
@@ -2258,6 +2281,24 @@ function mnCreateBusinessTables() {
       verified:verified
     };
   });
+}
+
+/**
+ * Reapply schema-driven number formats and dropdowns to all existing business tabs.
+ * Safe for data: formatting only; does not rewrite cell values.
+ */
+function mnRefreshBusinessTableFormatting() {
+  mnRegisterAllSchemas();
+  const ss=mnDb_(),missing=[],formatted=[];
+  MN_SCHEMA.names().forEach(name=>{
+    const d=MN_SCHEMA.table(name),sh=ss.getSheetByName(name);
+    if(!sh){missing.push(name);return;}
+    mnApplyBusinessTableFormatting_(sh,d);
+    formatted.push(name);
+  });
+  SpreadsheetApp.flush();
+  return {success:missing.length===0,formattedCount:formatted.length,
+    missingCount:missing.length,formatted:formatted,missing:missing};
 }
 
 /** Checks that every business tab exists and its header matches the schema. */
