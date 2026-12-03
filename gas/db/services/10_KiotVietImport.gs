@@ -18,6 +18,19 @@ const MN_KV_STAGE = Object.freeze({
   ]
 });
 
+const MN_KV_CUSTOMER_SOURCE_HEADERS = Object.freeze([
+  'Loại khách','Chi nhánh tạo','Mã khách hàng','Tên khách hàng','Điện thoại',
+  'Địa chỉ','Khu vực giao hàng','Phường/Xã','Ngày sinh','Giới tính','Email',
+  'Facebook','Nhóm khách hàng','Ghi chú','Tên người mua (xuất HĐ)',
+  'Tên công ty (xuất HĐ)','Địa chỉ chi tiết (xuất HĐ)',
+  'Tỉnh/Thành phố (xuất HĐ)','Phường/Xã (xuất HĐ)','MST (xuất HĐ)',
+  'Số CCCD/CMND (xuất HĐ)','Số hộ chiếu (xuất HĐ)','MSĐVCQHVNS (xuất HĐ)',
+  'Email (xuất HĐ)','SĐT (xuất HĐ)','Ngân hàng (xuất HĐ)',
+  'Số TK ngân hàng (xuất HĐ)','Người phụ trách','Người tạo','Ngày tạo',
+  'Ngày giao dịch cuối','Nợ cần thu hiện tại','Tổng bán',
+  'Tổng bán trừ trả hàng','Trạng thái'
+]);
+
 function mnKvEnsureStagingSheet_() {
   const ss=mnDb_();
   let sh=ss.getSheetByName(MN_KV_STAGE.SHEET);
@@ -136,7 +149,9 @@ function mnKvStartCustomerImport(options) {
 
 function mnKvStageCustomerRows(batchId,rawRows,options) {
   options=options||{};
-  mnAssert_(Array.isArray(rawRows),'rawRows phải là mảng các dòng dữ liệu.');
+  mnAssert_(Array.isArray(rawRows)&&rawRows.length>0,'rawRows phải có ít nhất một dòng dữ liệu.');
+  const missingHeaders=MN_KV_CUSTOMER_SOURCE_HEADERS.filter(h=>!Object.prototype.hasOwnProperty.call(rawRows[0],h));
+  mnAssert_(missingHeaders.length===0,'File khách KiotViet thiếu header bắt buộc: '+missingHeaders.join(', '));
   const batch=MN_DB.byId('KVImportBatches',batchId);
   mnAssert_(batch,'Không tìm thấy KVImportBatches: '+batchId);
   mnAssert_(batch.source_scope_code==='MN_PPTANSAIGON','Import batch sai scope.');
