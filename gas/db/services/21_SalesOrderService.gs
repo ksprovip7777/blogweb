@@ -293,6 +293,67 @@ function mnOrderCreateDraft_(input,principal) {
   };
 }
 
+/** Scoped, paginated order list for customer, Sales, warehouse/dispatcher and Admin. */
+function mnOrderList_(filters,principal) {
+  mnAuthzRequirePermission_(principal,'ORDER.READ');
+  filters=filters||{};
+  const isAdmin=mnAuthzHasRole_(principal,'ADMIN');
+  const isSales=mnAuthzHasRole_(principal,'SALES');
+  const isWarehouse=mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH');
+  let rows=MN_DB.all('SalesOrders');
+  if(principal.userType==='CUSTOMER') {
+    rows=rows.filter(row=>String(row.customer_id)===String(principal.customerId));
+  } else if(isSales) {
+    const assigned=new Set(MN_DB.all('SalesAssignments').filter(row=>
+      String(row.sales_user_id)===String(principal.userId)&&row.is_current===true
+    ).map(row=>String(row.customer_id)));
+    rows=rows.filter(row=>String(row.sales_user_id||'')===String(principal.userId)||
+      assigned.has(String(row.customer_id)));
+  } else if(!isAdmin&&!isWarehouse) {
+    rows=[];
+  }
+  const fulfillment=String(filters.fulfillment_status||'').toUpperCase();
+  const payment=String(filters.payment_status||'').toUpperCase();
+  const delivery=String(filters.delivery_status||'').toUpperCase();
+  const search=String(filters.search||'').trim().toUpperCase();
+  const from=filters.from_date?Date.parse(filters.from_date):-Infinity;
+  const to=filters.to_date?Date.parse(filters.to_date+'T23:59:59') : Infinity;
+  if(filters.from_date) mnAssert_(Number.isFinite(from),'from_date không hợp lệ.');
+  if(filters.to_date) mnAssert_(Number.isFinite(to),'to_date không hợp lệ.');
+  rows=rows.filter(row=>{
+    if(fulfillment&&String(row.fulfillment_status)!==fulfillment) return false;
+    if(payment&&String(row.payment_status)!==payment) return false;
+    if(delivery&&String(row.delivery_status)!==delivery) return false;
+    if(search&&!String(row.order_code||'').toUpperCase().includes(search)) return false;
+    const time=Date.parse(row.order_date);
+    if(Number.isFinite(from)&&time<from) return false;
+    if(Number.isFinite(to)&&time>to) return false;
+    return true;
+  }).sort((a,b)=>Date.parse(b.order_date)-Date.parse(a.order_date));
+  const total=rows.length;
+  const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
+  const limit=Math.min(100,Math.max(1,Math.floor(Number(filters.limit)||20)));
+  const items=rows.slice(offset,offset+limit).map(row=>{
+    const summary={
+      sales_order_id:row.sales_order_id,order_code:row.order_code,
+      order_date:row.order_date,requested_delivery_at:row.requested_delivery_at,
+      subtotal:row.subtotal,discount_amount:row.discount_amount,
+      tax_amount:row.tax_amount,delivery_fee:row.delivery_fee,
+      grand_total:row.grand_total,paid_amount_cache:row.paid_amount_cache,
+      payment_status:row.payment_status,fulfillment_status:row.fulfillment_status,
+      delivery_status:row.delivery_status,customer_note:row.customer_note
+    };
+    if(principal.userType!=='CUSTOMER') {
+      summary.customer_id=row.customer_id;
+      summary.sales_user_id=row.sales_user_id;
+      if(mnAuthzHasPermission_(principal,'ORDER.INTERNAL_NOTE'))
+        summary.internal_note=row.internal_note;
+    }
+    return summary;
+  });
+  return {success:true,total,offset,limit,items};
+}
+
 function mnOrderGetDetail_(orderId,principal) {
   mnAuthzRequirePermission_(principal,'ORDER.READ');
   mnAuthzRequireOrderScope_(principal,orderId);
