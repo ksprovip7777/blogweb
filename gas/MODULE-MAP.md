@@ -188,3 +188,22 @@ Khi muốn cải tiến một chức năng, hãy cung cấp 4 thông tin:
 4. **Có ảnh hưởng dữ liệu thật không?** Ví dụ: có ghi tiền, thay đổi công nợ, nhập đơn hoặc xóa dữ liệu không.
 
 Người phụ trách kỹ thuật sẽ xác định file, hàm và kiểm thử cần thiết. Người dùng không cần tự sửa mã để gửi yêu cầu cải tiến.
+
+## 8. Bản đồ Backend 2 – nền tảng phát triển chính thức
+
+Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 và là nơi duy nhất được phép phát triển chức năng mới.
+
+| Thành phần | File | Vai trò |
+|---|---|---|
+| Cấu hình | `db/00_Config.gs` | Hằng số nền tảng, cấu hình DB và tiện ích chung |
+| Schema registry | `db/01_SchemaRegistry.gs`, `db/schema/*.gs` | Định nghĩa và kiểm tra 76 bảng nghiệp vụ |
+| Sheets repository | `db/02_Database.gs` | Adapter đọc/ghi Google Sheets qua `MN_DB` |
+| Migration | `db/03_Migrations.gs` | Quản lý thay đổi cấu trúc dữ liệu |
+| Tạo bảng / kiểm thử schema | `db/04_BusinessTables.gs`, `db/05_SchemaTests.gs` | Khởi tạo và nghiệm thu workbook TEST |
+| API Gateway độc lập | `db/06_ApiGateway.gs` | Entry point `doGet/doPost`, health và route registry Backend 2 |
+| KiotViet import | `db/services/10_KiotVietImport.gs` | Nhập nguồn một chiều, staging, versioning và đối soát |
+| CRM | `db/services/11_CRMService.gs` | Hồ sơ khách hàng và phân công Sales |
+| Authentication | `db/services/16_AuthenticationService.gs` | Đăng ký/đăng nhập khách hàng và quản lý session MVP |
+| Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
+
+Gateway Backend 2 hiện chỉ mở health và bốn action `mnAuth*`. Chưa bật business routes cho đến khi session middleware, RBAC, record-scope và kiểm thử TEST được hoàn thiện. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
