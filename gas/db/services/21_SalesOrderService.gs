@@ -348,6 +348,9 @@ function mnOrderConfirm_(orderId,reason,principal) {
   mnOrderEvent_(orderId,'CONFIRMED',principal.userId,String(reason||'Xác nhận đơn hàng'),{
     fulfillment_status:'DRAFT'
   },{fulfillment_status:'CONFIRMED'});
+  // Recoverable append-only receivable entry; deterministic ID prevents duplicates
+  // when a prior Sheets write partially completed and the caller retries.
+  mnFinancePostOrderDebit_(orderId,principal.userId);
   return {success:true,orderId,fulfillmentStatus:'CONFIRMED',confirmedItems:items.length};
 }
 
