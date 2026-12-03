@@ -803,6 +803,13 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 | RolePermissions | permission_id | Permissions | Quyền |
 | SystemSettings | updated_by | Users | Người cập nhật |
 | Customers | user_id | Users | Tài khoản khách |
+| KVSourceCustomers | last_seen_batch_id/source_file_id | KVImportBatches/KVSourceFiles | Dấu vết import khách nguồn |
+| KVSourceCustomers | current_version_id | KVSourceCustomerVersions | Version hiện hành; phải thuộc đúng khách nguồn |
+| KVSourceCustomerVersions | kv_customer_id | KVSourceCustomers | Lịch sử khách nguồn |
+| KVSourceCustomerVersions | import_batch_id/source_file_id/captured_by | KVImportBatches/KVSourceFiles/Users | Batch, file, người nhập |
+| KVCustomerLinks | kv_customer_id | KVSourceCustomers | Khách nguồn được đối chiếu |
+| KVCustomerLinks | customer_id | Customers | Hồ sơ CRM nội bộ |
+| KVCustomerLinks | created_by/reviewed_by/revoked_by | Users | Người tạo/duyệt/thu hồi liên kết |
 | Customers | default_address_id | CustomerAddresses | Địa chỉ mặc định; kiểm tra cùng customer |
 | CustomerContacts | customer_id | Customers | Liên hệ thuộc khách |
 | CustomerAddresses | customer_id | Customers | Địa chỉ thuộc khách |
@@ -895,13 +902,13 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 
 1. PK mọi bảng: duy nhất, không rỗng.
 2. `Users.username`, `Customers.customer_code`, `Products.sku`, mã chứng từ và mã cấu hình: unique trong phạm vi nghiệp vụ tương ứng.
-3. KiotViet: unique composite `source_system + source_scope_code + source_order_id`.
+3. KiotViet orders: unique composite `source_system + source_scope_code + source_order_id`; customers: unique composite `source_system + source_scope_code + source_customer_code`.
 4. Dòng KiotViet: unique composite `kv_order_id + source_item_id`; source_item_id là identity ổn định nội bộ của từng dòng.
-5. Phiên bản KV đơn: unique composite `kv_order_id + version_number`; version dòng: `kv_item_id + version_number`.
+5. Phiên bản KV đơn: unique composite `kv_order_id + version_number`; version dòng: `kv_item_id + version_number`; version khách: `kv_customer_id + version_number`.
 6. File nguồn: `file_hash_sha256` dùng phát hiện file trùng; không thay thế idempotency theo đơn/dòng và không bắt buộc unique toàn hệ thống.
 7. Ghi chú: lưu nhiều lượt review; chỉ hành động đã duyệt mới được áp dụng.
 8. Vai trò: không trùng cặp active `user_id + role_id`; quyền: không trùng cặp active `role_id + permission_id`.
-9. Sales owner: tối đa một assignment hiện hành/customer.
+9. Sales owner: tối đa một assignment hiện hành/customer. Mỗi KV source customer tối đa một link APPROVED tại một thời điểm; nhiều source customer có thể cùng link về một CRM customer nếu được xác minh.
 10. Địa chỉ mặc định: tối đa một địa chỉ mặc định/customer.
 11. Giá: không có khoảng hiệu lực và khoảng số lượng chồng lấn ngoài chủ ý ở cùng độ ưu tiên.
 12. Số lượng: không âm, trừ movement/ledger có trường signed được định nghĩa rõ.
@@ -912,11 +919,13 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 17. KPI: đơn chỉ thuộc một Sales owner snapshot; một đơn không xuất hiện trong nhiều batch đã gửi trừ adjustment được duyệt.
 18. Không hard-delete dữ liệu đã phát sinh giao dịch. Dùng status, reversal, cancellation và audit.
 19. Kiểm tra customer_id của default_address_id phải khớp customer_id của Customers; đây là cross-row constraint GAS phải kiểm tra.
-20. `KVSourceOrders.current_version_id` phải tham chiếu version thuộc chính `kv_order_id`; GAS kiểm tra cross-row.
+20. `KVSourceOrders.current_version_id` phải tham chiếu version thuộc chính `kv_order_id`; GAS kiểm tra cross-row. Quy tắc tương tự áp dụng cho `KVSourceCustomers.current_version_id` và `kv_customer_id`.
 21. `KVNoteReviews.kv_item_id` nếu có phải thuộc đúng `kv_order_id` trên review; GAS kiểm tra cross-row.
 22. `KVFieldMappings` unique theo `source_system + source_scope_code + source_column_position + valid_from`; không chỉ dựa vào header text vì có thể trùng tên cột.
 23. Hash payload dùng canonical serialization; loại metadata lần import/file khỏi payload nghiệp vụ để cùng dữ liệu cho cùng hash.
 24. Nếu một đơn có nhiều dòng cùng SKU, không gộp theo SKU/tên hàng; identity từng dòng phải được đối soát riêng.
+25. `KVCustomerLinks` chỉ được APPROVED khi có reviewer và reviewed_at; tự động dò trùng chỉ tạo PENDING, không tự hợp nhất CRM.
+26. Dữ liệu nguồn KiotViet không ghi đè tên/điện thoại/địa chỉ/nhóm khách/Sales owner/giá/công nợ trong CRM nội bộ.
 
 **Ghi chú triển khai:** Google Sheets không tự cưỡng chế FK/UNIQUE như RDBMS. Các ràng buộc trên phải được kiểm tra ở lớp GAS trước khi ghi, kèm audit log và cơ chế khóa/kiểm soát đồng thời phù hợp.
 
@@ -944,7 +953,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - Giữ nguyên giá/đơn giá/chiết khấu/thành tiền nguồn; không tính lại thành tiền từ Qty × giá.
 - Điện thoại nguồn lưu chuỗi nguyên trạng; không tự thêm số 0 đầu khi nguồn đã mất.
 - Import chạy lại phải idempotent; lỗi một đơn không làm mất các đơn hợp lệ khác.
-- Không import khách KV thành Customers; không dùng payment fields KV để ghi công nợ khách nội bộ; không ghi ngược KV.
+- Không tự động tạo Customers từ danh sách khách KV. Lưu khách nguồn tại KVSourceCustomers; Admin/người được phân quyền rà soát và tạo liên kết KVCustomerLinks trước khi dùng làm tham chiếu CRM. Không dùng payment fields KV để ghi công nợ khách nội bộ; không ghi ngược KV.
 
 ### 7.3.1. Quy tắc nhận diện ghi chú
 - Phân loại riêng ghi chú dòng hàng và ghi chú cấp đơn; giữ raw text đầy đủ.
