@@ -21,6 +21,37 @@ function mnDeliveryQty_(value, label, allowZero) {
   return n;
 }
 
+
+function mnDeliveryAppendEvent_(eventId,shipmentId,shipmentItemId,eventType,payload,actorId,reason,oldValue,newValue) {
+  const existing=MN_DB.byId('ShipmentEvents',eventId);
+  if(existing){
+    mnAssert_(String(existing.shipment_id)===String(shipmentId) &&
+      String(existing.shipment_item_id||'')===String(shipmentItemId||'') &&
+      String(existing.event_type)===String(eventType) &&
+      mnOrderHash_(JSON.parse(existing.event_payload_json||'{}'))===mnOrderHash_(payload||{}),
+      'ShipmentEvent ID đã tồn tại nhưng nội dung không khớp.');
+    return existing;
+  }
+  return MN_DB.insertUnlocked_('ShipmentEvents',{
+    shipment_event_id:String(eventId),shipment_id:String(shipmentId),
+    shipment_item_id:shipmentItemId||'',event_type:String(eventType),
+    old_value_json:oldValue?JSON.stringify(oldValue):'',
+    new_value_json:newValue?JSON.stringify(newValue):'',
+    event_payload_json:JSON.stringify(payload||{}),event_at:mnNow_(),
+    event_by:actorId||'',reason:String(reason||'')
+  },actorId||null).data;
+}
+
+function mnDeliveryAppendOrderEvent_(orderId,eventId,eventType,oldValue,newValue,actorId,reason) {
+  if(MN_DB.byId('SalesOrderEvents',eventId))return MN_DB.byId('SalesOrderEvents',eventId);
+  return MN_DB.insertUnlocked_('SalesOrderEvents',{
+    order_event_id:String(eventId),sales_order_id:String(orderId),
+    event_type:String(eventType),old_value_json:JSON.stringify(oldValue||{}),
+    new_value_json:JSON.stringify(newValue||{}),event_at:mnNow_(),
+    event_by:actorId||'',reason:String(reason||'')
+  },actorId||null).data;
+}
+
 function mnDeliveryDriver_(userId) {
   const user = MN_DB.byId('Users', userId);
   mnAssert_(user && String(user.status) === 'ACTIVE' &&
@@ -38,10 +69,9 @@ function mnDeliveryDriver_(userId) {
 }
 
 function mnDeliveryCreateVehicle_(input, principal) {
-  mnDeliveryRequire_(principal, 'SHIPMENT.PLAN');
-  mnAssert_(mnAuthzHasRole_(principal,'ADMIN') ||
-    mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
-    'Chỉ Admin/Kho-Điều phối được quản lý phương tiện.');
+  mnDeliveryRequire_(principal, 'WAREHOUSE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),
+    'Chỉ Admin được quản lý phương tiện.');
   input = input || {};
   const capacity = Number(input.payload_capacity_kg);
   mnAssert_(Number.isFinite(capacity) && capacity > 0, 'Tải trọng xe phải lớn hơn 0.');
