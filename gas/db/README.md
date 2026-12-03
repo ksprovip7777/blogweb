@@ -4,7 +4,7 @@
 
 - Backend 2 tại `gas/db/` là nền tảng phát triển duy nhất. Backend 1 tại `gas/src/` đã đóng băng, chỉ đọc để tham khảo nghiệp vụ; không import, gọi hàm hoặc dùng dữ liệu Backend 1 trong Backend 2.
 - Schema hiện có **78 bảng nghiệp vụ**, 10 module schema và 220 quan hệ FK đã qua kiểm tra đăng ký schema tĩnh.
-- API Gateway Backend 2 có 87 action POST trong allowlist: 5 action xác thực và 82 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
+- API Gateway Backend 2 có 90 action POST trong allowlist: 5 action xác thực và 85 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
 - Đã chạy kiểm tra cú pháp JavaScript tĩnh cho Gateway và các service; kiểm tra schema registry tĩnh đạt 78/78 bảng, 220 FK, không phát hiện lỗi schema.
 - Bộ kiểm thử nghiệp vụ tổng hợp 25 ca trước đó đã đạt 25/25 và đã cleanup fixture. Không chạy lại bộ 25 ca này.
 - Các kiểm tra mới ở đây là kiểm tra mã nguồn/mô phỏng JavaScript, **không phải Apps Script runtime, không phải browser E2E và không phải chứng nhận bảo mật**.
@@ -52,6 +52,7 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/25_FinanceLoyaltyService.gs` – phiếu thu, phân bổ/đảo phân bổ, CustomerLedger, yêu cầu VAT, metadata hóa đơn điện tử, điểm loyalty và đổi quà.
 - `services/26_KiotVietCustomerAccessService.gs` – wrapper phân quyền cho import/audit/commit khách KiotViet; actor lấy từ session.
 - `services/27_PromotionService.gs` – quản lý thông báo nguồn, chiến dịch, rule/benefit, duyệt và đối soát thủ công; không tự suy diễn thể lệ.
+- `services/28_SnapshotArchiveService.gs` – xuất JSON theo tuần/tháng/quý hoặc MASTER thành các phần nhỏ lên thư mục Drive riêng tư; tiếp tục theo batch và manifest.
 
 ## Quy tắc nghiệp vụ đã chốt
 
@@ -86,7 +87,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 ## Tình trạng triển khai và giới hạn còn lại
 
 ### Đã có mã nguồn và kiểm tra tĩnh
-- API Gateway độc lập Backend 2 với 87 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
+- API Gateway độc lập Backend 2 với 90 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
 - CRM wrapper, customer import wrappers, import đơn KiotViet, Catalog/Pricing/VAT/Delivery Fee, Sales Orders, Inventory, Delivery, Finance/Loyalty và Promotion governance.
 - Kiểm tra cú pháp cho Gateway và service files: đạt; không trùng tên hàm cấp cao trong các service đã kiểm tra.
 - Schema registry static: 78/78 bảng, 220 FK; schema static tests 0 lỗi.
@@ -103,7 +104,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 - SupplierLedger có service posting/reversal/read thủ công, chưa tự động đối soát từ KiotViet; không tự tạo bút toán NPP ↔ công ty từ dữ liệu đơn nguồn.
 - Đổi quà loyalty chỉ cho phép quà không quản lý tồn hữu hạn; quà có stock hữu hạn bị chặn cho đến khi có quy trình giữ chỗ kho quà.
 - Promotions chỉ có quản trị nguồn/campaign/rule và đối soát do người duyệt; chưa tự động tính eligibility, dispatch Zalo/SMS/email hoặc quản lý claim end-to-end.
-- Chưa có snapshot/archive service tuần/tháng/quý và khôi phục dữ liệu.
+- Snapshot/archive source đã có: xuất từng bảng theo tuần/tháng/quý/MASTER, phân trang 2.000 dòng, tối đa 3 trang mỗi lần gọi, ghi metadata vào Files và tạo manifest. Chưa chạy Drive/GAS runtime, chưa có restore và không phải snapshot ACID.
 - Chưa có kiểm thử tải, đồng thời, proxy/browser, bảo mật chuyên sâu hoặc đối soát thực tế với dữ liệu production.
 
 ## API Gateway và bảo mật
