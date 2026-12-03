@@ -2,7 +2,7 @@
 
 Tài liệu này giống như mục lục của một cuốn sổ lớn. Khi muốn tìm một chức năng, hãy tra bảng dưới đây trước, sau đó mở file tương ứng trong [gas/src](./src).
 
-> **Lưu ý kiến trúc cập nhật 03/12/2026:** Tài liệu này mô tả riêng backend legacy trong `gas/src/` (13 module tách cơ học từ `test.gs`). Repository hiện có thêm nền tảng MN mới trong `gas/db/` với schema registry, 76 bảng và các service `MN_*`. Hai thế hệ chưa được hợp nhất và không được nạp/chạy cùng nhau như một ứng dụng duy nhất. Không dùng API legacy để ghi dữ liệu vào schema MN. Xem [Architecture Unification & Gap Register](./ARCHITECTURE-UNIFICATION-AND-GAP-REGISTER.md) và [RBAC Authorization Matrix](./db/AUTHORIZATION-MATRIX-MN-PPTANSAIGON.md) trước khi triển khai API hoặc service mới.
+> **Quyết định kiến trúc cập nhật 03/12/2026:** Tài liệu này chỉ mô tả **Backend 1 — mã legacy trong `gas/src/` — để tra cứu/tham khảo lịch sử**. Backend 1 được đóng băng: không sửa, không bổ sung tính năng, không tích hợp vào luồng chạy của Backend 2. Nền tảng phát triển chính thức là **Backend 2 trong `gas/db/`** (schema registry, 76 bảng và các service `MN_*`). Mọi chức năng cần kế thừa từ Backend 1 phải được thiết kế và triển khai lại theo mô hình dữ liệu, API và domain service của Backend 2. Xem [Architecture & Gap Register](./ARCHITECTURE-UNIFICATION-AND-GAP-REGISTER.md) và [RBAC Authorization Matrix](./db/AUTHORIZATION-MATRIX-MN-PPTANSAIGON.md).
 
 ## 1. Tổng quan nhanh
 
