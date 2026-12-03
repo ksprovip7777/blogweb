@@ -12,6 +12,7 @@ const MN_API = Object.freeze({
     mnAuthStaffLogin:{method:'POST',handler:'AUTH'},
     mnAuthMe:{method:'POST',handler:'AUTH'},
     mnAuthUpdateProfile:{method:'POST',handler:'BUSINESS'},
+    mnAuthCreateStaff:{method:'POST',handler:'BUSINESS'},
     mnAuthLogout:{method:'POST',handler:'AUTH'},
 
     mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
@@ -168,6 +169,8 @@ function mnApiBusinessDispatch_(body) {
   switch(String(body.action||'')) {
     case 'mnAuthUpdateProfile':
       return mnAuthUpdateProfile_(input,principal);
+    case 'mnAuthCreateStaff':
+      return mnAuthCreateStaffUser_(input,principal);
     case 'mnCrmCreateCustomer':
       return mnCrmCreateCustomerForPrincipal_(input,principal);
     case 'mnCrmAssignSalesOwner':
