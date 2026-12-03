@@ -239,6 +239,13 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
   mnAssert_(debits.length===1&&Number(debits[0].balance_effect)>0,
     'Bút toán phải thu đơn hàng không duy nhất hoặc không hợp lệ.');
   const debit=debits[0];
+  const invalidEntries=entries.filter(row=>{
+    if(row.entry_type==='DEBIT') return !(row.reference_type==='SALES_ORDER'&&String(row.reference_id)===String(orderId));
+    if(row.entry_type==='CREDIT') return row.reference_type!=='RECEIPT_ALLOCATION';
+    if(row.entry_type==='REVERSAL') return !['RECEIPT_ALLOCATION_REVERSAL','ORDER_CANCEL'].includes(String(row.reference_type));
+    return true;
+  });
+  mnAssert_(!invalidEntries.length,'Đơn có bút toán công nợ ngoài luồng hủy chuẩn; cần kế toán đối soát thủ công.');
   const reversalId='ORDER:'+String(orderId)+':REVERSAL';
   const existing=MN_DB.byId('CustomerLedger',reversalId);
   if(existing) {
