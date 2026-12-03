@@ -15,6 +15,9 @@ const MN_API = Object.freeze({
 
     mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
     mnCrmAssignSalesOwner:{method:'POST',handler:'BUSINESS'},
+    mnCrmAddCustomerAddress:{method:'POST',handler:'BUSINESS'},
+    mnCrmListCustomerAddresses:{method:'POST',handler:'BUSINESS'},
+    mnCrmSetDefaultCustomerAddress:{method:'POST',handler:'BUSINESS'},
     mnKvImportCustomerXlsx:{method:'POST',handler:'BUSINESS'},
     mnKvInspectCustomerImport:{method:'POST',handler:'BUSINESS'},
     mnKvCommitCustomerImport:{method:'POST',handler:'BUSINESS'},
@@ -166,6 +169,12 @@ function mnApiBusinessDispatch_(body) {
       return mnCrmCreateCustomerForPrincipal_(input,principal);
     case 'mnCrmAssignSalesOwner':
       return mnCrmAssignSalesOwnerForPrincipal_(body.customerId,body.salesUserId,body.reason,principal);
+    case 'mnCrmAddCustomerAddress':
+      return mnCrmAddCustomerAddressForPrincipal_(input,principal);
+    case 'mnCrmListCustomerAddresses':
+      return mnCrmListCustomerAddressesForPrincipal_(body.customerId,principal);
+    case 'mnCrmSetDefaultCustomerAddress':
+      return mnCrmSetDefaultCustomerAddressForPrincipal_(body.addressId,principal);
 
     case 'mnKvImportCustomerXlsx':
       return mnKvImportCustomerXlsxForPrincipal_(body.fileId,body.options,principal);
