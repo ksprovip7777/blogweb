@@ -77,6 +77,9 @@ const MN_API = Object.freeze({
     mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceAllocateReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceReverseReceiptAllocation:{method:'POST',handler:'BUSINESS'},
+    mnFinancePostSupplierLedgerEntry:{method:'POST',handler:'BUSINESS'},
+    mnFinanceReverseSupplierLedgerEntry:{method:'POST',handler:'BUSINESS'},
+    mnFinanceGetSupplierLedger:{method:'POST',handler:'BUSINESS'},
     mnFinanceGetCustomerLedger:{method:'POST',handler:'BUSINESS'},
     mnFinanceCreateVatRequest:{method:'POST',handler:'BUSINESS'},
     mnFinanceReviewVatRequest:{method:'POST',handler:'BUSINESS'},
@@ -278,6 +281,12 @@ function mnApiBusinessDispatch_(body) {
       return mnFinanceAllocateReceipt_(input,principal);
     case 'mnFinanceReverseReceiptAllocation':
       return mnFinanceReverseReceiptAllocation_(body.allocationId,body.reason,principal);
+    case 'mnFinancePostSupplierLedgerEntry':
+      return mnFinancePostSupplierLedgerEntry_(input,principal);
+    case 'mnFinanceReverseSupplierLedgerEntry':
+      return mnFinanceReverseSupplierLedgerEntry_(body.entryId,body.reason,principal);
+    case 'mnFinanceGetSupplierLedger':
+      return mnFinanceGetSupplierLedger_(body.counterpartyCode,principal);
     case 'mnFinanceGetCustomerLedger':
       return mnFinanceGetCustomerLedger_(body.customerId,principal);
     case 'mnFinanceCreateVatRequest':
