@@ -14,7 +14,7 @@ const MN_KV_STAGE = Object.freeze({
     'stage_id','import_batch_id','source_file_id','entity_type','source_scope_code',
     'source_branch_code','source_key','source_row_number','raw_json',
     'normalized_json','payload_hash','stage_status','error_message',
-    'result_entity_id','created_at','processed_at'
+    'result_entity_id','result_action','created_at','processed_at'
   ]
 });
 
@@ -147,7 +147,7 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
       mnId_(),batchId,sourceFileId,'CUSTOMER','MN_PPTANSAIGON',branch,sourceKey,
       Number(options.firstDataRowNumber||2)+index,
       JSON.stringify(raw),status==='READY'?JSON.stringify(normalized):'',
-      hash,status,error,'',mnNow_(),''
+      hash,status,error,'','','',mnNow_(),''
     ]);
     if(status==='READY')accepted++;
   });
@@ -257,7 +257,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
         const versionId=mnKvAppendCustomerVersion_(kvCustomerId,1,payload,hash,batchId,sourceFileId,'FIRST_IMPORT',actorId);
         MN_DB.update('KVSourceCustomers',kvCustomerId,{current_version_id:versionId},actorId||null,'Set first source version');
         current=MN_DB.byId('KVSourceCustomers',kvCustomerId);created++;
-        r[index.result_entity_id]=kvCustomerId;
+        r[index.result_entity_id]=kvCustomerId;r[index.result_action]='CREATED';
       }else if(String(current.current_payload_hash)===hash){
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
           String(v.kv_customer_id)===String(current.kv_customer_id));
@@ -275,7 +275,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
           source_file_id:sourceFileId||current.source_file_id,
           source_row_number:r[index.source_row_number]
         },actorId||null,'Unchanged source payload seen again / recover version pointer');
-        unchanged++;r[index.result_entity_id]=current.kv_customer_id;
+        unchanged++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='UNCHANGED';
       }else{
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
           String(v.kv_customer_id)===String(current.kv_customer_id));
@@ -294,7 +294,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
           source_row_number:r[index.source_row_number]
         });
         MN_DB.update('KVSourceCustomers',current.kv_customer_id,changes,actorId||null,'Source payload changed');
-        changed++;r[index.result_entity_id]=current.kv_customer_id;
+        changed++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='CHANGED';
       }
       r[index.stage_status]='COMMITTED';r[index.processed_at]=mnNow_();processed++;
     }catch(e){
@@ -303,17 +303,28 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
     }
     sh.getRange(sheetRow,1,1,MN_KV_STAGE.HEADERS.length).setValues([r]);
   });
-  const priorErrors=Number(JSON.parse(batch.error_details_json||'{}').stage_invalid_count||0);
+  const allRows=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),MN_KV_STAGE.HEADERS.length).getValues();
+  const batchRows=allRows.filter(r=>String(r[index.import_batch_id])===String(batchId)&&r[index.entity_type]==='CUSTOMER');
+  const committed=batchRows.filter(r=>r[index.stage_status]==='COMMITTED');
+  const createdTotal=committed.filter(r=>r[index.result_action]==='CREATED').length;
+  const changedTotal=committed.filter(r=>r[index.result_action]==='CHANGED').length;
+  const unchangedTotal=committed.filter(r=>r[index.result_action]==='UNCHANGED').length;
+  const stageErrors=batchRows.filter(r=>r[index.stage_status]==='ERROR'&&!r[index.normalized_json]).length;
+  const processingErrors=batchRows.filter(r=>r[index.stage_status]==='ERROR'&&!!r[index.normalized_json]).length;
   const filtered=Number(JSON.parse(batch.error_details_json||'{}').scope_filtered_count||0);
-  const finalStatus=errors+priorErrors?'COMPLETED_WITH_ERRORS':'COMPLETED';
+  const totalErrors=stageErrors+processingErrors;
+  const finalStatus=totalErrors?'COMPLETED_WITH_ERRORS':'COMPLETED';
   MN_DB.update('KVImportBatches',batchId,{
-    completed_at:mnNow_(),success_count:processed,unchanged_count:unchanged,
-    changed_count:changed,error_count:errors+priorErrors,batch_status:finalStatus,
-    error_details_json:JSON.stringify({scope_filtered_count:filtered,processing_errors:errors,stage_errors:priorErrors})
+    completed_at:mnNow_(),success_count:committed.length,
+    unchanged_count:unchangedTotal,changed_count:createdTotal+changedTotal,
+    error_count:totalErrors,batch_status:finalStatus,
+    error_details_json:JSON.stringify({scope_filtered_count:filtered,
+      processing_errors:processingErrors,stage_errors:stageErrors,
+      created_records:createdTotal,updated_records:changedTotal})
   },actorId||null,'Complete customer import batch');
-  return {success:errors===0, batchId:batchId,processed:processed,created:created,
-    changed:changed,unchanged:unchanged,errors:errors+priorErrors,
-    filteredOutOfScope:filtered,status:finalStatus};
+  return {success:totalErrors===0,batchId:batchId,processed:committed.length,
+    created:createdTotal,changed:changedTotal,unchanged:unchangedTotal,
+    errors:totalErrors,filteredOutOfScope:filtered,status:finalStatus};
 }
 
 function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
