@@ -50,6 +50,7 @@ function mnSyntheticRollbackActiveStage_(state, props) {
     transactionJournalEvidenceRetained:true};
   if(result.success) {
     state.activeStageJournal=null;
+    state.rollbackFailed=false; state.rollbackFailures=[];
     state.completedStages=(state.completedStages||[]).filter(x=>x!==journal.stage);
     state.failures=[]; state.lastStageRollbackAt=new Date().toISOString();
     props.setProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1',JSON.stringify(state));
