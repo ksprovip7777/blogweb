@@ -1,32 +1,27 @@
-# Controlled synthetic business-flow test
+# Resumable synthetic business-flow test
 
-## Purpose
-Run one controlled scenario against an isolated Google Sheets TEST workbook. It exercises the repository/schema links for RBAC, CRM, catalog/pricing, configurable VAT and delivery fee, inbound-only KiotViet source archive, internal sales order, inbound reservation, physical receipt, stock movement, allocation, shipment/POD/GPS, customer receipt/payment allocation, separate customer/supplier ledgers, loyalty earn/redeem, VAT/e-invoice, Sales backlog/submission, notifications, and promotion lifecycle.
+## Safety and scope
+Run only against the isolated workbook whose name starts with `TEST_MN_PPTANSAIGON_DB_`. The runner refuses any other workbook. All fixtures use the `SYNTH_MN_` prefix. No KiotViet API/writeback, customer messages, invoice transmission, or production deployment occurs. Synthetic `TransactionJournal` evidence is intentionally retained.
 
-## Safety
-- The runner refuses to execute unless the configured spreadsheet name starts with `TEST_MN_PPTANSAIGON_DB_`.
-- All fixture IDs and business codes are prefixed `SYNTH_MN_`.
-- It does not call KiotViet APIs, write to KiotViet, send messages, issue real invoices, or deploy production.
-- Synthetic business rows and synthetic audit rows are removed in a `finally` cleanup. The transaction journal remains as execution evidence.
-- The final relational and identifier audits run while fixtures still exist; cleanup then verifies that no synthetic business rows remain.
+The original one-shot runner `mnRunSyntheticBusinessFlowTestsAndLog()` remains available for reference but can exceed the Apps Script execution limit. Use the staged runner below instead.
 
-## Install exactly one variant
-Choose one, not both, to avoid duplicate function declarations:
-1. Modular GAS project: add `gas/db/services/14_SyntheticBusinessFlowTests.gs`.
-2. Bundle GAS project: replace the bundle with `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs`.
+## Run in this exact order
+Run one function per Apps Script execution, wait for its log/result, then run the next:
 
-Branch: `feature/blogger-cdn-assets`.
+1. `mnSyntheticFoundation()` — identity/RBAC, CRM and catalog/pricing/tax/delivery-fee foundation.
+2. `mnSyntheticOperations()` — KiotViet inbound-only source archive, internal order, inbound reservation, receipt, stock, allocation, shipment and POD/GPS.
+3. `mnSyntheticFinance()` — delivery completion, customer payment, separate customer/supplier ledgers, loyalty, VAT/e-invoice, backlog/submission, notifications and promotion lifecycle.
+4. `mnSyntheticAuditRelational()` — read-only relational audit while synthetic fixtures still exist.
+5. `mnSyntheticAuditIdentifiers()` — read-only identifier audit and KiotViet normalizer unit tests.
+6. `mnSyntheticCleanup()` — remove only rows whose primary keys begin with this run's ID, plus CRM-generated child rows and synthetic AuditLogs. Keep TransactionJournal evidence.
 
-## Run
-Confirm the active Script Property `MN_DB_SPREADSHEET_ID` points to the isolated TEST workbook, then run:
+Each invocation persists the run ID, date/time, completed stages, checks and audit results in Script Properties. Results show `runId`, `completedStages`, `passedCount` and `failureCount`.
 
-```javascript
-mnRunSyntheticBusinessFlowTestsAndLog()
-```
+## Recovery
+- If a stage reports a normal validation failure, inspect the named test and fix the cause before continuing.
+- If Apps Script times out or is forcibly terminated during a stage, do not blindly rerun that stage: some writes may already have succeeded. Run `mnSyntheticCleanup()` to remove that session's synthetic rows, then restart at `mnSyntheticFoundation()`.
+- If the state is lost but synthetic rows remain, do not create another session. Inspect the workbook for `SYNTH_MN_` IDs and reconcile before cleanup.
+- Cleanup is scoped to known fixture tables and this session's unique ID. It never clears whole tabs.
 
-Review the returned JSON and execution log. A clean run has `success: true`, zero failures, and zero cleanup issues.
-
-## Important interpretation
-This is a synthetic repository/schema integration simulation, not a complete application-level end-to-end test. The repository currently implements CRM create/assignment and KiotViet customer normalization/import services, but dedicated orchestration services for internal order lifecycle, stock receipt/allocation, shipment, payment/ledger, loyalty, VAT, backlog and promotion are not yet present. Those module records are therefore created through `MN_DB` in this test and validated against schema constraints, declared foreign keys, and custom row validators. UI/API authorization, real transition orchestration, concurrent transactions, external provider integrations, and real file upload are not certified by this run.
-
-No TEST result authorizes production deployment or a merge to `main`.
+## Coverage limitation
+This remains a schema/invariant integration simulation. CRM create/assignment and KiotViet normalization tests call implemented services; several order, stock, shipment, payment, ledger, loyalty, VAT, backlog and promotion flows are still fixture-driven through `MN_DB`. Passing does not certify future UI/API orchestration or end-to-end authorization.
