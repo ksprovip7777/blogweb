@@ -598,6 +598,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       const mainCustomers=MN_DB.all('Customers').filter(x=>String(x.customer_code)===runId+'_CUS_MAIN' || String(x.customer_code)===runId+'_CUS_OTHER');
       const customerIds=mainCustomers.map(x=>String(x.customer_id));
       const related = {
+        Customers:mainCustomers.map(x=>String(x.customer_id)),
         CustomerContacts:MN_DB.all('CustomerContacts').filter(x=>customerIds.indexOf(String(x.customer_id))>=0).map(x=>String(x.contact_id)),
         CustomerAddresses:MN_DB.all('CustomerAddresses').filter(x=>customerIds.indexOf(String(x.customer_id))>=0).map(x=>String(x.address_id)),
         SalesAssignments:MN_DB.all('SalesAssignments').filter(x=>customerIds.indexOf(String(x.customer_id))>=0).map(x=>String(x.assignment_id))
