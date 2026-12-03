@@ -112,7 +112,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 - Snapshot/archive source đã có: xuất từng bảng theo tuần/tháng/quý/MASTER, phân trang 2.000 dòng, tối đa 3 trang mỗi lần gọi, ghi metadata vào Files và tạo manifest. Chưa chạy Drive/GAS runtime, chưa có restore và không phải snapshot ACID.
 - Chưa có kiểm thử tải, đồng thời, proxy/browser, bảo mật chuyên sâu hoặc đối soát thực tế với dữ liệu production.
 
-Chi tiết request/response envelope, session tách CUSTOMER/STAFF, quy tắc retry/idempotency và ranh giới Cloudflare/GAS được ghi tại [API Integration Contract](./API-INTEGRATION-CONTRACT.md).\n\n## API Gateway và bảo mật
+Chi tiết request/response envelope, session tách CUSTOMER/STAFF, quy tắc retry/idempotency và ranh giới Cloudflare/GAS được ghi tại [API Integration Contract](./API-INTEGRATION-CONTRACT.md). Giao diện Blogger Backend 2 và cách cấu hình Worker TEST được hướng dẫn tại [Blogger Portal TEST Runbook](./BLOGGER-PORTAL-TEST-RUNBOOK.md).\n\n## API Gateway và bảo mật
 
 - Health: GET `?action=health`, không trả dữ liệu nhạy cảm.
 - Business: POST action allowlist; xác thực session server-side, lấy actor từ principal, kiểm tra permission và record-scope trong service.
