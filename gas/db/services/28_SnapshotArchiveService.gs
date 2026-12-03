@@ -97,6 +97,16 @@ function mnSnapshotFolder_() {
   return folder;
 }
 
+function mnSnapshotRedactRows_(tableName,rows) {
+  const blocked=tableName==='Users'?['password_hash','password_salt']:[];
+  if(!blocked.length) return rows;
+  return rows.map(row=>{
+    const copy={...row};
+    blocked.forEach(field=>delete copy[field]);
+    return copy;
+  });
+}
+
 function mnSnapshotPersistFile_(file,actorId) {
   const fileName=file.getName();
   const fileId='SNPFILE-'+mnOrderHash_(fileName).slice(0,28).toUpperCase();
@@ -186,7 +196,9 @@ function mnSnapshotContinueTableExport_(snapshotId,principal) {
         snapshot_id:id,table_name:state.tableName,period:state.period,
         period_start:state.periodStart,period_end_exclusive:state.periodEndExclusive,
         date_field:state.dateField,part_number:nextPart,
-        source_offset:state.offset,exported_at:mnNow_(),rows:selected
+        source_offset:state.offset,exported_at:mnNow_(),
+        redacted_columns:state.tableName==='Users'?['password_hash','password_salt']:[],
+        rows:mnSnapshotRedactRows_(state.tableName,selected)
       };
       const existingFiles=folder.getFilesByName(partName);
       let file=existingFiles.hasNext()?existingFiles.next():
@@ -219,6 +231,7 @@ function mnSnapshotContinueTableExport_(snapshotId,principal) {
       source_rows_at_start:state.sourceRowsAtStart,scanned_rows:state.scannedRows,
       exported_rows:state.exportedRows,part_count:state.partCount,
       started_at:state.startedAt,completed_at:mnNow_(),
+      redacted_columns:state.tableName==='Users'?['password_hash','password_salt']:[],
       consistency:'BEST_EFFORT_PAGED_READ_NOT_ACID',parts:parts
     };
     const existingManifest=folder.getFilesByName(manifestName);
