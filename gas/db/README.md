@@ -1,7 +1,7 @@
 # MN_PPTANSAIGON – GAS database platform
 
 ## Trạng thái
-Đã khai báo 75/75 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
+Đã khai báo 76/76 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
 Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase adapter sau này.
 
 ## Thứ tự file GAS
@@ -18,7 +18,7 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 11. `schema/06_Delivery.gs` – 5 bảng phương tiện, chuyến giao, bằng chứng và GPS
 12. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
 13. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
-14. `schema/09_Promotions.gs` – 13 bảng thông báo, campaign, quy tắc ưu đãi, gửi tin và đối soát
+14. `schema/09_Promotions.gs` – 14 bảng thông báo, campaign, quy tắc ưu đãi, gửi tin và đối soát
 15. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
 16. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
 17. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
@@ -33,7 +33,7 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 5. Chạy `mnRunMigrations()` một lần và cấp quyền.
 6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
 7. Chạy `mnPlanBusinessTables()` để xem trước tab cần tạo và tab có header không khớp.
-8. Chỉ trên workbook thử nghiệm riêng: chạy `mnCreateBusinessTables()` để tạo 75 tab và header; sau đó chạy `mnValidateBusinessTableHeaders()` để nghiệm thu. Không chạy trên workbook production.
+8. Chỉ trên workbook thử nghiệm riêng: chạy `mnCreateBusinessTables()` để tạo 76 tab và header; sau đó chạy `mnValidateBusinessTableHeaders()` để nghiệm thu. Không chạy trên workbook production.
 
 Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
 
