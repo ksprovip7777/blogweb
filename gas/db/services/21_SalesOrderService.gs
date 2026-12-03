@@ -43,7 +43,9 @@ function mnOrderResolveSalesOwner_(customerId,inputSalesUserId,principal) {
   if (principal.userType==='STAFF' && mnAuthzHasRole_(principal,'SALES')) {
     return principal.userId;
   }
-  let targetId=String(inputSalesUserId||'');
+  // Customers cannot choose or spoof the internal Sales owner; use the current
+  // assignment recorded by CRM. Only Admin may explicitly override the owner.
+  let targetId=principal.userType==='CUSTOMER'?'':String(inputSalesUserId||'');
   if (!targetId) {
     const current=MN_DB.all('SalesAssignments').find(row=>
       String(row.customer_id)===String(customerId) && row.is_current===true
@@ -213,7 +215,8 @@ function mnOrderCreateDraft_(input,principal) {
     (isSales?'SALES':String(input.order_source||'INTERNAL'));
   mnAssert_(['WEBSITE','SALES','NPP_DIRECT','INTERNAL'].includes(effectiveSource),
     'Nguồn tạo đơn không hợp lệ.');
-  const effectiveSalesOwner=isSales?principal.userId:String(input.sales_user_id||'');
+  const effectiveSalesOwner=isSales?principal.userId:
+    (principal.userType==='CUSTOMER'?'':String(input.sales_user_id||''));
   const normalizedRequest={
     customer_id:customer.customer_id,address_id:String(input.address_id||''),
     delivery_type:String(input.delivery_type||'').toUpperCase(),
