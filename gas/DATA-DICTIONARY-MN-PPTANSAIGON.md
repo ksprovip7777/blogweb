@@ -1282,7 +1282,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 
 Bên trong gồm:
 
-1. `MN_PPTANSAIGON_DB` – workbook dữ liệu vận hành, chứa 62 tab theo danh mục. Đây là nguồn dữ liệu chuẩn cho CRM, catalog, đơn nội bộ, phân bổ, kho, giao hàng, tài chính, VAT, loyalty và KPI.
+1. `MN_PPTANSAIGON_DB` – workbook dữ liệu vận hành, chứa 76 tab theo danh mục. Đây là nguồn dữ liệu chuẩn cho CRM, catalog, đơn nội bộ, phân bổ, kho, giao hàng, tài chính, VAT, loyalty và KPI.
 2. `MN_PPTANSAIGON_CONFIG` – workbook cấu hình triển khai và môi trường (ID workbook, schema version, feature flags, folder IDs, cấu hình batch). Không lưu bí mật/token dạng rõ trong sheet.
 3. `MN_PPTANSAIGON_REPORTS` – workbook báo cáo/tổng hợp chỉ đọc, nhận dữ liệu tổng hợp từ GAS; không ghi ngược vào bảng nghiệp vụ.
 4. `KV_RAW_ARCHIVE/YYYY/MM/` – thư mục Drive lưu file XLSX gốc và JSON payload/snapshot KiotViet theo tháng. Có thể gom quý nếu lượng file thấp; không nhét payload lớn vào một ô Sheets.
@@ -1295,7 +1295,7 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 - Dữ liệu hiện hành, khóa tra cứu và trạng thái import đặt trong các tab `KVImportBatches`, `KVSourceFiles`, `KVSourceOrders`, `KVSourceItems`, `KVSourceCustomers`, `KVSourceCustomerVersions`, `KVCustomerLinks`, `KVFieldMappings`, `KVNoteReviews`.
 - Lịch sử phiên bản chi tiết được giữ theo nguyên tắc chỉ tạo version khi payload thực sự thay đổi. Không tạo version chỉ vì file được tải lại.
 - File XLSX gốc, payload JSON lớn và snapshot bất biến lưu trong Drive theo `YYYY/MM` hoặc `YYYY/Qn`; Sheets chỉ giữ `file_id`, `file_url` nội bộ, SHA-256, source IDs, version, timestamp và metadata cần tra cứu.
-- Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 62 tab theo kỳ.
+- Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 76 tab theo kỳ.
 - Nếu bảng lịch sử tăng lớn, tách riêng các bảng append-only như `KVSourceOrderVersions`, `KVSourceItemVersions`, `AuditLogs`, `DriverLocationLogs` sang workbook archive theo năm/quý ở một giai đoạn có migration rõ ràng. GAS repository adapter phải che giấu vị trí lưu vật lý để nghiệp vụ không phụ thuộc workbook ID.
 - Không chia nhỏ dữ liệu hiện hành chỉ vì dự đoán. Chỉ archive khi có ngưỡng dung lượng/độ trễ được đo và có quy trình đối chiếu, backup, restore.
 
@@ -1321,7 +1321,7 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 ### 13.6. Lộ trình tạo workbook
 
-1. Chốt thiết kế logic 62 tab, header, PK/FK, enum và trạng thái.
+1. Chốt thiết kế logic 76 tab, header, PK/FK, enum và trạng thái.
 2. Tạo workbook DB trống với đúng header, freeze row 1, filter, định dạng cột và bảo vệ vùng kỹ thuật.
 3. Tạo README và DATA_DICTIONARY tham chiếu tài liệu versioned trong GitHub.
 4. Tạo GAS repository adapter đọc/ghi theo schema; kiểm tra FK, unique, idempotency và lock.
