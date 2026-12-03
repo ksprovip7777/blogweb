@@ -28,19 +28,19 @@ function mnAuthRegisterCustomer_(input) {
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
   mnRegisterAllSchemas();
-    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
-    mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
-    const userId = mnId_(), customerId = mnId_(), now = mnNow_();
-    const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
-    MN_DB.insert('Users', {
+  const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+  mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
+  const userId = mnId_(), customerId = mnId_(), now = mnNow_();
+  const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
+  MN_DB.insert('Users', {
       user_id:userId, username:phone, phone:phone, email:String(input.email || '').trim(),
       password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
       avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
       status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
     }, null);
-    const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
+  const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
       '-' + customerId.slice(0,8).toUpperCase();
-    MN_DB.insert('Customers', {
+  MN_DB.insert('Customers', {
       customer_id:customerId, customer_code:customerCode, customer_name:fullName,
       customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
       default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
@@ -58,16 +58,16 @@ function mnAuthLoginCustomer_(input) {
   const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
   mnRegisterAllSchemas();
-    const user = MN_DB.all('Users').find(u =>
+  const user = MN_DB.all('Users').find(u =>
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
-    mnAssert_(user && user.status === 'ACTIVE', 'Số điện thoại hoặc mật khẩu không đúng.');
-    const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
-    mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
+  mnAssert_(user && user.status === 'ACTIVE', 'Số điện thoại hoặc mật khẩu không đúng.');
+  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
+  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
       'Số điện thoại hoặc mật khẩu không đúng.');
-    const now = mnNow_();
-    MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
-    const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
-    mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
+  const now = mnNow_();
+  MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
+  const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
+  mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
   const session = mnAuthCreateSession_(user.user_id);
   return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
@@ -126,7 +126,10 @@ function mnAuthDeleteSession_(token) {
 }
 
 function mnAuthNormalizePhone_(value) {
-  return String(value || '').trim().replace(/[\s().-]/g,'');
+  let phone = String(value || '').trim().replace(/[\s().-]/g,'');
+  if (phone.indexOf('+84') === 0) phone = '0' + phone.slice(3);
+  else if (phone.indexOf('84') === 0 && phone.length === 11) phone = '0' + phone.slice(2);
+  return phone;
 }
 function mnAuthRandomSalt_() {
   return mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
@@ -134,11 +137,15 @@ function mnAuthRandomSalt_() {
 function mnAuthPepper_() {
   const props = PropertiesService.getScriptProperties();
   let pepper = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
-  if (!pepper) {
-    pepper = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
-    props.setProperty(MN_AUTH.PEPPER_PROPERTY, pepper);
-  }
-  return pepper;
+  if (pepper) return pepper;
+  return mnWithLock_(() => {
+    pepper = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
+    if (!pepper) {
+      pepper = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
+      props.setProperty(MN_AUTH.PEPPER_PROPERTY, pepper);
+    }
+    return pepper;
+  });
 }
 
 /** PBKDF2-HMAC-SHA256, one 32-byte output block. */
