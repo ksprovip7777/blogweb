@@ -329,6 +329,8 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `cancelled_at: TS [OPT]`; `cancelled_by: ID [FK → Users.user_id, OPT]`; `cancel_reason: TEXT [OPT]`.
 - `sales_user_id` là owner snapshot tại thời điểm đơn được ghi nhận; không tự đổi khi khách đổi Sales.
 - `paid_amount_cache` là số tổng hợp, nguồn đối chiếu là Receipts/ReceiptAllocations/PaymentEvents.
+- Trạng thái triển khai ban đầu của Backend 2: `fulfillment_status` = DRAFT → CONFIRMED → CANCELLED (chỉ cho phép hủy khi chưa có giữ chỗ/phân bổ/chuyến giao); `payment_status` khởi tạo UNPAID; `delivery_status` khởi tạo NOT_SCHEDULED. Các trạng thái PARTIAL/ALLOCATED/IN_TRANSIT/DELIVERED chỉ được bổ sung khi Inventory/Delivery Service có chuyển trạng thái và test tương ứng.
+- Tạo đơn yêu cầu `idempotency_key`; mã đơn được tạo xác định từ hash khóa này. Snapshot giá/VAT/phí giao là căn cứ phục hồi thao tác ghi nhiều bảng khi GAS gián đoạn; đây là cơ chế phục hồi, không phải transaction ACID.
 
 #### SalesOrderItems
 - `order_item_id: ID [PK]`; `sales_order_id: ID [FK → SalesOrders.sales_order_id, REQ]`.
