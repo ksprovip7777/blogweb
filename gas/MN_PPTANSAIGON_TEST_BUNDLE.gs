@@ -309,7 +309,14 @@ const MN_DB = {
         'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
 
       const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
-      this.sheet(table).appendRow(headers.map(h => row[h] === undefined ? '' : row[h]));
+      const targetSheet = this.sheet(table);
+      const targetRow = targetSheet.getLastRow() + 1;
+      if (targetRow > targetSheet.getMaxRows()) {
+        targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
+      }
+      this.formatTextColumns_(table, targetRow);
+      targetSheet.getRange(targetRow, 1, 1, headers.length)
+        .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
       this.journalFinish_(journalId, 'COMMITTED');
 
       const result = {success: true, id: row[d.pk], data: row};
@@ -338,10 +345,25 @@ const MN_DB = {
       mnAssert_(index >= 0, 'Không xác định được dòng dữ liệu cần cập nhật.');
 
       const journalId = this.journalStart_('UPDATE', table, id, {before: old, after: next});
+      this.formatTextColumns_(table, index + 2);
       sh.getRange(index + 2, 1, 1, headers.length).setValues([headers.map(h => next[h] ?? '')]);
       this.journalFinish_(journalId, 'COMMITTED');
       this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
       return {success: true, id, data: next};
+    });
+  },
+
+  /**
+   * Force identifier/text columns to Plain text before writing values.
+   * This prevents Sheets from coercing numeric-looking strings (e.g. phone
+   * numbers beginning with 0) into numbers and stripping leading zeroes.
+   */
+  formatTextColumns_(table, rowNumber) {
+    const d = MN_SCHEMA.table(table), sh = this.sheet(table);
+    d.columns.forEach((column, index) => {
+      if (['ID', 'TEXT', 'URL', 'JSON'].includes(column.type)) {
+        sh.getRange(rowNumber, index + 1).setNumberFormat('@');
+      }
     });
   },
 
@@ -2679,6 +2701,57 @@ function mnKvInspectCustomerImportBatch(batchId) {
     batchId:batchId,batchStatus:batch.batch_status,stagedCount:selected.length,
     statusCounts:counts,hashValidCount:hashValid,issues:issues
   };
+}
+
+/**
+ * Repairs source_phone in already committed customer rows from their immutable
+ * normalized staging payload. Does not create/update source versions or hashes.
+ * Run only after an Admin has reviewed the batch and confirmed it is the source.
+ */
+function mnKvRepairCustomerPhonesFromCommittedBatch(batchId,actorId) {
+  mnRegisterAllSchemas();
+  mnAssert_(!!batchId,'Thiếu import batch ID.');
+  const batch=MN_DB.byId('KVImportBatches',batchId);
+  mnAssert_(batch && batch.batch_status==='COMPLETED',
+    'Chỉ sửa batch COMPLETED; trạng thái hiện tại: '+(batch&&batch.batch_status));
+  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
+  const rows=last>1?sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues():[];
+  const ix={};MN_KV_STAGE.HEADERS.forEach((h,i)=>ix[h]=i);
+  const selected=rows.filter(r=>String(r[ix.import_batch_id])===String(batchId)&&
+    r[ix.entity_type]==='CUSTOMER'&&r[ix.stage_status]==='COMMITTED');
+  mnAssert_(selected.length>0,'Không có dòng CUSTOMER COMMITTED trong batch.');
+  let repaired=0,unchanged=0;
+  const issues=[];
+  selected.forEach((r)=>{
+    try{
+      const payload=JSON.parse(String(r[ix.normalized_json]||''));
+      const hash=String(r[ix.payload_hash]||'');
+      mnAssert_(!!payload.source_customer_code&&mnKvHash_(payload)===hash,
+        'Payload staging không hợp lệ hoặc hash không khớp.');
+      mnAssert_(payload.source_scope_code==='MN_PPTANSAIGON'&&
+        payload.source_created_branch==='MN_PPTANSAIGON','Sai scope nguồn.');
+      const current=MN_DB.all('KVSourceCustomers').find(x=>
+        x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
+        String(x.source_customer_code)===String(payload.source_customer_code));
+      mnAssert_(current,'Không tìm thấy bản ghi nguồn: '+payload.source_customer_code);
+      mnAssert_(String(current.current_payload_hash)===hash,
+        'Hash hiện tại khác payload staging; từ chối ghi đè: '+payload.source_customer_code);
+      const phone=String(payload.source_phone||'');
+      if(typeof current.source_phone==='string'&&current.source_phone===phone){
+        unchanged++;
+      }else{
+        MN_DB.update('KVSourceCustomers',current.kv_customer_id,
+          {source_phone:phone},actorId||null,
+          'Repair source phone from verified committed KiotViet staging payload; no new version');
+        repaired++;
+      }
+    }catch(e){
+      issues.push({sourceCode:String(r[ix.source_key]||''),message:String(e.message||e)});
+    }
+  });
+  return {success:issues.length===0,batchId:batchId,selectedCount:selected.length,
+    repaired:repaired,alreadyCanonical:unchanged,issueCount:issues.length,issues:issues,
+    createsVersion:false};
 }
 
 /**
