@@ -76,6 +76,7 @@ const MN_API = Object.freeze({
     mnFinanceCreateReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceAllocateReceipt:{method:'POST',handler:'BUSINESS'},
+    mnFinanceReverseReceiptAllocation:{method:'POST',handler:'BUSINESS'},
     mnFinanceGetCustomerLedger:{method:'POST',handler:'BUSINESS'},
     mnFinanceCreateVatRequest:{method:'POST',handler:'BUSINESS'},
     mnFinanceReviewVatRequest:{method:'POST',handler:'BUSINESS'},
@@ -275,6 +276,8 @@ function mnApiBusinessDispatch_(body) {
       return mnFinanceConfirmReceipt_(body.receiptId,body.reason,principal);
     case 'mnFinanceAllocateReceipt':
       return mnFinanceAllocateReceipt_(input,principal);
+    case 'mnFinanceReverseReceiptAllocation':
+      return mnFinanceReverseReceiptAllocation_(body.allocationId,body.reason,principal);
     case 'mnFinanceGetCustomerLedger':
       return mnFinanceGetCustomerLedger_(body.customerId,principal);
     case 'mnFinanceCreateVatRequest':
