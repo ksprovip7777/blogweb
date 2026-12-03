@@ -224,7 +224,7 @@ Backend 2 nằm trong `gas/db/`. Backend 1 ở `gas/src/` chỉ đọc tham kh�
 
 | Nhóm | File chính | Vai trò |
 |---|---|---|
-| API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 87 action, session middleware, dispatch API độc lập |
+| API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 90 action, session middleware, dispatch API độc lập |
 | Schema registry | `gas/db/01_SchemaRegistry.gs`, `gas/db/schema/` | 78 bảng, 10 module, PK/UNIQUE/FK |
 | Repository | `gas/db/02_Database.gs` | Sheets adapter, ScriptLock, journal, idempotency, audit |
 | Authentication | `services/16_AuthenticationService.gs` | Đăng ký/đăng nhập CUSTOMER và STAFF/ADMIN, session |
@@ -237,6 +237,7 @@ Backend 2 nằm trong `gas/db/`. Backend 1 ở `gas/src/` chỉ đọc tham kh�
 | Delivery | `services/24_DeliveryService.gs` | Chuyến giao, xuất/hoàn kho, tài xế, proof, GPS |
 | Finance / Loyalty | `services/25_FinanceLoyaltyService.gs` | Phiếu thu, phân bổ, CustomerLedger, VAT, loyalty |
 | Promotions | `services/27_PromotionService.gs` | Thông báo nguồn, chiến dịch, rule/benefit đã xác minh, đối soát |
+| Snapshot archive | `services/28_SnapshotArchiveService.gs`, `02_Database.gs` | Xuất JSON phân trang theo tuần/tháng/quý hoặc MASTER lên Drive riêng tư |
 | Data quality | `services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra dữ liệu và quan hệ |
 
 ### Trạng thái xác minh
