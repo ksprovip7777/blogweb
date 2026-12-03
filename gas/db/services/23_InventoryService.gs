@@ -96,7 +96,12 @@ function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,refe
       released_at:status==='RELEASED'?mnNow_():'',reservation_status:status
     },actorId||null).data;
   } else {
-    mnAssert_(String(reservation.order_item_id)===String(allocation.order_item_id) &&
+    const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
+    const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+    mnAssert_(receiptItem&&receipt &&
+      String(reservation.warehouse_id)===String(receipt.warehouse_id) &&
+      String(reservation.product_id)===String(receiptItem.product_id) &&
+      String(reservation.order_item_id)===String(allocation.order_item_id) &&
       Number(reservation.quantity_reserved)===Number(allocation.quantity_allocated),
       'StockReservation mirror không khớp Allocation.');
     const changes={
