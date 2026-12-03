@@ -109,6 +109,10 @@ function doPost(e) {
       throw new Error("Request body không phải là một object.");
     }
     const action = requiredString_(body.action, "Thiếu action trong body.");
+    // MN auth uses its own ScriptLock; route before the legacy request lock.
+    if (["mnAuthRegister","mnAuthLogin","mnAuthMe","mnAuthLogout"].includes(action)) {
+      return jsonResponse_(mnAuthDispatch_(body));
+    }
     validateActionPayload_(action, body);
 
     // Upload dùng khóa ngắn chỉ để đăng ký idempotency; truyền file lên Drive ngoài khóa.
