@@ -61,9 +61,11 @@ function mnCreateBusinessTables() {
 
       if (!sh) {
         sh = ss.insertSheet(tableName);
+        mnEnsureBusinessSheetGrid_(sh,headers.length);
         sh.getRange(1,1,1,headers.length).setValues([headers]);
         created.push(tableName);
       } else if (sh.getLastRow() === 0 && sh.getLastColumn() === 0) {
+        mnEnsureBusinessSheetGrid_(sh,headers.length);
         sh.getRange(1,1,1,headers.length).setValues([headers]);
         created.push(tableName);
       } else {
@@ -120,6 +122,16 @@ function mnValidateBusinessTableHeaders() {
     missing:missing,
     mismatch:mismatch
   };
+}
+
+
+/** Expand a new/empty tab when its schema is wider than Sheets' default grid. */
+function mnEnsureBusinessSheetGrid_(sheet,requiredColumns) {
+  const currentColumns = sheet.getMaxColumns();
+  if (currentColumns < requiredColumns) {
+    sheet.insertColumnsAfter(currentColumns,requiredColumns-currentColumns);
+  }
+  if (sheet.getMaxRows() < 2) sheet.insertRowsAfter(sheet.getMaxRows(),2-sheet.getMaxRows());
 }
 
 /** Applies type formats and enum dropdowns in contiguous column groups. */
