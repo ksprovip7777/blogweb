@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 37a6c655f01ac9891ad7296e07e41466427c7d6e1fd9b2cdb42e32746f723c92
+ * Source SHA-256: a752922f743f2b3daf6c371731a7a9fc9772893aee005f3240e7acb8d382b2c1
  */
 
 
@@ -2824,6 +2824,7 @@ const MN_API = Object.freeze({
     mnPromotionSetCampaignStatus:{method:'POST',handler:'BUSINESS'},
     mnPromotionRecordEvaluation:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCampaigns:{method:'POST',handler:'BUSINESS'},
+    mnPromotionListCustomerCampaigns:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
@@ -3068,6 +3069,8 @@ function mnApiBusinessDispatch_(body) {
       return mnPromotionRecordEvaluation_(input,principal);
     case 'mnPromotionListCampaigns':
       return mnPromotionListCampaigns_(body.filters,principal);
+    case 'mnPromotionListCustomerCampaigns':
+      return mnPromotionListCustomerCampaigns_(body.filters,principal);
     case 'mnSnapshotStartTableExport':
       return mnSnapshotCreateTableExport_(input,principal);
     case 'mnSnapshotContinueTableExport':
@@ -11834,6 +11837,42 @@ function mnPromotionListCampaigns_(filters,principal) {
     String(a.campaign_name).localeCompare(String(b.campaign_name),'vi'));
   const offset=Math.max(0,Number(filters.offset)||0),limit=Math.min(100,Math.max(1,Number(filters.limit)||50));
   return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit)};
+}
+
+
+/**
+ * Customer-safe campaign feed. Exposes only ACTIVE campaigns with an ACTIVE
+ * time window containing the current server time; never returns admin/source fields.
+ */
+function mnPromotionListCustomerCampaigns_(filters,principal) {
+  mnAuthzRequireRole_(principal,'CUSTOMER');
+  filters=filters||{};
+  const now=Date.now();
+  const windows=MN_DB.all('PromotionWindows').filter(row=>
+    String(row.window_status)==='ACTIVE' &&
+    Number.isFinite(Date.parse(row.starts_at)) &&
+    Number.isFinite(Date.parse(row.ends_at)) &&
+    Date.parse(row.starts_at)<=now && now<=Date.parse(row.ends_at)
+  );
+  const activeIds=new Set(windows.map(row=>String(row.campaign_id)));
+  const rows=MN_DB.all('PromotionCampaigns').filter(row=>
+    String(row.campaign_status)==='ACTIVE' && activeIds.has(String(row.campaign_id))
+  ).sort((a,b)=>Number(b.campaign_priority||0)-Number(a.campaign_priority||0)||
+    String(a.campaign_name).localeCompare(String(b.campaign_name),'vi'));
+  const offset=Math.max(0,Number(filters.offset)||0);
+  const limit=Math.min(50,Math.max(1,Number(filters.limit)||20));
+  const items=rows.slice(offset,offset+limit).map(row=>{
+    const current=windows.filter(w=>String(w.campaign_id)===String(row.campaign_id));
+    current.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+    return {
+      campaignId:row.campaign_id,campaignCode:row.campaign_code,
+      campaignName:row.campaign_name,campaignType:row.campaign_type,
+      description:row.campaign_description,
+      startsAt:current[0]&&current[0].starts_at||'',
+      endsAt:current[current.length-1]&&current[current.length-1].ends_at||''
+    };
+  });
+  return {success:true,total:rows.length,offset,limit,items};
 }
 
 /* ================= SOURCE: gas/db/services/28_SnapshotArchiveService.gs ================= */
