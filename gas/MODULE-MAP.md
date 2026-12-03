@@ -213,7 +213,7 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Delivery | `db/services/24_DeliveryService.gs`, `db/schema/06_Delivery.gs` | Phương tiện, chuyến giao, xuất kho theo allocation, giao/thất bại/hoàn hàng, proof, GPS và event history |
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
-Gateway Backend 2 hiện có allowlist 96 POST actions (5 auth + 91 business/admin), middleware session/principal và các domain route cho CRM/address, catalog/pricing/VAT/fee, orders, KiotViet import, inventory, delivery, finance, promotions và snapshot export. Đây là source-level implementation; Apps Script runtime, proxy CORS/upstream và Blogger E2E vẫn chưa được nghiệm thu. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+Gateway Backend 2 hiện có allowlist 97 POST actions (5 auth + 91 business/admin), middleware session/principal và các domain route cho CRM/address, catalog/pricing/VAT/fee, orders, KiotViet import, inventory, delivery, finance, promotions và snapshot export. Đây là source-level implementation; Apps Script runtime, proxy CORS/upstream và Blogger E2E vẫn chưa được nghiệm thu. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
 
 
 ---
@@ -224,7 +224,7 @@ Backend 2 nằm trong `gas/db/`. Backend 1 ở `gas/src/` chỉ đọc tham kh�
 
 | Nhóm | File chính | Vai trò |
 |---|---|---|
-| API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 96 action, session middleware, dispatch API độc lập |
+| API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 97 action, session middleware, dispatch API độc lập |
 | Schema registry | `gas/db/01_SchemaRegistry.gs`, `gas/db/schema/` | 78 bảng, 10 module, PK/UNIQUE/FK |
 | Repository | `gas/db/02_Database.gs` | Sheets adapter, ScriptLock, journal, idempotency, audit |
 | Authentication | `services/16_AuthenticationService.gs` | Đăng ký/đăng nhập CUSTOMER và STAFF/ADMIN, session, cập nhật hồ sơ/email |
