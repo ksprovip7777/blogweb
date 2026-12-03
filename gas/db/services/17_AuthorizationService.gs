@@ -190,3 +190,101 @@ function mnAuthzRequireRequest_(body, permissionCode) {
   mnAuthzRequirePermission_(principal, permissionCode);
   return principal;
 }
+
+
+/**
+ * Customer accounts receive only the baseline CUSTOMER role.
+ * Missing assignment may be repaired; an explicit revoked assignment is never
+ * silently restored. Authorization catalogue must be seeded before registration.
+ */
+function mnAuthzEnsureCustomerRole_(userId) {
+  const user=MN_DB.byId('Users',userId);
+  mnAssert_(user && String(user.user_type)==='CUSTOMER' && String(user.status)==='ACTIVE',
+    'Tài khoản khách hàng không hợp lệ.');
+  const customer=MN_DB.all('Customers').find(row=>
+    String(row.user_id)===String(userId) && String(row.status)==='ACTIVE'
+  );
+  mnAssert_(customer,'Tài khoản chưa có hồ sơ khách hàng hoạt động.');
+  const role=MN_DB.all('Roles').find(row=>
+    String(row.role_code)==='CUSTOMER' && String(row.status)==='ACTIVE'
+  );
+  mnAssert_(role,'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
+  const assignments=MN_DB.all('UserRoles').filter(row=>
+    String(row.user_id)===String(userId) && String(row.role_id)===String(role.role_id)
+  );
+  if (assignments.some(row=>String(row.status)==='ACTIVE' && !row.revoked_at)) {
+    return {success:true,unchanged:true,roleCode:'CUSTOMER'};
+  }
+  mnAssert_(!assignments.some(row=>String(row.status)==='REVOKED' || row.revoked_at),
+    'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.');
+  const required=['PRODUCT.READ','PRICE.READ','ORDER.CREATE','LOYALTY.READ_OWN'];
+  const rolePermissionIds=MN_DB.all('RolePermissions').filter(row=>
+    String(row.role_id)===String(role.role_id) && String(row.status)==='ACTIVE'
+  ).map(row=>String(row.permission_id));
+  const granted=MN_DB.all('Permissions').filter(row=>
+    rolePermissionIds.includes(String(row.permission_id)) && String(row.status)==='ACTIVE'
+  ).map(row=>String(row.permission_code));
+  mnAssert_(required.every(code=>granted.includes(code)),
+    'Vai trò CUSTOMER thiếu quyền nền tảng; Admin cần kiểm tra seed phân quyền.');
+  MN_DB.insert('UserRoles',{
+    user_role_id:mnId_(),user_id:String(userId),role_id:String(role.role_id),
+    assigned_at:mnNow_(),assigned_by:'',revoked_at:'',revoked_by:'',status:'ACTIVE'
+  },null);
+  return {success:true,assigned:true,roleCode:'CUSTOMER'};
+}
+
+/** Admin-controlled staff/customer role assignment; never trusts client role IDs. */
+function mnAuthzAssignRoleToUser_(userId,roleCode,reason,principal) {
+  mnAuthzRequirePermission_(principal,'ROLE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được phân vai trò.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do phân quyền.');
+  const user=MN_DB.byId('Users',userId);
+  const role=MN_DB.all('Roles').find(row=>
+    String(row.role_code)===String(roleCode) && String(row.status)==='ACTIVE'
+  );
+  mnAssert_(user && String(user.status)==='ACTIVE','Người dùng không hoạt động.');
+  mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động.');
+  if (String(user.user_type)==='CUSTOMER') {
+    mnAssert_(String(role.role_code)==='CUSTOMER','Không được gán vai trò nhân viên cho tài khoản khách hàng.');
+  } else {
+    mnAssert_(String(role.role_code)!=='CUSTOMER','Không được gán vai trò CUSTOMER cho tài khoản nhân viên.');
+  }
+  const active=MN_DB.all('UserRoles').find(row=>
+    String(row.user_id)===String(userId) && String(row.role_id)===String(role.role_id) &&
+    String(row.status)==='ACTIVE' && !row.revoked_at
+  );
+  if (active) return {success:true,unchanged:true,userRoleId:active.user_role_id};
+  const result=MN_DB.insert('UserRoles',{
+    user_role_id:mnId_(),user_id:String(userId),role_id:String(role.role_id),
+    assigned_at:mnNow_(),assigned_by:principal.userId,
+    revoked_at:'',revoked_by:'',status:'ACTIVE'
+  },principal.userId);
+  return {success:true,userRoleId:result.id,roleCode:String(roleCode)};
+}
+
+function mnAuthzRevokeRoleFromUser_(userId,roleCode,reason,principal) {
+  mnAuthzRequirePermission_(principal,'ROLE.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được thu hồi vai trò.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do thu hồi vai trò.');
+  const role=MN_DB.all('Roles').find(row=>String(row.role_code)===String(roleCode));
+  mnAssert_(role,'Không tìm thấy vai trò.');
+  const assignment=MN_DB.all('UserRoles').find(row=>
+    String(row.user_id)===String(userId) && String(row.role_id)===String(role.role_id) &&
+    String(row.status)==='ACTIVE' && !row.revoked_at
+  );
+  if (!assignment) return {success:true,unchanged:true};
+  if (String(roleCode)==='ADMIN') {
+    const activeAdminRoleIds=MN_DB.all('Roles').filter(row=>
+      String(row.role_code)==='ADMIN' && String(row.status)==='ACTIVE'
+    ).map(row=>String(row.role_id));
+    const adminCount=MN_DB.all('UserRoles').filter(row=>
+      activeAdminRoleIds.includes(String(row.role_id)) &&
+      String(row.status)==='ACTIVE' && !row.revoked_at
+    ).length;
+    mnAssert_(adminCount>1,'Không thể thu hồi Admin cuối cùng của hệ thống.');
+  }
+  MN_DB.update('UserRoles',assignment.user_role_id,{
+    status:'REVOKED',revoked_at:mnNow_(),revoked_by:principal.userId
+  },principal.userId,String(reason).trim());
+  return {success:true,revoked:true,userRoleId:assignment.user_role_id};
+}
