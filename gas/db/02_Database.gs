@@ -140,7 +140,14 @@ const MN_DB = {
         'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
 
       const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
-      this.sheet(table).appendRow(headers.map(h => row[h] === undefined ? '' : row[h]));
+      const targetSheet = this.sheet(table);
+      const targetRow = targetSheet.getLastRow() + 1;
+      if (targetRow > targetSheet.getMaxRows()) {
+        targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
+      }
+      this.formatTextColumns_(table, targetRow);
+      targetSheet.getRange(targetRow, 1, 1, headers.length)
+        .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
       this.journalFinish_(journalId, 'COMMITTED');
 
       const result = {success: true, id: row[d.pk], data: row};
@@ -169,10 +176,25 @@ const MN_DB = {
       mnAssert_(index >= 0, 'Không xác định được dòng dữ liệu cần cập nhật.');
 
       const journalId = this.journalStart_('UPDATE', table, id, {before: old, after: next});
+      this.formatTextColumns_(table, index + 2);
       sh.getRange(index + 2, 1, 1, headers.length).setValues([headers.map(h => next[h] ?? '')]);
       this.journalFinish_(journalId, 'COMMITTED');
       this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
       return {success: true, id, data: next};
+    });
+  },
+
+  /**
+   * Force identifier/text columns to Plain text before writing values.
+   * This prevents Sheets from coercing numeric-looking strings (e.g. phone
+   * numbers beginning with 0) into numbers and stripping leading zeroes.
+   */
+  formatTextColumns_(table, rowNumber) {
+    const d = MN_SCHEMA.table(table), sh = this.sheet(table);
+    d.columns.forEach((column, index) => {
+      if (['ID', 'TEXT', 'URL', 'JSON'].includes(column.type)) {
+        sh.getRange(rowNumber, index + 1).setNumberFormat('@');
+      }
     });
   },
 
