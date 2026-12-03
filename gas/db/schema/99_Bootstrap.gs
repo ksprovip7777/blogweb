@@ -17,8 +17,10 @@ function mnRegisterAllSchemas() {
   mnRegisterKiotVietSchema_();
   mnRegisterInventorySchema_();
   mnRegisterDeliverySchema_();
+  mnRegisterFinanceLoyaltySchema_();
+  mnRegisterOperationsSchema_();
 
-  const expected = 45;
+  const expected = 62;
   const actual = MN_SCHEMA.names().length;
   mnAssert_(actual === expected,
     'Số bảng schema chưa đúng. Mong đợi ' + expected + ', hiện có ' + actual + '.');
