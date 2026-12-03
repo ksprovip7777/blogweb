@@ -29,7 +29,7 @@ Chưa hoàn thiện:
 - Báo giá theo khách hàng, bảng giá, VAT và phí giao hàng; tạo đơn và xác nhận đơn.
 - Trang chi tiết đơn, timeline giao hàng và thông báo thay đổi trạng thái.
 - Điểm loyalty hiện tại, lịch sử cộng/trừ/đổi điểm.
-- Khu vực chiến dịch khuyến mãi, sản phẩm mới và bán chạy. Không dùng endpoint quản trị khuyến mãi hiện tại cho khách hàng vì endpoint đó yêu cầu quyền PROMOTION.READ; cần API đọc công khai có kiểm soát trạng thái, thời hạn và nội dung đã duyệt.
+- Khu vực chiến dịch khuyến mãi: đã có API riêng chỉ trả về chiến dịch ACTIVE có khung thời gian ACTIVE đang hiệu lực; chỉ role CUSTOMER gọi được và chỉ trả các trường hiển thị an toàn. Sản phẩm mới/bán chạy vẫn cần API phân loại và tổng hợp riêng.
 - Phân trang và tìm kiếm máy chủ cho danh mục lớn; hiện tại chỉ tải tối đa 100 sản phẩm rồi lọc phía trình duyệt.
 
 Giỏ hàng hiện chỉ là bản nháp cục bộ; nút tiếp tục đặt hàng được khóa có chủ đích cho tới khi hoàn thiện quy trình quote → kiểm tra tồn/giữ chỗ → tạo đơn idempotent.
