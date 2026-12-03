@@ -1,0 +1,171 @@
+/**
+ * MN_PPTANSAIGON – Minimal customer authentication (MVP).
+ * Browser stores the opaque session value automatically; customers never handle it.
+ * Passwords use PBKDF2-HMAC-SHA256 with per-user salt and a Script Properties pepper.
+ * Sessions are stored server-side as hashes only and expire after 30 days.
+ */
+const MN_AUTH = Object.freeze({
+  SESSION_DAYS: 30, PBKDF2_ITERATIONS: 10000,
+  PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1', SESSION_PREFIX: 'MN_AUTH_SESSION_'
+});
+
+function mnAuthDispatch_(body) {
+  const action = String(body.action || '');
+  if (action === 'mnAuthRegister') return mnAuthRegisterCustomer_(body);
+  if (action === 'mnAuthLogin') return mnAuthLoginCustomer_(body);
+  if (action === 'mnAuthMe') return mnAuthGetCurrentUser_(body.sessionToken);
+  if (action === 'mnAuthLogout') return mnAuthLogout_(body.sessionToken);
+  throw new Error('Thao tác xác thực không được hỗ trợ.');
+}
+
+function mnAuthRegisterCustomer_(input) {
+  input = input || {};
+  const phone = mnAuthNormalizePhone_(input.phone);
+  const fullName = String(input.fullName || '').trim();
+  const password = String(input.password || '');
+  mnAssert_(phone.length >= 9 && phone.length <= 15 && /^\+?[0-9]+$/.test(phone), 'Số điện thoại chưa hợp lệ.');
+  mnAssert_(fullName.length >= 2 && fullName.length <= 120, 'Vui lòng nhập họ tên.');
+  mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
+
+  return mnWithLock_(() => {
+    mnRegisterAllSchemas();
+    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+    mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
+    const userId = mnId_(), customerId = mnId_(), now = mnNow_();
+    const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
+    MN_DB.insert('Users', {
+      user_id:userId, username:phone, phone:phone, email:String(input.email || '').trim(),
+      password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
+      avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
+      status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
+    }, null);
+    const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
+      '-' + customerId.slice(0,8).toUpperCase();
+    MN_DB.insert('Customers', {
+      customer_id:customerId, customer_code:customerCode, customer_name:fullName,
+      customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
+      default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
+      total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
+      created_by:'', updated_at:now, updated_by:''
+    }, null);
+    const session = mnAuthCreateSession_(userId);
+    return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
+      expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
+      fullName:fullName,phone:phone,userType:'CUSTOMER'}};
+  });
+}
+
+function mnAuthLoginCustomer_(input) {
+  input = input || {};
+  const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
+  mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+  return mnWithLock_(() => {
+    mnRegisterAllSchemas();
+    const user = MN_DB.all('Users').find(u =>
+      mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
+    mnAssert_(user && user.status === 'ACTIVE', 'Số điện thoại hoặc mật khẩu không đúng.');
+    const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
+    mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
+      'Số điện thoại hoặc mật khẩu không đúng.');
+    const now = mnNow_();
+    MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
+    const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
+    mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
+    const session = mnAuthCreateSession_(user.user_id);
+    return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
+      expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
+      fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
+  });
+}
+
+function mnAuthGetCurrentUser_(token) {
+  const session = mnAuthReadSession_(token);
+  if (!session) return {success:false,authenticated:false,message:'Phiên đăng nhập đã hết hạn.'};
+  mnRegisterAllSchemas();
+  const user = MN_DB.byId('Users', session.userId);
+  if (!user || user.status !== 'ACTIVE' || user.user_type !== 'CUSTOMER') {
+    mnAuthDeleteSession_(token);
+    return {success:false,authenticated:false,message:'Tài khoản không còn hoạt động.'};
+  }
+  const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
+  if (!customer || customer.status !== 'ACTIVE') {
+    mnAuthDeleteSession_(token);
+    return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
+  }
+  return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
+    fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
+}
+
+function mnAuthLogout_(token) {
+  mnAuthDeleteSession_(token);
+  return {success:true,message:'Đã đăng xuất.'};
+}
+
+function mnAuthCreateSession_(userId) {
+  const token = Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
+  const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
+  PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),
+    JSON.stringify({userId:String(userId),expiresAt:expiresAt}));
+  return {token:token,expiresAt:expiresAt};
+}
+
+function mnAuthReadSession_(token) {
+  token = String(token || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) return null;
+  const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
+  const raw = PropertiesService.getScriptProperties().getProperty(key);
+  if (!raw) return null;
+  let data;
+  try { data = JSON.parse(raw); } catch (e) { return null; }
+  if (!data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= Date.now()) {
+    PropertiesService.getScriptProperties().deleteProperty(key); return null;
+  }
+  return data;
+}
+
+function mnAuthDeleteSession_(token) {
+  token = String(token || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) return;
+  PropertiesService.getScriptProperties().deleteProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token));
+}
+
+function mnAuthNormalizePhone_(value) {
+  return String(value || '').trim().replace(/[\s().-]/g,'');
+}
+function mnAuthRandomSalt_() {
+  return mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
+}
+function mnAuthPepper_() {
+  const props = PropertiesService.getScriptProperties();
+  let pepper = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
+  if (!pepper) {
+    pepper = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty(MN_AUTH.PEPPER_PROPERTY, pepper);
+  }
+  return pepper;
+}
+
+/** PBKDF2-HMAC-SHA256, one 32-byte output block. */
+function mnAuthPasswordHash_(password, salt) {
+  const key = Utilities.newBlob(String(password) + mnAuthPepper_()).getBytes();
+  const block = Utilities.newBlob(String(salt)).getBytes().concat([0,0,0,1]);
+  let u = Utilities.computeHmacSha256Signature(block, key);
+  const result = u.map(b => b & 255);
+  for (let i=1; i<MN_AUTH.PBKDF2_ITERATIONS; i++) {
+    u = Utilities.computeHmacSha256Signature(u, key);
+    for (let j=0; j<result.length; j++) result[j] ^= (u[j] & 255);
+  }
+  return result.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+function mnAuthSha256Hex_(value) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value))
+    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+function mnAuthConstantTimeEqual_(a,b) {
+  a=String(a || ''); b=String(b || '');
+  let diff=a.length ^ b.length;
+  const n=Math.max(a.length,b.length);
+  for(let i=0;i<n;i++) diff |= (a.charCodeAt(i % (a.length || 1)) || 0) ^
+    (b.charCodeAt(i % (b.length || 1)) || 0);
+  return diff===0;
+}
