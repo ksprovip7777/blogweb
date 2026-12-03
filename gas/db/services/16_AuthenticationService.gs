@@ -163,6 +163,84 @@ function mnAuthGetCurrentUser_(token) {
   return {success:false,authenticated:false,message:'Loại tài khoản không hợp lệ.'};
 }
 
+/**
+ * One-time first-admin bootstrap. This function is deliberately NOT exposed
+ * through the API Gateway. Run only from the Apps Script editor in TEST.
+ * Script Properties required: MN_AUTH_BOOTSTRAP_SECRET (random >= 32 chars).
+ * A temporary wrapper may pass the secret and credentials to this function.
+ */
+function mnAuthBootstrapFirstAdmin_(input) {
+  input=input||{};
+  const props=PropertiesService.getScriptProperties();
+  const expected=String(props.getProperty('MN_AUTH_BOOTSTRAP_SECRET')||'');
+  mnAssert_(expected.length>=32&&String(input.bootstrapSecret||'')===expected,
+    'Bootstrap secret không hợp lệ hoặc chưa được cấu hình.');
+  mnRegisterAllSchemas();
+  const adminRole=MN_DB.all('Roles').find(row=>
+    String(row.role_code)==='ADMIN'&&String(row.status)==='ACTIVE'
+  );
+  mnAssert_(adminRole,'Chưa seed role ADMIN hoặc role không hoạt động.');
+  const activeAdmin=MN_DB.all('UserRoles').some(row=>
+    String(row.role_id)===String(adminRole.role_id)&&String(row.status)==='ACTIVE'&&!row.revoked_at
+  );
+  mnAssert_(!activeAdmin,'Đã có ADMIN đang hoạt động; bootstrap lần đầu bị khóa.');
+
+  const phone=mnAuthNormalizePhone_(input.phone);
+  const fullName=String(input.fullName||'').trim();
+  const email=String(input.email||'').trim().toLowerCase();
+  const password=String(input.password||'');
+  mnAssert_(phone.length>=9&&phone.length<=15&&/^\\+?[0-9]+$/.test(phone),
+    'Số điện thoại chưa hợp lệ.');
+  mnAssert_(fullName.length>=2&&fullName.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
+  mnAssert_(password.length>=12&&password.length<=128,'Mật khẩu Admin đầu tiên phải từ 12 đến 128 ký tự.');
+  mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),'Email không hợp lệ.');
+  const duplicateEmail=email&&MN_DB.all('Users').find(row=>
+    String(row.email||'').trim().toLowerCase()===email
+  );
+  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
+
+  let userId=String(props.getProperty('MN_AUTH_BOOTSTRAP_USER_ID')||'');
+  let user=userId?MN_DB.byId('Users',userId):null;
+  if(user) {
+    mnAssert_(String(user.user_type)==='ADMIN'&&String(user.status)==='ACTIVE'&&
+      mnAuthNormalizePhone_(user.phone||user.username)===phone,
+      'Bootstrap recovery không khớp tài khoản Admin đã tạo.');
+  } else {
+    const duplicatePhone=MN_DB.all('Users').find(row=>
+      mnAuthNormalizePhone_(row.phone||row.username)===phone
+    );
+    mnAssert_(!duplicatePhone,'Số điện thoại đã tồn tại; không tự nâng quyền tài khoản có sẵn.');
+    userId=userId||mnId_();
+    props.setProperty('MN_AUTH_BOOTSTRAP_USER_ID',userId);
+    const now=mnNow_(),salt=mnAuthRandomSalt_();
+    const result=MN_DB.insert('Users',{
+      user_id:userId,username:phone,phone:phone,email:email,
+      password_hash:mnAuthPasswordHash_(password,salt),password_salt:salt,
+      user_type:'ADMIN',full_name:fullName,avatar_url:'',
+      phone_verified_at:'',email_verified_at:'',last_login_at:'',
+      status:'ACTIVE',created_at:now,created_by:'',
+      updated_at:now,updated_by:''
+    },null);
+    user=result.data;
+  }
+
+  const assignments=MN_DB.all('UserRoles').filter(row=>
+    String(row.user_id)===userId&&String(row.role_id)===String(adminRole.role_id)
+  );
+  mnAssert_(!assignments.some(row=>String(row.status)==='REVOKED'||!!row.revoked_at),
+    'Assignment ADMIN đã bị thu hồi; không tự khôi phục.');
+  if(!assignments.some(row=>String(row.status)==='ACTIVE'&&!row.revoked_at)) {
+    MN_DB.insert('UserRoles',{
+      user_role_id:mnId_(),user_id:userId,role_id:adminRole.role_id,
+      assigned_at:mnNow_(),assigned_by:'',revoked_at:'',revoked_by:'',status:'ACTIVE'
+    },null);
+  }
+  props.deleteProperty('MN_AUTH_BOOTSTRAP_SECRET');
+  props.deleteProperty('MN_AUTH_BOOTSTRAP_USER_ID');
+  return {success:true,userId:userId,phone:phone,roleCode:'ADMIN',
+    message:'Đã bootstrap ADMIN đầu tiên. Hãy xóa hàm wrapper tạm và đăng nhập qua API TEST.'};
+}
+
 /** Allow a signed-in customer to add/update optional email after registration. */
 function mnAuthUpdateProfile_(input,principal) {
   mnAuthzRequirePrincipal_(principal);
