@@ -136,12 +136,29 @@ function mnDeliveryPlanShipment_(input, principal) {
       Number(orderItem.quantity_returned||0);
     const alreadyLoaded=MN_DB.all('ShipmentItems').filter(row =>
       String(row.order_item_id)===id &&
-      ['PLANNED','LOADED','IN_TRANSIT','PARTIAL'].includes(String(
+      ['PLANNED','LOADED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(
         (MN_DB.byId('Shipments',row.shipment_id)||{}).shipment_status
       ))
-    ).reduce((sum,row)=>sum+Number(row.quantity_loaded||0),0);
+    ).reduce((sum,row)=>sum+Math.max(0,Number(row.quantity_loaded||0)-
+      Number(row.quantity_delivered||0)-Number(row.quantity_returned||0)),0);
     mnAssert_(quantity<=remaining-alreadyLoaded,
       'Số lượng xếp vượt số lượng còn phải giao của dòng '+id+'.');
+    let allocatedAtWarehouse=0;
+    MN_DB.all('Allocations').filter(row=>String(row.order_item_id)===id).forEach(allocation=>{
+      const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
+      const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+      if(receipt&&String(receipt.warehouse_id)===String(warehouse.warehouse_id)){
+        allocatedAtWarehouse+=Math.max(0,Number(allocation.quantity_allocated)-
+          Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
+      }
+    });
+    const plannedAtWarehouse=MN_DB.all('ShipmentItems').filter(row=>
+      String(row.order_item_id)===id &&
+      ['PLANNED'].includes(String((MN_DB.byId('Shipments',row.shipment_id)||{}).shipment_status)) &&
+      String((MN_DB.byId('Shipments',row.shipment_id)||{}).warehouse_id)===String(warehouse.warehouse_id)
+    ).reduce((sum,row)=>sum+Number(row.quantity_loaded||0),0);
+    mnAssert_(quantity<=allocatedAtWarehouse-plannedAtWarehouse,
+      'Số lượng xếp vượt hàng đã phân bổ thực tế tại kho '+String(warehouse.warehouse_code)+'.');
     const product=orderItem.product_id?MN_DB.byId('Products',orderItem.product_id):null;
     mnAssert_(product && product.weight_gram!=='' && product.weight_gram!=null &&
       Number.isFinite(Number(product.weight_gram)) && Number(product.weight_gram)>0,
@@ -166,6 +183,16 @@ function mnDeliveryPlanShipment_(input, principal) {
       mnAssert_(savedMeta.request_hash===requestHash,
         'Idempotency key chuyến giao đã được dùng cho yêu cầu khác.');
       const savedItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===shipmentId);
+      if(String(existingShipment.shipment_status)!=='PLANNED'){
+        mnAssert_(savedItems.length===prepared.length &&
+          prepared.every(row=>savedItems.some(item=>
+            String(item.order_item_id)===String(row.order_item_id) &&
+            Number(item.quantity_loaded)===Number(row.quantity_loaded))),
+          'Chuyến đã rời PLANNED nhưng chi tiết không khớp; cần đối soát, không tự bổ sung.');
+        return {success:true,recovered:true,shipmentId:existingShipment.shipment_id,
+          shipmentCode:existingShipment.shipment_code,itemCount:savedItems.length,
+          totalWeightKg:existingShipment.total_weight_kg,status:existingShipment.shipment_status};
+      }
       prepared.forEach(row=>{
         const old=savedItems.find(item=>String(item.order_item_id)===String(row.order_item_id));
         if(old) mnAssert_(Number(old.quantity_loaded)===Number(row.quantity_loaded),
