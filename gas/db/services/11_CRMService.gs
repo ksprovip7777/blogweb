@@ -35,6 +35,8 @@ function mnCrmCreateCustomer(input,actorId) {
     },actorId||null);
   }
   if(input.address&&input.address.address_line&&input.address.province){
+    mnAssert_(!!(input.address.recipient_phone||(input.contact&&input.contact.phone)),
+      'Địa chỉ giao hàng cần có số điện thoại người nhận.');
     addressId=mnId_();
     MN_DB.insert('CustomerAddresses',{
       address_id:addressId,customer_id:customerId,
