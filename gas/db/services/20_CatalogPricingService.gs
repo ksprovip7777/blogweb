@@ -73,6 +73,93 @@ function mnCatalogQuantityOverlap_(a, b) {
   return amin <= bmax && bmin <= amax;
 }
 
+
+function mnCatalogResolveCustomer_(input, principal) {
+  input=input||{};
+  let customerId=String(input.customer_id||'');
+  if (principal.userType==='CUSTOMER') {
+    mnAssert_(!customerId || customerId===String(principal.customerId),
+      'Không được báo giá cho hồ sơ khách hàng khác.');
+    customerId=String(principal.customerId);
+  }
+  mnAssert_(customerId,'Thiếu customer_id để xác định chính sách giá/VAT.');
+  mnAuthzRequireCustomerScope_(principal,customerId);
+  const customer=MN_DB.byId('Customers',customerId);
+  mnAssert_(customer && String(customer.status)==='ACTIVE','Hồ sơ khách hàng không hoạt động.');
+  return customer;
+}
+
+function mnCatalogNormalizeZonePart_(value) {
+  return String(value||'').trim().toLocaleUpperCase('vi');
+}
+
+/**
+ * Admin-maintained delivery-zone mapping.
+ * Input: [{province, district?, ward?, zone_code}].
+ * More-specific address rules win; equal-specificity conflicts are rejected.
+ */
+function mnCatalogSetDeliveryZoneMap_(rules, principal) {
+  mnCatalogRequire_(principal,'DELIVERY_FEE.MANAGE');
+  mnAssert_(Array.isArray(rules) && rules.length>0,'Danh sách vùng giao hàng không hợp lệ.');
+  const normalized=rules.map((rule,index)=>{
+    const province=mnCatalogText_(rule.province,'tỉnh/thành tại dòng '+(index+1));
+    const zoneCode=mnCatalogText_(rule.zone_code,'mã vùng tại dòng '+(index+1)).toUpperCase();
+    return {
+      province:mnCatalogNormalizeZonePart_(province),
+      district:mnCatalogNormalizeZonePart_(rule.district),
+      ward:mnCatalogNormalizeZonePart_(rule.ward),
+      zone_code:zoneCode
+    };
+  });
+  const keys=new Set();
+  normalized.forEach(rule=>{
+    const key=[rule.province,rule.district,rule.ward].join('|');
+    mnAssert_(!keys.has(key),'Bản đồ vùng giao có địa chỉ trùng: '+key);
+    keys.add(key);
+  });
+  const existing=MN_DB.all('SystemSettings').find(row=>row.setting_key==='DELIVERY_ZONE_MAP');
+  const value=JSON.stringify({version:1,rules:normalized});
+  if (existing) {
+    return MN_DB.update('SystemSettings',existing.setting_id,{
+      setting_value:value,setting_group:'DELIVERY',
+      description:'Bản đồ địa chỉ sang vùng phí giao hàng',
+      version:Number(existing.version||0)+1,updated_by:principal.userId
+    },principal.userId,'Update delivery zone map');
+  }
+  return MN_DB.insert('SystemSettings',{
+    setting_id:mnId_(),setting_key:'DELIVERY_ZONE_MAP',setting_value:value,
+    setting_group:'DELIVERY',description:'Bản đồ địa chỉ sang vùng phí giao hàng',
+    updated_by:principal.userId,updated_at:mnNow_(),version:1
+  },principal.userId);
+}
+
+function mnCatalogResolveDeliveryZone_(address) {
+  const setting=MN_DB.all('SystemSettings').find(row=>row.setting_key==='DELIVERY_ZONE_MAP');
+  if (!setting) return '';
+  const config=JSON.parse(setting.setting_value);
+  const province=mnCatalogNormalizeZonePart_(address.province);
+  const district=mnCatalogNormalizeZonePart_(address.district);
+  const ward=mnCatalogNormalizeZonePart_(address.ward);
+  const matches=(config.rules||[]).filter(rule=>
+    rule.province===province &&
+    (!rule.district || rule.district===district) &&
+    (!rule.ward || rule.ward===ward)
+  );
+  if (!matches.length) return '';
+  matches.sort((a,b)=>
+    Number(!!b.ward)-Number(!!a.ward) ||
+    Number(!!b.district)-Number(!!a.district)
+  );
+  const best=matches[0];
+  const specificity=Number(!!best.ward)+Number(!!best.district);
+  const tied=matches.filter(rule=>
+    Number(!!rule.ward)+Number(!!rule.district)===specificity
+  );
+  mnAssert_(new Set(tied.map(rule=>rule.zone_code)).size===1,
+    'Bản đồ vùng giao có quy tắc đồng hạng xung đột; Admin cần rà soát.');
+  return best.zone_code;
+}
+
 function mnCatalogCreateCategory_(input, principal) {
   mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
   input = input || {};
@@ -261,7 +348,8 @@ function mnCatalogQuotePrice_(input, principal) {
   const qty = Number(input.quantity);
   mnAssert_(Number.isFinite(qty) && qty > 0,'Số lượng phải lớn hơn 0.');
   const at = input.at || mnNow_();
-  const customerType = String(input.customer_type || '');
+  const customer = mnCatalogResolveCustomer_(input,principal);
+  const customerType = String(customer.customer_type || '');
   const lists = MN_DB.all('PriceLists').filter(list =>
     mnCatalogActive_(list) && list.currency === 'VND' &&
     (!list.customer_type || String(list.customer_type) === customerType) &&
@@ -307,7 +395,8 @@ function mnCatalogQuoteTax_(input, principal) {
   input=input||{};
   const base=mnCatalogMoney_(input.amount,'Giá trị tính VAT',true);
   const productId=String(input.product_id||'');
-  const customerType=String(input.customer_type||'');
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const customerType=String(customer.customer_type||'');
   const at=input.at||mnNow_();
   const matches=MN_DB.all('TaxRules').filter(rule =>
     mnCatalogActive_(rule) &&
@@ -349,7 +438,12 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
   mnCatalogRequireAny_(principal, ['DELIVERY_FEE.READ','ORDER.CREATE']);
   input=input||{};
   const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
-  const zone=String(input.zone_code||'').toUpperCase();
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
+  const address=MN_DB.byId('CustomerAddresses',addressId);
+  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) && String(address.status)==='ACTIVE',
+    'Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+  const zone=mnCatalogResolveDeliveryZone_(address);
   const distance= input.distance_km === '' || input.distance_km == null ? null : Number(input.distance_km);
   if (distance !== null) mnAssert_(Number.isFinite(distance)&&distance>=0,'Khoảng cách giao hàng không hợp lệ.');
   const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
