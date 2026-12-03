@@ -4165,6 +4165,19 @@ function mnRunSyntheticBusinessFlowTests() {
         cleanupIssues.push({table:table, error:String(e && e.message || e)});
       }
     });
+    // Verify no synthetic primary keys or the generated CRM customer code remain.
+    MN_SCHEMA.names().forEach(table => {
+      try {
+        const def = MN_SCHEMA.table(table);
+        const leftovers = MN_DB.all(table).filter(row =>
+          String(row[def.pk] || '').indexOf(runId) === 0 ||
+          (table === 'Customers' && String(row.customer_code || '') === runId + '_CUS_MAIN'));
+        if (leftovers.length) cleanupIssues.push({table:table,
+          error:'Synthetic rows remain after cleanup: ' + leftovers.length});
+      } catch (e) {
+        cleanupIssues.push({table:table, error:'Cleanup verification: ' + String(e && e.message || e)});
+      }
+    });
     SpreadsheetApp.flush();
   }
 
