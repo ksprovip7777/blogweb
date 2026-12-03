@@ -30,6 +30,22 @@ const MN_DB = {
       });
   },
 
+  /** Bounded read page for archive/export jobs; offset counts physical data rows. */
+  page(table, offset, limit) {
+    const sh=this.sheet(table),headers=this.headers(table);
+    const totalRows=Math.max(0,sh.getLastRow()-1);
+    const start=Math.max(0,Math.floor(Number(offset)||0));
+    const size=Math.max(1,Math.min(2000,Math.floor(Number(limit)||1000)));
+    const count=Math.max(0,Math.min(size,totalRows-start));
+    if(!count) return {rows:[],offset:start,nextOffset:start,totalRows,hasMore:false};
+    const values=sh.getRange(start+2,1,count,headers.length).getValues();
+    const rows=values.filter(r=>r.some(v=>v!==''&&v!==null)).map(r=>{
+      const o={};headers.forEach((h,i)=>o[h]=r[i]);return o;
+    });
+    const nextOffset=start+count;
+    return {rows,offset:start,nextOffset,totalRows,hasMore:nextOffset<totalRows};
+  },
+
   byId(table, id) {
     const d = MN_SCHEMA.table(table);
     return this.all(table).find(r => String(r[d.pk]) === String(id)) || null;
