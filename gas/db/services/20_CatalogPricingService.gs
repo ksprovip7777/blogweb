@@ -1,0 +1,387 @@
+/**
+ * MN_PPTANSAIGON – Catalog, Pricing, VAT and Delivery Fee domain service.
+ * Backend 2 only. All reads/writes go through MN_DB.
+ *
+ * Money is integer VND. tax_rate is expressed in percentage points:
+ * 8 means 8%, 0 means exempt. This convention is explicit in quote snapshots.
+ * Delivery surcharge_json is not interpreted until its schema is formally defined.
+ */
+
+function mnCatalogRequire_(principal, permission) {
+  mnAuthzRequirePermission_(principal, permission);
+  return principal;
+}
+
+function mnCatalogText_(value, label) {
+  const out = String(value == null ? '' : value).trim();
+  mnAssert_(out, 'Thiếu ' + label + '.');
+  return out;
+}
+
+function mnCatalogMoney_(value, label, allowZero) {
+  const n = Number(value);
+  mnAssert_(Number.isFinite(n) && Number.isInteger(n) &&
+    (allowZero ? n >= 0 : n > 0), label + ' phải là số nguyên VND hợp lệ.');
+  return n;
+}
+
+function mnCatalogDateMs_(value, fallback) {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const n = value instanceof Date ? value.getTime() : Date.parse(value);
+  mnAssert_(Number.isFinite(n), 'Ngày hiệu lực không hợp lệ.');
+  return n;
+}
+
+function mnCatalogActive_(row) {
+  return !!row && String(row.status) === 'ACTIVE';
+}
+
+function mnCatalogJson_(value, label) {
+  if (value === '' || value === null || value === undefined) return '';
+  if (typeof value === 'string') {
+    JSON.parse(value);
+    return value;
+  }
+  mnAssert_(typeof value === 'object', label + ' phải là JSON.');
+  return JSON.stringify(value);
+}
+
+function mnCatalogEffective_(from, to, at) {
+  const t = mnCatalogDateMs_(at, Date.now());
+  return mnCatalogDateMs_(from, -Infinity) <= t &&
+    t <= mnCatalogDateMs_(to, Infinity);
+}
+
+function mnCatalogRangeOverlap_(a1, a2, b1, b2) {
+  return mnCatalogDateMs_(a1, -Infinity) <= mnCatalogDateMs_(b2, Infinity) &&
+    mnCatalogDateMs_(b1, -Infinity) <= mnCatalogDateMs_(a2, Infinity);
+}
+
+function mnCatalogQuantityOverlap_(a, b) {
+  const amin = a.min_quantity === '' || a.min_quantity == null ? -Infinity : Number(a.min_quantity);
+  const amax = a.max_quantity === '' || a.max_quantity == null ? Infinity : Number(a.max_quantity);
+  const bmin = b.min_quantity === '' || b.min_quantity == null ? -Infinity : Number(b.min_quantity);
+  const bmax = b.max_quantity === '' || b.max_quantity == null ? Infinity : Number(b.max_quantity);
+  return amin <= bmax && bmin <= amax;
+}
+
+function mnCatalogCreateCategory_(input, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+  input = input || {};
+  const code = mnCatalogText_(input.category_code, 'mã danh mục').toUpperCase();
+  const name = mnCatalogText_(input.category_name, 'tên danh mục');
+  if (input.parent_category_id) {
+    const parent = MN_DB.byId('Categories', input.parent_category_id);
+    mnAssert_(mnCatalogActive_(parent), 'Danh mục cha không tồn tại hoặc không hoạt động.');
+  }
+  return MN_DB.insert('Categories', {
+    category_id:mnId_(),category_code:code,category_name:name,
+    parent_category_id:input.parent_category_id || '',
+    description:String(input.description || ''),sort_order:Number.isInteger(Number(input.sort_order)) ? Number(input.sort_order) : 0,
+    image_url:String(input.image_url || ''),status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogCreateUnit_(input, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+  input = input || {};
+  return MN_DB.insert('Units', {
+    unit_id:mnId_(),unit_code:mnCatalogText_(input.unit_code, 'mã đơn vị').toUpperCase(),
+    unit_name:mnCatalogText_(input.unit_name, 'tên đơn vị'),
+    description:String(input.description || ''),status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogCreateProduct_(input, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+  input = input || {};
+  const category = MN_DB.byId('Categories', mnCatalogText_(input.category_id, 'danh mục'));
+  const unit = MN_DB.byId('Units', mnCatalogText_(input.unit_id, 'đơn vị tính'));
+  mnAssert_(mnCatalogActive_(category), 'Danh mục không hoạt động.');
+  mnAssert_(mnCatalogActive_(unit), 'Đơn vị tính không hoạt động.');
+  const row = {
+    product_id:mnId_(),sku:mnCatalogText_(input.sku, 'SKU').toUpperCase(),
+    barcode:String(input.barcode || ''),product_name:mnCatalogText_(input.product_name, 'tên sản phẩm'),
+    category_id:category.category_id,unit_id:unit.unit_id,
+    brand:String(input.brand || ''),material:String(input.material || ''),
+    volume_ml:input.volume_ml === '' || input.volume_ml == null ? '' : Number(input.volume_ml),
+    length_mm:input.length_mm === '' || input.length_mm == null ? '' : Number(input.length_mm),
+    width_mm:input.width_mm === '' || input.width_mm == null ? '' : Number(input.width_mm),
+    height_mm:input.height_mm === '' || input.height_mm == null ? '' : Number(input.height_mm),
+    weight_gram:input.weight_gram === '' || input.weight_gram == null ? '' : Number(input.weight_gram),
+    carton_quantity:input.carton_quantity === '' || input.carton_quantity == null ? '' : Number(input.carton_quantity),
+    carton_weight_kg:input.carton_weight_kg === '' || input.carton_weight_kg == null ? '' : Number(input.carton_weight_kg),
+    description:String(input.description || ''),
+    specifications_json:mnCatalogJson_(input.specifications_json, 'Thông số sản phẩm'),
+    main_image_url:String(input.main_image_url || ''),
+    gallery_json:mnCatalogJson_(input.gallery_json, 'Thư viện ảnh'),
+    is_featured:input.is_featured === true,status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  };
+  ['volume_ml','length_mm','width_mm','height_mm','weight_gram','carton_quantity','carton_weight_kg'].forEach(k=>{
+    if (row[k] !== '') mnAssert_(Number.isFinite(row[k]) && row[k] >= 0, k + ' không hợp lệ.');
+  });
+  return MN_DB.insert('Products', row, principal.userId);
+}
+
+function mnCatalogCreatePriceList_(input, principal) {
+  mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  input = input || {};
+  const from = mnCatalogText_(input.valid_from, 'ngày bắt đầu bảng giá');
+  mnCatalogDateMs_(from, null);
+  if (input.valid_to) mnAssert_(mnCatalogDateMs_(input.valid_to, null) >= mnCatalogDateMs_(from, null),
+    'Ngày kết thúc bảng giá phải sau ngày bắt đầu.');
+  return MN_DB.insert('PriceLists', {
+    price_list_id:mnId_(),price_list_code:mnCatalogText_(input.price_list_code, 'mã bảng giá').toUpperCase(),
+    price_list_name:mnCatalogText_(input.price_list_name, 'tên bảng giá'),
+    customer_type:String(input.customer_type || ''),currency:String(input.currency || 'VND').toUpperCase(),
+    valid_from:from,valid_to:input.valid_to || '',
+    priority:Number.isInteger(Number(input.priority)) ? Number(input.priority) : 0,
+    status:'ACTIVE',created_at:mnNow_(),created_by:principal.userId,
+    updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogCreatePriceListItem_(input, principal) {
+  mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  input = input || {};
+  const list = MN_DB.byId('PriceLists', mnCatalogText_(input.price_list_id, 'bảng giá'));
+  const product = MN_DB.byId('Products', mnCatalogText_(input.product_id, 'sản phẩm'));
+  const unit = MN_DB.byId('Units', mnCatalogText_(input.unit_id, 'đơn vị'));
+  mnAssert_(mnCatalogActive_(list), 'Bảng giá không hoạt động.');
+  mnAssert_(mnCatalogActive_(product), 'Sản phẩm không hoạt động.');
+  mnAssert_(mnCatalogActive_(unit), 'Đơn vị không hoạt động.');
+  const min = input.min_quantity === '' || input.min_quantity == null ? '' : Number(input.min_quantity);
+  const max = input.max_quantity === '' || input.max_quantity == null ? '' : Number(input.max_quantity);
+  if (min !== '') mnAssert_(Number.isFinite(min) && min > 0, 'Số lượng tối thiểu phải lớn hơn 0.');
+  if (max !== '') mnAssert_(Number.isFinite(max) && max > 0, 'Số lượng tối đa phải lớn hơn 0.');
+  if (min !== '' && max !== '') mnAssert_(min <= max, 'Số lượng tối thiểu không được lớn hơn tối đa.');
+  const from = input.valid_from || list.valid_from;
+  const to = input.valid_to || list.valid_to || '';
+  mnAssert_(mnCatalogDateMs_(from, null) >= mnCatalogDateMs_(list.valid_from, null),
+    'Ngày hiệu lực chi tiết giá không được trước bảng giá.');
+  if (list.valid_to && to) mnAssert_(mnCatalogDateMs_(to, null) <= mnCatalogDateMs_(list.valid_to, null),
+    'Ngày kết thúc chi tiết giá vượt thời hạn bảng giá.');
+  const candidate = {min_quantity:min,max_quantity:max,valid_from:from,valid_to:to};
+  const conflicts = MN_DB.all('PriceListItems').filter(old =>
+    String(old.price_list_id) === String(list.price_list_id) &&
+    String(old.product_id) === String(product.product_id) &&
+    String(old.unit_id) === String(unit.unit_id) &&
+    String(old.status) === 'ACTIVE' &&
+    mnCatalogQuantityOverlap_(old,candidate) &&
+    mnCatalogRangeOverlap_(old.valid_from || list.valid_from,old.valid_to || list.valid_to,
+      candidate.valid_from,candidate.valid_to)
+  );
+  mnAssert_(!conflicts.length, 'Khoảng số lượng/thời gian bị chồng lấn với một mức giá đang hoạt động.');
+  return MN_DB.insert('PriceListItems', {
+    price_item_id:mnId_(),price_list_id:list.price_list_id,
+    product_id:product.product_id,unit_id:unit.unit_id,
+    unit_price:mnCatalogMoney_(input.unit_price,'Đơn giá',true),
+    min_quantity:min,max_quantity:max,valid_from:from,valid_to:to,
+    status:'ACTIVE',created_at:mnNow_(),created_by:principal.userId,
+    updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogCreateTaxRule_(input, principal) {
+  mnCatalogRequire_(principal, 'TAX_RULE.MANAGE');
+  input = input || {};
+  mnAssert_(input.customer_type || input.product_id,
+    'Quy tắc VAT phải có customer_type hoặc product_id.');
+  if (input.product_id) {
+    const product = MN_DB.byId('Products', input.product_id);
+    mnAssert_(mnCatalogActive_(product), 'Sản phẩm áp dụng VAT không hoạt động.');
+  }
+  const rate = Number(input.tax_rate);
+  mnAssert_(Number.isFinite(rate) && rate >= 0 && rate <= 100,
+    'tax_rate phải từ 0 đến 100 (đơn vị phần trăm).');
+  const from = mnCatalogText_(input.valid_from, 'ngày bắt đầu VAT');
+  mnCatalogDateMs_(from, null);
+  if (input.valid_to) mnAssert_(mnCatalogDateMs_(input.valid_to,null) >= mnCatalogDateMs_(from,null),
+    'Ngày kết thúc VAT phải sau ngày bắt đầu.');
+  return MN_DB.insert('TaxRules', {
+    tax_rule_id:mnId_(),rule_name:mnCatalogText_(input.rule_name,'tên quy tắc VAT'),
+    customer_type:String(input.customer_type || ''),product_id:input.product_id || '',
+    tax_rate:rate,tax_included:input.tax_included === true,
+    priority:Number.isInteger(Number(input.priority)) ? Number(input.priority) : 0,
+    valid_from:from,valid_to:input.valid_to || '',status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogCreateDeliveryFeeRule_(input, principal) {
+  mnCatalogRequire_(principal, 'DELIVERY_FEE.MANAGE');
+  input = input || {};
+  const from = mnCatalogText_(input.valid_from, 'ngày bắt đầu phí giao');
+  mnCatalogDateMs_(from,null);
+  if (input.valid_to) mnAssert_(mnCatalogDateMs_(input.valid_to,null) >= mnCatalogDateMs_(from,null),
+    'Ngày kết thúc phí giao phải sau ngày bắt đầu.');
+  const minDistance = input.min_distance_km === '' || input.min_distance_km == null ? '' : Number(input.min_distance_km);
+  const maxDistance = input.max_distance_km === '' || input.max_distance_km == null ? '' : Number(input.max_distance_km);
+  if (minDistance !== '') mnAssert_(Number.isFinite(minDistance) && minDistance >= 0,'Khoảng cách tối thiểu không hợp lệ.');
+  if (maxDistance !== '') mnAssert_(Number.isFinite(maxDistance) && maxDistance >= 0,'Khoảng cách tối đa không hợp lệ.');
+  if (minDistance !== '' && maxDistance !== '') mnAssert_(minDistance <= maxDistance,'Khoảng cách tối thiểu vượt tối đa.');
+  const feePerKm = input.fee_per_km === '' || input.fee_per_km == null ? '' : mnCatalogMoney_(input.fee_per_km,'Phí mỗi km',true);
+  const minFee = input.min_fee === '' || input.min_fee == null ? '' : mnCatalogMoney_(input.min_fee,'Phí tối thiểu',true);
+  const freeThreshold = input.free_shipping_threshold === '' || input.free_shipping_threshold == null
+    ? '' : mnCatalogMoney_(input.free_shipping_threshold,'Ngưỡng miễn phí giao',true);
+  const surcharge = mnCatalogJson_(input.surcharge_json,'Phụ phí');
+  mnAssert_(!surcharge, 'Chưa thể tạo quy tắc có surcharge_json: cần chốt cấu trúc phụ phí trước khi tính.');
+  return MN_DB.insert('DeliveryFeeRules', {
+    fee_rule_id:mnId_(),rule_name:mnCatalogText_(input.rule_name,'tên quy tắc phí giao'),
+    delivery_type:mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase(),
+    zone_code:String(input.zone_code || '').toUpperCase(),
+    min_distance_km:minDistance,max_distance_km:maxDistance,
+    base_fee:mnCatalogMoney_(input.base_fee,'Phí cơ bản',true),
+    fee_per_km:feePerKm,min_fee:minFee,free_shipping_threshold:freeThreshold,
+    surcharge_json:'',priority:Number.isInteger(Number(input.priority)) ? Number(input.priority) : 0,
+    valid_from:from,valid_to:input.valid_to || '',status:'ACTIVE',
+    created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
+  }, principal.userId);
+}
+
+function mnCatalogQuotePrice_(input, principal) {
+  mnCatalogRequire_(principal, 'PRICE.READ');
+  input = input || {};
+  const product = MN_DB.byId('Products', mnCatalogText_(input.product_id,'sản phẩm'));
+  const unit = MN_DB.byId('Units', mnCatalogText_(input.unit_id,'đơn vị'));
+  mnAssert_(mnCatalogActive_(product) && mnCatalogActive_(unit),'Sản phẩm hoặc đơn vị không hoạt động.');
+  const qty = Number(input.quantity);
+  mnAssert_(Number.isFinite(qty) && qty > 0,'Số lượng phải lớn hơn 0.');
+  const at = input.at || mnNow_();
+  const customerType = String(input.customer_type || '');
+  const lists = MN_DB.all('PriceLists').filter(list =>
+    mnCatalogActive_(list) && list.currency === 'VND' &&
+    (!list.customer_type || String(list.customer_type) === customerType) &&
+    mnCatalogEffective_(list.valid_from,list.valid_to,at)
+  );
+  const candidates = [];
+  lists.forEach(list => {
+    MN_DB.all('PriceListItems').forEach(item => {
+      if (String(item.price_list_id) !== String(list.price_list_id) ||
+          String(item.product_id) !== String(product.product_id) ||
+          String(item.unit_id) !== String(unit.unit_id) ||
+          !mnCatalogActive_(item) ||
+          !mnCatalogEffective_(item.valid_from || list.valid_from,item.valid_to || list.valid_to,at)) return;
+      const min = item.min_quantity === '' || item.min_quantity == null ? -Infinity : Number(item.min_quantity);
+      const max = item.max_quantity === '' || item.max_quantity == null ? Infinity : Number(item.max_quantity);
+      if (qty >= min && qty <= max) candidates.push({list,item,
+        customerSpecific:!!list.customer_type,priority:Number(list.priority)||0,
+        from:mnCatalogDateMs_(item.valid_from || list.valid_from,-Infinity)});
+    });
+  });
+  mnAssert_(candidates.length,'Không tìm thấy mức giá có hiệu lực cho sản phẩm/số lượng/nhóm khách.');
+  candidates.sort((a,b)=>
+    Number(b.customerSpecific)-Number(a.customerSpecific) ||
+    b.priority-a.priority || b.from-a.from
+  );
+  const top=candidates[0];
+  const ties=candidates.filter(x=>Number(x.customerSpecific)===Number(top.customerSpecific) &&
+    x.priority===top.priority && x.from===top.from);
+  const uniquePrices=Array.from(new Set(ties.map(x=>Number(x.item.unit_price))));
+  mnAssert_(uniquePrices.length===1,'Có nhiều bảng giá đồng hạng nhưng đơn giá khác nhau; cần Admin xử lý xung đột.');
+  return {
+    success:true,productId:product.product_id,sku:product.sku,productName:product.product_name,
+    unitId:unit.unit_id,unitCode:unit.unit_code,quantity:qty,
+    unitPrice:Number(top.item.unit_price),currency:'VND',
+    priceListId:top.list.price_list_id,priceListCode:top.list.price_list_code,
+    priceItemId:top.item.price_item_id,validAt:at,
+    selection:{customerSpecific:top.customerSpecific,priority:top.priority}
+  };
+}
+
+function mnCatalogQuoteTax_(input, principal) {
+  mnCatalogRequire_(principal, 'TAX_RULE.READ');
+  input=input||{};
+  const base=mnCatalogMoney_(input.amount,'Giá trị tính VAT',true);
+  const productId=String(input.product_id||'');
+  const customerType=String(input.customer_type||'');
+  const at=input.at||mnNow_();
+  const matches=MN_DB.all('TaxRules').filter(rule =>
+    mnCatalogActive_(rule) &&
+    (!rule.product_id || String(rule.product_id)===productId) &&
+    (!rule.customer_type || String(rule.customer_type)===customerType) &&
+    mnCatalogEffective_(rule.valid_from,rule.valid_to,at)
+  );
+  mnAssert_(matches.length,'Không có quy tắc VAT phù hợp; không tự suy đoán thuế suất.');
+  matches.sort((a,b)=>
+    Number(!!b.product_id)-Number(!!a.product_id) ||
+    Number(!!b.customer_type)-Number(!!a.customer_type) ||
+    (Number(b.priority)||0)-(Number(a.priority)||0) ||
+    mnCatalogDateMs_(b.valid_from,-Infinity)-mnCatalogDateMs_(a.valid_from,-Infinity)
+  );
+  const best=matches[0];
+  const tied=matches.filter(r=>
+    Number(!!r.product_id)===Number(!!best.product_id) &&
+    Number(!!r.customer_type)===Number(!!best.customer_type) &&
+    (Number(r.priority)||0)===(Number(best.priority)||0) &&
+    mnCatalogDateMs_(r.valid_from,-Infinity)===mnCatalogDateMs_(best.valid_from,-Infinity)
+  );
+  const signatures=Array.from(new Set(tied.map(r=>String(r.tax_rate)+'|'+String(r.tax_included))));
+  mnAssert_(signatures.length===1,'Có nhiều quy tắc VAT đồng hạng nhưng khác cách tính; cần Admin xử lý.');
+  const rate=Number(best.tax_rate);
+  const tax=best.tax_included
+    ? Math.round(base*rate/(100+rate))
+    : Math.round(base*rate/100);
+  return {
+    success:true,taxRuleId:best.tax_rule_id,ruleName:best.rule_name,
+    taxRatePercent:rate,taxIncluded:best.tax_included,
+    taxableAmount:base,taxAmount:tax,
+    totalAmount:best.tax_included?base:base+tax,validAt:at
+  };
+}
+
+function mnCatalogQuoteDeliveryFee_(input, principal) {
+  mnCatalogRequire_(principal, 'DELIVERY_FEE.READ');
+  input=input||{};
+  const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
+  const zone=String(input.zone_code||'').toUpperCase();
+  const distance= input.distance_km === '' || input.distance_km == null ? null : Number(input.distance_km);
+  if (distance !== null) mnAssert_(Number.isFinite(distance)&&distance>=0,'Khoảng cách giao hàng không hợp lệ.');
+  const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
+  const at=input.at||mnNow_();
+  const matches=MN_DB.all('DeliveryFeeRules').filter(rule=>
+    mnCatalogActive_(rule) &&
+    String(rule.delivery_type).toUpperCase()===deliveryType &&
+    (!rule.zone_code || String(rule.zone_code).toUpperCase()===zone) &&
+    (rule.min_distance_km==='' || rule.min_distance_km==null || (distance!==null && distance>=Number(rule.min_distance_km))) &&
+    (rule.max_distance_km==='' || rule.max_distance_km==null || (distance!==null && distance<=Number(rule.max_distance_km))) &&
+    mnCatalogEffective_(rule.valid_from,rule.valid_to,at)
+  );
+  mnAssert_(matches.length,'Không tìm thấy quy tắc phí giao phù hợp.');
+  matches.sort((a,b)=>
+    Number(!!b.zone_code)-Number(!!a.zone_code) ||
+    (Number(b.priority)||0)-(Number(a.priority)||0) ||
+    (Number(b.min_distance_km)||0)-(Number(a.min_distance_km)||0)
+  );
+  const best=matches[0];
+  const tied=matches.filter(r=>
+    Number(!!r.zone_code)===Number(!!best.zone_code) &&
+    (Number(r.priority)||0)===(Number(best.priority)||0) &&
+    (Number(r.min_distance_km)||0)===(Number(best.min_distance_km)||0)
+  );
+  const signatures=Array.from(new Set(tied.map(r=>
+    [r.base_fee,r.fee_per_km,r.min_fee,r.free_shipping_threshold].join('|')
+  )));
+  mnAssert_(signatures.length===1,'Có nhiều quy tắc phí giao đồng hạng nhưng khác kết quả.');
+  mnAssert_(!best.surcharge_json,'Quy tắc có phụ phí chưa được hỗ trợ; không tự tính thiếu phụ phí.');
+  const freeThreshold=best.free_shipping_threshold===''||best.free_shipping_threshold==null
+    ? null:Number(best.free_shipping_threshold);
+  let fee=Number(best.base_fee);
+  if (distance!==null && best.fee_per_km!=='' && best.fee_per_km!=null)
+    fee += distance*Number(best.fee_per_km);
+  if (best.min_fee!=='' && best.min_fee!=null) fee=Math.max(fee,Number(best.min_fee));
+  fee=Math.round(fee);
+  const free=freeThreshold!==null && subtotal>=freeThreshold;
+  return {
+    success:true,feeRuleId:best.fee_rule_id,ruleName:best.rule_name,
+    deliveryType:best.delivery_type,zoneCode:best.zone_code||'',
+    distanceKm:distance,merchandiseSubtotal:subtotal,
+    baseFee:Number(best.base_fee),feePerKm:best.fee_per_km===''?0:Number(best.fee_per_km),
+    minFee:best.min_fee===''?null:Number(best.min_fee),
+    freeShippingThreshold:freeThreshold,feeBeforeFreeShipping:fee,
+    deliveryFee:free?0:fee,freeShipping:free,validAt:at
+  };
+}
