@@ -189,11 +189,11 @@ function mnAuthBootstrapFirstAdmin_(input) {
   const fullName=String(input.fullName||'').trim();
   const email=String(input.email||'').trim().toLowerCase();
   const password=String(input.password||'');
-  mnAssert_(phone.length>=9&&phone.length<=15&&/^\\+?[0-9]+$/.test(phone),
+  mnAssert_(phone.length>=9&&phone.length<=15&&/^\+?[0-9]+$/.test(phone),
     'Số điện thoại chưa hợp lệ.');
   mnAssert_(fullName.length>=2&&fullName.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
   mnAssert_(password.length>=12&&password.length<=128,'Mật khẩu Admin đầu tiên phải từ 12 đến 128 ký tự.');
-  mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),'Email không hợp lệ.');
+  mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
   const duplicateEmail=email&&MN_DB.all('Users').find(row=>
     String(row.email||'').trim().toLowerCase()===email
   );
