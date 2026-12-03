@@ -46,7 +46,9 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     }
     mnAssert_(state.workbookName === ss.getName(), 'Phiên kiểm thử thuộc workbook khác.');
   }
+  if (stage === 'CLEANUP') state.failures = [];
   const runId=state.runId, iso=state.iso, date=state.date, actor=runId+'_ADMIN';
+  const now = new Date(iso || new Date().toISOString());
   const salesId=runId+'_SALES', driverId=runId+'_DRIVER', warehouseId=runId+'_WAREHOUSE_USER';
   const crmCustomer=MN_DB.all('Customers').find(x => String(x.customer_code) === runId+'_CUS_MAIN');
   const crm = crmCustomer ? {
@@ -67,6 +69,14 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   function put(table,id,fields,writeActor) {
     const def=MN_SCHEMA.table(table), row=Object.assign({},fields||{});
     row[def.pk]=id;
+    // Fixture preflight: required columns and enum domains are checked against the live schema.
+    def.columns.forEach(col => {
+      const value=row[col.name];
+      const empty=value===undefined || value===null || value==='';
+      if(col.required) mnAssert_(!empty,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' is required');
+      if(!empty && Array.isArray(col.enum))
+        mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
+    });
     const effectiveActor=arguments.length>=4?writeActor:actor;
     const result=MN_DB.insert(table,row,effectiveActor);
     return result.data;
@@ -625,7 +635,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         passedCount:passed.length,failureCount:failures.length,passed:passed,failures:failures,
         auditResults:state.auditResults,productionTouched:false,kiotVietWriteback:false,
         transactionJournalEvidenceRetained:true};
-      props.deleteProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
+      if (failures.length===0) props.deleteProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
+      else { state.cleanupFailedAt=new Date().toISOString(); state.cleanupFailures=failures.slice(); save(); }
       Logger.log(JSON.stringify(result,null,2));
       return result;
     }
@@ -644,9 +655,20 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     }
     state.lastStage=stage; state.lastStageAt=new Date().toISOString();
     save();
-    const out={success:failures.length===0,stage:stage,runId:runId,
-      completedStages:state.completedStages,passedCount:passed.length,failureCount:failures.length,
-      passed:passed.slice(-10),failures:failures.slice(-10),
+    if (failures.length > 0) {
+      const stageFailures=failures.slice();
+      state.failures=[]; save();
+      const rollback=mnRunSyntheticBusinessFlowStage('CLEANUP',runId);
+      const failedOut={success:false,stage:stage,runId:runId,
+        completedStages:[],passedCount:passed.length,failureCount:stageFailures.length,
+        passed:passed.slice(-10),failures:stageFailures.slice(-10),
+        autoRollback:rollback,productionTouched:false,kiotVietWriteback:false};
+      Logger.log(JSON.stringify(failedOut,null,2));
+      return failedOut;
+    }
+    const out={success:true,stage:stage,runId:runId,
+      completedStages:state.completedStages,passedCount:passed.length,failureCount:0,
+      passed:passed.slice(-10),failures:[],
       nextStage:order[order.indexOf(stage)+1]||'CLEANUP',
       productionTouched:false,kiotVietWriteback:false};
     Logger.log(JSON.stringify(out,null,2));
@@ -654,10 +676,17 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   } catch(e) {
     failures.push({test:'STAGE_'+stage+'_EXCEPTION',detail:String(e&&e.stack||e)});
     state.lastFailedStage=stage; state.lastError=String(e&&e.stack||e);
+    const stageFailures=failures.slice();
     save();
-    const out={success:false,stage:stage,runId:runId,completedStages:state.completedStages,
-      failureCount:failures.length,failures:failures.slice(-5),
-      recovery:'Sửa lỗi rồi chạy lại chặng này; nếu muốn bỏ phiên, chạy CLEANUP.'};
+    let rollback=null;
+    if(stage!=='CLEANUP') {
+      state.failures=[]; save();
+      rollback=mnRunSyntheticBusinessFlowStage('CLEANUP',runId);
+    }
+    const out={success:false,stage:stage,runId:runId,completedStages:[],
+      failureCount:stageFailures.length,failures:stageFailures.slice(-5),
+      autoRollback:rollback,
+      recovery:rollback && rollback.success ? 'Phiên đã tự thu hồi; sau khi sửa mã hãy khởi chạy FOUNDATION.' : 'Thu hồi chưa hoàn tất; kiểm tra kết quả autoRollback.'};
     Logger.log(JSON.stringify(out,null,2));
     return out;
   }
