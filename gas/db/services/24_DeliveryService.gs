@@ -753,6 +753,17 @@ function mnDeliveryCloseShipment_(shipmentId,reason,principal) {
   });
 }
 
+
+function mnDeliveryListMyShipments_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'DRIVER'),'Danh sách này chỉ dành cho tài xế.');
+  const items=MN_DB.all('Shipments').filter(row=>
+    String(row.driver_user_id)===String(principal.userId) &&
+    ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+  );
+  return {success:true,items:items};
+}
+
 function mnDeliveryGetShipment_(shipmentId, principal) {
   mnDeliveryRequire_(principal,'SHIPMENT.READ');
   mnAuthzRequireShipmentScope_(principal,shipmentId);
