@@ -19,9 +19,10 @@ function mnRegisterAllSchemas() {
   mnRegisterDeliverySchema_();
   mnRegisterFinanceLoyaltySchema_();
   mnRegisterOperationsSchema_();
+  mnRegisterPromotionsSchema_();
 
   const validation = MN_SCHEMA.validateAll();
-  const expected = 62;
+  const expected = 75;
   const actual = MN_SCHEMA.names().length;
   mnAssert_(actual === expected,
     'Số bảng schema chưa đúng. Mong đợi ' + expected + ', hiện có ' + actual + '.');
