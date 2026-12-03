@@ -83,4 +83,4 @@ const MN_SCHEMA_PLATFORM = {
     foreignKeys:[FK('updated_by','Users','user_id',true)]
   }
 };
-MN_SCHEMA.registerModule('PLATFORM','1.0.0',MN_SCHEMA_PLATFORM);
+function mnRegisterPlatformSchema_(){ MN_SCHEMA.registerModule('PLATFORM','1.0.0',MN_SCHEMA_PLATFORM); }
