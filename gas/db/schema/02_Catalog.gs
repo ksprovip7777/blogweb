@@ -131,4 +131,4 @@ const MN_SCHEMA_CATALOG = {
     }
   }
 };
-MN_SCHEMA.registerModule('CATALOG','1.0.0',MN_SCHEMA_CATALOG);
+function mnRegisterCatalogSchema_(){ MN_SCHEMA.registerModule('CATALOG','1.0.0',MN_SCHEMA_CATALOG); }
