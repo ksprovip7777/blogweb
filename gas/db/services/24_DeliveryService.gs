@@ -612,6 +612,13 @@ function mnDeliveryRecordDriverLocation_(input, principal) {
     mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
       !!shipment.gps_share_started_at && !shipment.gps_share_ended_at,
       'GPS chỉ được ghi trong cửa sổ chia sẻ của chuyến đang hoạt động.');
+    const previous=MN_DB.all('DriverLocationLogs').filter(row=>
+      String(row.shipment_id)===String(shipmentId)&&String(row.driver_user_id)===String(principal.userId)
+    ).sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at))[0];
+    if(previous){
+      const elapsed=Date.now()-Date.parse(previous.recorded_at);
+      mnAssert_(Number.isFinite(elapsed)&&elapsed>=10000,'Vị trí vừa được ghi nhận; vui lòng đợi ít nhất 10 giây.');
+    }
     const row=MN_DB.insertUnlocked_('DriverLocationLogs',{
       location_log_id:mnId_(),shipment_id:shipment.shipment_id,
       driver_user_id:principal.userId,latitude:latitude,longitude:longitude,
