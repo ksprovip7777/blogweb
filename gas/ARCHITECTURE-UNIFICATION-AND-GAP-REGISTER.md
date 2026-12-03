@@ -10,7 +10,7 @@
 The project decision is to develop **Backend 2 (`gas/db/`) as the sole product backend** for MN_PPTANSAIGON.
 
 1. **Backend 1 — legacy reference only:** `gas/src/00_Config.gs` through `gas/src/12_Application.gs`. It contains historical KV Debt & VAT V2.5 workflows, legacy sheet helpers, import queue, payments, VAT and snapshots. Keep this code unchanged. Read it only when a business rule, historical behavior or algorithm is useful as a reference.
-2. **Backend 2 — active development:** `gas/db/`, with 76 business schemas, four infrastructure tabs, the schema-driven Sheets adapter, KiotViet source archive, CRM, authentication service and integrity audits. All future product capabilities must be designed and implemented here.
+2. **Backend 2 — active development:** `gas/db/`, with 78 business schemas, four infrastructure tabs, the schema-driven Sheets adapter, KiotViet source archive, CRM, authentication service and integrity audits. All future product capabilities must be designed and implemented here.
 
 This is not a dual-backend integration project. Backend 1 is not a runtime dependency, compatibility layer, data owner or target for new features. Backend 2 will independently reimplement any required capabilities after their business rules have been reviewed and adapted to its data model.
 
@@ -21,7 +21,7 @@ This is not a dual-backend integration project. Backend 1 is not a runtime depen
 | Area | Source observed | Current evidence | Status |
 |---|---|---|---|
 | Schema registry / Sheets adapter | `gas/db/01_SchemaRegistry.gs`, `02_Database.gs` | Typed schema, PK/unique/FK validation, lock, journal, idempotency helpers | Implemented foundation; Sheets is not ACID |
-| 76-table schema | `gas/db/schema/*.gs` | Platform, CRM, catalog, orders, KiotViet, inventory, delivery, finance/loyalty, operations, promotions | Schema only; not equivalent to working service |
+| 78-table schema | `gas/db/schema/*.gs` | Platform, CRM, catalog, orders, KiotViet, inventory, delivery, finance/loyalty, operations, promotions | Schema only; not equivalent to working service |
 | KiotViet inbound customer archive | `gas/db/services/10_KiotVietImport.gs` | Stage/audit/commit, immutable source versions, scope filtering and phone normalization | Implemented for customer import; not proof of all KV order/item import workflows |
 | CRM | `gas/db/services/11_CRMService.gs` | Customer creation, Sales owner assignment, possible-duplicate search | Partial service; authorization, atomicity and full CRM lifecycle remain |
 | Integrity audits | `12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Read-only identifier and relational checks | Implemented and passed in supplied test run |
@@ -29,12 +29,15 @@ This is not a dual-backend integration project. Backend 1 is not a runtime depen
 | Legacy API | `gas/src/04_ApiGateway.gs` | `doGet`, `doPost`, legacy action dispatch | Exists, but belongs to legacy data model |
 | Legacy security | `gas/src/02_Security.gs` | `validateActionPayload_` checks only supported action names | **Not authentication or authorization** |
 | Legacy order/payment/VAT | `gas/src/05_Orders.gs`, `06_Payments.gs`, `08_VAT.gs` | Direct legacy sheet reads/writes | Legacy workflows; not wired to new MN tables |
-| Backend 2 API Gateway | `gas/db/06_ApiGateway.gs` | Independent `doGet/doPost`, health route, customer/staff auth routes, JSON/error handling, request IDs | Source implementation added; Apps Script TEST runtime and proxy E2E pending |
-| Backend 2 authorization primitives | `gas/db/services/17_AuthorizationService.gs`, `19_AuthorizationSeed.gs` | Resolve session principal, active role/permission joins, default-deny checks, initial customer/order/shipment scope predicates, idempotent role/permission catalogue | Source implementation; seed mocked-idempotency test passed, TEST workbook seed and route enforcement pending |
-| Backend 2 catalog/pricing/tax/delivery | `gas/db/services/20_CatalogPricingService.gs` | Catalog master data, customer/quantity/time price selection, tax-rule selection/calculation, address-derived delivery zones, delivery-fee selection/calculation, soft status changes | Source implementation and mocked quote tests passed; no GAS runtime/API routes; `tax_rate` percentage-point convention needs Admin confirmation; surcharge JSON intentionally unsupported |
-| Backend 2 Sales Orders | `gas/db/services/21_SalesOrderService.gs` | Idempotent draft creation, immutable price/tax/delivery snapshots, recoverable child writes, confirm/cancel events and scope checks | Source implementation/static syntax checked; no GAS runtime or end-to-end order/stock/payment tests; draft editing/discount and API routes remain pending |
+| Backend 2 API Gateway | `gas/db/06_ApiGateway.gs` | Independent `doGet/doPost`, health route, customer/staff auth routes, JSON/error handling, request IDs | 79-action allowlist (5 auth + 74 business/admin), server-side session/principal dispatch and safe errors; Apps Script TEST runtime and proxy E2E pending |
+| Backend 2 authorization primitives | `gas/db/services/17_AuthorizationService.gs`, `19_AuthorizationSeed.gs` | Resolve session principal, active role/permission joins, default-deny checks, initial customer/order/shipment scope predicates, idempotent role/permission catalogue | Protected service routes use permission/scope checks; 6 roles, 76 permissions and 138 grants are seeded by an idempotent helper; TEST workbook seed and runtime regression pending |
+| Backend 2 catalog/pricing/tax/delivery | `gas/db/services/20_CatalogPricingService.gs` | Catalog master data, customer/quantity/time price selection, tax-rule selection/calculation, address-derived delivery zones, delivery-fee selection/calculation, soft status changes | Protected API routes are wired; price/VAT/fee selection uses configured rules and deterministic conflict rejection; no GAS runtime; `tax_rate` uses percentage points (8 = 8%); surcharge JSON intentionally unsupported |
+| Backend 2 Sales Orders | `gas/db/services/21_SalesOrderService.gs` | Idempotent draft creation, immutable price/tax/delivery snapshots, recoverable child writes, confirm/cancel events and scope checks | Protected API route wired; order confirm posts a deterministic CustomerLedger debit; no GAS runtime or end-to-end order/stock/payment tests; draft editing/discount remains pending |
 | Backend 2 KiotViet order importer | `gas/db/services/22_KiotVietOrderImport.gs` | Exact 39-column A:AM XLSX mapping, handling-branch scope, staging/audit/commit, versioned source orders/items, note reviews and retryable writes | Source implementation/static syntax checked; no actual XLSX runtime test in this GAS project; fingerprint ambiguity and source-line removal deliberately require manual review |
-| Backend 2 Inventory | `gas/db/services/23_InventoryService.gs`, `gas/db/schema/05_Inventory.gs` | Warehouse and receipts, append-only stock movements, physical availability, FIFO allocation, inbound-to-received auto-conversion, release and two-person adjustments | Source implementation/static syntax checked; no GAS runtime, receipt import or stock/order/shipments end-to-end test; shipment issue/return integration remains pending |
+| Backend 2 Inventory | `gas/db/services/23_InventoryService.gs`, `gas/db/schema/05_Inventory.gs` | Warehouse and receipts, append-only stock movements, physical availability, FIFO allocation, inbound-to-received auto-conversion, release and two-person adjustments | Protected API routes wired; receipt/stock/allocation flows integrate with shipment issue and failed-goods return; no GAS runtime or end-to-end stock/order/shipment test |
+| Backend 2 Delivery | `gas/db/services/24_DeliveryService.gs`, `gas/db/schema/06_Delivery.gs` | Idempotent shipment planning, vehicle/driver assignment, load capacity, stock issue at dispatch, delivery results, stock return, proof and assigned-driver GPS | Source implementation and syntax checked; needs runtime tests, GPS retention/rate controls and route-distance provider |
+| Backend 2 Finance/Loyalty | `gas/db/services/25_FinanceLoyaltyService.gs`, `gas/db/schema/07_FinanceLoyalty.gs` | Receipts, allocation, CustomerLedger, VAT requests, e-invoice metadata, loyalty adjustment/redemption | Customer finance workflow source exists; SupplierLedger posting, payment reversal, finite reward-stock reservation and runtime tests remain |
+| Backend 2 Promotion governance | `gas/db/services/27_PromotionService.gs`, `gas/db/schema/09_Promotions.gs` | Source notice, campaign, windows, rules/benefits, explicit review, manual evaluation | No automatic eligibility calculation or outbound messaging; source clauses must be confirmed before activation |
 
 ## 3. Critical findings
 
@@ -223,3 +226,17 @@ Known MVP limitations: no login rate limit/temporary lockout, no password reset,
 - Backend 2 must have its own API entry point and must be deployable/testable without loading Backend 1.
 - The current `mnAuth*` route through Backend 1's `doPost` is a known transitional dependency. Move it to Backend 2; do not solve this by adding more behavior to Backend 1.
 - No production deployment, production workbook mutation or main-branch merge is authorized by this decision.
+
+
+## 2026-12-03 source reconciliation — current override
+
+This section supersedes earlier status notes in this audit where they say that business routes or services do not exist.
+
+- Current schema source registers **78 business tables and 220 foreign keys**. The bootstrap and static schema test expected counts have been aligned to 78.
+- The previous TEST workbook was created with 76 business tabs. Current source adds `ShipmentEvents` and `LoyaltyPrograms`; run `mnPlanBusinessTables()` and then `mnCreateBusinessTables()` only against the TEST workbook to add/verify those two tabs.
+- Backend 2 Gateway now allowlists 79 POST actions (5 authentication + 74 business/admin). All business actions resolve a verified session and derive actor identity from the principal. Service methods enforce permission and record scope. Static route registry/case consistency has been checked.
+- Added services: `24_DeliveryService.gs`, `25_FinanceLoyaltyService.gs`, `26_KiotVietCustomerAccessService.gs`, `27_PromotionService.gs`. Delivery dispatch is linked to Inventory stock issue/return. Sales-order confirmation posts a deterministic CustomerLedger debit.
+- Static syntax checks passed for Gateway and all 18 service files; no duplicate top-level function names were found in those service files. Schema registry static execution passed 78/78 tables and 220 FKs; static schema tests returned zero failures.
+- The prior 25 synthetic business-flow checks had already passed and fixtures were cleaned. They have not been rerun. New code has not been run in Apps Script runtime.
+- Remaining: execute the 78-tab TEST workbook update, seed roles/permissions in TEST, Apps Script runtime/regression tests, standalone Web App TEST deployment, Cloudflare/Blogger E2E, SupplierLedger posting/reconciliation, payment reversal, outbound promotion dispatch, snapshot archive/restore and deeper security/load tests.
+- No production deployment, main merge or Backend 1 modification is authorized.
