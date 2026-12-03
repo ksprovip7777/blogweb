@@ -46,7 +46,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import subprocess
-          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')] + sorted(Path('assets/mn-platform').rglob('*.js')) + [Path('theme.xml')]]
+          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')] + sorted(Path('assets/mn-platform').rglob('*.js'))
           for path in files:
               result = subprocess.run(['node', '--check'], input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
               if result.returncode:
@@ -55,6 +55,9 @@ jobs:
                   raise SystemExit(result.returncode)
           print(f'JavaScript syntax OK: {len(files)} files')
           PY
+
+      - name: Validate Blogger theme XML
+        run: python -c "import xml.etree.ElementTree as ET; ET.parse('theme.xml'); print('Blogger theme XML is well-formed')"
 
       - name: Validate API and bundle contract
         run: python scripts/validate_backend2_contract.py
