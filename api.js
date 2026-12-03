@@ -231,6 +231,51 @@ async function logoutCustomer() {
     } finally { clearCustomerSession_(); }
 }
 
+/**
+ * Backend 2 request helper. Session tokens are sent only in the POST body,
+ * never in URL query parameters. This client contract is prepared for the
+ * Backend 2 Cloudflare upstream; proxy deployment must be verified separately.
+ */
+async function mnBackend2Request(action, payload = {}) {
+    const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
+    if (!sessionToken) throw new Error('Vui lòng đăng nhập để tiếp tục.');
+    const body = { action, sessionToken, ...payload };
+    const result = await apiCall(action, {}, { method:'POST', body });
+    if (!result || result.success === false) {
+        throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
+    }
+    return result;
+}
+
+async function updateCustomerProfile(profile = {}) {
+    return mnBackend2Request('mnAuthUpdateProfile', profile);
+}
+async function addCustomerAddress(address = {}) {
+    return mnBackend2Request('mnCrmAddCustomerAddress', address);
+}
+async function listCustomerAddresses() {
+    return mnBackend2Request('mnCrmListCustomerAddresses');
+}
+async function setDefaultCustomerAddress(addressId) {
+    return mnBackend2Request('mnCrmSetDefaultCustomerAddress', { addressId });
+}
+async function createInternalOrderDraft(orderData = {}) {
+    if (!orderData.idempotency_key) throw new Error('Thiếu idempotency_key cho đơn hàng.');
+    return mnBackend2Request('mnOrderCreateDraft', orderData);
+}
+async function listMyOrders(filters = {}) {
+    return mnBackend2Request('mnOrderList', { filters });
+}
+async function getMyOrder(orderId) {
+    return mnBackend2Request('mnOrderGetDetail', { orderId });
+}
+async function listMyShipments() {
+    return mnBackend2Request('mnDeliveryListMyShipments');
+}
+async function getMyShipment(shipmentId) {
+    return mnBackend2Request('mnDeliveryGetShipment', { shipmentId });
+}
+
 // ====================== UTILITY FUNCTIONS ======================
 
 /**
