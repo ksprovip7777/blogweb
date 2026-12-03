@@ -15,9 +15,33 @@
 
 ## Chuẩn bị phân quyền trước khi mở đăng ký khách hàng
 1. Trong workbook TEST, chạy `mnRegisterAllSchemas()`.
-2. Chạy `mnSeedAuthorizationCatalog_()` một lần; kiểm tra 6 roles, 76 permissions và các role-permission grants.
-3. Không có tài khoản nào tự động được gán ADMIN. Nhân viên được Admin phân vai trò bằng `mnAuthzAssignRoleToUser_()` sau khi đã có tài khoản STAFF/ADMIN hợp lệ.
+2. Chạy `mnSeedAuthorizationCatalog_()` một lần; kiểm tra 6 roles, 77 permissions và 140 role-permission grants.
+3. Không có tài khoản nào tự động được gán ADMIN. Để tạo Admin đầu tiên, dùng bootstrap một lần ở bước bên dưới; sau đó Admin phân vai trò cho nhân viên bằng `mnAuthzAssignRoleToUser_()`.
 4. Đăng ký khách hàng sẽ tự gán role CUSTOMER tối thiểu. Đăng nhập khách hàng có thể sửa assignment bị thiếu, nhưng không tự khôi phục role đã bị Admin thu hồi.
+
+## Bootstrap Admin đầu tiên trên TEST
+
+Bootstrap chỉ chạy trong Apps Script editor và hàm không được expose qua API. Bắt buộc workbook có tên bắt đầu `TEST_MN_PPTANSAIGON_DB_`.
+
+1. Trong Script Properties, tạo `MN_AUTH_BOOTSTRAP_SECRET` bằng chuỗi ngẫu nhiên tối thiểu 32 ký tự; không lưu secret trong Sheets.
+2. Tạm thêm wrapper dưới đây vào một file `.gs`, thay thông tin mẫu bằng tài khoản Admin TEST riêng:
+
+```javascript
+function RUN_FIRST_ADMIN_TEST_ONLY() {
+  const props = PropertiesService.getScriptProperties();
+  return mnAuthBootstrapFirstAdmin_({
+    bootstrapSecret: props.getProperty('MN_AUTH_BOOTSTRAP_SECRET'),
+    phone: '0900000001',
+    fullName: 'Admin TEST',
+    email: '',
+    password: 'THAY_BANG_MAT_KHAU_TEST_DAI_IT_NHAT_12_KY_TU'
+  });
+}
+```
+
+3. Chạy `RUN_FIRST_ADMIN_TEST_ONLY()` đúng một lần. Hàm kiểm tra chưa có Admin hoạt động, không nâng quyền số điện thoại đã tồn tại, tạo user + role ADMIN và tự xóa bootstrap secret sau khi thành công.
+4. Xóa wrapper tạm khỏi Apps Script. Đăng nhập qua `mnAuthStaffLogin`; sau đó tạo các tài khoản STAFF và gán role bằng chức năng Admin.
+5. Không chạy bootstrap trên production. Hàm có chặn tên workbook TEST ở phía server.
 
 ## Đăng nhập nhân viên
 Nhân viên/Admin phải được tạo tài khoản nội bộ trước, có `Users.user_type` là `STAFF` hoặc `ADMIN`, `status=ACTIVE`, mật khẩu đã băm theo cùng cơ chế và ít nhất một `UserRoles`/`Roles` đang hoạt động. API không nhận role từ trình duyệt.
@@ -68,5 +92,5 @@ Khôi phục phiên:
 - Google Sheets không có transaction ACID. Nếu tạo User thành công nhưng tạo Customer lỗi, có thể cần rà soát hồ sơ User mồ côi trước khi thử lại.
 - Chưa có rate limit/khóa tạm khi nhập sai mật khẩu; không dùng công khai quy mô lớn trước khi bổ sung.
 - localStorage tiện lợi nhưng có thể bị đọc nếu trang có lỗ hổng XSS. Chỉ dùng HTTPS và không đưa script không tin cậy vào trang.
-- Đã có primitive phân giải session/role/permission và predicate scope cho khách hàng, đơn hàng, chuyến giao; có hàm seed role/permission, gán/thu hồi role và tự gán role CUSTOMER tối thiểu khi đăng ký/đăng nhập. Seed chưa chạy trong workbook TEST, chưa nối middleware vào các route nghiệp vụ và chưa kiểm thử runtime. Đăng nhập nhân viên chỉ chấp nhận tài khoản đã được phân quyền trước.
-- Chưa có kiểm thử runtime Apps Script/proxy trong lần commit này. Chưa bật production.
+- Source hiện có 96 POST routes; business routes resolve session/principal và service kiểm tra permission/record scope. Seed chưa được chạy trong workbook TEST cho tới khi người vận hành thực hiện bước chuẩn bị. Đăng nhập nhân viên chỉ chấp nhận tài khoản đã được phân quyền trước.
+- Chưa có kiểm thử runtime Apps Script/proxy trong lần commit này. Chưa bật production. Bootstrap Admin và toàn bộ bước dưới đây chỉ dành cho workbook TEST.
