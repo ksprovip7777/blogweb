@@ -178,7 +178,7 @@ function mnAuthUpdateProfile_(input,principal) {
   }
   if(input.email!==undefined) {
     const email=String(input.email||'').trim().toLowerCase();
-    mnAssert_(!email||/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email),
+    mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
       'Email không hợp lệ.');
     userChanges.email=email;
   }
