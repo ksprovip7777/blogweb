@@ -320,6 +320,7 @@ function mnFinanceReverseSupplierLedgerEntry_(entryId,reason,principal) {
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do đảo bút toán.');
   const original=MN_DB.byId('SupplierLedger',entryId);
   mnAssert_(original,'Không tìm thấy bút toán công nợ công ty.');
+  mnAssert_(String(original.entry_type)!=='REVERSAL','Không đảo một bút toán đảo; cần điều chỉnh mới nếu có sai lệch.');
   const reversalId='SUP-REV-'+mnOrderHash_(entryId).slice(0,24).toUpperCase();
   const existing=MN_DB.byId('SupplierLedger',reversalId);
   if(existing){
