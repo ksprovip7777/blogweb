@@ -32,10 +32,13 @@ function mnInventoryGetOnHand_(warehouseId,productId) {
 }
 
 function mnInventoryGetReserved_(warehouseId,productId) {
+  const receiptItems=MN_DB.all('StockReceiptItems');
+  const receipts=MN_DB.all('StockReceipts');
+  const receiptById={};receipts.forEach(row=>receiptById[String(row.receipt_id)]=row);
+  const receiptItemById={};receiptItems.forEach(row=>receiptItemById[String(row.receipt_item_id)]=row);
   const allocations=MN_DB.all('Allocations').filter(row=>{
-    const receiptItem=MN_DB.byId('StockReceiptItems',row.receipt_item_id);
-    if (!receiptItem) return false;
-    const receipt=MN_DB.byId('StockReceipts',receiptItem.receipt_id);
+    const receiptItem=receiptItemById[String(row.receipt_item_id)];
+    const receipt=receiptItem?receiptById[String(receiptItem.receipt_id)]:null;
     return receipt && String(receipt.warehouse_id)===String(warehouseId) &&
       String(receiptItem.product_id)===String(productId);
   });
@@ -44,10 +47,11 @@ function mnInventoryGetReserved_(warehouseId,productId) {
   );
   // Include any legacy/manual reservation not backed by an Allocation row;
   // allocation-backed reservations are mirrors and must not be double-counted.
+  const allocationReservationIds=new Set(MN_DB.all('Allocations').map(a=>String(a.allocation_id)+':SR'));
   const standalone=MN_DB.all('StockReservations').filter(row=>
     String(row.warehouse_id)===String(warehouseId) &&
     String(row.product_id)===String(productId) &&
-    !MN_DB.all('Allocations').some(a=>String(a.allocation_id)+':SR'===String(row.stock_reservation_id))
+    !allocationReservationIds.has(String(row.stock_reservation_id))
   ).reduce((sum,row)=>
     sum+Math.max(0,Number(row.quantity_reserved)-Number(row.quantity_fulfilled||0)-Number(row.quantity_released||0)),0
   );
@@ -121,6 +125,11 @@ function mnInventoryCreateWarehouse_(input,principal) {
   const longitude=input.longitude===''||input.longitude==null?'':Number(input.longitude);
   if (latitude!=='') mnAssert_(Number.isFinite(latitude)&&latitude>=-90&&latitude<=90,'Latitude không hợp lệ.');
   if (longitude!=='') mnAssert_(Number.isFinite(longitude)&&longitude>=-180&&longitude<=180,'Longitude không hợp lệ.');
+  if (input.manager_user_id) {
+    const manager=MN_DB.byId('Users',input.manager_user_id);
+    mnAssert_(manager&&String(manager.status)==='ACTIVE' &&
+      ['STAFF','ADMIN'].includes(String(manager.user_type)),'Quản lý kho phải là nhân viên đang hoạt động.');
+  }
   return MN_DB.insert('Warehouses',{
     warehouse_id:mnId_(),warehouse_code:mnCatalogText_(input.warehouse_code,'mã kho').toUpperCase(),
     warehouse_name:mnCatalogText_(input.warehouse_name,'tên kho'),
@@ -153,6 +162,8 @@ function mnInventorySetWarehouseStatus_(warehouseId,status,reason,principal) {
   const warehouse=MN_DB.byId('Warehouses',warehouseId);
   mnAssert_(warehouse,'Không tìm thấy kho.');
   if (status==='INACTIVE') {
+    const physicalStock=MN_DB.all('Products').some(product=>mnInventoryGetOnHand_(warehouseId,product.product_id)>0);
+    mnAssert_(!physicalStock,'Không thể ngừng kho khi còn tồn vật lý; cần điều chuyển/xử lý tồn trước.');
     const activeReservations=MN_DB.all('StockReservations').some(row=>
       String(row.warehouse_id)===String(warehouseId) &&
       ['ACTIVE','PARTIAL'].includes(String(row.reservation_status)) &&
@@ -192,6 +203,10 @@ function mnInventoryCreateStockReceipt_(input,principal) {
   mnAssert_(warehouse&&String(warehouse.status)==='ACTIVE','Kho không hoạt động.');
   const sourceType=mnCatalogText_(input.source_type,'loại nguồn').toUpperCase();
   mnAssert_(['KV_ORDER','PURCHASE','RETURN','ADJUSTMENT'].includes(sourceType),'Loại nguồn phiếu nhập không hợp lệ.');
+  if (sourceType==='ADJUSTMENT') {
+    mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.APPROVE');
+    mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được tạo phiếu điều chỉnh tồn.');
+  }
   const sourceReferenceId=String(input.source_reference_id||'');
   let sourceOrder=null;
   if (sourceType==='KV_ORDER') {
@@ -203,22 +218,25 @@ function mnInventoryCreateStockReceipt_(input,principal) {
     const product=MN_DB.byId('Products',mnCatalogText_(raw.product_id,'sản phẩm dòng '+(index+1)));
     const unit=MN_DB.byId('Units',mnCatalogText_(raw.unit_id,'đơn vị dòng '+(index+1)));
     mnAssert_(mnCatalogActive_(product)&&mnCatalogActive_(unit),'Sản phẩm hoặc đơn vị không hoạt động.');
-    const expected=mnInventoryQty_(raw.quantity_expected,'Số lượng dự kiến',true);
+    const sourceKvItemId=String(raw.source_kv_item_id||'');
+    let sourceItem=null;
+    if (sourceType==='KV_ORDER') {
+      mnAssert_(sourceKvItemId,'Phiếu nhập từ KiotViet phải liên kết từng dòng nguồn.');
+      sourceItem=MN_DB.byId('KVSourceItems',sourceKvItemId);
+      mnAssert_(sourceItem&&String(sourceItem.kv_order_id)===String(sourceOrder.kv_order_id),
+        'Dòng nguồn KiotViet không thuộc đơn nguồn đã chọn.');
+      mnInventorySourceItemMatches_(sourceItem,product,unit);
+    }
+    const expectedInput=raw.quantity_expected==null||raw.quantity_expected===''?
+      (sourceItem?sourceItem.source_quantity:''):raw.quantity_expected;
+    const expected=mnInventoryQty_(expectedInput,'Số lượng dự kiến',true);
     const received=mnInventoryQty_(raw.quantity_received,'Số lượng thực nhận',true);
     const damaged=raw.quantity_damaged==null||raw.quantity_damaged===''?0:mnInventoryQty_(raw.quantity_damaged,'Số lượng hỏng',true);
     const rejected=raw.quantity_rejected==null||raw.quantity_rejected===''?0:mnInventoryQty_(raw.quantity_rejected,'Số lượng từ chối',true);
     mnAssert_(damaged+rejected<=received,'Số lượng hỏng/từ chối vượt số lượng thực nhận.');
     if (received>expected) mnAssert_(String(raw.notes||'').trim(),
       'Nhận vượt số lượng dự kiến phải ghi rõ lý do tại ghi chú dòng.');
-    const sourceKvItemId=String(raw.source_kv_item_id||'');
-    if (sourceType==='KV_ORDER') {
-      if (sourceKvItemId) {
-        const sourceItem=MN_DB.byId('KVSourceItems',sourceKvItemId);
-        mnAssert_(sourceItem&&String(sourceItem.kv_order_id)===String(sourceOrder.kv_order_id),
-          'Dòng nguồn KiotViet không thuộc đơn nguồn đã chọn.');
-        mnInventorySourceItemMatches_(sourceItem,product,unit);
-      }
-    } else {
+    if (sourceType!=='KV_ORDER') {
       mnAssert_(!sourceKvItemId,'Chỉ phiếu KV_ORDER mới được gắn source_kv_item_id.');
     }
     return {
@@ -286,6 +304,11 @@ function mnInventoryCreateStockReceipt_(input,principal) {
 
 function mnInventoryValidateInboundForReceipt_(receiptItem) {
   if (!receiptItem.source_kv_item_id) return;
+  const sourceItem=MN_DB.byId('KVSourceItems',receiptItem.source_kv_item_id);
+  const product=MN_DB.byId('Products',receiptItem.product_id);
+  const unit=MN_DB.byId('Units',receiptItem.unit_id);
+  mnAssert_(sourceItem&&product&&unit,'Thiếu dữ liệu đối chiếu dòng nguồn khi xác nhận nhập kho.');
+  mnInventorySourceItemMatches_(sourceItem,product,unit);
   const inbound=MN_DB.all('InboundReservations').filter(row=>
     String(row.kv_item_id)===String(receiptItem.source_kv_item_id) &&
     ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
@@ -331,10 +354,22 @@ function mnInventoryAutoConvertInboundForReceipt_(receiptItem,actorId) {
   ).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
   const converted=[];
   rows.forEach(inbound=>{
-    const allocations=MN_DB.all('Allocations').filter(row=>
+    let allocations=MN_DB.all('Allocations').filter(row=>
       String(row.notes||'')==='INBOUND_RESERVATION:'+String(inbound.inbound_reservation_id)
     );
+    allocations.filter(row=>String(row.receipt_item_id)===String(receiptItem.receipt_item_id))
+      .forEach(row=>mnInventoryEnsureAllocationArtifacts_(row,actorId,'RECEIVE',
+        'INBOUND_RESERVATION',inbound.inbound_reservation_id,
+        'Repair automatic inbound-to-stock allocation'));
     const alreadyLinked=allocations.reduce((sum,row)=>sum+Number(row.quantity_allocated),0);
+    if (Number(inbound.quantity_received_linked)!==alreadyLinked) {
+      MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
+        quantity_received_linked:alreadyLinked,
+        reservation_status:alreadyLinked>=Number(inbound.quantity_committed)?'CONVERTED':
+          (alreadyLinked>0?'PARTIAL':'ACTIVE')
+      },actorId,'Repair inbound reservation received-linked quantity');
+      inbound.quantity_received_linked=alreadyLinked;
+    }
     const pending=Math.max(0,Number(inbound.quantity_committed)-alreadyLinked);
     if (pending<=0) {
       if (Number(inbound.quantity_received_linked)!==alreadyLinked) {
@@ -400,6 +435,10 @@ function mnInventoryConfirmStockReceipt_(receiptId,reason,principal) {
   return MN_DB.withLock(()=>{
     const receipt=MN_DB.byId('StockReceipts',receiptId);
     mnAssert_(receipt,'Không tìm thấy phiếu nhập.');
+    if (String(receipt.source_type)==='ADJUSTMENT') {
+      mnInventoryRequire_(principal,'STOCK_ADJUSTMENT.APPROVE');
+      mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được xác nhận phiếu điều chỉnh tồn.');
+    }
     mnAssert_(['DRAFT','RECEIVED'].includes(String(receipt.receipt_status)),
       'Phiếu nhập không ở trạng thái có thể xác nhận.');
     const warehouse=MN_DB.byId('Warehouses',receipt.warehouse_id);
