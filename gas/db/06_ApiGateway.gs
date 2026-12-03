@@ -1,112 +1,294 @@
 /**
  * MN_PPTANSAIGON – Backend 2 independent Web App entry point.
- *
- * Deploy this folder as a standalone Apps Script project. Do not include
- * gas/src (Backend 1) in that project. Blogger/Cloudflare must call this
- * deployment only after its TEST contract has been verified.
- *
- * Current exposed routes are deliberately limited to health + customer auth.
- * No business mutation route is enabled until its service, RBAC and scope
- * checks have passed the TEST acceptance suite.
+ * Only this gateway is deployed with gas/db; gas/src (Backend 1) is excluded.
+ * All non-auth routes resolve a server-side session and derive the actor from it.
  */
-
 const MN_API = Object.freeze({
-  VERSION: 'v1',
-  MAX_BODY_CHARS: 65536,
-  ACTIONS: Object.freeze({
-    mnAuthRegister: Object.freeze({ method: 'POST', handler: 'AUTH' }),
-    mnAuthLogin: Object.freeze({ method: 'POST', handler: 'AUTH' }),
-    mnAuthStaffLogin: Object.freeze({ method: 'POST', handler: 'AUTH' }),
-    mnAuthMe: Object.freeze({ method: 'POST', handler: 'AUTH' }),
-    mnAuthLogout: Object.freeze({ method: 'POST', handler: 'AUTH' })
+  VERSION:'v1',
+  MAX_BODY_CHARS:65536,
+  ACTIONS:Object.freeze({
+    mnAuthRegister:{method:'POST',handler:'AUTH'},
+    mnAuthLogin:{method:'POST',handler:'AUTH'},
+    mnAuthStaffLogin:{method:'POST',handler:'AUTH'},
+    mnAuthMe:{method:'POST',handler:'AUTH'},
+    mnAuthLogout:{method:'POST',handler:'AUTH'},
+
+    mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
+    mnCrmAssignSalesOwner:{method:'POST',handler:'BUSINESS'},
+    mnKvImportCustomerXlsx:{method:'POST',handler:'BUSINESS'},
+    mnKvInspectCustomerImport:{method:'POST',handler:'BUSINESS'},
+    mnKvCommitCustomerImport:{method:'POST',handler:'BUSINESS'},
+    mnKvReviewCustomerLink:{method:'POST',handler:'BUSINESS'},
+    mnKvSuggestCustomerMatches:{method:'POST',handler:'BUSINESS'},
+    mnKvStartOrderImport:{method:'POST',handler:'BUSINESS'},
+    mnKvStageOrderRows:{method:'POST',handler:'BUSINESS'},
+    mnKvInspectOrderImport:{method:'POST',handler:'BUSINESS'},
+    mnKvCommitOrderImport:{method:'POST',handler:'BUSINESS'},
+    mnKvImportOrderXlsx:{method:'POST',handler:'BUSINESS'},
+
+    mnCatalogListProducts:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreateCategory:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreateUnit:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreateProduct:{method:'POST',handler:'BUSINESS'},
+    mnCatalogUpdateCategory:{method:'POST',handler:'BUSINESS'},
+    mnCatalogUpdateUnit:{method:'POST',handler:'BUSINESS'},
+    mnCatalogUpdateProduct:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreatePriceList:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreatePriceListItem:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreateTaxRule:{method:'POST',handler:'BUSINESS'},
+    mnCatalogCreateDeliveryFeeRule:{method:'POST',handler:'BUSINESS'},
+    mnCatalogSetDeliveryZoneMap:{method:'POST',handler:'BUSINESS'},
+    mnCatalogQuotePrice:{method:'POST',handler:'BUSINESS'},
+    mnCatalogQuoteTax:{method:'POST',handler:'BUSINESS'},
+    mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
+    mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
+
+    mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
+    mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
+    mnOrderConfirm:{method:'POST',handler:'BUSINESS'},
+    mnOrderCancel:{method:'POST',handler:'BUSINESS'},
+
+    mnInventoryCreateWarehouse:{method:'POST',handler:'BUSINESS'},
+    mnInventoryListWarehouses:{method:'POST',handler:'BUSINESS'},
+    mnInventorySetWarehouseStatus:{method:'POST',handler:'BUSINESS'},
+    mnInventoryCreateStockReceipt:{method:'POST',handler:'BUSINESS'},
+    mnInventoryConfirmStockReceipt:{method:'POST',handler:'BUSINESS'},
+    mnInventoryGetStockBalance:{method:'POST',handler:'BUSINESS'},
+    mnInventoryGetProductAvailability:{method:'POST',handler:'BUSINESS'},
+    mnInventoryCreateInboundReservation:{method:'POST',handler:'BUSINESS'},
+    mnInventoryAllocateOrder:{method:'POST',handler:'BUSINESS'},
+    mnInventoryReleaseOrderReservations:{method:'POST',handler:'BUSINESS'},
+    mnInventoryRequestStockAdjustment:{method:'POST',handler:'BUSINESS'},
+    mnInventoryReviewStockAdjustment:{method:'POST',handler:'BUSINESS'},
+
+    mnDeliveryCreateVehicle:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryPlanShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryDispatchShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryUpdateItem:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryAddProof:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryRecordDriverLocation:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
+
+    mnFinanceCreateReceipt:{method:'POST',handler:'BUSINESS'},
+    mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
+    mnFinanceAllocateReceipt:{method:'POST',handler:'BUSINESS'},
+    mnFinanceGetCustomerLedger:{method:'POST',handler:'BUSINESS'},
+    mnFinanceCreateVatRequest:{method:'POST',handler:'BUSINESS'},
+    mnFinanceReviewVatRequest:{method:'POST',handler:'BUSINESS'},
+    mnFinanceRecordEInvoice:{method:'POST',handler:'BUSINESS'},
+    mnFinanceGetLoyaltyBalance:{method:'POST',handler:'BUSINESS'},
+    mnFinanceAdjustLoyalty:{method:'POST',handler:'BUSINESS'},
+    mnFinanceRedeemReward:{method:'POST',handler:'BUSINESS'},
+
+    mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
+    mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'}
   })
 });
 
 /** Public, non-sensitive health endpoint. */
 function doGet(e) {
-  const action = String((e && e.parameter && e.parameter.action) || 'health');
-  if (action !== 'health') {
-    return mnApiJson_({
-      success: false,
-      code: 'ROUTE_NOT_FOUND',
-      message: 'API route không tồn tại.',
-      requestId: mnId_()
-    });
-  }
+  const action=String((e&&e.parameter&&e.parameter.action)||'health');
+  if(action!=='health') return mnApiJson_(mnApiFailure_(
+    'ROUTE_NOT_FOUND','API route không tồn tại.',mnId_()
+  ));
   return mnApiJson_({
-    success: true,
-    service: MN.APP_CODE,
-    backend: 'BACKEND_2',
-    apiVersion: MN_API.VERSION,
-    status: 'READY'
+    success:true,service:MN.APP_CODE,backend:'BACKEND_2',
+    apiVersion:MN_API.VERSION,status:'READY'
   });
 }
 
 /** Independent POST dispatcher for Backend 2. */
 function doPost(e) {
-  const requestId = mnId_();
+  const requestId=mnId_();
   try {
-    const raw = e && e.postData ? String(e.postData.contents || '') : '';
-    mnAssert_(raw.length > 0, 'Request body không được để trống.');
-    mnAssert_(raw.length <= MN_API.MAX_BODY_CHARS, 'Request body vượt giới hạn cho phép.');
-
+    const raw=e&&e.postData?String(e.postData.contents||''):'';
+    mnAssert_(raw.length>0,'Request body không được để trống.');
+    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.');
     let body;
-    try {
-      body = JSON.parse(raw);
-    } catch (parseError) {
-      return mnApiJson_(mnApiFailure_('INVALID_JSON', 'Request body phải là JSON hợp lệ.', requestId));
+    try { body=JSON.parse(raw); }
+    catch(parseError) {
+      return mnApiJson_(mnApiFailure_('INVALID_JSON','Request body phải là JSON hợp lệ.',requestId));
     }
-    mnAssert_(body && typeof body === 'object' && !Array.isArray(body),
+    mnAssert_(body&&typeof body==='object'&&!Array.isArray(body),
       'Request body phải là một JSON object.');
-
-    const action = String(body.action || '');
-    const route = MN_API.ACTIONS[action];
-    if (!route || route.method !== 'POST') {
-      return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND', 'API action không được hỗ trợ.', requestId));
-    }
-
-    // Authentication service validates the session for mnAuthMe/logout.
-    // This route registry is not yet a substitute for staff RBAC.
-    mnAssert_(route.handler === 'AUTH', 'API handler chưa được triển khai.');
-    const result = mnAuthDispatch_(body);
-    if (result && typeof result === 'object') {
-      result.requestId = requestId;
+    const action=String(body.action||'');
+    const route=MN_API.ACTIONS[action];
+    if(!route||route.method!=='POST')
+      return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND','API action không được hỗ trợ.',requestId));
+    let result;
+    if(route.handler==='AUTH') result=mnAuthDispatch_(body);
+    else if(route.handler==='BUSINESS') result=mnApiBusinessDispatch_(body);
+    else throw new Error('API handler chưa được triển khai.');
+    if(result&&typeof result==='object') {
+      result.requestId=requestId;
       return mnApiJson_(result);
     }
-    return mnApiJson_({
-      success: true,
-      data: result,
-      requestId: requestId
-    });
-  } catch (error) {
-    // Do not log or echo request bodies, passwords, session tokens or secrets.
-    const message = mnApiPublicErrorMessage_(error);
-    return mnApiJson_(mnApiFailure_('REQUEST_REJECTED', message, requestId));
+    return mnApiJson_({success:true,data:result,requestId:requestId});
+  } catch(error) {
+    return mnApiJson_(mnApiFailure_('REQUEST_REJECTED',
+      mnApiPublicErrorMessage_(error),requestId));
   }
 }
 
-function mnApiFailure_(code, message, requestId) {
-  return {
-    success: false,
-    code: code,
-    message: message,
-    requestId: requestId
-  };
+/** All business routes require a live server-side session. */
+function mnApiBusinessDispatch_(body) {
+  mnRegisterAllSchemas();
+  const principal=mnAuthzResolvePrincipal_(body.sessionToken);
+  mnAuthzRequirePrincipal_(principal);
+  const input=body.input&&typeof body.input==='object'?body.input:{};
+  switch(String(body.action||'')) {
+    case 'mnCrmCreateCustomer':
+      return mnCrmCreateCustomerForPrincipal_(input,principal);
+    case 'mnCrmAssignSalesOwner':
+      return mnCrmAssignSalesOwnerForPrincipal_(body.customerId,body.salesUserId,body.reason,principal);
+
+    case 'mnKvImportCustomerXlsx':
+      return mnKvImportCustomerXlsxForPrincipal_(body.fileId,body.options,principal);
+    case 'mnKvInspectCustomerImport':
+      return mnKvInspectCustomerImportForPrincipal_(body.batchId,principal);
+    case 'mnKvCommitCustomerImport':
+      return mnKvCommitCustomerImportForPrincipal_(body.batchId,principal);
+    case 'mnKvReviewCustomerLink':
+      return mnKvReviewCustomerLinkForPrincipal_(body.linkId,body.decision,body.note,principal);
+    case 'mnKvSuggestCustomerMatches':
+      return mnKvSuggestCustomerMatchesForPrincipal_(body.kvCustomerId,principal);
+    case 'mnKvStartOrderImport':
+      return mnKvStartOrderImport(body.options,principal);
+    case 'mnKvStageOrderRows':
+      return mnKvStageOrderRows(body.batchId,body.rows,body.options,principal);
+    case 'mnKvInspectOrderImport':
+      return mnKvInspectOrderImportBatch(body.batchId,principal);
+    case 'mnKvCommitOrderImport':
+      return mnKvCommitOrderImportBatch(body.batchId,principal);
+    case 'mnKvImportOrderXlsx':
+      return mnKvImportOrderXlsx(body.fileId,body.options,principal);
+
+    case 'mnCatalogListProducts':
+      return mnCatalogListProducts_(body.filters,principal);
+    case 'mnCatalogCreateCategory':
+      return mnCatalogCreateCategory_(input,principal);
+    case 'mnCatalogCreateUnit':
+      return mnCatalogCreateUnit_(input,principal);
+    case 'mnCatalogCreateProduct':
+      return mnCatalogCreateProduct_(input,principal);
+    case 'mnCatalogUpdateCategory':
+      return mnCatalogUpdateCategory_(body.categoryId,body.changes,body.reason,principal);
+    case 'mnCatalogUpdateUnit':
+      return mnCatalogUpdateUnit_(body.unitId,body.changes,body.reason,principal);
+    case 'mnCatalogUpdateProduct':
+      return mnCatalogUpdateProduct_(body.productId,body.changes,body.reason,principal);
+    case 'mnCatalogCreatePriceList':
+      return mnCatalogCreatePriceList_(input,principal);
+    case 'mnCatalogCreatePriceListItem':
+      return mnCatalogCreatePriceListItem_(input,principal);
+    case 'mnCatalogCreateTaxRule':
+      return mnCatalogCreateTaxRule_(input,principal);
+    case 'mnCatalogCreateDeliveryFeeRule':
+      return mnCatalogCreateDeliveryFeeRule_(input,principal);
+    case 'mnCatalogSetDeliveryZoneMap':
+      return mnCatalogSetDeliveryZoneMap_(body.rules,principal);
+    case 'mnCatalogQuotePrice':
+      return mnCatalogQuotePrice_(input,principal);
+    case 'mnCatalogQuoteTax':
+      return mnCatalogQuoteTax_(input,principal);
+    case 'mnCatalogQuoteDeliveryFee':
+      return mnCatalogQuoteDeliveryFee_(input,principal);
+    case 'mnCatalogSetStatus':
+      return mnCatalogSetStatus_(body.table,body.id,body.status,body.reason,principal);
+
+    case 'mnOrderCreateDraft':
+      return mnOrderCreateDraft_(input,principal);
+    case 'mnOrderGetDetail':
+      return mnOrderGetDetail_(body.orderId,principal);
+    case 'mnOrderConfirm':
+      return mnOrderConfirm_(body.orderId,body.reason,principal);
+    case 'mnOrderCancel':
+      return mnOrderCancel_(body.orderId,body.reason,principal);
+
+    case 'mnInventoryCreateWarehouse':
+      return mnInventoryCreateWarehouse_(input,principal);
+    case 'mnInventoryListWarehouses':
+      return mnInventoryListWarehouses_(principal);
+    case 'mnInventorySetWarehouseStatus':
+      return mnInventorySetWarehouseStatus_(body.warehouseId,body.status,body.reason,principal);
+    case 'mnInventoryCreateStockReceipt':
+      return mnInventoryCreateStockReceipt_(input,principal);
+    case 'mnInventoryConfirmStockReceipt':
+      return mnInventoryConfirmStockReceipt_(body.receiptId,body.reason,principal);
+    case 'mnInventoryGetStockBalance':
+      return mnInventoryGetStockBalance_(body.warehouseId,body.productId,principal);
+    case 'mnInventoryGetProductAvailability':
+      return mnInventoryGetProductAvailability_(body.productId,principal);
+    case 'mnInventoryCreateInboundReservation':
+      return mnInventoryCreateInboundReservation_(input,principal);
+    case 'mnInventoryAllocateOrder':
+      return mnInventoryAllocateOrder_(body.orderId,body.warehouseId,body.idempotencyKey,principal);
+    case 'mnInventoryReleaseOrderReservations':
+      return mnInventoryReleaseOrderReservations_(body.orderId,body.reason,principal);
+    case 'mnInventoryRequestStockAdjustment':
+      return mnInventoryRequestStockAdjustment_(input,principal);
+    case 'mnInventoryReviewStockAdjustment':
+      return mnInventoryReviewStockAdjustment_(body.adjustmentRequestId,body.decision,body.reviewNote,principal);
+
+    case 'mnDeliveryCreateVehicle':
+      return mnDeliveryCreateVehicle_(input,principal);
+    case 'mnDeliveryPlanShipment':
+      return mnDeliveryPlanShipment_(input,principal);
+    case 'mnDeliveryDispatchShipment':
+      return mnDeliveryDispatchShipment_(body.shipmentId,principal);
+    case 'mnDeliveryUpdateItem':
+      return mnDeliveryUpdateItem_(body.shipmentItemId,input,principal);
+    case 'mnDeliveryAddProof':
+      return mnDeliveryAddProof_(input,principal);
+    case 'mnDeliveryRecordDriverLocation':
+      return mnDeliveryRecordDriverLocation_(input,principal);
+    case 'mnDeliveryGetShipment':
+      return mnDeliveryGetShipment_(body.shipmentId,principal);
+
+    case 'mnFinanceCreateReceipt':
+      return mnFinanceCreateReceipt_(input,principal);
+    case 'mnFinanceConfirmReceipt':
+      return mnFinanceConfirmReceipt_(body.receiptId,body.reason,principal);
+    case 'mnFinanceAllocateReceipt':
+      return mnFinanceAllocateReceipt_(input,principal);
+    case 'mnFinanceGetCustomerLedger':
+      return mnFinanceGetCustomerLedger_(body.customerId,principal);
+    case 'mnFinanceCreateVatRequest':
+      return mnFinanceCreateVatRequest_(input,principal);
+    case 'mnFinanceReviewVatRequest':
+      return mnFinanceReviewVatRequest_(body.requestId,body.decision,body.note,principal);
+    case 'mnFinanceRecordEInvoice':
+      return mnFinanceRecordEInvoice_(input,principal);
+    case 'mnFinanceGetLoyaltyBalance':
+      return mnFinanceGetLoyaltyBalance_(body.customerId||principal.customerId,principal);
+    case 'mnFinanceAdjustLoyalty':
+      return mnFinanceAdjustLoyalty_(input,principal);
+    case 'mnFinanceRedeemReward':
+      return mnFinanceRedeemReward_(input,principal);
+
+    case 'mnAuthzAssignRole':
+      return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);
+    case 'mnAuthzRevokeRole':
+      return mnAuthzRevokeRoleFromUser_(body.userId,body.roleCode,body.reason,principal);
+    default:
+      throw new Error('API action không được hỗ trợ.');
+  }
+}
+
+function mnApiFailure_(code,message,requestId) {
+  return {success:false,code:code,message:message,requestId:requestId};
 }
 
 function mnApiJson_(payload) {
-  return ContentService
-    .createTextOutput(JSON.stringify(payload))
+  return ContentService.createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-
-/** Expose only reviewed customer-facing validation messages. */
+/** Never echo secrets, tokens, source rows or raw internal exception details. */
 function mnApiPublicErrorMessage_(error) {
-  const message = String(error && error.message ? error.message : '');
-  const publicMessages = [
-    'Số điện thoại chưa hợp lệ.',
-    'Vui lòng nhập họ tên.',
+  const message=String(error&&error.message?error.message:'');
+  const publicMessages=[
+    'Số điện thoại chưa hợp lệ.','Vui lòng nhập họ tên.',
     'Mật khẩu cần có ít nhất 6 ký tự.',
     'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.',
     'Vui lòng nhập số điện thoại và mật khẩu.',
@@ -114,9 +296,9 @@ function mnApiPublicErrorMessage_(error) {
     'Tài khoản chưa được phân quyền hoạt động.',
     'Tài khoản khách hàng chưa được kích hoạt.'
   ];
-  if (publicMessages.includes(message)) return message;
-  if (message === 'Request body không được để trống.' ||
-      message === 'Request body phải là một JSON object.' ||
-      message === 'Request body vượt giới hạn cho phép.') return message;
+  if(publicMessages.includes(message)) return message;
+  if(message==='Request body không được để trống.'||
+    message==='Request body phải là một JSON object.'||
+    message==='Request body vượt giới hạn cho phép.') return message;
   return 'Hệ thống chưa thể xử lý yêu cầu. Vui lòng thử lại sau.';
 }
