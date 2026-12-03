@@ -384,8 +384,7 @@ function mnCatalogQuotePrice_(input, principal) {
   const top=candidates[0];
   const ties=candidates.filter(x=>Number(x.customerSpecific)===Number(top.customerSpecific) &&
     x.priority===top.priority && x.from===top.from);
-  const uniquePrices=Array.from(new Set(ties.map(x=>Number(x.item.unit_price))));
-  mnAssert_(uniquePrices.length===1,'Có nhiều bảng giá đồng hạng nhưng đơn giá khác nhau; cần Admin xử lý xung đột.');
+  mnAssert_(ties.length===1,'Có nhiều bảng giá đồng hạng cùng phù hợp; cần Admin xử lý xung đột trước khi báo giá.');
   return {
     success:true,productId:product.product_id,sku:product.sku,productName:product.product_name,
     unitId:unit.unit_id,unitCode:unit.unit_code,quantity:qty,
@@ -418,9 +417,6 @@ function mnCatalogQuoteTax_(input, principal) {
     mnCatalogDateMs_(b.valid_from,-Infinity)-mnCatalogDateMs_(a.valid_from,-Infinity)
   );
   const best=matches[0];
-  if (best.fee_per_km !== '' && best.fee_per_km != null) {
-    mnAssert_(distance !== null, 'Quy tắc tính phí theo km yêu cầu distance_km.');
-  }
   const tied=matches.filter(r=>
     Number(!!r.product_id)===Number(!!best.product_id) &&
     Number(!!r.customer_type)===Number(!!best.customer_type) &&
@@ -469,6 +465,9 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
     (Number(b.min_distance_km)||0)-(Number(a.min_distance_km)||0)
   );
   const best=matches[0];
+  if (best.fee_per_km !== '' && best.fee_per_km != null) {
+    mnAssert_(distance !== null, 'Quy tắc tính phí theo km yêu cầu distance_km.');
+  }
   const tied=matches.filter(r=>
     Number(!!r.zone_code)===Number(!!best.zone_code) &&
     (Number(r.priority)||0)===(Number(best.priority)||0) &&
