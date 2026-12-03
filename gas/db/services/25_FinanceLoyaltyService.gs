@@ -195,9 +195,10 @@ function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
     mnAssert_(String(receipt.customer_id)===String(order.customer_id),
       'Phiếu thu và đơn hàng không cùng khách hàng.');
     const amount=Number(allocation.allocated_amount);
+    const wasReversed=String(allocation.status)==='REVERSED';
     const ledgerId='RECEIPT:'+String(allocationId)+':REVERSAL';
     const eventId=String(allocationId)+':REVERSED';
-    if(String(allocation.status)!=='REVERSED') {
+    if(!wasReversed) {
       MN_DB.updateUnlocked_('ReceiptAllocations',allocationId,{status:'REVERSED'},
         principal.userId,String(reason).trim());
     }
@@ -223,7 +224,7 @@ function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
       paid_amount_cache:paid,
       payment_status:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')
     },principal.userId,'Refresh paid amount after allocation reversal');
-    return {success:true,recovered:String(allocation.status)==='REVERSED',
+    return {success:true,recovered:wasReversed,
       allocationId,amount,paidAmount:paid,
       paymentStatus:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')};
   });
