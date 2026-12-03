@@ -233,6 +233,15 @@ function mnKvOrderPlanItems_(orderCode,kvOrderId,newRows,existingRows) {
     }
     throw new Error('Đơn '+orderCode+' có nhiều dòng cùng định danh sản phẩm nhưng không ghép được duy nhất; cần đối soát thủ công.');
   });
+  plans.forEach(plan=>{
+    if (!plan.existing) return;
+    const committed=MN_DB.all('InboundReservations').filter(row=>
+      String(row.kv_item_id)===String(plan.existing.kv_item_id) &&
+      !['RELEASED','CANCELLED'].includes(String(row.reservation_status))
+    ).reduce((sum,row)=>sum+Number(row.quantity_committed),0);
+    mnAssert_(Number(plan.entry.item.kv_qty)>=committed,
+      'Số lượng dòng KiotViet mới thấp hơn lượng đã cam kết hàng chờ về; cần đối soát trước khi cập nhật.');
+  });
   return plans;
 }
 
