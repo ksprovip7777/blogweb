@@ -23,7 +23,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 16. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
 17. `05_SchemaTests.gs` – kiểm thử static, header, kiểu dữ liệu, dropdown và nghiệm thu workbook riêng
 18. `services/10_KiotVietImport.gs` – staging, lọc chi nhánh, chuẩn hóa, hash, version khách nguồn và duyệt liên kết CRM
-19. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
+19. `services/11_CRMService.gs` – tạo hồ sơ CRM, quản lý contact/địa chỉ và lịch sử Sales owner
+20. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -55,6 +56,8 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 ## Những việc chưa được bật
 - Đã khai báo đủ 76/76 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa tạo workbook thử nghiệm và chưa chạy kiểm thử runtime trên Apps Script.
 - Bộ tạo 76 tab, kiểm tra header/định dạng/dropdown và bộ test static đã có mã; chưa chạy runtime. Chỉ chạy nghiệm thu trong workbook TEST riêng.
+- Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Service nhận dữ liệu đã parse thành object; parser XLSX trực tiếp và importer đơn hàng/dòng hàng còn phải hoàn thiện.
+- Có service tạo CRM nội bộ và phân công Sales; chưa có giao diện quản trị, đăng nhập/authorization và kiểm thử runtime.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Đã có service import danh sách khách KiotViet: staging → lọc Chi nhánh tạo → chuẩn hóa 35 cột → SHA-256 → version khi thay đổi → gợi ý/liên kết CRM chờ duyệt. Parser XLSX trực tiếp, import đơn/hàng và kiểm thử file thực tế còn ở bước tiếp.
