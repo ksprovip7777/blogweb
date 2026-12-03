@@ -76,7 +76,8 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 - [x] Add initial record-scope predicates for customer, order and shipment records.
 - [x] Add staff login requiring at least one active role assignment.
 - [ ] Wire middleware into each business service/API handler and derive actor identity server-side.
-- [ ] Seed role and permission definitions idempotently.
+- [x] Add idempotent role/permission catalogue seed in `19_AuthorizationSeed.gs`; it does not assign users and preserves revoked grants.
+- [ ] Run and verify the seed against the isolated TEST workbook.
 - Apply default deny and independent record-scope predicates.
 - Add brute-force protection, safe session lifecycle and audit controls.
 - Do not claim complete authorization until all protected routes pass regression tests.
