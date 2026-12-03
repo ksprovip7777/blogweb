@@ -13,6 +13,10 @@
 
 Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một writer. Thiết kế repository adapter cho phép thay lớp Sheets bằng Supabase khi quy mô/nhu cầu giao dịch vượt giới hạn phù hợp.
 
+## Kế hoạch kiểm thử
+
+Thực hiện theo thứ tự tại [TEST Execution Plan](./TEST-EXECUTION-PLAN.md); riêng xác thực và bootstrap Admin xem [Authentication MVP Runbook](./services/AUTHENTICATION-MVP-RUNBOOK.md). Không chạy lại 25 synthetic tests đã đạt.
+
 ## Danh mục file
 
 ### Nền tảng
