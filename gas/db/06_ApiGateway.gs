@@ -109,6 +109,7 @@ const MN_API = Object.freeze({
     mnPromotionSetCampaignStatus:{method:'POST',handler:'BUSINESS'},
     mnPromotionRecordEvaluation:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCampaigns:{method:'POST',handler:'BUSINESS'},
+    mnPromotionListCustomerCampaigns:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
@@ -353,6 +354,8 @@ function mnApiBusinessDispatch_(body) {
       return mnPromotionRecordEvaluation_(input,principal);
     case 'mnPromotionListCampaigns':
       return mnPromotionListCampaigns_(body.filters,principal);
+    case 'mnPromotionListCustomerCampaigns':
+      return mnPromotionListCustomerCampaigns_(body.filters,principal);
     case 'mnSnapshotStartTableExport':
       return mnSnapshotCreateTableExport_(input,principal);
     case 'mnSnapshotContinueTableExport':
