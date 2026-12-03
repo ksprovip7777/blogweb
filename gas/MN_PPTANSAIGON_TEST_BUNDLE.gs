@@ -3713,11 +3713,32 @@ function mnAuditRelationalIntegrityReadOnly(options) {
   };
 }
 
-/** Apps Script runner: read-only relational integrity audit. */
+/**
+ * Compact Apps Script runner. Logs aggregate checks and only tables that
+ * contain data, avoiding Apps Script execution-log truncation.
+ * The full result remains available from mnAuditRelationalIntegrityReadOnly().
+ */
 function mnAuditRelationalIntegrityReadOnlyAndLog() {
   const result = mnAuditRelationalIntegrityReadOnly({maxFindings:1000});
-  Logger.log(JSON.stringify(result, null, 2));
-  return result;
+  const populatedTables = result.tableSummary
+    .filter(item => item.rowCount > 0)
+    .map(item => ({table:item.table, rowCount:item.rowCount}));
+  const compact = {
+    success:result.success,
+    readOnly:result.readOnly,
+    totalSchemaTables:result.totalSchemaTables,
+    scannedTables:result.scannedTables,
+    scannedRows:result.scannedRows,
+    populatedTableCount:populatedTables.length,
+    emptyTableCount:result.totalSchemaTables - populatedTables.length,
+    populatedTables:populatedTables,
+    checks:result.checks,
+    findingCount:result.findingCount,
+    findingsTruncated:result.findingsTruncated,
+    findings:result.findings
+  };
+  Logger.log(JSON.stringify(compact, null, 2));
+  return compact;
 }
 
 
