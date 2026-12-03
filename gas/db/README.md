@@ -1,7 +1,7 @@
 # MN_PPTANSAIGON – GAS database platform
 
 ## Trạng thái
-Đã khai báo 76/76 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
+Đã khai báo 77/77 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
 Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase adapter sau này.
 
 ## Thứ tự file GAS
