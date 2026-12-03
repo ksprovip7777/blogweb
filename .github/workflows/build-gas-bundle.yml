@@ -1,4 +1,4 @@
-name: Build and validate Backend 2 GAS bundle and Blogger portal
+name: Build and validate Backend 2 GAS bundle, Worker and Blogger portal
 
 on:
   push:
