@@ -9,7 +9,11 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 2. `01_SchemaRegistry.gs`
 3. `02_Database.gs`
 4. `03_Migrations.gs`
-5. Các file schema module (sẽ bổ sung theo Data Dictionary)
+5. `schema/00_Platform.gs` – Users, Roles, Permissions, UserRoles, RolePermissions, SystemSettings
+6. `schema/01_CRM.gs` – Customers, CustomerContacts, CustomerAddresses, SalesAssignments, CustomerTierRules
+7. `schema/02_Catalog.gs` – Categories, Units, Products, PriceLists, PriceListItems, TaxRules, DeliveryFeeRules
+8. `schema/03_SalesOrders.gs` – SalesOrders, SalesOrderItems, SalesOrderEvents
+9. Các file schema module còn lại theo Data Dictionary
 6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
@@ -17,9 +21,11 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 ## Khởi tạo hiện tại
 1. Tạo Google Sheets mới `MN_PPTANSAIGON_DB`.
 2. Mở Extensions → Apps Script.
-3. Thêm bốn file ở thư mục này, giữ nguyên tên.
-4. Chạy `mnRunMigrations()` một lần và cấp quyền.
-5. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
+3. Thêm bốn file nền tảng ở thư mục này.
+4. Thêm lần lượt các file trong `schema/` theo danh sách phía trên; Apps Script cho phép đặt tên file khác nhau nhưng phải giữ nguyên nội dung.
+5. Chạy `mnRunMigrations()` một lần và cấp quyền.
+6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
+7. Chưa chạy `mnCreateBusinessTables()` vì hàm tạo header cho 59 bảng chưa được xây dựng/duyệt.
 
 Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
 
@@ -37,7 +43,8 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- 59 bảng nghiệp vụ và toàn bộ FK/unique.
+- Các schema module đã khai báo hiện tại: 17/59 bảng; 42 bảng còn lại chưa được định nghĩa.
+- Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Import KiotViet và versioning.
