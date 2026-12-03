@@ -117,6 +117,55 @@ function mnKvImportCustomerXlsx(fileId,options) {
 
 /** Convenience runner: set Script Property MN_KV_IMPORT_FILE_ID to the Drive XLSX file ID. */
 /**
+ * Read-only pre-commit audit for one customer import batch.
+ * Verifies scope, stage states, duplicate source keys and canonical payload hashes.
+ */
+function mnKvInspectCustomerImportBatch(batchId) {
+  mnAssert_(!!batchId,'Thiếu import batch ID.');
+  const batch=MN_DB.byId('KVImportBatches',batchId);
+  mnAssert_(batch,'Không tìm thấy import batch.');
+  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
+  const rows=last>1?sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues():[];
+  const idx={};MN_KV_STAGE.HEADERS.forEach((h,i)=>idx[h]=i);
+  const selected=rows.filter(r=>String(r[idx.import_batch_id])===String(batchId)&&r[idx.entity_type]==='CUSTOMER');
+  const counts={READY:0,ERROR:0,COMMITTED:0,other:0};
+  const seen=new Set(),issues=[];
+  let hashValid=0;
+  selected.forEach((r,n)=>{
+    const status=String(r[idx.stage_status]||'');
+    if(Object.prototype.hasOwnProperty.call(counts,status))counts[status]++;
+    else counts.other++;
+    if(String(r[idx.source_scope_code])!=='MN_PPTANSAIGON'||
+       String(r[idx.source_branch_code])!=='MN_PPTANSAIGON'){
+      issues.push({row:n+2,code:'SCOPE_MISMATCH'});
+    }
+    if(status==='READY'){
+      try{
+        const payload=JSON.parse(String(r[idx.normalized_json]||''));
+        const key=String(payload.source_customer_code||'');
+        if(!key)issues.push({row:n+2,code:'MISSING_SOURCE_KEY'});
+        if(seen.has(key))issues.push({row:n+2,code:'DUPLICATE_SOURCE_KEY',sourceKey:key});
+        seen.add(key);
+        if(mnKvHash_(payload)!==String(r[idx.payload_hash]||'')){
+          issues.push({row:n+2,code:'PAYLOAD_HASH_MISMATCH',sourceKey:key});
+        }else hashValid++;
+        if(payload.source_scope_code!=='MN_PPTANSAIGON'||
+           payload.source_created_branch!=='MN_PPTANSAIGON'){
+          issues.push({row:n+2,code:'PAYLOAD_SCOPE_MISMATCH',sourceKey:key});
+        }
+      }catch(e){
+        issues.push({row:n+2,code:'INVALID_NORMALIZED_JSON',message:String(e.message||e)});
+      }
+    }
+  });
+  return {
+    success:selected.length>0&&counts.READY===selected.length&&issues.length===0&&hashValid===counts.READY,
+    batchId:batchId,batchStatus:batch.batch_status,stagedCount:selected.length,
+    statusCounts:counts,hashValidCount:hashValid,issues:issues
+  };
+}
+
+/**
  * Explicit commit gate. A batch is committed only after an Admin reviews staging.
  * This prevents a successful parse from silently writing source records.
  */
@@ -126,15 +175,9 @@ function mnKvCommitCustomerImportBatch(batchId,actorId) {
   mnAssert_(batch,'Không tìm thấy import batch.');
   mnAssert_(batch.batch_status==='STAGED',
     'Chỉ batch ở trạng thái STAGED mới được commit; trạng thái hiện tại: '+batch.batch_status);
-  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
-  mnAssert_(last>1,'Không có staging data.');
-  const rows=sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues();
-  const idx={};MN_KV_STAGE.HEADERS.forEach((h,i)=>idx[h]=i);
-  const batchRows=rows.filter(r=>String(r[idx.import_batch_id])===String(batchId)&&r[idx.entity_type]==='CUSTOMER');
-  mnAssert_(batchRows.length>0,'Batch không có dòng khách hàng staging.');
-  mnAssert_(batchRows.every(r=>r[idx.stage_status]==='READY'||r[idx.stage_status]==='ERROR'),
-    'Batch có dòng đã xử lý; không thể commit lại như batch mới.');
-  mnAssert_(batchRows.some(r=>r[idx.stage_status]==='READY'),'Batch không có dòng READY để commit.');
+  const audit=mnKvInspectCustomerImportBatch(batchId);
+  mnAssert_(audit.success,
+    'Staging chưa đạt điều kiện commit. Kiểm tra audit: '+JSON.stringify(audit));
   return mnKvProcessCustomerBatch(batchId,actorId||null);
 }
 
