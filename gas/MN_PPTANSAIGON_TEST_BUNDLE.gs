@@ -5325,7 +5325,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         if(ai>=0) for(let r=auditSheet.getLastRow();r>=2;r--)
           if(String(auditSheet.getRange(r,ai+1).getDisplayValue()).indexOf(runId)===0) auditSheet.deleteRow(r);
       }
-      const mainCustomers=MN_DB.all('Customers').filter(x=>String(x.customer_code)===runId+'_CUS_MAIN' || String(x.customer_code)===runId+'_CUS_OTHER');
+      const mainCustomers=MN_DB.all('Customers').filter(x=>String(x.customer_code||'').indexOf(runId)===0);
       const customerIds=mainCustomers.map(x=>String(x.customer_id));
       const related = {
         Customers:mainCustomers.map(x=>String(x.customer_id)),
