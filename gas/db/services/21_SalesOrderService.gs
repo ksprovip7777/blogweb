@@ -284,10 +284,29 @@ function mnOrderGetDetail_(orderId,principal) {
   mnAssert_(order,'Không tìm thấy đơn hàng.');
   const created=MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED');
   mnAssert_(created,'Đơn hàng đang được hoàn tất; vui lòng thử lại sau.');
-  return {
-    success:true,order:order,
-    items:MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId))
-  };
+  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  if (principal.userType==='CUSTOMER') {
+    const publicOrder={
+      order_code:order.order_code,order_date:order.order_date,
+      requested_delivery_at:order.requested_delivery_at,
+      recipient_snapshot_json:order.recipient_snapshot_json,
+      subtotal:order.subtotal,discount_amount:order.discount_amount,
+      tax_amount:order.tax_amount,delivery_fee:order.delivery_fee,
+      grand_total:order.grand_total,paid_amount_cache:order.paid_amount_cache,
+      payment_status:order.payment_status,fulfillment_status:order.fulfillment_status,
+      delivery_status:order.delivery_status,customer_note:order.customer_note
+    };
+    const publicItems=items.map(row=>({
+      sku_snapshot:row.sku_snapshot,product_name_snapshot:row.product_name_snapshot,
+      unit_snapshot:row.unit_snapshot,quantity_ordered:row.quantity_ordered,
+      quantity_confirmed:row.quantity_confirmed,quantity_delivered:row.quantity_delivered,
+      quantity_returned:row.quantity_returned,unit_price:row.unit_price,
+      discount_amount:row.discount_amount,tax_rate:row.tax_rate,
+      tax_amount:row.tax_amount,line_total:row.line_total,line_status:row.line_status
+    }));
+    return {success:true,order:publicOrder,items:publicItems};
+  }
+  return {success:true,order:order,items:items};
 }
 
 function mnOrderConfirm_(orderId,reason,principal) {
