@@ -259,17 +259,31 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
         current=MN_DB.byId('KVSourceCustomers',kvCustomerId);created++;
         r[index.result_entity_id]=kvCustomerId;
       }else if(String(current.current_payload_hash)===hash){
+        const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
+          String(v.kv_customer_id)===String(current.kv_customer_id));
+        let linkedVersion=current.current_version_id;
+        if(!linkedVersion){
+          const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
+          linkedVersion=latest&&String(latest.payload_hash)===hash
+            ?latest.version_id
+            :mnKvAppendCustomerVersion_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
+              payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
+        }
         MN_DB.update('KVSourceCustomers',current.kv_customer_id,{
+          current_version_id:linkedVersion,
           last_imported_at:now,last_seen_batch_id:batchId,
           source_file_id:sourceFileId||current.source_file_id,
           source_row_number:r[index.source_row_number]
-        },actorId||null,'Unchanged source payload seen again');
+        },actorId||null,'Unchanged source payload seen again / recover version pointer');
         unchanged++;r[index.result_entity_id]=current.kv_customer_id;
       }else{
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
           String(v.kv_customer_id)===String(current.kv_customer_id));
+        const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
         const nextVersion=versions.reduce((m,v)=>Math.max(m,Number(v.version_number)||0),0)+1;
-        const versionId=mnKvAppendCustomerVersion_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
+        const versionId=latest&&String(latest.payload_hash)===hash
+          ?latest.version_id
+          :mnKvAppendCustomerVersion_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
         const changes={};
         Object.keys(payload).forEach(k=>{if(k!=='raw_source')changes[k]=payload[k];});
         Object.assign(changes,{
@@ -303,6 +317,13 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
 }
 
 function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
+  const existing=MN_DB.all('KVSourceCustomerVersions').find(v=>
+    String(v.kv_customer_id)===String(kvCustomerId)&&Number(v.version_number)===Number(versionNumber));
+  if(existing){
+    mnAssert_(String(existing.payload_hash)===String(hash),
+      'Version đã tồn tại nhưng hash khác; cần đối soát journal trước khi tiếp tục.');
+    return existing.version_id;
+  }
   const id=mnId_();
   MN_DB.insert('KVSourceCustomerVersions',{
     version_id:id,kv_customer_id:kvCustomerId,version_number:versionNumber,
@@ -311,6 +332,24 @@ function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batc
     captured_by:actorId||''
   },actorId||null);
   return id;
+}
+
+/** Requeue failed processing rows after an Admin has reviewed their error. */
+function mnKvRetryFailedStageRows(batchId) {
+  const sh=mnKvEnsureStagingSheet_(),last=sh.getLastRow();
+  if(last<=1)return {success:true,requeued:0};
+  const rows=sh.getRange(2,1,last-1,MN_KV_STAGE.HEADERS.length).getValues();
+  const index={};MN_KV_STAGE.HEADERS.forEach((h,i)=>index[h]=i);
+  let count=0;
+  rows.forEach((r,i)=>{
+    if(String(r[index.import_batch_id])===String(batchId)&&
+       r[index.entity_type]==='CUSTOMER'&&r[index.stage_status]==='ERROR'&&
+       r[index.normalized_json]){
+      r[index.stage_status]='READY';r[index.error_message]='';
+      sh.getRange(i+2,1,1,MN_KV_STAGE.HEADERS.length).setValues([r]);count++;
+    }
+  });
+  return {success:true,requeued:count};
 }
 
 function mnKvSuggestCustomerMatches(kvCustomerId) {
