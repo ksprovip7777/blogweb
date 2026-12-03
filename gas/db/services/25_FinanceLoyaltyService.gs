@@ -176,6 +176,90 @@ function mnFinanceAllocateReceipt_(input,principal) {
   });
 }
 
+/**
+ * Reverse one receipt allocation without deleting the receipt or original
+ * ledger credit. The reversal restores the unallocated receipt balance.
+ */
+function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
+  mnFinanceRequire_(principal,'PAYMENT.REVERSE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được đảo phân bổ thanh toán.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do đảo phân bổ.');
+  return MN_DB.withLock(()=>{
+    const allocation=MN_DB.byId('ReceiptAllocations',allocationId);
+    mnAssert_(allocation,'Không tìm thấy phân bổ phiếu thu.');
+    const receipt=MN_DB.byId('Receipts',allocation.receipt_id);
+    const order=MN_DB.byId('SalesOrders',allocation.sales_order_id);
+    mnAssert_(receipt&&order,'Phiếu thu hoặc đơn hàng liên quan không tồn tại.');
+    mnAssert_(String(receipt.customer_id)===String(order.customer_id),
+      'Phiếu thu và đơn hàng không cùng khách hàng.');
+    const amount=Number(allocation.allocated_amount);
+    const ledgerId='RECEIPT:'+String(allocationId)+':REVERSAL';
+    const eventId=String(allocationId)+':REVERSED';
+    if(String(allocation.status)!=='REVERSED') {
+      MN_DB.updateUnlocked_('ReceiptAllocations',allocationId,{status:'REVERSED'},
+        principal.userId,String(reason).trim());
+    }
+    if(!MN_DB.byId('CustomerLedger',ledgerId)) MN_DB.insertUnlocked_('CustomerLedger',{
+      customer_ledger_id:ledgerId,customer_id:order.customer_id,
+      sales_order_id:order.sales_order_id,receipt_id:receipt.receipt_id,
+      entry_type:'REVERSAL',amount:amount,balance_effect:amount,
+      entry_at:mnNow_(),reference_type:'RECEIPT_ALLOCATION_REVERSAL',
+      reference_id:String(allocationId),description:'Đảo phân bổ phiếu thu '+receipt.receipt_code,
+      created_by:principal.userId
+    },principal.userId);
+    if(!MN_DB.byId('PaymentEvents',eventId)) MN_DB.insertUnlocked_('PaymentEvents',{
+      payment_event_id:eventId,receipt_id:receipt.receipt_id,event_type:'REVERSED',
+      amount_change:-amount,
+      old_value_json:JSON.stringify({allocation_status:'ACTIVE'}),
+      new_value_json:JSON.stringify({allocation_status:'REVERSED',allocation_id:allocationId}),
+      event_at:mnNow_(),event_by:principal.userId,reason:String(reason).trim()
+    },principal.userId);
+    const paid=MN_DB.all('ReceiptAllocations').filter(row=>
+      String(row.sales_order_id)===String(order.sales_order_id)&&String(row.status)==='ACTIVE'
+    ).reduce((sum,row)=>sum+Number(row.allocated_amount||0),0);
+    MN_DB.updateUnlocked_('SalesOrders',order.sales_order_id,{
+      paid_amount_cache:paid,
+      payment_status:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')
+    },principal.userId,'Refresh paid amount after allocation reversal');
+    return {success:true,recovered:String(allocation.status)==='REVERSED',
+      allocationId,amount,paidAmount:paid,
+      paymentStatus:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')};
+  });
+}
+
+/** Reverse the single order-debit entry after all other order financial events are neutralized. */
+function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng để đảo công nợ.');
+  const entries=MN_DB.all('CustomerLedger').filter(row=>String(row.sales_order_id)===String(orderId));
+  const debits=entries.filter(row=>row.entry_type==='DEBIT'&&
+    row.reference_type==='SALES_ORDER'&&String(row.reference_id)===String(orderId));
+  if(!debits.length) return {success:true,unchanged:true,orderId};
+  mnAssert_(debits.length===1&&Number(debits[0].balance_effect)>0,
+    'Bút toán phải thu đơn hàng không duy nhất hoặc không hợp lệ.');
+  const debit=debits[0];
+  const reversalId='ORDER:'+String(orderId)+':REVERSAL';
+  const existing=MN_DB.byId('CustomerLedger',reversalId);
+  if(existing) {
+    mnAssert_(Number(existing.amount)===Number(debit.amount)&&
+      Number(existing.balance_effect)===-Number(debit.balance_effect),
+      'Bút toán đảo công nợ đã tồn tại nhưng không khớp.');
+    return {success:true,recovered:true,orderId,reversalId};
+  }
+  const netBefore=entries.reduce((sum,row)=>sum+Number(row.balance_effect||0),0);
+  mnAssert_(netBefore===Number(debit.balance_effect),
+    'Công nợ đơn hàng chưa được trung hòa; cần đảo các khoản thu/điều chỉnh trước khi hủy.');
+  return MN_DB.insert('CustomerLedger',{
+    customer_ledger_id:reversalId,customer_id:order.customer_id,
+    sales_order_id:orderId,receipt_id:'',entry_type:'REVERSAL',
+    amount:Number(debit.amount),balance_effect:-Number(debit.balance_effect),
+    entry_at:mnNow_(),reference_type:'ORDER_CANCEL',reference_id:String(orderId),
+    description:'Đảo phải thu do hủy đơn '+order.order_code+': '+String(reason||''),
+    created_by:actorId||''
+  },actorId||null);
+}
+
 function mnFinanceGetCustomerLedger_(customerId,principal) {
   mnFinanceRequire_(principal,'CUSTOMER_LEDGER.READ');
   if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
