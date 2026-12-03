@@ -209,6 +209,7 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Catalog/Pricing/VAT/Delivery Fee | `db/services/20_CatalogPricingService.gs` | Danh mục, sản phẩm, bảng giá, tính VAT và phí giao |
 | Sales Orders | `db/services/21_SalesOrderService.gs` | Tạo đơn nháp idempotent, snapshot giá/thuế/phí, xác nhận/hủy và lịch sử đơn |
 | KiotViet source order import | `db/services/22_KiotVietOrderImport.gs` | Nhập XLSX 39 cột theo scope, staging/audit/commit, version đơn và dòng nguồn |
+| Inventory | `db/services/23_InventoryService.gs`, `db/schema/05_Inventory.gs` | Phiếu nhập, tồn vật lý, inbound commitments, allocations, stock reservations và điều chỉnh hai người duyệt |
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
-Gateway Backend 2 hiện chỉ mở health và các action xác thực `mnAuth*`; chưa bật business routes. Domain service Catalog/Pricing/VAT/Delivery Fee, Sales Orders và KiotViet source order importer đã có ở source nhưng chưa có API routes hoặc kiểm thử GAS runtime. Chưa coi RBAC hoàn chỉnh cho đến khi middleware được nối vào từng handler và qua regression TEST. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+Gateway Backend 2 hiện chỉ mở health và các action xác thực `mnAuth*`; chưa bật business routes. Domain service Catalog/Pricing/VAT/Delivery Fee, Sales Orders, KiotViet source order importer và Inventory đã có ở source nhưng chưa có API routes hoặc kiểm thử GAS runtime. Chưa coi RBAC hoàn chỉnh cho đến khi middleware được nối vào từng handler và qua regression TEST. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
