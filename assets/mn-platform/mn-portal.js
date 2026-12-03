@@ -1,5 +1,6 @@
 (function(){
 'use strict';
+// Customer checkout uses server-side price, VAT and delivery quotations; internal portal remains isolated by mode.
 const rootId='mn-platform-root', $=(s,r=document)=>r.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(Number(v)||0);
