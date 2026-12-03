@@ -297,7 +297,9 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `tax_rule_id: ID [PK]`; `rule_name: TEXT [REQ]`; `customer_type: TEXT [OPT]`.
 - `product_id: ID [FK → Products.product_id, OPT]`; `tax_rate: DECIMAL [REQ]`.
 - `tax_included: BOOL [REQ]`; `priority: INT [REQ]`; `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
-- Phải có quy tắc giải quyết xung đột. Đề xuất mặc định: quy tắc product-specific ưu tiên quy tắc customer_type chung; Admin có thể cấu hình priority rõ ràng.
+- Quy ước kỹ thuật hiện triển khai: `tax_rate` là điểm phần trăm, ví dụ `8` nghĩa là 8% (không nhập `0.08`). Miền hợp lệ 0–100.
+- Chọn rule theo thứ tự: product-specific trước, sau đó customer_type-specific, `priority` giảm dần, `valid_from` mới nhất. Nếu nhiều rule cùng mức ưu tiên vẫn cùng khớp, hệ thống từ chối báo giá để Admin xử lý; không tự chọn ngẫu nhiên.
+- Với `tax_included=true`, `amount` đầu vào là giá đã gồm VAT và phần thuế = round(amount × rate / (100 + rate)); với `false`, thuế = round(amount × rate / 100) và cộng vào tổng.
 
 #### DeliveryFeeRules
 - `fee_rule_id: ID [PK]`; `rule_name: TEXT [REQ]`; `delivery_type: TEXT [REQ]`.
@@ -306,6 +308,8 @@ Trong các bảng dưới đây, cột quản trị chuẩn được thêm theo 
 - `free_shipping_threshold: MONEY [OPT]`; `surcharge_json: JSON [OPT]`; `priority: INT [REQ]`.
 - `valid_from: TS [REQ]`; `valid_to: TS [OPT]`; `status: TEXT [REQ]`.
 - Đơn hàng lưu phí cuối cùng và snapshot rule đã áp dụng.
+- Công thức hiện hỗ trợ `base_fee + distance_km × fee_per_km`, áp dụng `min_fee`, sau đó xét `free_shipping_threshold` trên tổng tiền hàng trước VAT. Nếu có `fee_per_km` thì bắt buộc cung cấp khoảng cách.
+- `surcharge_json` hiện chưa có hợp đồng cấu trúc chính thức; không được tự diễn giải hoặc bỏ qua phụ phí. Rule có surcharge phải chờ triển khai schema phụ phí và test trước khi kích hoạt.
 
 ### 4.4. Đơn bán nội bộ
 
