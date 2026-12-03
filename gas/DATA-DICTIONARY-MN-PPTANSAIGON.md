@@ -85,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **76 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 76 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 78 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
+Dự kiến có **76 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 77 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 78 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
