@@ -192,7 +192,7 @@ function mnValidateBusinessTablePresentation() {
     const d=MN_SCHEMA.table(name),sh=ss.getSheetByName(name);
     if(!sh){issues.push({table:name,issue:'MISSING_TAB'});return;}
     const headers=d.columns.map(c=>c.name);
-    const actual=sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
+    const actual=sh.getLastColumn()?sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0]:[];
     if(actual.length!==headers.length||!headers.every((h,i)=>actual[i]===h)){
       issues.push({table:name,issue:'HEADER_MISMATCH'});return;
     }
