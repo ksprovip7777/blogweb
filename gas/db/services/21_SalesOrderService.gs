@@ -382,22 +382,33 @@ function mnOrderCancel_(orderId,reason,principal) {
   const fulfilledAllocations=allocations.filter(row=>Number(row.quantity_fulfilled||0)>0 ||
     String(row.allocation_status)==='FULFILLED');
   const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const blockingShipmentItems=shipmentItems.filter(item=>{
+    const shipment=MN_DB.byId('Shipments',item.shipment_id);
+    if(shipment&&shipment.shipment_status==='CANCELLED') return false;
+    return !(shipment&&shipment.shipment_status==='RETURNED' &&
+      Number(item.quantity_delivered||0)===0 &&
+      Number(item.quantity_failed||0)===Number(item.quantity_returned||0));
+  });
   const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(row=>
-    String(row.sales_order_id)===String(orderId) && Number(row.allocated_amount||0)>0
+    String(row.sales_order_id)===String(orderId) && String(row.status)==='ACTIVE' &&
+    Number(row.allocated_amount||0)>0
   );
-  const customerLedgerEntries=MN_DB.all('CustomerLedger').filter(row=>
-    String(row.sales_order_id)===String(orderId)
+  const vatRequests=MN_DB.all('VATRequests').filter(row=>
+    String(row.sales_order_id)===String(orderId) &&
+    !['REJECTED','CANCELLED'].includes(String(row.request_status))
   );
-  const vatRequests=MN_DB.all('VATRequests').filter(row=>String(row.sales_order_id)===String(orderId));
   const pointTransactions=MN_DB.all('PointTransactions').filter(row=>String(row.sales_order_id)===String(orderId));
   mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
-    !fulfilledAllocations.length && !shipmentItems.length && !receiptAllocations.length &&
-    !customerLedgerEntries.length && !vatRequests.length && !pointTransactions.length &&
+    !fulfilledAllocations.length && !blockingShipmentItems.length && !receiptAllocations.length &&
+    !vatRequests.length && !pointTransactions.length &&
     !['PLANNED','IN_TRANSIT','PARTIAL','DELIVERED'].includes(String(order.delivery_status)),
-    'Đơn đã phát sinh giữ chỗ, phân bổ, giao hàng hoặc bút toán tài chính/VAT/điểm; phải xử lý đảo nghiệp vụ qua phân hệ tương ứng trước khi hủy.');
+    'Đơn còn giữ chỗ, phân bổ, giao hàng, khoản thu đang phân bổ, VAT hoặc điểm chưa được xử lý đảo.');
   const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
   mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
     'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
+  // Reverse the original receivable only after payment allocations and all
+  // other order-side commitments have been neutralized.
+  mnFinanceReverseOrderDebit_(orderId,principal.userId,String(reason).trim());
   if (!alreadyCancelled) {
     MN_DB.update('SalesOrders',orderId,{
       fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
