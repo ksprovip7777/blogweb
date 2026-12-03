@@ -75,14 +75,14 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 - [x] Add reusable session-to-principal resolution and permission/role checks in `17_AuthorizationService.gs`.
 - [x] Add initial record-scope predicates for customer, order and shipment records.
 - [x] Add staff login requiring at least one active role assignment.
-- [ ] Wire session/principal middleware into all currently exposed business routes; service-level permission and record-scope checks remain required and need runtime regression.
+- [x] Wire session/principal middleware into all currently exposed business routes; service-level permission and record-scope checks are implemented in the current source. Apps Script runtime/security regression remains pending.
 - [x] Add idempotent role/permission catalogue seed in `19_AuthorizationSeed.gs`; it does not assign users and preserves revoked grants.
 - [ ] Run and verify the 6-role / 77-permission / 140-grant seed against the isolated TEST workbook.
-- Apply default deny and independent record-scope predicates.
-- Add brute-force protection, safe session lifecycle and audit controls.
+- [x] Apply default deny and independent record-scope predicates in the authorization helpers.
+- [ ] Add brute-force protection, password reset/OTP and device/session management UI.
 - Do not claim complete authorization until all protected routes pass regression tests.
 
-### Phase C — implement Backend 2 business routes
+### Phase C — Backend 2 business routes (source implementation; runtime acceptance pending)
 1. Customer profile/CRM and permission-checked KiotViet customer import wrappers.
 2. Catalogue, price lists, VAT and delivery fee.
 3. Internal orders and inbound-only KiotViet order import.
@@ -92,7 +92,7 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 7. Loyalty and promotion source/campaign governance.
 8. Remaining outbound promotion dispatch, Drive snapshot runtime/restore, reporting and automated SupplierLedger reconciliation with source evidence.
 
-Each route is enabled only after service-level, authorization, idempotency and regression tests pass.
+All listed routes are present in the Backend 2 source allowlist and remain TEST-only. Do not deploy or expose them through production proxy until service-level, authorization, idempotency and runtime regression tests pass.
 
 ### Phase D — Blogger integration
 - Identify the authoritative Cloudflare proxy/upstream and remove unverified endpoint fallback.
