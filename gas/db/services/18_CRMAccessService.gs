@@ -81,7 +81,8 @@ function mnCrmAddCustomerAddressForPrincipal_(input,principal) {
   const customer=MN_DB.byId('Customers',customerId);
   mnAssert_(customer&&String(customer.status)==='ACTIVE','Khách hàng không hoạt động.');
   const recipientName=mnCatalogText_(input.recipient_name||customer.customer_name,'tên người nhận');
-  const phone=mnAuthNormalizePhone_(input.recipient_phone||'');
+  const linkedUser=customer.user_id?MN_DB.byId('Users',customer.user_id):null;
+  const phone=mnAuthNormalizePhone_(input.recipient_phone||(linkedUser&&linkedUser.phone)||'');
   mnAssert_(/^0\\d{9,10}$/.test(phone),'Số điện thoại người nhận không hợp lệ.');
   const province=mnCatalogText_(input.province,'tỉnh/thành');
   const addressLine=mnCatalogText_(input.address_line,'địa chỉ chi tiết');
@@ -124,8 +125,8 @@ function mnCrmAddCustomerAddressForPrincipal_(input,principal) {
       String(row.customer_id)===customerId&&String(row.address_id)!==addressId&&row.is_default===true
     ).forEach(row=>MN_DB.update('CustomerAddresses',row.address_id,{is_default:false},
       principal.userId,'Set another address as default'));
-    MN_DB.update('CustomerAddresses',addressId,{is_default:true},principal.userId,'Set default delivery address');
-    MN_DB.update('Customers',customerId,{default_address_id:addressId},
+    MN_DB.update('CustomerAddresses',addressId,{is_default:true,updated_at:mnNow_(),updated_by:principal.userId},principal.userId,'Set default delivery address');
+    MN_DB.update('Customers',customerId,{default_address_id:addressId,updated_at:mnNow_(),updated_by:principal.userId},
       principal.userId,'Set default delivery address');
   }
   return {success:true,addressId,customerId,isDefault:makeDefault,recovered:!!existing};
@@ -166,8 +167,8 @@ function mnCrmSetDefaultCustomerAddressForPrincipal_(addressId,principal) {
     String(row.customer_id)===customerId&&String(row.address_id)!==String(addressId)&&row.is_default===true
   ).forEach(row=>MN_DB.update('CustomerAddresses',row.address_id,{is_default:false},
     principal.userId,'Change default delivery address'));
-  MN_DB.update('CustomerAddresses',addressId,{is_default:true},principal.userId,'Set default delivery address');
-  MN_DB.update('Customers',customerId,{default_address_id:addressId},
+  MN_DB.update('CustomerAddresses',addressId,{is_default:true,updated_at:mnNow_(),updated_by:principal.userId},principal.userId,'Set default delivery address');
+  MN_DB.update('Customers',customerId,{default_address_id:addressId,updated_at:mnNow_(),updated_by:principal.userId},
     principal.userId,'Set default delivery address');
   return {success:true,customerId,addressId};
 }
