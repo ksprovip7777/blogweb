@@ -77,8 +77,17 @@ function mnDeliveryPlanShipment_(input, principal) {
   const driver=mnDeliveryDriver_(mnCatalogText_(input.driver_user_id,'tài xế'));
   mnAssert_(warehouse && String(warehouse.status)==='ACTIVE','Kho không hoạt động.');
   mnAssert_(mnDeliveryActive_(vehicle),'Phương tiện không hoạt động.');
-  const shipmentId=mnId_();
-  const shipmentCode='SHP-'+shipmentId.slice(0,12).toUpperCase();
+  const idempotencyKey=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(idempotencyKey.length>=8&&idempotencyKey.length<=128,
+    'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const requestPayload={warehouse_id:String(input.warehouse_id),vehicle_id:String(input.vehicle_id),
+    driver_user_id:String(input.driver_user_id),planned_departure_at:String(input.planned_departure_at||''),
+    planned_return_at:String(input.planned_return_at||''),items:input.items.map(row=>({
+      order_item_id:String(row.order_item_id),quantity_loaded:Number(row.quantity_loaded),notes:String(row.notes||'')
+    }))};
+  const requestHash=mnOrderHash_(requestPayload);
+  const shipmentId='SHP-'+mnOrderHash_(idempotencyKey).slice(0,28).toUpperCase();
+  const shipmentCode='SHP-'+mnOrderHash_(idempotencyKey).slice(0,12).toUpperCase();
   const seen=new Set();
   const prepared=[];
   let totalWeight=0;
@@ -120,6 +129,41 @@ function mnDeliveryPlanShipment_(input, principal) {
     'Tổng khối lượng vượt tải trọng phương tiện.');
   const route = input.route_json ? mnCatalogJson_(input.route_json,'Lộ trình') : '';
   return MN_DB.withLock(()=>{
+    const existingShipment=MN_DB.byId('Shipments',shipmentId);
+    if(existingShipment) {
+      let savedMeta={};
+      try { savedMeta=JSON.parse(String(existingShipment.route_json||'{}')); } catch(e) {}
+      mnAssert_(savedMeta.request_hash===requestHash,
+        'Idempotency key chuyến giao đã được dùng cho yêu cầu khác.');
+      const savedItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===shipmentId);
+      prepared.forEach(row=>{
+        const old=savedItems.find(item=>String(item.order_item_id)===String(row.order_item_id));
+        if(old) mnAssert_(Number(old.quantity_loaded)===Number(row.quantity_loaded),
+          'Dòng chuyến hiện có không khớp payload; dừng phục hồi.');
+        else MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId);
+      });
+      const orderIds=new Set(prepared.map(row=>row.sales_order_id));
+      orderIds.forEach(orderId=>MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'PLANNED'},
+        principal.userId,'Recover planned shipment '+shipmentCode));
+      return {success:true,recovered:true,shipmentId,shipmentCode,
+        itemCount:prepared.length,totalWeightKg:totalWeight,status:existingShipment.shipment_status};
+    }
+    const activeTrips=MN_DB.all('Shipments').filter(row=>
+      ['PLANNED','IN_TRANSIT','PARTIAL'].includes(String(row.shipment_status)) &&
+      (String(row.driver_user_id)===String(driver.user_id)||String(row.vehicle_id)===String(vehicle.vehicle_id))
+    );
+    mnAssert_(!activeTrips.length,'Tài xế hoặc phương tiện đang có chuyến chưa hoàn tất.');
+    prepared.forEach(row=>{
+      const orderItem=MN_DB.byId('SalesOrderItems',row.order_item_id);
+      const remaining=Number(orderItem.quantity_confirmed)-Number(orderItem.quantity_delivered||0)-Number(orderItem.quantity_returned||0);
+      const alreadyLoaded=MN_DB.all('ShipmentItems').filter(item=>String(item.order_item_id)===String(row.order_item_id))
+        .reduce((sum,item)=>{
+          const trip=MN_DB.byId('Shipments',item.shipment_id);
+          return sum+(['PLANNED','IN_TRANSIT','PARTIAL'].includes(String(trip&&trip.shipment_status))?Number(item.quantity_loaded):0);
+        },0);
+      mnAssert_(Number(row.quantity_loaded)<=remaining-alreadyLoaded,
+        'Số lượng xếp vượt phần còn lại do có chuyến khác vừa được lập.');
+    });
     const shipment=MN_DB.insertUnlocked_('Shipments',{
       shipment_id:shipmentId,shipment_code:shipmentCode,
       warehouse_id:warehouse.warehouse_id,vehicle_id:vehicle.vehicle_id,
@@ -127,7 +171,7 @@ function mnDeliveryPlanShipment_(input, principal) {
       planned_departure_at:input.planned_departure_at||'',
       actual_departure_at:'',planned_return_at:input.planned_return_at||'',
       actual_return_at:'',total_weight_kg:totalWeight,
-      route_json:route,shipment_status:'PLANNED',
+      route_json:JSON.stringify({request_hash:requestHash,route:route?JSON.parse(route):null}),shipment_status:'PLANNED',
       gps_share_started_at:'',gps_share_ended_at:'',created_by:principal.userId
     },principal.userId).data;
     prepared.forEach(row=>MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId));
