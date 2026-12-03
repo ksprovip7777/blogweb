@@ -665,7 +665,7 @@ function mnCatalogUpdateUnit_(unitId, changes, reason, principal) {
  * Returns distinct delivery types only; pricing remains server-calculated.
  */
 function mnCatalogListCustomerDeliveryOptions_(input,principal) {
-  mnAuthzRequireRole_(principal,'CUSTOMER');
+  mnAuthzRequirePermission_(principal,'ORDER.CREATE');
   input=input||{};
   const customer=mnCatalogResolveCustomer_(input,principal);
   const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
