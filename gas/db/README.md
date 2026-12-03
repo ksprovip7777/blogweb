@@ -1,7 +1,7 @@
 # MN_PPTANSAIGON – GAS database platform
 
 ## Trạng thái
-Nền tảng kiến trúc ban đầu, chưa phải bản production và chưa bao gồm toàn bộ 62 schema nghiệp vụ.
+Đã khai báo 62/62 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
 Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase adapter sau này.
 
 ## Thứ tự file GAS
@@ -15,10 +15,11 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 8. `schema/03_SalesOrders.gs` – SalesOrders, SalesOrderItems, SalesOrderEvents
 9. `schema/04_KiotViet.gs` – 11 bảng nhập nguồn, versioning, mapping, duyệt ghi chú và đối chiếu khách hàng
 10. `schema/05_Inventory.gs` – 8 bảng hàng chờ về, nhập kho, tồn thực và phân bổ
-11. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
-12. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
-13. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
-6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
+11. `schema/06_Delivery.gs` – 5 bảng phương tiện, chuyến giao, bằng chứng và GPS
+12. `schema/07_FinanceLoyalty.gs` – 10 bảng thu tiền, công nợ, VAT và loyalty
+13. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
+14. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
+15. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
