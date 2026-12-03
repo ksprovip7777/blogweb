@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 8d2b630e30d1d97b49ccc965b3df10c8ad33a4e5210eacfc448961fe6c46633c
+ * Source SHA-256: 8ce473fe1f78d02c9884170527437c07a7bf3389480fb2d41aa90e33a5d199c1
  */
 
 
@@ -8121,7 +8121,10 @@ function mnOrderGetDetail_(orderId,principal) {
       discount_amount:row.discount_amount,tax_rate:row.tax_rate,
       tax_amount:row.tax_amount,line_total:row.line_total,line_status:row.line_status
     }));
-    return {success:true,order:publicOrder,items:publicItems};
+    const publicEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
+      .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at))
+      .map(row=>({eventType:row.event_type,eventAt:row.event_at}));
+    return {success:true,order:publicOrder,items:publicItems,events:publicEvents};
   }
   return {success:true,order:order,items:items};
 }
