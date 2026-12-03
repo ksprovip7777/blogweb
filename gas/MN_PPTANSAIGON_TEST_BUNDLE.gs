@@ -4736,7 +4736,7 @@ function mnRunSyntheticBusinessFlowTestsAndLog() {
 const MN_SYNTHETIC_STAGE_STATE_KEY = 'MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1';
 const MN_SYNTHETIC_STAGE_TABLES = ["Customers","CustomerContacts","CustomerAddresses","SalesAssignments","Users","Roles","Permissions","UserRoles","RolePermissions","Categories","Units","Products","PriceLists","PriceListItems","TaxRules","DeliveryFeeRules","KVImportBatches","KVSourceFiles","KVSourceOrders","KVSourceOrderVersions","KVSourceItems","KVSourceCustomers","KVSourceCustomerVersions","SalesOrders","SalesOrderItems","SalesOrderEvents","Warehouses","InboundReservations","StockReceipts","StockReceiptItems","StockMovements","Allocations","AllocationEvents","StockReservations","Vehicles","Shipments","ShipmentItems","Files","DeliveryProofs","DriverLocationLogs","Receipts","ReceiptAllocations","PaymentEvents","CustomerLedger","SupplierLedger","LoyaltyPrograms","PointTransactions","RewardCatalog","RewardRedemptions","VATRequests","EInvoices","WorkSchedules","SubmissionBatches","SalesBacklog","SubmissionBatchItems","Notifications","PromotionNotices","PromotionCampaigns","PromotionWindows","PromotionRules","PromotionRuleProducts","PromotionBenefits","PromotionStackingRules","PromotionAudienceRules","CustomerChannelPreferences","PromotionDispatches","PromotionDeliveryLogs","PromotionOrderEvaluations","PromotionClaims"];
 
-function mnRunSyntheticBusinessFlowStage(stageName) {
+function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   const allowed = ['FOUNDATION','OPERATIONS','FINANCE','AUDIT_RELATIONAL','AUDIT_IDENTIFIERS','CLEANUP'];
   const stage = String(stageName || '').toUpperCase();
   mnAssert_(allowed.indexOf(stage) >= 0, 'Stage không hợp lệ. Chọn: ' + allowed.join(', '));
@@ -4750,7 +4750,12 @@ function mnRunSyntheticBusinessFlowStage(stageName) {
   if (raw) { try { state = JSON.parse(raw) || {}; } catch (e) { throw new Error('State kiểm thử hỏng; không tự ghi đè.'); } }
   const order = allowed;
   const stageIndex = order.indexOf(stage);
-  if (stage === 'FOUNDATION') {
+  if (stage === 'CLEANUP' && !state.runId && cleanupRunId) {
+    mnAssert_(/^SYNTH_MN_[A-Za-z0-9_]+$/.test(String(cleanupRunId)),
+      'Mã phiên cleanup không hợp lệ; chỉ chấp nhận tiền tố SYNTH_MN_.');
+    state = {runId:String(cleanupRunId), workbookName:ss.getName(),
+      completedStages:[], passed:[], failures:[], auditResults:{}};
+  } else if (stage === 'FOUNDATION') {
     if (state.runId) throw new Error('Đã có phiên ' + state.runId + '. Hãy CLEANUP trước khi tạo phiên mới.');
     const now = new Date();
     state = {
@@ -4762,7 +4767,9 @@ function mnRunSyntheticBusinessFlowStage(stageName) {
       auditResults:{}, startedAt:now.toISOString()
     };
   } else {
-    mnAssert_(!!state.runId, 'Chưa có phiên kiểm thử. Hãy chạy FOUNDATION trước.');
+    mnAssert_(!!state.runId, 'Chưa có phiên kiểm thử. Hãy chạy FOUNDATION trước hoặc truyền runId cho CLEANUP.');
+    if (cleanupRunId && String(cleanupRunId) !== String(state.runId))
+      throw new Error('runId cleanup không khớp phiên đang lưu; từ chối xóa nhầm dữ liệu.');
     if (stage !== 'CLEANUP') {
       const expected = order.slice(0, stageIndex);
       expected.forEach(x => mnAssert_(state.completedStages.indexOf(x) >= 0,
@@ -5375,3 +5382,8 @@ function mnSyntheticFinance(){return mnRunSyntheticBusinessFlowStage('FINANCE');
 function mnSyntheticAuditRelational(){return mnRunSyntheticBusinessFlowStage('AUDIT_RELATIONAL');}
 function mnSyntheticAuditIdentifiers(){return mnRunSyntheticBusinessFlowStage('AUDIT_IDENTIFIERS');}
 function mnSyntheticCleanup(){return mnRunSyntheticBusinessFlowStage('CLEANUP');}
+
+/** Cleanup a known orphaned synthetic run after a hard timeout. */
+function mnSyntheticCleanupRun(runId) {
+  return mnRunSyntheticBusinessFlowStage('CLEANUP', runId);
+}
