@@ -14,7 +14,7 @@
 ## 2. Chuẩn bị an toàn
 
 1. Tạo bản sao workbook TEST trước khi cập nhật schema.
-2. Tạo một Apps Script project TEST độc lập. Chỉ thêm các file trong `gas/db/` (core, schema, services và gateway); tuyệt đối không thêm `gas/src/`.
+2. Tạo một Apps Script project TEST độc lập và chỉ nạp một file `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` mới nhất. Không nạp thêm các file modular riêng lẻ để tránh khai báo trùng. Bundle được tạo tự động từ toàn bộ mã `.gs` trong `gas/db/` và `gas/MN_PPTANSAIGON_TEST_RUNNERS.gs`; Backend 1 `gas/src/` bị loại trừ.
 3. Đặt Script Properties:
    - `MN_DB_SPREADSHEET_ID`: ID workbook TEST.
    - `MN_AUTH_PASSWORD_PEPPER_V1`: secret ngẫu nhiên riêng, tối thiểu 32 ký tự. Không lưu trong Sheet hoặc source control.
@@ -22,7 +22,7 @@
 4. Dùng tài khoản Google có quyền sở hữu workbook TEST và thư mục snapshot.
 5. Không dùng thông tin đăng nhập thật của khách hàng/nhân viên.
 
-## 3. Đồng bộ schema vào workbook TEST
+Trước khi nạp, xác nhận GitHub Actions **Build Backend 2 GAS bundle** đã SUCCESS và bundle có đủ marker `gas/db/06_ApiGateway.gs`, `services/16_AuthenticationService.gs` đến `services/28_SnapshotArchiveService.gs`. Mã nguồn modular vẫn là nơi phát triển; không sửa bundle bằng tay.\n\n## 3. Đồng bộ schema vào workbook TEST
 
 Chạy theo đúng thứ tự trong Apps Script editor:
 
