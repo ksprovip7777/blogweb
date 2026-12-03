@@ -20,10 +20,11 @@ function mnRegisterAllSchemas() {
   mnRegisterFinanceLoyaltySchema_();
   mnRegisterOperationsSchema_();
 
+  const validation = MN_SCHEMA.validateAll();
   const expected = 62;
   const actual = MN_SCHEMA.names().length;
   mnAssert_(actual === expected,
     'Số bảng schema chưa đúng. Mong đợi ' + expected + ', hiện có ' + actual + '.');
   MN_SCHEMAS_REGISTERED = true;
-  return {success:true, alreadyRegistered:false, tableCount:actual, modules:MN_SCHEMA.modules()};
+  return {success:true, alreadyRegistered:false, tableCount:actual, validation, modules:MN_SCHEMA.modules()};
 }
