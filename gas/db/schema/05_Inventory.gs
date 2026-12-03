@@ -139,6 +139,35 @@ const MN_SCHEMA_INVENTORY = {
         'quantity_after phải bằng quantity_before + quantity_change.');
     }
   },
+
+  StockAdjustmentRequests: {
+    pk:'adjustment_request_id',
+    columns:[
+      C('adjustment_request_id','ID',true),C('adjustment_code','TEXT',true),
+      C('warehouse_id','ID',true),C('product_id','ID',true),C('unit_id','ID',true),
+      C('quantity_change','DECIMAL',true),C('reason','TEXT',true),
+      C('request_status','TEXT',true,{enum:['REQUESTED','APPROVED','REJECTED','APPLIED']}),
+      C('requested_by','ID',true),C('requested_at','TS',true),
+      C('reviewed_by','ID',false),C('reviewed_at','TS',false),
+      C('review_note','TEXT',false),C('applied_movement_id','ID',false),
+      C('applied_at','TS',false)
+    ],
+    unique:[UK('adjustment_code')],
+    foreignKeys:[
+      FK('warehouse_id','Warehouses','warehouse_id'),
+      FK('product_id','Products','product_id'),FK('unit_id','Units','unit_id'),
+      FK('requested_by','Users','user_id'),
+      FK('reviewed_by','Users','user_id',true),
+      FK('applied_movement_id','StockMovements','movement_id',true)
+    ],
+    validate:function(row){
+      mnAssert_(row.quantity_change!==0,'quantity_change của điều chỉnh tồn không được bằng 0.');
+      if(row.request_status==='APPLIED')
+        mnAssert_(!!row.applied_movement_id,'Điều chỉnh APPLIED phải có StockMovement.');
+      if(row.request_status==='REJECTED')
+        mnAssert_(!!row.reviewed_by && !!row.reviewed_at,'Điều chỉnh REJECTED phải có người duyệt và thời gian.');
+    }
+  },
   StockReservations: {
     pk:'stock_reservation_id',
     columns:[
