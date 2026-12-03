@@ -104,8 +104,10 @@ function mnDeliveryPlanShipment_(input, principal) {
     mnAssert_(quantity<=remaining-alreadyLoaded,
       'Số lượng xếp vượt số lượng còn phải giao của dòng '+id+'.');
     const product=orderItem.product_id?MN_DB.byId('Products',orderItem.product_id):null;
-    const weight=product && product.weight_gram!=='' && product.weight_gram!=null
-      ? Number(product.weight_gram)*quantity/1000 : 0;
+    mnAssert_(product && product.weight_gram!=='' && product.weight_gram!=null &&
+      Number.isFinite(Number(product.weight_gram)) && Number(product.weight_gram)>0,
+      'Thiếu khối lượng chuẩn của sản phẩm '+String(orderItem.sku_snapshot)+'; không thể xác nhận tải trọng chuyến.');
+    const weight=Number(product.weight_gram)*quantity/1000;
     totalWeight+=weight;
     prepared.push({
       shipment_item_id:shipmentId+'-I'+String(index+1).padStart(3,'0'),
@@ -184,8 +186,10 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
   mnAssert_(delivered+failed<=Number(item.quantity_loaded),
     'Giao thành công và thất bại vượt số lượng đã xếp.');
   mnAssert_(returned<=Number(item.quantity_loaded),'Số lượng trả vượt số lượng đã xếp.');
-  const status=delivered===Number(item.quantity_loaded)?'DELIVERED':
-    (delivered>0?'PARTIAL':(failed>0?'FAILED':'IN_TRANSIT'));
+  const completedQuantity=delivered+failed;
+  const status=completedQuantity>=Number(item.quantity_loaded)
+    ? (failed>0?(delivered>0?'PARTIAL':'FAILED'):'DELIVERED')
+    : (delivered>0||failed>0?'PARTIAL':'IN_TRANSIT');
   return MN_DB.withLock(()=>{
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
     mnAssert_(Number(current.quantity_delivered||0)<=delivered,
@@ -210,14 +214,21 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
         quantity_delivered:deliveredAcrossShipments,line_status:nextLineStatus
       },principal.userId,'Aggregate delivered quantity across shipments');
     const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipment.shipment_id));
-    const allDone=shipmentItems.every(row=>row.shipment_item_id===shipmentItemId
-      ? status==='DELIVERED'||status==='FAILED'
-      : ['DELIVERED','FAILED'].includes(String(row.delivery_status)));
+    const allDone=shipmentItems.every(row=>{
+      const loaded=row.shipment_item_id===shipmentItemId?Number(item.quantity_loaded):Number(row.quantity_loaded);
+      const done=row.shipment_item_id===shipmentItemId?delivered+failed:
+        Number(row.quantity_delivered||0)+Number(row.quantity_failed||0);
+      return done>=loaded;
+    });
     const anyDone=shipmentItems.some(row=>row.shipment_item_id===shipmentItemId
       ? delivered>0||failed>0 : Number(row.quantity_delivered||0)>0||Number(row.quantity_failed||0)>0);
-    if(allDone) MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
-      shipment_status:'DELIVERED',actual_return_at:mnNow_(),gps_share_ended_at:mnNow_()
-    },principal.userId,'Shipment completed');
+    if(allDone) {
+      const hasFailure=shipmentItems.some(row=>row.shipment_item_id===shipmentItemId
+        ? failed>0 : Number(row.quantity_failed||0)>0);
+      MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
+        shipment_status:hasFailure?'PARTIAL':'DELIVERED',actual_return_at:mnNow_(),gps_share_ended_at:mnNow_()
+      },principal.userId,'Shipment completed');
+    }
     else if(anyDone) MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
       shipment_status:'PARTIAL'
     },principal.userId,'Shipment partially completed');
@@ -226,7 +237,8 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     const fullyDelivered=orderItems.every(row=>
       Number(row.quantity_delivered||0)>=Number(row.quantity_confirmed||0));
     const someDelivered=orderItems.some(row=>Number(row.quantity_delivered||0)>0);
-    const orderStatus=fullyDelivered?'DELIVERED':(someDelivered?'PARTIAL':'IN_TRANSIT');
+    const orderHasFailure=orderShipments.some(row=>Number(row.quantity_failed||0)>0);
+    const orderStatus=fullyDelivered?'DELIVERED':(someDelivered||orderHasFailure?'PARTIAL':'IN_TRANSIT');
     MN_DB.updateUnlocked_('SalesOrders',item.sales_order_id,{
       delivery_status:orderStatus,
       fulfillment_status:fullyDelivered?'DELIVERED':String(
@@ -261,7 +273,7 @@ function mnDeliveryAddProof_(input, principal) {
   return MN_DB.insert('DeliveryProofs',{
     proof_id:mnId_(),shipment_item_id:item.shipment_item_id,proof_type:type,
     file_id:input.file_id||'',latitude:lat,longitude:lng,
-    captured_at:input.captured_at||mnNow_(),captured_by:principal.userId,
+    captured_at:mnNow_(),captured_by:principal.userId,
     customer_confirmed_by:String(input.customer_confirmed_by||''),
     note:String(input.note||'')
   },principal.userId);
@@ -286,7 +298,7 @@ function mnDeliveryRecordDriverLocation_(input, principal) {
   return MN_DB.insert('DriverLocationLogs',{
     location_log_id:mnId_(),shipment_id:shipment.shipment_id,
     driver_user_id:principal.userId,latitude:latitude,longitude:longitude,
-    accuracy_m:accuracy,recorded_at:input.recorded_at||mnNow_()
+    accuracy_m:accuracy,recorded_at:mnNow_()
   },principal.userId);
 }
 
