@@ -80,8 +80,8 @@ function mnInventoryAllocationEvent_(allocationId,eventType,quantityChange,befor
 function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,referenceType,referenceId,reason) {
   const reservationId=String(allocation.allocation_id)+':SR';
   let reservation=MN_DB.byId('StockReservations',reservationId);
-  const status=allocation.allocation_status==='FULFILLED'?'FULFILLED':
-    (allocation.allocation_status==='RELEASED'?'RELEASED':
+  const status=['RELEASED','REVERSED'].includes(String(allocation.allocation_status))?'RELEASED':
+    (allocation.allocation_status==='FULFILLED'?'FULFILLED':
       (allocation.allocation_status==='PARTIAL'?'PARTIAL':'ACTIVE'));
   if (!reservation) {
     reservation=MN_DB.insertUnlocked_('StockReservations',{
@@ -693,32 +693,56 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
     const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
     const itemIds=new Set(items.map(row=>String(row.order_item_id)));
     let allocationCount=0,reservationCount=0,inboundCount=0,releasedQuantity=0;
+    // Mark inbound commitments released first. A retry then cannot auto-convert
+    // a receipt into an order allocation while the release is being recovered.
+
     const allocations=MN_DB.all('Allocations').filter(row=>itemIds.has(String(row.order_item_id)));
     allocations.forEach(allocation=>{
       const outstanding=Math.max(0,Number(allocation.quantity_allocated)-
         Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
-      if (outstanding<=0) return;
-      const released=Number(allocation.quantity_released||0)+outstanding;
-      const status=Number(allocation.quantity_fulfilled||0)>0?'RELEASED':'RELEASED';
-      MN_DB.updateUnlocked_('Allocations',allocation.allocation_id,{
-        quantity_released:released,allocation_status:status
-      },principal.userId,String(reason).trim());
-      mnInventoryAllocationEvent_(allocation.allocation_id,'RELEASE',-outstanding,
-        outstanding,0,principal.userId,String(reason).trim(),'SALES_ORDER',orderId);
+      if (outstanding>0) {
+        MN_DB.updateUnlocked_('Allocations',allocation.allocation_id,{
+          quantity_released:Number(allocation.quantity_released||0)+outstanding,
+          allocation_status:'RELEASED'
+        },principal.userId,String(reason).trim());
+        allocationCount++;releasedQuantity+=outstanding;
+      }
+      const releasedTotal=Number(allocation.quantity_released||0)+outstanding;
+      if (releasedTotal>0 && !MN_DB.byId('AllocationEvents',String(allocation.allocation_id)+':RELEASE')) {
+        mnInventoryAllocationEvent_(allocation.allocation_id,'RELEASE',-releasedTotal,
+          Number(allocation.quantity_allocated)-Number(allocation.quantity_fulfilled||0),
+          Number(allocation.quantity_allocated)-Number(allocation.quantity_fulfilled||0)-releasedTotal,
+          principal.userId,String(reason).trim(),'SALES_ORDER',orderId);
+      }
       const reservationId=String(allocation.allocation_id)+':SR';
       const reservation=MN_DB.byId('StockReservations',reservationId);
       if (reservation) {
-        const reservationOutstanding=Math.max(0,Number(reservation.quantity_reserved)-
-          Number(reservation.quantity_fulfilled||0)-Number(reservation.quantity_released||0));
-        if (reservationOutstanding>0) {
+        const desiredReleased=Number(allocation.quantity_released||0)+outstanding;
+        const desiredStatus=allocation.allocation_status==='FULFILLED'?'FULFILLED':'RELEASED';
+        if (Number(reservation.quantity_released||0)!==desiredReleased ||
+            String(reservation.reservation_status)!==desiredStatus) {
           MN_DB.updateUnlocked_('StockReservations',reservationId,{
-            quantity_released:Number(reservation.quantity_released||0)+reservationOutstanding,
+            quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
+            quantity_released:desiredReleased,
+            reservation_status:desiredStatus,
+            released_at:desiredStatus==='RELEASED'?(reservation.released_at||mnNow_()):reservation.released_at
+          },principal.userId,String(reason).trim());
+          reservationCount++;
+        }
+      } else if (allocation.quantity_allocated>0) {
+        mnInventoryEnsureAllocationArtifacts_(allocation,principal.userId,'ALLOCATE',
+          'SALES_ORDER',orderId,'Repair missing reservation mirror before release');
+        const repaired=MN_DB.byId('StockReservations',reservationId);
+        const remaining=Math.max(0,Number(repaired.quantity_reserved)-
+          Number(repaired.quantity_fulfilled||0)-Number(repaired.quantity_released||0));
+        if (remaining>0) {
+          MN_DB.updateUnlocked_('StockReservations',reservationId,{
+            quantity_released:Number(repaired.quantity_released||0)+remaining,
             reservation_status:'RELEASED',released_at:mnNow_()
           },principal.userId,String(reason).trim());
           reservationCount++;
         }
       }
-      allocationCount++;releasedQuantity+=outstanding;
     });
     const stockReservations=MN_DB.all('StockReservations').filter(row=>
       itemIds.has(String(row.order_item_id)) &&
