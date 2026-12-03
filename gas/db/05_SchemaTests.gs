@@ -47,15 +47,47 @@ function mnRunSchemaStaticTests() {
   return {success:failures.length===0,totalTables:names.length,expectedTables:expected,failureCount:failures.length,failures};
 }
 
+function mnRunKiotVietCustomerNormalizerTests() {
+  const row={};
+  MN_KV_CUSTOMER_SOURCE_HEADERS.forEach(h=>row[h]='');
+  row['Chi nhánh tạo']='MN_PPTANSAIGON';
+  row['Mã khách hàng']='KH-000123';
+  row['Tên khách hàng']='Khách thử nghiệm';
+  row['Điện thoại']='0886468660';
+  row['MST (xuất HĐ)']='0123456789';
+  row['Nợ cần thu hiện tại']='1.234.567';
+  row['Ngày tạo']='2026-11-26 10:20:30';
+  const normalized=mnKvNormalizeCustomerRow_(row);
+  const checks={
+    headerCount:MN_KV_CUSTOMER_SOURCE_HEADERS.length===35,
+    phoneLeadingZero:normalized.source_phone==='0886468660',
+    customerCodeText:normalized.source_customer_code==='KH-000123',
+    moneyThousands:normalized.source_current_receivable===1234567,
+    invoiceTaxCode:JSON.parse(normalized.source_invoice_data_json).tax_code==='0123456789',
+    branchScope:normalized.source_scope_code==='MN_PPTANSAIGON',
+    stableHash:mnKvHash_(normalized)===mnKvHash_(mnKvStableObject_(normalized))
+  };
+  let rejectsOtherBranch=false;
+  try{
+    const other=Object.assign({},row,{'Chi nhánh tạo':'OTHER_BRANCH'});
+    mnKvNormalizeCustomerRow_(other);
+  }catch(e){rejectsOtherBranch=true;}
+  checks.rejectsOtherBranch=rejectsOtherBranch;
+  const failures=Object.keys(checks).filter(k=>!checks[k]);
+  return {success:failures.length===0,checks:checks,failures:failures};
+}
+
 function mnRunWorkbookSchemaTests() {
   const staticResult=mnRunSchemaStaticTests();
   const headerResult=mnValidateBusinessTableHeaders();
   const presentationResult=mnValidateBusinessTablePresentation();
+  const kvNormalizerResult=mnRunKiotVietCustomerNormalizerTests();
   return {
-    success:staticResult.success&&headerResult.success&&presentationResult.success,
+    success:staticResult.success&&headerResult.success&&presentationResult.success&&kvNormalizerResult.success,
     static:staticResult,
     headers:headerResult,
-    presentation:presentationResult
+    presentation:presentationResult,
+    kiotVietNormalizer:kvNormalizerResult
   };
 }
 
