@@ -50,7 +50,8 @@ function mnFinanceCreateReceipt_(input,principal) {
   mnFinanceRequire_(principal,'RECEIPT.CREATE');
   input=input||{};
   const customerId=mnCatalogText_(input.customer_id,'khách hàng');
-  mnAuthzRequireCustomerScope_(principal,customerId);
+  if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
+    mnAuthzRequireCustomerScope_(principal,customerId);
   const customer=MN_DB.byId('Customers',customerId);
   mnAssert_(customer&&String(customer.status)==='ACTIVE','Khách hàng không hoạt động.');
   const amount=mnFinanceMoney_(input.amount,'Số tiền thu',false);
@@ -235,7 +236,10 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
   const entries=MN_DB.all('CustomerLedger').filter(row=>String(row.sales_order_id)===String(orderId));
   const debits=entries.filter(row=>row.entry_type==='DEBIT'&&
     row.reference_type==='SALES_ORDER'&&String(row.reference_id)===String(orderId));
-  if(!debits.length) return {success:true,unchanged:true,orderId};
+  if(!debits.length) {
+    mnAssert_(!entries.length,'Đơn có bút toán công nợ nhưng thiếu bút toán phải thu gốc.');
+    return {success:true,unchanged:true,orderId};
+  }
   mnAssert_(debits.length===1&&Number(debits[0].balance_effect)>0,
     'Bút toán phải thu đơn hàng không duy nhất hoặc không hợp lệ.');
   const debit=debits[0];
