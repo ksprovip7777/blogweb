@@ -43,7 +43,7 @@ Giỏ hàng hiện chỉ là bản nháp cục bộ; nút tiếp tục đặt h�
 - Admin tạo tài khoản Sales, Driver, Warehouse/Dispatcher và Accountant.
 
 Chưa hoàn thiện:
-- Tạo đơn bởi Sales; tra cứu khách hàng, chọn hàng, quote và lưu đơn.
+- Sales/Admin đã có màn hình lên đơn một dòng hàng: tìm khách hàng trong phạm vi được phân quyền, chọn địa chỉ, sản phẩm, số lượng, xem báo giá máy chủ và lưu đơn DRAFT. Chưa có giỏ nhiều dòng và tìm kiếm/phân trang nâng cao.
 - Chi tiết đơn, cập nhật/chỉnh sửa có kiểm soát trạng thái, lý do và audit trail.
 - Quy trình duyệt đơn, giữ chỗ hàng đã đặt, hàng chờ về và hàng thực nhận.
 - Điều phối chuyến, phân công tài xế/phương tiện, xem bản đồ vị trí và nhật ký hành trình.
