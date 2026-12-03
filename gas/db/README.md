@@ -81,3 +81,23 @@ Workbook DB chỉ Admin được truy cập trực tiếp. Không chia sẻ work
 - Dùng `PromotionOrderEvaluations` để đối soát đơn nội bộ/đơn KiotViet; `PromotionClaims` để theo dõi quà/voucher đã cấp và đã thực hiện.
 - Tách chương trình tích lũy PLVT khỏi loyalty nội bộ NPP. Không suy diễn công thức điểm công ty khi chưa có thể lệ.
 - Thời điểm gửi gợi ý: ngay khi chương trình được Admin duyệt; nhắc trước hạn đặt, hạn thanh toán, hạn giao; gửi theo nhóm khách phù hợp. Lịch nhắc cần cấu hình và giới hạn tần suất để tránh spam.
+
+
+## API Gateway độc lập – Backend 2
+
+- Entry point riêng: `06_ApiGateway.gs` trong thư mục `gas/db/`; đây là nơi định nghĩa `doGet(e)` và `doPost(e)` cho một Apps Script Web App độc lập.
+- Route registry hiện chỉ bật bốn action khách hàng: `mnAuthRegister`, `mnAuthLogin`, `mnAuthMe`, `mnAuthLogout`. GET `?action=health` trả trạng thái dịch vụ không chứa dữ liệu nhạy cảm.
+- Gateway từ chối JSON sai, body rỗng/quá giới hạn và action không được đăng ký; phản hồi JSON có `requestId`. Không ghi request body vào log.
+- Gateway gọi trực tiếp `mnAuthDispatch_()` trong Backend 2. Không gọi, import hoặc phụ thuộc `gas/src/`.
+- Đây mới là API entry point + route registry ban đầu, **chưa phải RBAC hoàn chỉnh**. Chưa bật các route CRM, đơn hàng, kho, tài chính hoặc route quản trị.
+- Apps Script project triển khai Backend 2 phải chứa toàn bộ file nền tảng, schema, service và `06_ApiGateway.gs`; không đưa bất kỳ file nào từ `gas/src/` vào project đó. Đặt Script Property `MN_DB_SPREADSHEET_ID` trỏ tới workbook TEST.
+- Nếu cần kết nối Blogger qua Cloudflare Worker, Worker phải xử lý CORS/preflight và chỉ forward tới URL Web App TEST của Backend 2. Không dựa vào URL fallback cũ để kết luận API đã tương thích.
+
+### Trình tự kiểm thử độc lập
+1. Tạo một Apps Script project TEST mới, chỉ nạp mã từ `gas/db/` (bao gồm schema và services); tuyệt đối không nạp `gas/src/`.
+2. Cấu hình `MN_DB_SPREADSHEET_ID` tới workbook TEST đã nghiệm thu.
+3. Chạy đăng ký schema/migrations và kiểm tra header trước khi bật Web App.
+4. Deploy Web App chỉ trong môi trường TEST; xác nhận GET health.
+5. Gọi lần lượt đăng ký, khôi phục phiên, đăng xuất, đăng nhập; thử JSON lỗi, action lạ, số điện thoại trùng và mật khẩu sai.
+6. Kiểm tra requestId, không có password/session token trong log, và dữ liệu chỉ ghi vào workbook TEST.
+7. Chỉ kết nối Blogger/Cloudflare sau khi hợp đồng request/response được kiểm tra end-to-end. Không deploy production hoặc merge main trong bước này.
