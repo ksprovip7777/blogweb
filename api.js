@@ -75,23 +75,30 @@ async function apiCall(action, params = {}, options = {}) {
  */
 async function apiCallWithRetry(action, params = {}, options = {}) {
     let lastError;
-    
-    for (let attempt = 1; attempt <= LOTUS_API.RETRY_ATTEMPTS; attempt++) {
+    const method = String(options.method || 'GET').toUpperCase();
+    // Never blindly replay a write request: the server may have committed it
+    // even when the browser did not receive the response. POST reads such as
+    // mnAuthMe are explicitly safe to retry; other POST actions run once.
+    const retrySafe = method === 'GET' || method === 'HEAD' || action === 'mnAuthMe';
+    const maxAttempts = retrySafe ? LOTUS_API.RETRY_ATTEMPTS : 1;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
             return await apiCall(action, params, options);
         } catch (error) {
             lastError = error;
             console.warn(`⚠️ API attempt ${attempt} failed:`, error.message);
-            
-            if (attempt < LOTUS_API.RETRY_ATTEMPTS) {
+
+            if (attempt < maxAttempts) {
                 await new Promise(resolve => setTimeout(resolve, LOTUS_API.RETRY_DELAY * attempt));
             }
         }
     }
-    
+
     throw lastError;
 }
 
+// ====================== PRODUCT API ======================
 // ====================== PRODUCT API ======================
 
 /**
