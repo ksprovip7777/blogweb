@@ -1,7 +1,7 @@
 # AUTHORIZATION MATRIX — MN_PPTANSAIGON
 ## Draft for implementation against Roles / Permissions / UserRoles / RolePermissions
 
-> Status: proposed technical policy derived from the approved team structure and business scope. This is not yet executable authorization code. Final permission grants must be seeded and reviewed before protected API actions are enabled.
+> Status: policy plus initial Backend 2 authorization primitives. `17_AuthorizationService.gs` resolves active sessions, roles and permissions and exposes record-scope predicates. Role/permission seed data, service-boundary enforcement and runtime regression remain pending.
 
 ## 1. Security principles
 
@@ -138,6 +138,12 @@ This matrix is intentionally conservative. It is a starting point for explicit s
 
 ## 7. Implementation and test requirements
 
+Current source implementation:
+- `mnAuthzResolvePrincipal_` derives identity and active grants from the verified session and platform tables.
+- `mnAuthzRequirePermission_` and `mnAuthzRequireRole_` implement default-deny checks.
+- Customer, order and shipment scope predicates are available; every handler must call the matching scope predicate after its permission check.
+- Staff login accepts only active STAFF/ADMIN users with at least one active role assignment; client-supplied role fields are ignored.
+
 Before enabling protected API routes:
 - Seed role and permission definitions idempotently; never duplicate active role grants.
 - Resolve a verified session to an active `Users` row.
@@ -146,4 +152,4 @@ Before enabling protected API routes:
 - Derive actor ID exclusively from verified session context.
 - Audit denied high-risk actions without logging passwords, tokens or full payment credentials.
 - Test anonymous, disabled user, expired session, revoked role, wrong permission, wrong customer, wrong Sales owner, wrong driver, cross-NPP identifier and replayed idempotency key.
-- Do not implement password verification using plain SHA-256. Choose a vetted identity provider or a reviewed password KDF/session design before coding login.
+- Password verification currently uses the PBKDF2-HMAC-SHA256 implementation in `16_AuthenticationService.gs`; this remains subject to runtime/security review, rate limiting and operational controls.
