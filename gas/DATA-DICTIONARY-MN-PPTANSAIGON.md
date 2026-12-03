@@ -1,7 +1,7 @@
 # DATA DICTIONARY – MN_PPTANSAIGON
 ## Thiết kế dữ liệu Google Sheets → GAS → Supabase
 
-> **Phiên bản:** 1.4-draft  
+> **Phiên bản:** 1.5-draft  
 > **Ngày chuẩn hóa:** 03/12/2026  
 > **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
 > **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
@@ -1159,7 +1159,7 @@ Google Sheets không có index database truyền thống. GAS cần tổ chức 
 - PointTransactions: customer_id, sales_order_id, transaction_at.
 - AuditLogs: entity_type + entity_id + occurred_at.
 
-Không tải toàn bộ 62 tab vào trình duyệt. API phải phân trang, lọc ở server và trả đúng tập dữ liệu cần dùng.
+Không tải toàn bộ 76 tab vào trình duyệt. API phải phân trang, lọc ở server và trả đúng tập dữ liệu cần dùng.
 
 ---
 
@@ -1265,7 +1265,7 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 ### 13.1. Nguyên tắc tổ chức
 
 - Google Sheets là kho dữ liệu giai đoạn đầu; GAS là lớp backend duy nhất được phép ghi dữ liệu. Frontend Blogger chỉ gọi GAS API, không đọc/ghi Spreadsheet trực tiếp.
-- Giữ 62 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
+- Giữ 76 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
 - Mỗi tab là một bảng dữ liệu, mỗi dòng là một bản ghi; không dùng màu nền, vị trí dòng hoặc công thức trình bày làm dữ liệu nghiệp vụ.
 - Khóa chính ID phải là giá trị text bất biến do GAS cấp; không dùng số thứ tự dòng, số dòng Sheets hoặc công thức ROW() làm ID.
 - Các cột mã, số điện thoại, SKU, barcode, mã đơn và ID luôn lưu dạng TEXT để giữ số 0 đầu và nguyên dạng nguồn.
@@ -1288,7 +1288,7 @@ Bên trong gồm:
 4. `KV_RAW_ARCHIVE/YYYY/MM/` – thư mục Drive lưu file XLSX gốc và JSON payload/snapshot KiotViet theo tháng. Có thể gom quý nếu lượng file thấp; không nhét payload lớn vào một ô Sheets.
 5. `BACKUP/YYYY/MM/DD/` – bản sao lưu định kỳ và bản xuất schema/metadata phục vụ khôi phục.
 
-Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workbook CONFIG và REPORTS có thể tạo sau khi có nhu cầu. Không cần tạo 62 workbook riêng lẻ.
+Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workbook CONFIG và REPORTS có thể tạo sau khi có nhu cầu. Không cần tạo 76 workbook riêng lẻ.
 
 ### 13.3. Cách lưu dữ liệu KiotViet và phân vùng theo thời gian
 
@@ -1334,3 +1334,52 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. Bắt đầu đánh giá chuyển khi xuất hiện một hoặc nhiều dấu hiệu: workbook tiến gần giới hạn 10 triệu ô; bảng lịch sử tăng nhanh; nhiều người ghi đồng thời gây lock/đụng độ; API thường xuyên chậm hoặc chạm quota; cần transaction/FK/unique thực; hoặc cần phân quyền truy vấn chi tiết. Khi chuyển, giữ nguyên canonical field names và ID; Supabase trở thành database, Sheets chỉ còn báo cáo/đối soát hoặc công cụ quản trị phụ.
 
 **Trạng thái:** Data Dictionary 1.4-draft đã bổ sung chính sách khách hàng KiotViet tham chiếu, mapping 35 cột và phân hệ khuyến mãi/tiếp cận khách hàng theo thông báo PLVT/Lotus Glass. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
+
+---
+
+## 14. Kiểm thử schema và import KiotViet – triển khai thử nghiệm
+
+### 14.1. Workbook thử nghiệm
+- Không chạy bộ tạo bảng trên workbook production.
+- `mnCreateIsolatedTestWorkbook()` tạo một Google Sheets mới tên có tiền tố `TEST_MN_PPTANSAIGON_DB_`, lưu lại DB ID trước đó trong Script Properties và chuyển cấu hình DB sang workbook thử nghiệm.
+- `mnRunIsolatedWorkbookAcceptance()` chỉ chạy khi tên workbook đang cấu hình có đúng tiền tố TEST; tạo 4 tab hạ tầng và 76 tab nghiệp vụ, sau đó kiểm tra schema, header, format và dropdown.
+- `mnRestorePreviousDatabaseWorkbook()` khôi phục DB ID đã lưu trước khi kiểm thử.
+- Không chia sẻ workbook thử nghiệm cho các vai trò khác; xóa workbook thử nghiệm chỉ sau khi đã lưu kết quả nghiệm thu cần thiết.
+
+### 14.2. Bộ kiểm thử
+- `mnRunSchemaStaticTests()`: số bảng, PK, cột trùng, kiểu dữ liệu hỗ trợ, enum, UNIQUE, uniqueActive và FK đích.
+- `mnValidateBusinessTableHeaders()`: tab thiếu, header thiếu/thừa/sai thứ tự.
+- `mnValidateBusinessTablePresentation()`: định dạng cột và dropdown enum.
+- `mnRunWorkbookSchemaTests()`: tổng hợp ba nhóm kết quả, không sửa dữ liệu nghiệp vụ.
+- Các kiểm thử này chưa thay thế kiểm thử tải, cạnh tranh ghi đồng thời, khôi phục và kiểm thử dữ liệu thật.
+
+### 14.3. Luồng import danh sách khách KiotViet hiện đã có mã
+1. Tạo batch `KVImportBatches` và metadata file `KVSourceFiles`.
+2. Đưa các dòng đã parse vào `_KVStaging`; staging là tab kỹ thuật ẩn, không nằm trong 76 bảng nghiệp vụ.
+3. Lọc chính xác `Chi nhánh tạo = MN_PPTANSAIGON`; các chi nhánh khác không được ghi vào hồ sơ khách nguồn.
+4. Chuẩn hóa theo đúng 35 header của file khách hàng; giữ số điện thoại/mã dưới dạng TEXT, giữ ngày nguồn ở dạng raw, gom trường xuất hóa đơn vào JSON và lưu cả raw row để truy nguyên.
+5. Tính SHA-256 trên payload canonical ổn định.
+6. Nếu khách chưa tồn tại: tạo `KVSourceCustomers` và version 1.
+7. Nếu hash không đổi: chỉ cập nhật lần nhìn thấy gần nhất, batch và metadata file; không tạo version.
+8. Nếu hash thay đổi: append `KVSourceCustomerVersions` và cập nhật snapshot hiện hành.
+9. Dò trùng theo MST, điện thoại, tên/địa chỉ chỉ tạo gợi ý; liên kết CRM luôn ở trạng thái PENDING cho đến khi người có quyền duyệt.
+10. Kết quả từng dòng và số liệu batch được lưu để xử lý lại/đối soát.
+
+**Giới hạn hiện tại:** service nhận mảng object đã parse theo header nguyên văn; chưa có bộ đọc XLSX trực tiếp trong GAS. Import đơn hàng/dòng hàng KiotViet chưa được hoàn tất trong service này. Cần bổ sung parser XLSX/CSV và kiểm thử trên file thật trong workbook TEST trước khi bật tự động.
+
+### 14.4. CRM nội bộ
+- `mnCrmCreateCustomer()` tạo hồ sơ khách độc lập, có thể thêm contact, địa chỉ mặc định và Sales owner.
+- `mnCrmFindPossibleDuplicates()` tìm hồ sơ có khả năng trùng; không tự hợp nhất.
+- `mnCrmAssignSalesOwner()` lưu lịch sử phân công, kết thúc assignment hiện tại trước khi tạo assignment mới.
+- `mnKvSuggestCustomerMatches()` gợi ý hồ sơ CRM phù hợp từ dữ liệu khách nguồn.
+- `mnKvCreatePendingCustomerLink()` tạo liên kết PENDING; `mnKvReviewCustomerLink()` ghi nhận quyết định duyệt/từ chối/thu hồi.
+- Endpoint gọi các hàm duyệt liên kết phải kiểm tra quyền server-side `CRM_LINK_REVIEW`; chưa coi việc ẩn tab hoặc nút giao diện là phân quyền.
+
+### 14.5. Nguyên tắc nghiệm thu
+- Không ghi dữ liệu khách KiotViet vào `Customers` tự động.
+- Không ghi đè tên, số điện thoại, địa chỉ, loại khách, tier, Sales owner, giá bán hoặc công nợ CRM nội bộ bằng dữ liệu nguồn.
+- Không đưa số nợ/tổng bán từ KiotViet vào `CustomerLedger`.
+- Mỗi lần import lại cùng payload phải không tạo version mới.
+- Thay đổi đúng một trường nguồn phải tạo đúng một version mới.
+- Dòng ngoài scope không được ghi vào `KVSourceCustomers`.
+- Dữ liệu nguồn không bị thay đổi khi tạo hoặc duyệt liên kết CRM.
