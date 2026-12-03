@@ -7,6 +7,7 @@ on:
     paths:
       - "gas/db/**/*.gs"
       - "gas/MN_PPTANSAIGON_TEST_RUNNERS.gs"
+      - "api.js"
       - "scripts/build_gas_bundle.py"
       - ".github/workflows/build-gas-bundle.yml"
   workflow_dispatch:
@@ -42,7 +43,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import subprocess
-          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs')]
+          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')]
           for path in files:
               result = subprocess.run(['node', '--check'], input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
               if result.returncode:
