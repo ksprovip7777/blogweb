@@ -80,6 +80,7 @@ const MN_API = Object.freeze({
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryListMyShipments:{method:'POST',handler:'BUSINESS'},
     mnDeliveryListOperationalShipments:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryGetPlanningBoard:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
     mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
@@ -304,6 +305,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryListMyShipments_(principal);
     case 'mnDeliveryListOperationalShipments':
       return mnDeliveryListOperationalShipments_(principal);
+    case 'mnDeliveryGetPlanningBoard':
+      return mnDeliveryGetPlanningBoard_(principal);
     case 'mnDeliveryAssignDriver':
       return mnDeliveryAssignDriver_(body.shipmentId,body.driverUserId,body.vehicleId,body.reason,principal);
     case 'mnDeliverySetVehicleStatus':
