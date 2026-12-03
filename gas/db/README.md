@@ -4,7 +4,7 @@
 
 - Backend 2 tại `gas/db/` là nền tảng phát triển duy nhất. Backend 1 tại `gas/src/` đã đóng băng, chỉ đọc để tham khảo nghiệp vụ; không import, gọi hàm hoặc dùng dữ liệu Backend 1 trong Backend 2.
 - Schema hiện có **78 bảng nghiệp vụ**, 10 module schema và 220 quan hệ FK đã qua kiểm tra đăng ký schema tĩnh.
-- API Gateway Backend 2 có 90 action POST trong allowlist: 5 action xác thực và 85 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
+- API Gateway Backend 2 có 92 action POST trong allowlist: 5 action xác thực và 87 action nghiệp vụ/quản trị. Tất cả route nghiệp vụ đều phân giải session server-side và gọi domain service có kiểm tra quyền/phạm vi.
 - Đã chạy kiểm tra cú pháp JavaScript tĩnh cho Gateway và các service; kiểm tra schema registry tĩnh đạt 78/78 bảng, 220 FK, không phát hiện lỗi schema.
 - Bộ kiểm thử nghiệp vụ tổng hợp 25 ca trước đó đã đạt 25/25 và đã cleanup fixture. Không chạy lại bộ 25 ca này.
 - Các kiểm tra mới ở đây là kiểm tra mã nguồn/mô phỏng JavaScript, **không phải Apps Script runtime, không phải browser E2E và không phải chứng nhận bảo mật**.
@@ -45,7 +45,7 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/17_AuthorizationService.gs` – principal, RBAC default-deny, role assignment/revoke và record-scope.
 - `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, 77 permissions, 140 grants; không tự gán ADMIN.
 - `services/20_CatalogPricingService.gs` – danh mục/sản phẩm, bảng giá, VAT, vùng và phí giao.
-- `services/21_SalesOrderService.gs` – tạo đơn nháp idempotent, snapshot giá/VAT/phí giao, xác nhận/hủy và event; xác nhận đơn tạo bút toán phải thu.
+- `services/21_SalesOrderService.gs` – tạo đơn nháp idempotent, danh sách đơn theo phạm vi, snapshot giá/VAT/phí giao, xác nhận/hủy và event; xác nhận đơn tạo bút toán phải thu.
 - `services/22_KiotVietOrderImport.gs` – nhập đơn/dòng KiotViet đúng mapping 39 cột A:AM; inbound-only, không tạo đơn nội bộ hay ghi ngược KiotViet.
 - `services/23_InventoryService.gs` – nhập kho, tồn thực, phân bổ FIFO, inbound reservation, chuyển hàng chờ về thành hàng thực nhận, điều chỉnh tồn hai người duyệt.
 - `services/24_DeliveryService.gs` – lập chuyến idempotent, kiểm tra tải trọng, xuất kho khi dispatch, kết quả giao, hàng trả kho, bằng chứng và GPS theo chuyến tài xế.
@@ -87,7 +87,7 @@ Không chạy `setupDatabase()` từ mã thử nghiệm cũ. Không cài đồng
 ## Tình trạng triển khai và giới hạn còn lại
 
 ### Đã có mã nguồn và kiểm tra tĩnh
-- API Gateway độc lập Backend 2 với 90 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
+- API Gateway độc lập Backend 2 với 92 action; tất cả business action cần session và service permission/scope. Auth `mnAuthMe` hỗ trợ cả CUSTOMER và STAFF/ADMIN.
 - CRM wrapper, customer import wrappers, import đơn KiotViet, Catalog/Pricing/VAT/Delivery Fee, Sales Orders, Inventory, Delivery, Finance/Loyalty và Promotion governance.
 - Kiểm tra cú pháp cho Gateway và service files: đạt; không trùng tên hàm cấp cao trong các service đã kiểm tra.
 - Schema registry static: 78/78 bảng, 220 FK; schema static tests 0 lỗi.
