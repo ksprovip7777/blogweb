@@ -131,17 +131,31 @@ function mnAuthGetCurrentUser_(token) {
   if (!session) return {success:false,authenticated:false,message:'Phiên đăng nhập đã hết hạn.'};
   mnRegisterAllSchemas();
   const user = MN_DB.byId('Users', session.userId);
-  if (!user || user.status !== 'ACTIVE' || user.user_type !== 'CUSTOMER') {
+  if (!user || user.status !== 'ACTIVE') {
     mnAuthDeleteSession_(token);
     return {success:false,authenticated:false,message:'Tài khoản không còn hoạt động.'};
   }
-  const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
-  if (!customer || customer.status !== 'ACTIVE') {
-    mnAuthDeleteSession_(token);
-    return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
+  if (user.user_type === 'CUSTOMER') {
+    const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
+    if (!customer || customer.status !== 'ACTIVE') {
+      mnAuthDeleteSession_(token);
+      return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
+    }
+    return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
+      fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
   }
-  return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
-    fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
+  if (['STAFF','ADMIN'].includes(String(user.user_type))) {
+    const principal=mnAuthzResolvePrincipal_(token);
+    if (!principal || !principal.roleCodes.length) {
+      mnAuthDeleteSession_(token);
+      return {success:false,authenticated:false,message:'Tài khoản chưa được phân quyền hoạt động.'};
+    }
+    return {success:true,authenticated:true,user:{userId:user.user_id,
+      fullName:user.full_name,phone:user.phone,userType:user.user_type,
+      roleCodes:principal.roleCodes}};
+  }
+  mnAuthDeleteSession_(token);
+  return {success:false,authenticated:false,message:'Loại tài khoản không hợp lệ.'};
 }
 
 function mnAuthLogout_(token) {
