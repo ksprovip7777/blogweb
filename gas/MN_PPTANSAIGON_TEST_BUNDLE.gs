@@ -256,10 +256,13 @@ const MN_DB = {
     });
 
     (d.unique || []).forEach(fields => {
-      const key = fields.map(f => String(row[f] == null ? '' : row[f])).join('|');
+      // SQL-like nullable UNIQUE semantics: a tuple containing any blank value is not constrained.
+      if (fields.some(f => row[f] === '' || row[f] === null || row[f] === undefined)) return;
+      const key = fields.map(f => String(row[f])).join('|');
       const duplicate = this.all(table).some(old => {
         if (excludeId && String(old[d.pk]) === String(excludeId)) return false;
-        return fields.map(f => String(old[f] == null ? '' : old[f])).join('|') === key;
+        if (fields.some(f => old[f] === '' || old[f] === null || old[f] === undefined)) return false;
+        return fields.map(f => String(old[f])).join('|') === key;
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ' + table + ': ' + fields.join(' + '));
     });
@@ -4747,7 +4750,9 @@ function mnSyntheticRollbackActiveStage_(state, props) {
   const journal=state.activeStageJournal;
   if(!journal || !journal.stage) return {success:false,reason:'Không có stage journal; từ chối rollback mù.'};
   const ss=mnDb_(), failures=[], entityIds={};
+  // Remove rows created by this stage, in reverse insertion order.
   (journal.created||[]).slice().reverse().forEach(item=>{
+    entityIds[String(item.id)]=true;
     try {
       const def=MN_SCHEMA.table(item.table), sh=ss.getSheetByName(item.table);
       if(!sh || sh.getLastRow()<2) return;
@@ -4759,11 +4764,13 @@ function mnSyntheticRollbackActiveStage_(state, props) {
       }
     } catch(e) { failures.push({table:item.table,id:item.id,error:String(e&&e.message||e)}); }
   });
+  // Restore pre-stage snapshots for rows updated by this stage.
   Object.keys(journal.updated||{}).reverse().forEach(key=>{
     const item=journal.updated[key];
     try {
       const def=MN_SCHEMA.table(item.table), old=item.row||{}, id=old[def.pk];
       if(id===undefined || id===null) throw new Error('Snapshot thiếu PK');
+      entityIds[String(id)]=true;
       const sh=ss.getSheetByName(item.table);
       if(!sh || sh.getLastRow()<2) throw new Error('Không tìm thấy bảng hoặc dữ liệu để khôi phục');
       const headers=sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
@@ -4785,6 +4792,7 @@ function mnSyntheticRollbackActiveStage_(state, props) {
       entityIds[String(id)]=true;
     } catch(e) { failures.push({table:item.table,id:key,error:String(e&&e.message||e)}); }
   });
+  // Remove audit rows tied to entities created/changed by the failed stage; keep TransactionJournal.
   try {
     const sh=ss.getSheetByName('AuditLogs');
     if(sh && sh.getLastRow()>1) {
@@ -4811,7 +4819,8 @@ function mnSyntheticRollbackActiveStage_(state, props) {
 }
 
 function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
-  const allowed = ['FOUNDATION','OPERATIONS','FINANCE','AUDIT_RELATIONAL','AUDIT_IDENTIFIERS','CLEANUP'];
+  const orderedStages = ['FOUNDATION','OPERATIONS','FINANCE','AUDIT_RELATIONAL','AUDIT_IDENTIFIERS'];
+  const allowed = orderedStages.concat(['CLEANUP']);
   const stage = String(stageName || '').toUpperCase();
   mnAssert_(allowed.indexOf(stage) >= 0, 'Stage không hợp lệ. Chọn: ' + allowed.join(', '));
   mnRegisterAllSchemas();
@@ -4822,7 +4831,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   let state = {};
   const raw = props.getProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
   if (raw) { try { state = JSON.parse(raw) || {}; } catch (e) { throw new Error('State kiểm thử hỏng; không tự ghi đè.'); } }
-  const order = allowed;
+  const order = orderedStages;
   const stageIndex = order.indexOf(stage);
   if (stage === 'CLEANUP' && !state.runId && cleanupRunId) {
     mnAssert_(/^SYNTH_MN_[A-Za-z0-9_]+$/.test(String(cleanupRunId)),
@@ -4851,6 +4860,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     }
     mnAssert_(state.workbookName === ss.getName(), 'Phiên kiểm thử thuộc workbook khác.');
   }
+  if(stage==='CLEANUP' && !cleanupRunId && (state.rollbackFailed || state.activeStageJournal))
+    throw new Error('Không thể CLEANUP mặc định khi stage trước chưa rollback sạch. Hãy khôi phục stage hoặc dùng mnSyntheticCleanupRun(runId) nếu chủ động hủy toàn bộ phiên.');
   if (stage === 'CLEANUP') state.failures = [];
   const runId=state.runId, iso=state.iso, date=state.date, actor=runId+'_ADMIN';
   const now = new Date(iso || new Date().toISOString());
@@ -4961,7 +4972,14 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       MN_DB.all('RolePermissions').some(x => x.role_permission_id === runId + '_ROLE_PERMISSION'));
 
     // 2. CRM: create customer through the implemented CRM service.
-    const crm = mnCrmCreateCustomer({
+    // Record CRM side effects even if the service throws halfway through its multi-row write.
+    // The service creates parent first, then children; rollback reverses this journal to delete children first.
+    const crmTrackedTables=['Customers','CustomerContacts','CustomerAddresses','SalesAssignments'];
+    const crmBefore={};
+    crmTrackedTables.forEach(t=>{const d=MN_SCHEMA.table(t);crmBefore[t]={};MN_DB.all(t).forEach(x=>{crmBefore[t][String(x[d.pk])]=true;});});
+    let crm;
+    try {
+      crm = mnCrmCreateCustomer({
       customer_code:runId + '_CUS_MAIN',
       customer_name:'Synthetic Test Customer',
       customer_type:'RETAIL',
@@ -4972,9 +4990,11 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         province:'TP Hồ Chí Minh', district:'Quận 1', ward:'Phường Bến Nghé',
         address_line:'100 Đường Kiểm Thử', truck_access:true},
       salesUserId:salesId
-    }, actor);
-    crmTrackedTables.forEach(t=>{const d=MN_SCHEMA.table(t);MN_DB.all(t).forEach(x=>{const id=String(x[d.pk]);if(!crmBefore[t][id] && state.activeStageJournal){state.activeStageJournal.created.push({table:t,id:id});}});});
-    save();
+      }, actor);
+    } finally {
+      crmTrackedTables.forEach(t=>{const d=MN_SCHEMA.table(t);MN_DB.all(t).forEach(x=>{const id=String(x[d.pk]);if(!crmBefore[t][id] && state.activeStageJournal && !state.activeStageJournal.created.some(y=>y.table===t&&String(y.id)===id)){state.activeStageJournal.created.push({table:t,id:id});}});});
+      save();
+    }
     const customer = MN_DB.byId('Customers', crm.customerId);
     const address = MN_DB.byId('CustomerAddresses', crm.addressId);
     check('CRM customer/contact/address/default-address', !!customer && !!address &&
@@ -5063,7 +5083,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       payload_json:JSON.stringify(sourceOrderPayload), payload_hash:mnKvHash_(sourceOrderPayload),
       captured_at:iso, change_type:'FIRST_IMPORT', import_batch_id:batchId,
       source_file_id:sourceFileId});
-    MN_DB.update('KVSourceOrders', kvOrderId, {current_version_id:kvVersionId}, actor,
+    updateTracked('KVSourceOrders', kvOrderId, {current_version_id:kvVersionId}, actor,
       'Synthetic source version link');
     put('KVSourceItems', kvItemId, {kv_order_id:kvOrderId,
       source_item_id:runId + '_SOURCE_LINE_1', identity_method:'SOURCE_ID',
@@ -5086,7 +5106,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       version_number:1, payload_json:JSON.stringify(kvCustomerPayload),
       payload_hash:mnKvHash_(kvCustomerPayload), captured_at:iso,
       change_type:'FIRST_IMPORT', import_batch_id:batchId, source_file_id:sourceFileId});
-    MN_DB.update('KVSourceCustomers', kvCustomerId, {current_version_id:kvCustomerVersionId},
+    updateTracked('KVSourceCustomers', kvCustomerId, {current_version_id:kvCustomerVersionId},
       actor, 'Synthetic source customer version link');
     check('KiotViet source archive/version/scope',
       MN_DB.byId('KVSourceOrders', kvOrderId).current_version_id === kvVersionId &&
@@ -5170,7 +5190,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       quantity_before:0, quantity_after:10, reference_type:'STOCK_RECEIPT',
       reference_id:stockReceiptItem, movement_at:iso, performed_by:warehouseId,
       reason:'Accepted synthetic receipt'});
-    MN_DB.update('InboundReservations', inboundReservation, {
+    updateTracked('InboundReservations', inboundReservation, {
       quantity_received_linked:10, reservation_status:'CONVERTED'
     }, warehouseId, 'Synthetic receipt conversion');
     check('Receipt converts inbound commitment into physical stock',
@@ -5234,16 +5254,16 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         'Thiếu dữ liệu OPERATIONS; không chạy FINANCE.');
       {
     // 8. Successful delivery, payment allocation, independent ledgers and loyalty.
-    MN_DB.update('ShipmentItems', shipmentItemId, {quantity_delivered:10,
+    updateTracked('ShipmentItems', shipmentItemId, {quantity_delivered:10,
       delivery_status:'DELIVERED'}, driverId, 'Synthetic successful delivery');
-    MN_DB.update('SalesOrderItems', orderItemId, {quantity_delivered:10,
+    updateTracked('SalesOrderItems', orderItemId, {quantity_delivered:10,
       line_status:'DELIVERED'}, driverId, 'Synthetic successful delivery');
-    MN_DB.update('Allocations', allocationId, {quantity_fulfilled:10,
+    updateTracked('Allocations', allocationId, {quantity_fulfilled:10,
       allocation_status:'FULFILLED'}, warehouseId, 'Synthetic fulfillment');
-    MN_DB.update('StockReservations', runId + '_STOCK_RESERVATION', {
+    updateTracked('StockReservations', runId + '_STOCK_RESERVATION', {
       quantity_fulfilled:10, reservation_status:'FULFILLED'
     }, warehouseId, 'Synthetic fulfillment');
-    MN_DB.update('SalesOrders', orderId, {fulfillment_status:'FULFILLED',
+    updateTracked('SalesOrders', orderId, {fulfillment_status:'FULFILLED',
       delivery_status:'DELIVERED'}, driverId, 'Synthetic successful delivery');
     put('SalesOrderEvents', runId + '_ORDER_DELIVERED_EVENT', {sales_order_id:orderId,
       event_type:'DELIVERED', new_value_json:'{"delivery_status":"DELIVERED"}',
@@ -5264,7 +5284,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       event_type:'CONFIRMED', amount_change:grandTotal,
       new_value_json:JSON.stringify({status:'CONFIRMED',amount:grandTotal}),
       event_at:iso, event_by:actor, reason:'Synthetic payment confirmation'});
-    MN_DB.update('SalesOrders', orderId, {paid_amount_cache:grandTotal,
+    updateTracked('SalesOrders', orderId, {paid_amount_cache:grandTotal,
       payment_status:'PAID'}, actor, 'Synthetic full payment');
     put('CustomerLedger', runId + '_CUSTOMER_DEBIT', {customer_id:crm.customerId,
       sales_order_id:orderId, entry_type:'DEBIT', amount:grandTotal,
@@ -5431,14 +5451,18 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       }
     } else if(stage==='AUDIT_RELATIONAL') {
       const r=mnAuditRelationalIntegrityReadOnly({maxFindings:100});
-      state.auditResults.relational=r;
+      state.auditResults.relational={success:r.success,readOnly:r.readOnly,findingCount:r.findingCount,
+        checks:r.checks,findingsTruncated:r.findingsTruncated};
       check('Relational integrity audit',r.success && r.findingCount===0,JSON.stringify(r.checks));
     } else if(stage==='AUDIT_IDENTIFIERS') {
       const r=mnAuditIdentifierColumnsReadOnly({maxFindings:100});
-      state.auditResults.identifiers=r;
+      state.auditResults.identifiers={success:r.success,readOnly:r.readOnly,findingCount:r.findingCount,
+        schemaTypeIssueCount:r.schemaTypeIssueCount,nonTextValueCount:r.nonTextValueCount,
+        formatIssueCount:r.formatIssueCount,findingsTruncated:r.findingsTruncated};
       check('Identifier columns audit',r.success && r.findingCount===0,'findingCount='+r.findingCount);
       const n=mnRunKiotVietCustomerNormalizerTests();
-      state.auditResults.kiotVietNormalizer=n;
+      state.auditResults.kiotVietNormalizer={success:n.success,passedCount:n.passedCount,
+        failureCount:n.failureCount,failures:(n.failures||[]).slice(0,10)};
       check('KiotViet customer normalizer unit tests',n.success);
     } else if(stage==='CLEANUP') {
       const auditSheet=ss.getSheetByName('AuditLogs');
@@ -5723,4 +5747,10 @@ function mnSyntheticGetStageRecoveryStatus() {
     rollbackFailures:state.rollbackFailures||[],pendingCreatedCount:journal?(journal.created||[]).length:0,
     pendingUpdatedCount:journal?Object.keys(journal.updated||{}).length:0,
     workbookName:state.workbookName||null};
+}
+
+function mnSyntheticGetStageRecoveryStatusAndLog() {
+  const result=mnSyntheticGetStageRecoveryStatus();
+  Logger.log('SYNTHETIC_STAGE_RECOVERY_STATUS '+JSON.stringify(result));
+  return result;
 }
