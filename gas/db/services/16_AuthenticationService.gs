@@ -123,7 +123,7 @@ function mnAuthLoginCustomer_(input) {
   const session = mnAuthCreateSession_(user.user_id);
   return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
-    fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
+    fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
 }
 
 function mnAuthGetCurrentUser_(token) {
@@ -151,7 +151,7 @@ function mnAuthGetCurrentUser_(token) {
       return {success:false,authenticated:false,message:'Tài khoản chưa được phân quyền hoạt động.'};
     }
     return {success:true,authenticated:true,user:{userId:user.user_id,
-      fullName:user.full_name,phone:user.phone,userType:user.user_type,
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:user.user_type,
       roleCodes:principal.roleCodes}};
   }
   mnAuthDeleteSession_(token);
