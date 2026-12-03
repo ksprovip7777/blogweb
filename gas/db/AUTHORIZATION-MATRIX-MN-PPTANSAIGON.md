@@ -33,6 +33,7 @@ Use stable permission codes in `Permissions.permission_code`. Suggested codes:
 
 ### Platform / security
 - `USER.READ`, `USER.CREATE`, `USER.UPDATE`, `USER.DISABLE`
+- `WAREHOUSE.READ`, `WAREHOUSE.MANAGE`
 - `ROLE.READ`, `ROLE.MANAGE`
 - `PERMISSION.READ`, `PERMISSION.MANAGE`
 - `SYSTEM_SETTING.READ`, `SYSTEM_SETTING.MANAGE`
@@ -139,7 +140,9 @@ This matrix is intentionally conservative. It is a starting point for explicit s
 ## 7. Implementation and test requirements
 
 Current source implementation:
-- `mnSeedAuthorizationCatalog_()` in `19_AuthorizationSeed.gs` seeds six role definitions, the permission catalogue and baseline role grants idempotently. It never assigns a user to a role and preserves revoked grants. Run only against TEST until reviewed.
+- `mnSeedAuthorizationCatalog_()` in `19_AuthorizationSeed.gs` seeds six role definitions, 76 unique permissions and 139 baseline role-permission grants idempotently. It never assigns ADMIN to a user and preserves revoked grants. Run only against TEST until reviewed.
+- `mnAuthzEnsureCustomerRole_()` assigns only the limited CUSTOMER role at registration/login; staff roles require explicit Admin assignment.
+- `23_InventoryService.gs` enforces WAREHOUSE.READ/MANAGE, STOCK_RECEIPT.CREATE/CONFIRM, ALLOCATION.CREATE/RELEASE and separate Admin-only STOCK_ADJUSTMENT.APPROVE.
 - `mnAuthzResolvePrincipal_` derives identity and active grants from the verified session and platform tables.
 - `mnAuthzRequirePermission_` and `mnAuthzRequireRole_` implement default-deny checks.
 - Customer, order and shipment scope predicates are available; every handler must call the matching scope predicate after its permission check.
