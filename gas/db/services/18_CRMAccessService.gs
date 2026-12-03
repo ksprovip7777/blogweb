@@ -83,7 +83,7 @@ function mnCrmAddCustomerAddressForPrincipal_(input,principal) {
   const recipientName=mnCatalogText_(input.recipient_name||customer.customer_name,'tên người nhận');
   const linkedUser=customer.user_id?MN_DB.byId('Users',customer.user_id):null;
   const phone=mnAuthNormalizePhone_(input.recipient_phone||(linkedUser&&linkedUser.phone)||'');
-  mnAssert_(/^0\\d{9,10}$/.test(phone),'Số điện thoại người nhận không hợp lệ.');
+  mnAssert_(/^0\d{9,10}$/.test(phone),'Số điện thoại người nhận không hợp lệ.');
   const province=mnCatalogText_(input.province,'tỉnh/thành');
   const addressLine=mnCatalogText_(input.address_line,'địa chỉ chi tiết');
   const district=String(input.district||'').trim(),ward=String(input.ward||'').trim();
