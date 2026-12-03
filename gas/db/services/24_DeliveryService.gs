@@ -263,14 +263,41 @@ function mnDeliveryDispatchShipment_(shipmentId, principal) {
   return MN_DB.withLock(()=>{
     const shipment=MN_DB.byId('Shipments',shipmentId);
     mnAssert_(shipment,'Không tìm thấy chuyến giao.');
-    if (shipment.shipment_status==='IN_TRANSIT')
+    if (shipment.shipment_status==='IN_TRANSIT') {
+      const existingItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
+      existingItems.forEach(item=>{
+        if(['PLANNED','LOADED'].includes(String(item.delivery_status)))
+          MN_DB.updateUnlocked_('ShipmentItems',item.shipment_item_id,{delivery_status:'IN_TRANSIT'},
+            principal.userId,'Repair dispatched shipment item status');
+      });
+      mnDeliveryAppendEvent_(String(shipmentId)+':DISPATCHED',shipmentId,'',
+        'DISPATCHED',{status:'IN_TRANSIT',item_count:existingItems.length},
+        principal.userId,'Repair dispatch event');
+      new Set(existingItems.map(row=>String(row.sales_order_id))).forEach(orderId=>{
+        const order=MN_DB.byId('SalesOrders',orderId);
+        if(order && ['PLANNED','NOT_SCHEDULED'].includes(String(order.delivery_status))){
+          const old={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+          MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'IN_TRANSIT',
+            fulfillment_status:'IN_TRANSIT',updated_at:mnNow_(),updated_by:principal.userId},
+            principal.userId,'Repair dispatched order status');
+          mnDeliveryAppendOrderEvent_(orderId,orderId+':SHIPMENT_DISPATCHED:'+shipmentId,
+            'SHIPMENT_DISPATCHED',old,{delivery_status:'IN_TRANSIT',fulfillment_status:'IN_TRANSIT',shipment_id:shipmentId},
+            principal.userId,'Repair dispatch order event');
+        }
+      });
       return {success:true,unchanged:true,shipmentId,status:'IN_TRANSIT'};
+    }
     mnAssert_(shipment.shipment_status==='PLANNED','Chuyến không ở trạng thái PLANNED.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
     mnAssert_(items.length>0,'Chuyến chưa có hàng.');
     // Issue allocated physical stock before the truck departs. The inventory
     // helper is idempotent and repairs partial movement/allocation writes.
-    items.forEach(item=>mnInventoryIssueShipmentItemUnlocked_(shipment,item,principal.userId));
+    items.forEach(item=>{
+      mnInventoryIssueShipmentItemUnlocked_(shipment,item,principal.userId);
+      if(String(item.delivery_status)!=='IN_TRANSIT')
+        MN_DB.updateUnlocked_('ShipmentItems',item.shipment_item_id,{delivery_status:'IN_TRANSIT'},
+          principal.userId,'Dispatch shipment item');
+    });
     const now=mnNow_();
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
       shipment_status:'IN_TRANSIT',actual_departure_at:shipment.actual_departure_at||now,
