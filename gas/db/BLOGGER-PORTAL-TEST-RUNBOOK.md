@@ -39,7 +39,7 @@ Backend 2 transport requires this global setting:
 
 Place it in the Blogger theme before the deferred `api.js` and `mn-portal.js` script tags. Do not use the legacy KV Debt Worker URL. Do not enter the GAS deployment URL directly unless its CORS behavior has been verified; the expected browser endpoint is the dedicated TEST Worker.
 
-The TEST Worker must:
+Use the repository template `workers/backend2-proxy.js` and follow `workers/README-BACKEND2-TEST.md`. The TEST Worker must:
 1. Answer GET `?action=health` by forwarding to the Backend 2 TEST Web App and preserving the JSON response.
 2. Answer OPTIONS with the correct CORS headers for the exact Blogger test origin.
 3. Forward POST `application/json` bodies unchanged to Backend 2 TEST.
