@@ -2,30 +2,54 @@
  * MN_PPTANSAIGON Backend 2 Cloudflare Worker proxy.
  *
  * Configure Worker variables:
- *   BACKEND2_GAS_URL = dedicated Backend 2 TEST Web App /exec URL
- *   ALLOWED_ORIGINS  = comma-separated exact Blogger TEST origins
+ *   BACKEND2_GAS_URL    = dedicated Backend 2 TEST Web App /exec URL
+ *   ALLOWED_ORIGINS     = comma-separated exact Blogger TEST origins
+ *   UPSTREAM_TIMEOUT_MS = optional upstream fetch timeout (5000-30000, default 25000)
  *
  * Never point this Worker at Backend 1 or the legacy KV Debt Worker.
  * Never log request bodies, passwords, or session tokens.
  */
-const MAX_BODY_CHARS = 65536;
+const MAX_BODY_BYTES = 65536;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 25000;
+const MIN_UPSTREAM_TIMEOUT_MS = 5000;
+const MAX_UPSTREAM_TIMEOUT_MS = 30000;
 
 function allowedOrigins(env) {
-  return String(env.ALLOWED_ORIGINS || '')
+  return String((env && env.ALLOWED_ORIGINS) || '')
     .split(',')
     .map(value => value.trim())
     .filter(Boolean);
 }
 
-function corsHeaders(request, env) {
+function resolveTimeoutMs(env) {
+  const raw = Number(env && env.UPSTREAM_TIMEOUT_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  return Math.max(MIN_UPSTREAM_TIMEOUT_MS, Math.min(MAX_UPSTREAM_TIMEOUT_MS, Math.floor(raw)));
+}
+
+function createRequestId(request) {
+  const incoming = String((request && request.headers && request.headers.get('X-Request-Id')) || '').trim();
+  if (/^[A-Za-z0-9_-]{8,64}$/.test(incoming)) return incoming;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+}
+
+function baseHeaders(request, env, requestId) {
   const origin = request.headers.get('Origin') || '';
   const allowed = allowedOrigins(env);
   const headers = new Headers({
     'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Request-Id',
+    'Access-Control-Expose-Headers': 'X-Request-Id',
     'Access-Control-Max-Age': '600',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'X-Request-Id': requestId
   });
   if (origin && allowed.includes(origin)) {
     headers.set('Access-Control-Allow-Origin', origin);
@@ -40,82 +64,147 @@ function jsonResponse(body, status, headers) {
   return new Response(JSON.stringify(body), { status, headers: out });
 }
 
+async function fetchUpstreamJson(targetUrl, init, timeoutMs, headers, requestId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetch(targetUrl, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return jsonResponse(
+        { success: false, code: 'UPSTREAM_TIMEOUT', error: 'BACKEND2_UPSTREAM_TIMEOUT', requestId },
+        504,
+        headers
+      );
+    }
+    return jsonResponse(
+      { success: false, code: 'UPSTREAM_UNAVAILABLE', error: 'BACKEND2_UPSTREAM_UNAVAILABLE', requestId },
+      502,
+      headers
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let text = '';
+  try {
+    text = await response.text();
+  } catch (_) {
+    return jsonResponse(
+      { success: false, code: 'UPSTREAM_UNAVAILABLE', error: 'BACKEND2_UPSTREAM_UNAVAILABLE', requestId },
+      502,
+      headers
+    );
+  }
+
+  // Guard against GAS returning HTML error/auth pages on misconfigured deployment.
+  try {
+    JSON.parse(text);
+  } catch (_) {
+    return jsonResponse(
+      { success: false, code: 'UPSTREAM_INVALID_RESPONSE', error: 'BACKEND2_UPSTREAM_INVALID_RESPONSE', requestId },
+      502,
+      headers
+    );
+  }
+
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+  return new Response(text, { status: response.status, headers: responseHeaders });
+}
+
 export default {
   async fetch(request, env) {
-    const headers = corsHeaders(request, env);
+    const requestId = createRequestId(request);
+    const headers = baseHeaders(request, env, requestId);
     const origin = request.headers.get('Origin') || '';
     const allowed = allowedOrigins(env);
 
     if (request.method === 'OPTIONS') {
       if (!origin || !allowed.includes(origin)) {
-        return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED' }, 403, headers);
+        return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED', requestId }, 403, headers);
       }
       return new Response(null, { status: 204, headers });
     }
 
     if (origin && !allowed.includes(origin)) {
-      return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED' }, 403, headers);
+      return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED', requestId }, 403, headers);
     }
 
-    const upstream = String(env.BACKEND2_GAS_URL || '').trim();
+    const upstream = String((env && env.BACKEND2_GAS_URL) || '').trim();
     if (!upstream || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\/?$/.test(upstream)) {
-      return jsonResponse({ success: false, error: 'BACKEND2_TEST_UPSTREAM_NOT_CONFIGURED' }, 503, headers);
+      return jsonResponse(
+        { success: false, error: 'BACKEND2_TEST_UPSTREAM_NOT_CONFIGURED', requestId },
+        503,
+        headers
+      );
     }
 
+    const timeoutMs = resolveTimeoutMs(env);
     const url = new URL(upstream);
+
     if (request.method === 'GET') {
       const action = new URL(request.url).searchParams.get('action') || 'health';
       if (action !== 'health') {
-        return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED' }, 405, headers);
+        return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED', requestId }, 405, headers);
       }
       url.searchParams.set('action', 'health');
-      try {
-        const response = await fetch(url.toString(), {
-          method: 'GET',
-          redirect: 'follow',
-          headers: { 'Accept': 'application/json' }
-        });
-        const text = await response.text();
-        const responseHeaders = new Headers(headers);
-        responseHeaders.set('Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8');
-        return new Response(text, { status: response.status, headers: responseHeaders });
-      } catch (_) {
-        return jsonResponse({ success: false, error: 'BACKEND2_UPSTREAM_UNAVAILABLE' }, 502, headers);
-      }
+      return fetchUpstreamJson(
+        url.toString(),
+        { method: 'GET', redirect: 'follow', headers: { 'Accept': 'application/json' } },
+        timeoutMs,
+        headers,
+        requestId
+      );
     }
 
     if (request.method !== 'POST') {
-      return jsonResponse({ success: false, error: 'METHOD_NOT_ALLOWED' }, 405, headers);
+      return jsonResponse({ success: false, error: 'METHOD_NOT_ALLOWED', requestId }, 405, headers);
     }
 
     const contentType = request.headers.get('Content-Type') || '';
     if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
-      return jsonResponse({ success: false, error: 'JSON_CONTENT_TYPE_REQUIRED' }, 415, headers);
+      return jsonResponse({ success: false, error: 'JSON_CONTENT_TYPE_REQUIRED', requestId }, 415, headers);
     }
 
-    const declaredLength = Number(request.headers.get('Content-Length') || 0);
-    if (declaredLength > MAX_BODY_CHARS) {
-      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID' }, 413, headers);
+    const rawLength = request.headers.get('Content-Length');
+    if (rawLength !== null) {
+      const declaredLength = Number(rawLength);
+      if (!Number.isFinite(declaredLength) || declaredLength < 0 || declaredLength > MAX_BODY_BYTES) {
+        return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', requestId }, 413, headers);
+      }
     }
 
     let body;
     try {
       body = await request.text();
     } catch (_) {
-      return jsonResponse({ success: false, error: 'REQUEST_BODY_UNREADABLE' }, 400, headers);
-    }
-    if (!body || body.length > MAX_BODY_CHARS) {
-      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID' }, 413, headers);
+      return jsonResponse({ success: false, error: 'REQUEST_BODY_UNREADABLE', requestId }, 400, headers);
     }
 
+    const byteLength = new TextEncoder().encode(body || '').byteLength;
+    if (!body || byteLength > MAX_BODY_BYTES) {
+      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', requestId }, 413, headers);
+    }
+
+    let parsed;
     try {
-      JSON.parse(body);
+      parsed = JSON.parse(body);
     } catch (_) {
-      return jsonResponse({ success: false, error: 'INVALID_JSON' }, 400, headers);
+      return jsonResponse({ success: false, error: 'INVALID_JSON', requestId }, 400, headers);
     }
 
-    try {
-      const response = await fetch(url.toString(), {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return jsonResponse({ success: false, error: 'JSON_OBJECT_REQUIRED', requestId }, 400, headers);
+    }
+    if (typeof parsed.action !== 'string' || !parsed.action.trim()) {
+      return jsonResponse({ success: false, error: 'ACTION_REQUIRED', requestId }, 400, headers);
+    }
+
+    return fetchUpstreamJson(
+      url.toString(),
+      {
         method: 'POST',
         redirect: 'follow',
         headers: {
@@ -123,13 +212,10 @@ export default {
           'Accept': 'application/json'
         },
         body
-      });
-      const text = await response.text();
-      const responseHeaders = new Headers(headers);
-      responseHeaders.set('Content-Type', response.headers.get('Content-Type') || 'application/json; charset=utf-8');
-      return new Response(text, { status: response.status, headers: responseHeaders });
-    } catch (_) {
-      return jsonResponse({ success: false, error: 'BACKEND2_UPSTREAM_UNAVAILABLE' }, 502, headers);
-    }
+      },
+      timeoutMs,
+      headers,
+      requestId
+    );
   }
 };

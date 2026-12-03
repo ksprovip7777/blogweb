@@ -137,17 +137,20 @@ function doGet(e) {
 /** Independent POST dispatcher for Backend 2. */
 function doPost(e) {
   const requestId=mnId_();
+  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
+    MN_DB.clearCache();
+  }
   try {
     const raw=e&&e.postData?String(e.postData.contents||''):'';
-    mnAssert_(raw.length>0,'Request body không được để trống.');
-    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.');
+    mnAssert_(raw.length>0,'Request body không được để trống.','VALIDATION_ERROR');
+    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let body;
     try { body=JSON.parse(raw); }
     catch(parseError) {
       return mnApiJson_(mnApiFailure_('INVALID_JSON','Request body phải là JSON hợp lệ.',requestId));
     }
     mnAssert_(body&&typeof body==='object'&&!Array.isArray(body),
-      'Request body phải là một JSON object.');
+      'Request body phải là một JSON object.','VALIDATION_ERROR');
     const action=String(body.action||'');
     const route=MN_API.ACTIONS[action];
     if(!route||route.method!=='POST')
@@ -155,15 +158,15 @@ function doPost(e) {
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
     else if(route.handler==='BUSINESS') result=mnApiBusinessDispatch_(body);
-    else throw new Error('API handler chưa được triển khai.');
+    else throw mnFail_('INTERNAL_ERROR','API handler chưa được triển khai.');
     if(result&&typeof result==='object') {
       result.requestId=requestId;
       return mnApiJson_(result);
     }
     return mnApiJson_({success:true,data:result,requestId:requestId});
   } catch(error) {
-    return mnApiJson_(mnApiFailure_('REQUEST_REJECTED',
-      mnApiPublicErrorMessage_(error),requestId));
+    const publicError=mnApiPublicError_(error);
+    return mnApiJson_(mnApiFailure_(publicError.code,publicError.message,requestId));
   }
 }
 
@@ -395,6 +398,27 @@ function mnApiJson_(payload) {
 }
 
 /** Never echo secrets, tokens, source rows or raw internal exception details. */
+function mnApiPublicError_(error) {
+  const fallback = {
+    code: 'INTERNAL_ERROR',
+    message: 'Hệ thống chưa thể xử lý yêu cầu. Vui lòng thử lại sau.'
+  };
+  if (!error || !error.isMnAppError) {
+    const legacyMsg = mnApiPublicErrorMessage_(error);
+    if (legacyMsg !== fallback.message) {
+      return { code: 'REQUEST_REJECTED', message: legacyMsg };
+    }
+    return fallback;
+  }
+  const code = String(error.mnCode || 'REQUEST_REJECTED');
+  if (code === 'INTERNAL_ERROR') return fallback;
+  const rawMessage = String(error.message || '').trim();
+  if (!rawMessage || rawMessage.length > 240 || /[a-f0-9]{48,}/i.test(rawMessage)) {
+    return { code: code, message: fallback.message };
+  }
+  return { code: code, message: rawMessage };
+}
+
 function mnApiPublicErrorMessage_(error) {
   const message=String(error&&error.message?error.message:'');
   const publicMessages=[

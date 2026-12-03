@@ -30,20 +30,39 @@ function mnId_() {
   return Utilities.getUuid().replace(/-/g, '').toLowerCase();
 }
 
-function mnAssert_(condition, message) {
-  if (!condition) throw new Error(message || 'Điều kiện nghiệp vụ không hợp lệ.');
+function mnFail_(code, message) {
+  const err = new Error(message || 'Điều kiện nghiệp vụ không hợp lệ.');
+  err.isMnAppError = true;
+  err.mnCode = String(code || 'VALIDATION_ERROR');
+  return err;
 }
+
+function mnAssert_(condition, message, code) {
+  if (!condition) throw mnFail_(code || 'VALIDATION_ERROR', message || 'Điều kiện nghiệp vụ không hợp lệ.');
+}
+
+const MN_DB_CONN_ = { id: '', ss: null };
 
 function mnDbId_() {
   const id = PropertiesService.getScriptProperties().getProperty(MN.PROPERTY_DB_ID);
   if (id) return id;
   const active = SpreadsheetApp.getActiveSpreadsheet();
-  mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.');
+  mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.', 'INTERNAL_ERROR');
   return active.getId();
 }
 
 function mnDb_() {
-  return SpreadsheetApp.openById(mnDbId_());
+  const id = mnDbId_();
+  if (MN_DB_CONN_.ss && MN_DB_CONN_.id === id) return MN_DB_CONN_.ss;
+  const ss = SpreadsheetApp.openById(id);
+  MN_DB_CONN_.id = id;
+  MN_DB_CONN_.ss = ss;
+  return ss;
+}
+
+function mnDbResetConnection_() {
+  MN_DB_CONN_.id = '';
+  MN_DB_CONN_.ss = null;
 }
 
 function mnWithLock_(callback) {

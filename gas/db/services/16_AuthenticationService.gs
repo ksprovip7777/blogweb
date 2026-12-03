@@ -5,9 +5,84 @@
  * Sessions are stored server-side as hashes only and expire after 30 days.
  */
 const MN_AUTH = Object.freeze({
-  SESSION_DAYS: 30, PBKDF2_ITERATIONS: 10000,
-  PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1', SESSION_PREFIX: 'MN_AUTH_SESSION_'
+  SESSION_DAYS: 30,
+  PBKDF2_ITERATIONS: 10000,
+  PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1',
+  SESSION_PREFIX: 'MN_AUTH_SESSION_',
+  RATE_PREFIX: 'MN_AUTH_FAIL_',
+  MAX_FAILED_ATTEMPTS: 5,
+  LOCKOUT_SECONDS: 900,
+  MAX_PRUNE_PER_CREATE: 25
 });
+
+function mnAuthRateKey_(scope, phone) {
+  return MN_AUTH.RATE_PREFIX + String(scope || 'LOGIN') + '_' + mnAuthSha256Hex_(String(phone || '')).slice(0, 24);
+}
+
+function mnAuthGetCache_() {
+  return (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+}
+
+function mnAuthCheckRateLimit_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  const raw = cache.get(mnAuthRateKey_(scope, phone));
+  if (!raw) return;
+  let state;
+  try { state = JSON.parse(raw); } catch (_) { return; }
+  if (state && Number(state.count || 0) >= MN_AUTH.MAX_FAILED_ATTEMPTS &&
+      Number(state.lockedUntil || 0) > Date.now()) {
+    throw mnFail_('RATE_LIMITED', 'Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+  }
+}
+
+function mnAuthRecordLoginFailure_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  const key = mnAuthRateKey_(scope, phone);
+  let state = { count: 0, lockedUntil: 0 };
+  const raw = cache.get(key);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') state = parsed;
+    } catch (_) {}
+  }
+  state.count = Number(state.count || 0) + 1;
+  if (state.count >= MN_AUTH.MAX_FAILED_ATTEMPTS) {
+    state.lockedUntil = Date.now() + MN_AUTH.LOCKOUT_SECONDS * 1000;
+  }
+  cache.put(key, JSON.stringify(state), MN_AUTH.LOCKOUT_SECONDS);
+}
+
+function mnAuthClearLoginFailures_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  cache.remove(mnAuthRateKey_(scope, phone));
+}
+
+function mnAuthPruneExpiredSessions_(maxPrune) {
+  const props = PropertiesService.getScriptProperties();
+  if (typeof props.getProperties !== 'function') return 0;
+  const all = props.getProperties();
+  const limit = Math.max(1, Number(maxPrune) || MN_AUTH.MAX_PRUNE_PER_CREATE);
+  const now = Date.now();
+  let pruned = 0;
+  const keys = Object.keys(all);
+  for (let i = 0; i < keys.length && pruned < limit; i++) {
+    const k = keys[i];
+    if (k.indexOf(MN_AUTH.SESSION_PREFIX) !== 0) continue;
+    let data = null;
+    try { data = JSON.parse(all[k]); } catch (_) { data = null; }
+    if (!data || !data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= now) {
+      props.deleteProperty(k);
+      pruned++;
+    }
+  }
+  return pruned;
+}
 
 function mnAuthDispatch_(body) {
   const action = String(body.action || '');
@@ -31,32 +106,45 @@ function mnAuthRegisterCustomer_(input) {
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
   mnRegisterAllSchemas();
-  const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
-  mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
-  const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
-  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
-  mnAuthzAssertCustomerRoleCatalogReady_();
-  const userId = mnId_(), customerId = mnId_(), now = mnNow_();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
-  MN_DB.insert('Users', {
-      user_id:userId, username:phone, phone:phone, email:email,
-      password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
-      avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
-      status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
-    }, null);
-  const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
-      '-' + customerId.slice(0,8).toUpperCase();
-  MN_DB.insert('Customers', {
-      customer_id:customerId, customer_code:customerCode, customer_name:fullName,
-      customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
-      default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
-      total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
-      created_by:'', updated_at:now, updated_by:''
-    }, null);
-  mnAuthzEnsureCustomerRole_(userId);
-  const session = mnAuthCreateSession_(userId);
+  const created = MN_DB.withLock(() => {
+    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+    mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.', 'CONFLICT');
+    const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
+    mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+    mnAuthzAssertCustomerRoleCatalogReady_();
+    const userId = mnId_(), customerId = mnId_(), now = mnNow_();
+    MN_DB.insertUnlocked_('Users', {
+        user_id:userId, username:phone, phone:phone, email:email,
+        password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
+        avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
+        status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
+      }, null);
+    try {
+      const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
+          '-' + customerId.slice(0,8).toUpperCase();
+      MN_DB.insertUnlocked_('Customers', {
+          customer_id:customerId, customer_code:customerCode, customer_name:fullName,
+          customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
+          default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
+          total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
+          created_by:'', updated_at:now, updated_by:''
+        }, null);
+      mnAuthzEnsureCustomerRoleUnlocked_(userId);
+    } catch (childError) {
+      // Best-effort compensation: neutralize the orphan user row so the phone is not permanently stuck.
+      try {
+        MN_DB.updateUnlocked_('Users', userId, {
+          status:'DISABLED', username:'FAILED_' + userId, phone:'', email:''
+        }, null, 'Compensate failed customer registration');
+      } catch (_) {}
+      throw childError;
+    }
+    return { userId, customerId };
+  });
+  const session = mnAuthCreateSession_(created.userId);
   return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
-    expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
+    expiresAt:session.expiresAt,user:{userId:created.userId,customerId:created.customerId,
     fullName:fullName,phone:phone,email:String(input.email||'').trim(),userType:'CUSTOMER'}};
 }
 
@@ -71,28 +159,31 @@ function mnAuthLoginStaff_(input) {
   const phone = mnAuthNormalizePhone_(input.phone);
   const password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+  mnAuthCheckRateLimit_('STAFF', phone);
 
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(row =>
     mnAuthNormalizePhone_(row.phone || row.username) === phone &&
     ['STAFF', 'ADMIN'].includes(String(row.user_type))
   );
-  mnAssert_(user && String(user.status) === 'ACTIVE',
-    'Số điện thoại hoặc mật khẩu không đúng.');
-
-  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
-  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
-    'Số điện thoại hoặc mật khẩu không đúng.');
-
-  const session = mnAuthCreateSession_(user.user_id);
-  const principal = mnAuthzResolvePrincipal_(session.token);
-  if (!principal || !principal.roleCodes.length) {
-    mnAuthDeleteSession_(session.token);
-    throw new Error('Tài khoản chưa được phân quyền hoạt động.');
+  if (!user || String(user.status) !== 'ACTIVE') {
+    mnAuthRecordLoginFailure_('STAFF', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
   }
 
+  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
+  if (!mnAuthConstantTimeEqual_(actual, String(user.password_hash || ''))) {
+    mnAuthRecordLoginFailure_('STAFF', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
+
+  const roleCodes = mnAuthzGetUserActiveRoleCodes_(user.user_id);
+  mnAssert_(roleCodes.length > 0, 'Tài khoản chưa được phân quyền hoạt động.', 'FORBIDDEN');
+
+  mnAuthClearLoginFailures_('STAFF', phone);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Staff login');
+  const session = mnAuthCreateSession_(user.user_id);
   return {
     success:true,
     message:'Đăng nhập thành công.',
@@ -104,7 +195,7 @@ function mnAuthLoginStaff_(input) {
       phone:user.phone,
       email:user.email||'',
       userType:user.user_type,
-      roleCodes:principal.roleCodes
+      roleCodes:roleCodes
     }
   };
 }
@@ -113,15 +204,22 @@ function mnAuthLoginCustomer_(input) {
   input = input || {};
   const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+  mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
-  mnAssert_(user && user.status === 'ACTIVE', 'Số điện thoại hoặc mật khẩu không đúng.');
+  if (!user || user.status !== 'ACTIVE') {
+    mnAuthRecordLoginFailure_('CUSTOMER', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
   const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
-  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
-      'Số điện thoại hoặc mật khẩu không đúng.');
+  if (!mnAuthConstantTimeEqual_(actual, String(user.password_hash || ''))) {
+    mnAuthRecordLoginFailure_('CUSTOMER', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
   const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
-  mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
+  mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.', 'FORBIDDEN');
+  mnAuthClearLoginFailures_('CUSTOMER', phone);
   mnAuthzEnsureCustomerRole_(user.user_id);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
@@ -343,6 +441,7 @@ function mnAuthLogout_(token) {
 }
 
 function mnAuthCreateSession_(userId) {
+  try { mnAuthPruneExpiredSessions_(MN_AUTH.MAX_PRUNE_PER_CREATE); } catch (_) {}
   const token = mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
   const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
   PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),

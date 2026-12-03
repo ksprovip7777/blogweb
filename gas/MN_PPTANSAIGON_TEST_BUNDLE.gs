@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: b6f84b5e1553e7d504249cee329bfbc53afdb3c2177a15cba9356b6006187638
+ * Source SHA-256: b93c8f8aa6862805c86f52f0e5ce6f2781f4752af194ef8ba4b367d7689830ec
  */
 
 
@@ -44,20 +44,39 @@ function mnId_() {
   return Utilities.getUuid().replace(/-/g, '').toLowerCase();
 }
 
-function mnAssert_(condition, message) {
-  if (!condition) throw new Error(message || 'Điều kiện nghiệp vụ không hợp lệ.');
+function mnFail_(code, message) {
+  const err = new Error(message || 'Điều kiện nghiệp vụ không hợp lệ.');
+  err.isMnAppError = true;
+  err.mnCode = String(code || 'VALIDATION_ERROR');
+  return err;
 }
+
+function mnAssert_(condition, message, code) {
+  if (!condition) throw mnFail_(code || 'VALIDATION_ERROR', message || 'Điều kiện nghiệp vụ không hợp lệ.');
+}
+
+const MN_DB_CONN_ = { id: '', ss: null };
 
 function mnDbId_() {
   const id = PropertiesService.getScriptProperties().getProperty(MN.PROPERTY_DB_ID);
   if (id) return id;
   const active = SpreadsheetApp.getActiveSpreadsheet();
-  mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.');
+  mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.', 'INTERNAL_ERROR');
   return active.getId();
 }
 
 function mnDb_() {
-  return SpreadsheetApp.openById(mnDbId_());
+  const id = mnDbId_();
+  if (MN_DB_CONN_.ss && MN_DB_CONN_.id === id) return MN_DB_CONN_.ss;
+  const ss = SpreadsheetApp.openById(id);
+  MN_DB_CONN_.id = id;
+  MN_DB_CONN_.ss = ss;
+  return ss;
+}
+
+function mnDbResetConnection_() {
+  MN_DB_CONN_.id = '';
+  MN_DB_CONN_.ss = null;
 }
 
 function mnWithLock_(callback) {
@@ -175,28 +194,78 @@ function UK() {
  * This adapter validates under ScriptLock and writes a recovery journal.
  */
 const MN_DB = {
+  _cache: {},
+  _pkCache: {},
+  _headerCache: {},
+  _sheetCache: {},
+  _cacheDbId: '',
+  _journalRows: {},
+
+  _ensureCacheScope_() {
+    const id = mnDbId_();
+    if (this._cacheDbId !== id) {
+      this._cache = {};
+      this._pkCache = {};
+      this._headerCache = {};
+      this._sheetCache = {};
+      this._journalRows = {};
+      this._cacheDbId = id;
+    }
+  },
+
+  clearCache(table) {
+    if (table) {
+      delete this._cache[table];
+      delete this._pkCache[table];
+      delete this._headerCache[table];
+      return;
+    }
+    this._cache = {};
+    this._pkCache = {};
+    this._headerCache = {};
+    this._sheetCache = {};
+    this._journalRows = {};
+    this._cacheDbId = '';
+    if (typeof mnDbResetConnection_ === 'function') mnDbResetConnection_();
+  },
+
   sheet(table) {
+    this._ensureCacheScope_();
+    if (this._sheetCache[table]) return this._sheetCache[table];
     const sh = mnDb_().getSheetByName(table);
-    mnAssert_(sh, 'Thiếu tab dữ liệu: ' + table);
+    mnAssert_(sh, 'Thiếu tab dữ liệu: ' + table, 'INTERNAL_ERROR');
+    this._sheetCache[table] = sh;
     return sh;
   },
 
   headers(table) {
+    this._ensureCacheScope_();
+    if (this._headerCache[table]) return this._headerCache[table].slice();
     const sh = this.sheet(table);
-    mnAssert_(sh.getLastColumn() > 0, 'Bảng chưa có header: ' + table);
-    return sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    mnAssert_(sh.getLastColumn() > 0, 'Bảng chưa có header: ' + table, 'INTERNAL_ERROR');
+    const hdrs = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    this._headerCache[table] = hdrs;
+    return hdrs.slice();
   },
 
   all(table) {
-    const sh = this.sheet(table), headers = this.headers(table);
-    if (sh.getLastRow() <= 1) return [];
-    return sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues()
-      .filter(r => r.some(v => v !== '' && v !== null))
-      .map(r => {
-        const o = {};
-        headers.forEach((h, i) => o[h] = r[i]);
-        return o;
-      });
+    this._ensureCacheScope_();
+    if (!this._cache[table]) {
+      const sh = this.sheet(table), headers = this.headers(table);
+      if (sh.getLastRow() <= 1) {
+        this._cache[table] = [];
+      } else {
+        this._cache[table] = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues()
+          .filter(r => r.some(v => v !== '' && v !== null))
+          .map(r => {
+            const o = {};
+            headers.forEach((h, i) => o[h] = r[i]);
+            return o;
+          });
+      }
+      delete this._pkCache[table];
+    }
+    return this._cache[table].map(r => Object.assign({}, r));
   },
 
   /** Bounded read page for archive/export jobs; offset counts physical data rows. */
@@ -216,8 +285,20 @@ const MN_DB = {
   },
 
   byId(table, id) {
+    if (id === '' || id === null || id === undefined) return null;
+    this._ensureCacheScope_();
     const d = MN_SCHEMA.table(table);
-    return this.all(table).find(r => String(r[d.pk]) === String(id)) || null;
+    if (!this._cache[table]) this.all(table);
+    if (!this._pkCache[table]) {
+      const idx = Object.create(null);
+      const rows = this._cache[table];
+      for (let i = 0; i < rows.length; i++) {
+        idx[String(rows[i][d.pk])] = rows[i];
+      }
+      this._pkCache[table] = idx;
+    }
+    const hit = this._pkCache[table][String(id)];
+    return hit ? Object.assign({}, hit) : null;
   },
 
   validate(table, row, excludeId) {
@@ -320,69 +401,11 @@ const MN_DB = {
   },
 
   insert(table, input, actorId, requestKey) {
-    return mnWithLock_(() => {
-      const d = MN_SCHEMA.table(table);
-      const idem = requestKey ? this.idempotencyGet_(requestKey) : null;
-      if (idem) return idem.result;
-
-      const now = mnNow_(), row = Object.assign({}, input || {});
-      row[d.pk] = row[d.pk] || mnId_();
-      const cols = d.columns.map(c => c.name);
-      if (cols.includes('created_at') && !row.created_at) row.created_at = now;
-      if (cols.includes('updated_at')) row.updated_at = now;
-      if (cols.includes('created_by') && actorId && !row.created_by) row.created_by = actorId;
-      if (cols.includes('updated_by') && actorId) row.updated_by = actorId;
-
-      this.normalizeTextColumns_(table, row);
-      this.validate(table, row);
-      const headers = this.headers(table);
-      mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
-        'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
-
-      const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
-      const targetSheet = this.sheet(table);
-      const targetRow = targetSheet.getLastRow() + 1;
-      if (targetRow > targetSheet.getMaxRows()) {
-        targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
-      }
-      this.formatTextColumns_(table, targetRow);
-      targetSheet.getRange(targetRow, 1, 1, headers.length)
-        .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
-      this.journalFinish_(journalId, 'COMMITTED');
-
-      const result = {success: true, id: row[d.pk], data: row};
-      if (requestKey) this.idempotencyPut_(requestKey, result);
-      this.audit_(actorId, table, row[d.pk], 'INSERT', null, row);
-      return result;
-    });
+    return this.withLock(() => this.insertUnlocked_(table, input, actorId, requestKey));
   },
 
   update(table, id, changes, actorId, reason) {
-    return mnWithLock_(() => {
-      const d = MN_SCHEMA.table(table);
-      mnAssert_(!d.appendOnly, 'Bảng append-only không cho update: ' + table);
-      const sh = this.sheet(table), headers = this.headers(table);
-      const old = this.byId(table, id);
-      mnAssert_(old, 'Không tìm thấy ' + table + ' ID=' + id);
-      const next = Object.assign({}, old, changes || {});
-      next[d.pk] = old[d.pk];
-      if (headers.includes('updated_at')) next.updated_at = mnNow_();
-      if (headers.includes('updated_by') && actorId) next.updated_by = actorId;
-      this.normalizeTextColumns_(table, next);
-      this.validate(table, next, id);
-
-      const values = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), headers.length).getValues();
-      const pkIndex = headers.indexOf(d.pk);
-      const index = values.findIndex(r => String(r[pkIndex]) === String(id));
-      mnAssert_(index >= 0, 'Không xác định được dòng dữ liệu cần cập nhật.');
-
-      const journalId = this.journalStart_('UPDATE', table, id, {before: old, after: next});
-      this.formatTextColumns_(table, index + 2);
-      sh.getRange(index + 2, 1, 1, headers.length).setValues([headers.map(h => next[h] ?? '')]);
-      this.journalFinish_(journalId, 'COMMITTED');
-      this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
-      return {success: true, id, data: next};
-    });
+    return this.withLock(() => this.updateUnlocked_(table, id, changes, actorId, reason));
   },
 
   /**
@@ -407,27 +430,34 @@ const MN_DB = {
   },
 
   /**
-   * Force identifier/text columns to Plain text before writing values.
-   * This prevents Sheets from coercing numeric-looking strings (e.g. phone
-   * numbers beginning with 0) into numbers and stripping leading zeroes.
+   * Force identifier/text columns to Plain text in contiguous spans before writing.
+   * Reduces per-cell RPC overhead while preserving non-text column number formats.
    */
   formatTextColumns_(table, rowNumber) {
     const d = MN_SCHEMA.table(table), sh = this.sheet(table);
-    d.columns.forEach((column, index) => {
-      if (['ID', 'TEXT', 'URL', 'JSON'].includes(column.type)) {
-        sh.getRange(rowNumber, index + 1).setNumberFormat('@');
-      }
-    });
+    const cols = d.columns;
+    const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+    let start = 0;
+    while (start < cols.length) {
+      if (!isText(cols[start])) { start++; continue; }
+      let end = start + 1;
+      while (end < cols.length && isText(cols[end])) end++;
+      sh.getRange(rowNumber, start + 1, 1, end - start).setNumberFormat('@');
+      start = end;
+    }
   },
 
   /**
    * Execute a compound domain operation under the ScriptLock.
-   * Call only insertUnlocked_/updateUnlocked_ from inside this callback;
-   * calling insert()/update() here would acquire the same lock recursively.
-   * This prevents concurrent over-allocation but does not provide ACID rollback.
+   * Clears the per-invocation read cache upon acquiring the lock so reads
+   * observe the latest committed sheet state. Call only insertUnlocked_/updateUnlocked_
+   * from inside this callback.
    */
   withLock(callback) {
-    return mnWithLock_(callback);
+    return mnWithLock_(() => {
+      this.clearCache();
+      return callback();
+    });
   },
 
   insertUnlocked_(table, input, actorId, requestKey) {
@@ -447,7 +477,7 @@ const MN_DB = {
     this.validate(table, row);
     const headers = this.headers(table);
     mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
-      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
+      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.', 'INTERNAL_ERROR');
 
     const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
     const targetSheet = this.sheet(table);
@@ -458,6 +488,7 @@ const MN_DB = {
     this.formatTextColumns_(table, targetRow);
     targetSheet.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
+    this.clearCache(table);
     this.journalFinish_(journalId, 'COMMITTED');
 
     const result = {success:true,id:row[d.pk],data:row};
@@ -468,10 +499,10 @@ const MN_DB = {
 
   updateUnlocked_(table, id, changes, actorId, reason) {
     const d = MN_SCHEMA.table(table);
-    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table);
+    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table, 'CONFLICT');
     const sh=this.sheet(table),headers=this.headers(table);
     const old=this.byId(table,id);
-    mnAssert_(old,'Không tìm thấy '+table+' ID='+id);
+    mnAssert_(old,'Không tìm thấy '+table+' ID='+id, 'NOT_FOUND');
     const next=Object.assign({},old,changes||{});
     next[d.pk]=old[d.pk];
     if(headers.includes('updated_at')) next.updated_at=mnNow_();
@@ -481,10 +512,11 @@ const MN_DB = {
     const values=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),headers.length).getValues();
     const pkIndex=headers.indexOf(d.pk);
     const index=values.findIndex(row=>String(row[pkIndex])===String(id));
-    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.');
+    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
     const journalId=this.journalStart_('UPDATE',table,id,{before:old,after:next});
     this.formatTextColumns_(table,index+2);
     sh.getRange(index+2,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
+    this.clearCache(table);
     this.journalFinish_(journalId,'COMMITTED');
     this.audit_(actorId,table,id,'UPDATE',old,next,reason);
     return {success:true,id,data:next};
@@ -493,24 +525,40 @@ const MN_DB = {
   /** Infrastructure tables are append/update controlled internally. */
   infra(name) {
     const sh = mnDb_().getSheetByName(name);
-    mnAssert_(sh, 'Thiếu infrastructure tab: ' + name);
+    mnAssert_(sh, 'Thiếu infrastructure tab: ' + name, 'INTERNAL_ERROR');
     return sh;
   },
 
   journalStart_(operation, table, entityId, payload) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL), id = mnId_();
+    const targetRow = sh.getLastRow() + 1;
     sh.appendRow([id, operation, table, String(entityId), 'PREPARED',
       JSON.stringify(payload), mnNow_(), '']);
+    this._journalRows[id] = targetRow;
     return id;
   },
 
   journalFinish_(id, status) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL);
-    const rows = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 8).getValues();
-    const i = rows.findIndex(r => String(r[0]) === String(id));
-    mnAssert_(i >= 0, 'Không tìm thấy transaction journal: ' + id);
-    sh.getRange(i + 2, 5).setValue(status);
-    sh.getRange(i + 2, 8).setValue(mnNow_());
+    const hintRow = this._journalRows[id];
+    let rowNumber = -1;
+    if (hintRow && hintRow >= 2 && hintRow <= sh.getLastRow()) {
+      const checkId = sh.getRange(hintRow, 1).getValue();
+      if (String(checkId) === String(id)) rowNumber = hintRow;
+    }
+    if (rowNumber < 0) {
+      const rows = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 1).getValues();
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (String(rows[i][0]) === String(id)) {
+          rowNumber = i + 2;
+          break;
+        }
+      }
+    }
+    mnAssert_(rowNumber >= 2, 'Không tìm thấy transaction journal: ' + id, 'INTERNAL_ERROR');
+    sh.getRange(rowNumber, 5).setValue(status);
+    sh.getRange(rowNumber, 8).setValue(mnNow_());
+    delete this._journalRows[id];
   },
 
   idempotencyGet_(key) {
@@ -528,9 +576,11 @@ const MN_DB = {
   audit_(actorId, entityType, entityId, action, before, after, reason) {
     if (!MN_SCHEMA._tables.AuditLogs) return;
     const d = MN_SCHEMA.table('AuditLogs'), sh = this.sheet('AuditLogs');
+    const entityDef = MN_SCHEMA._tables[entityType];
+    const moduleCode = entityDef ? entityDef.module : d.module;
     const row = {
       audit_log_id: mnId_(), actor_user_id: actorId || '',
-      module_code: d.module, entity_type: entityType, entity_id: String(entityId),
+      module_code: moduleCode, entity_type: entityType, entity_id: String(entityId),
       action_code: action, before_json: before ? JSON.stringify(before) : '',
       after_json: after ? JSON.stringify(after) : '',
       occurred_at: mnNow_(), reason: reason || ''
@@ -540,14 +590,10 @@ const MN_DB = {
     if (targetRow > sh.getMaxRows()) {
       sh.insertRowsAfter(sh.getMaxRows(), targetRow - sh.getMaxRows());
     }
-    // Audit log identifiers and codes must be Plain text before writing.
-    d.columns.forEach((column, index) => {
-      if (['ID','TEXT','URL','JSON'].includes(column.type)) {
-        sh.getRange(targetRow, index + 1).setNumberFormat('@');
-      }
-    });
+    this.formatTextColumns_('AuditLogs', targetRow);
     sh.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] ?? '')]);
+    this.clearCache('AuditLogs');
   }
 };
 
@@ -2852,17 +2898,20 @@ function doGet(e) {
 /** Independent POST dispatcher for Backend 2. */
 function doPost(e) {
   const requestId=mnId_();
+  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
+    MN_DB.clearCache();
+  }
   try {
     const raw=e&&e.postData?String(e.postData.contents||''):'';
-    mnAssert_(raw.length>0,'Request body không được để trống.');
-    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.');
+    mnAssert_(raw.length>0,'Request body không được để trống.','VALIDATION_ERROR');
+    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let body;
     try { body=JSON.parse(raw); }
     catch(parseError) {
       return mnApiJson_(mnApiFailure_('INVALID_JSON','Request body phải là JSON hợp lệ.',requestId));
     }
     mnAssert_(body&&typeof body==='object'&&!Array.isArray(body),
-      'Request body phải là một JSON object.');
+      'Request body phải là một JSON object.','VALIDATION_ERROR');
     const action=String(body.action||'');
     const route=MN_API.ACTIONS[action];
     if(!route||route.method!=='POST')
@@ -2870,15 +2919,15 @@ function doPost(e) {
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
     else if(route.handler==='BUSINESS') result=mnApiBusinessDispatch_(body);
-    else throw new Error('API handler chưa được triển khai.');
+    else throw mnFail_('INTERNAL_ERROR','API handler chưa được triển khai.');
     if(result&&typeof result==='object') {
       result.requestId=requestId;
       return mnApiJson_(result);
     }
     return mnApiJson_({success:true,data:result,requestId:requestId});
   } catch(error) {
-    return mnApiJson_(mnApiFailure_('REQUEST_REJECTED',
-      mnApiPublicErrorMessage_(error),requestId));
+    const publicError=mnApiPublicError_(error);
+    return mnApiJson_(mnApiFailure_(publicError.code,publicError.message,requestId));
   }
 }
 
@@ -3110,6 +3159,27 @@ function mnApiJson_(payload) {
 }
 
 /** Never echo secrets, tokens, source rows or raw internal exception details. */
+function mnApiPublicError_(error) {
+  const fallback = {
+    code: 'INTERNAL_ERROR',
+    message: 'Hệ thống chưa thể xử lý yêu cầu. Vui lòng thử lại sau.'
+  };
+  if (!error || !error.isMnAppError) {
+    const legacyMsg = mnApiPublicErrorMessage_(error);
+    if (legacyMsg !== fallback.message) {
+      return { code: 'REQUEST_REJECTED', message: legacyMsg };
+    }
+    return fallback;
+  }
+  const code = String(error.mnCode || 'REQUEST_REJECTED');
+  if (code === 'INTERNAL_ERROR') return fallback;
+  const rawMessage = String(error.message || '').trim();
+  if (!rawMessage || rawMessage.length > 240 || /[a-f0-9]{48,}/i.test(rawMessage)) {
+    return { code: code, message: fallback.message };
+  }
+  return { code: code, message: rawMessage };
+}
+
 function mnApiPublicErrorMessage_(error) {
   const message=String(error&&error.message?error.message:'');
   const publicMessages=[
@@ -5983,9 +6053,84 @@ function mnSyntheticGetStageRecoveryStatusAndLog() {
  * Sessions are stored server-side as hashes only and expire after 30 days.
  */
 const MN_AUTH = Object.freeze({
-  SESSION_DAYS: 30, PBKDF2_ITERATIONS: 10000,
-  PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1', SESSION_PREFIX: 'MN_AUTH_SESSION_'
+  SESSION_DAYS: 30,
+  PBKDF2_ITERATIONS: 10000,
+  PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1',
+  SESSION_PREFIX: 'MN_AUTH_SESSION_',
+  RATE_PREFIX: 'MN_AUTH_FAIL_',
+  MAX_FAILED_ATTEMPTS: 5,
+  LOCKOUT_SECONDS: 900,
+  MAX_PRUNE_PER_CREATE: 25
 });
+
+function mnAuthRateKey_(scope, phone) {
+  return MN_AUTH.RATE_PREFIX + String(scope || 'LOGIN') + '_' + mnAuthSha256Hex_(String(phone || '')).slice(0, 24);
+}
+
+function mnAuthGetCache_() {
+  return (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+    ? CacheService.getScriptCache()
+    : null;
+}
+
+function mnAuthCheckRateLimit_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  const raw = cache.get(mnAuthRateKey_(scope, phone));
+  if (!raw) return;
+  let state;
+  try { state = JSON.parse(raw); } catch (_) { return; }
+  if (state && Number(state.count || 0) >= MN_AUTH.MAX_FAILED_ATTEMPTS &&
+      Number(state.lockedUntil || 0) > Date.now()) {
+    throw mnFail_('RATE_LIMITED', 'Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.');
+  }
+}
+
+function mnAuthRecordLoginFailure_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  const key = mnAuthRateKey_(scope, phone);
+  let state = { count: 0, lockedUntil: 0 };
+  const raw = cache.get(key);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') state = parsed;
+    } catch (_) {}
+  }
+  state.count = Number(state.count || 0) + 1;
+  if (state.count >= MN_AUTH.MAX_FAILED_ATTEMPTS) {
+    state.lockedUntil = Date.now() + MN_AUTH.LOCKOUT_SECONDS * 1000;
+  }
+  cache.put(key, JSON.stringify(state), MN_AUTH.LOCKOUT_SECONDS);
+}
+
+function mnAuthClearLoginFailures_(scope, phone) {
+  const cache = mnAuthGetCache_();
+  if (!cache || !phone) return;
+  cache.remove(mnAuthRateKey_(scope, phone));
+}
+
+function mnAuthPruneExpiredSessions_(maxPrune) {
+  const props = PropertiesService.getScriptProperties();
+  if (typeof props.getProperties !== 'function') return 0;
+  const all = props.getProperties();
+  const limit = Math.max(1, Number(maxPrune) || MN_AUTH.MAX_PRUNE_PER_CREATE);
+  const now = Date.now();
+  let pruned = 0;
+  const keys = Object.keys(all);
+  for (let i = 0; i < keys.length && pruned < limit; i++) {
+    const k = keys[i];
+    if (k.indexOf(MN_AUTH.SESSION_PREFIX) !== 0) continue;
+    let data = null;
+    try { data = JSON.parse(all[k]); } catch (_) { data = null; }
+    if (!data || !data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= now) {
+      props.deleteProperty(k);
+      pruned++;
+    }
+  }
+  return pruned;
+}
 
 function mnAuthDispatch_(body) {
   const action = String(body.action || '');
@@ -6009,32 +6154,45 @@ function mnAuthRegisterCustomer_(input) {
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
   mnRegisterAllSchemas();
-  const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
-  mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.');
-  const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
-  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
-  mnAuthzAssertCustomerRoleCatalogReady_();
-  const userId = mnId_(), customerId = mnId_(), now = mnNow_();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
-  MN_DB.insert('Users', {
-      user_id:userId, username:phone, phone:phone, email:email,
-      password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
-      avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
-      status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
-    }, null);
-  const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
-      '-' + customerId.slice(0,8).toUpperCase();
-  MN_DB.insert('Customers', {
-      customer_id:customerId, customer_code:customerCode, customer_name:fullName,
-      customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
-      default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
-      total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
-      created_by:'', updated_at:now, updated_by:''
-    }, null);
-  mnAuthzEnsureCustomerRole_(userId);
-  const session = mnAuthCreateSession_(userId);
+  const created = MN_DB.withLock(() => {
+    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+    mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.', 'CONFLICT');
+    const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
+    mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+    mnAuthzAssertCustomerRoleCatalogReady_();
+    const userId = mnId_(), customerId = mnId_(), now = mnNow_();
+    MN_DB.insertUnlocked_('Users', {
+        user_id:userId, username:phone, phone:phone, email:email,
+        password_hash:hash, password_salt:salt, user_type:'CUSTOMER', full_name:fullName,
+        avatar_url:'', phone_verified_at:'', email_verified_at:'', last_login_at:now,
+        status:'ACTIVE', created_at:now, created_by:'', updated_at:now, updated_by:''
+      }, null);
+    try {
+      const customerCode = 'CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') +
+          '-' + customerId.slice(0,8).toUpperCase();
+      MN_DB.insertUnlocked_('Customers', {
+          customer_id:customerId, customer_code:customerCode, customer_name:fullName,
+          customer_type:'RETAIL', user_id:userId, tax_code:'', company_name:'',
+          default_address_id:'', customer_source:'WEBSITE', tier_code:'', tier_approved_at:'',
+          total_eligible_purchase:0, status:'ACTIVE', notes:'', created_at:now,
+          created_by:'', updated_at:now, updated_by:''
+        }, null);
+      mnAuthzEnsureCustomerRoleUnlocked_(userId);
+    } catch (childError) {
+      // Best-effort compensation: neutralize the orphan user row so the phone is not permanently stuck.
+      try {
+        MN_DB.updateUnlocked_('Users', userId, {
+          status:'DISABLED', username:'FAILED_' + userId, phone:'', email:''
+        }, null, 'Compensate failed customer registration');
+      } catch (_) {}
+      throw childError;
+    }
+    return { userId, customerId };
+  });
+  const session = mnAuthCreateSession_(created.userId);
   return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
-    expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
+    expiresAt:session.expiresAt,user:{userId:created.userId,customerId:created.customerId,
     fullName:fullName,phone:phone,email:String(input.email||'').trim(),userType:'CUSTOMER'}};
 }
 
@@ -6049,28 +6207,31 @@ function mnAuthLoginStaff_(input) {
   const phone = mnAuthNormalizePhone_(input.phone);
   const password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+  mnAuthCheckRateLimit_('STAFF', phone);
 
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(row =>
     mnAuthNormalizePhone_(row.phone || row.username) === phone &&
     ['STAFF', 'ADMIN'].includes(String(row.user_type))
   );
-  mnAssert_(user && String(user.status) === 'ACTIVE',
-    'Số điện thoại hoặc mật khẩu không đúng.');
-
-  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
-  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
-    'Số điện thoại hoặc mật khẩu không đúng.');
-
-  const session = mnAuthCreateSession_(user.user_id);
-  const principal = mnAuthzResolvePrincipal_(session.token);
-  if (!principal || !principal.roleCodes.length) {
-    mnAuthDeleteSession_(session.token);
-    throw new Error('Tài khoản chưa được phân quyền hoạt động.');
+  if (!user || String(user.status) !== 'ACTIVE') {
+    mnAuthRecordLoginFailure_('STAFF', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
   }
 
+  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
+  if (!mnAuthConstantTimeEqual_(actual, String(user.password_hash || ''))) {
+    mnAuthRecordLoginFailure_('STAFF', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
+
+  const roleCodes = mnAuthzGetUserActiveRoleCodes_(user.user_id);
+  mnAssert_(roleCodes.length > 0, 'Tài khoản chưa được phân quyền hoạt động.', 'FORBIDDEN');
+
+  mnAuthClearLoginFailures_('STAFF', phone);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Staff login');
+  const session = mnAuthCreateSession_(user.user_id);
   return {
     success:true,
     message:'Đăng nhập thành công.',
@@ -6082,7 +6243,7 @@ function mnAuthLoginStaff_(input) {
       phone:user.phone,
       email:user.email||'',
       userType:user.user_type,
-      roleCodes:principal.roleCodes
+      roleCodes:roleCodes
     }
   };
 }
@@ -6091,15 +6252,22 @@ function mnAuthLoginCustomer_(input) {
   input = input || {};
   const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+  mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
-  mnAssert_(user && user.status === 'ACTIVE', 'Số điện thoại hoặc mật khẩu không đúng.');
+  if (!user || user.status !== 'ACTIVE') {
+    mnAuthRecordLoginFailure_('CUSTOMER', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
   const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
-  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
-      'Số điện thoại hoặc mật khẩu không đúng.');
+  if (!mnAuthConstantTimeEqual_(actual, String(user.password_hash || ''))) {
+    mnAuthRecordLoginFailure_('CUSTOMER', phone);
+    throw mnFail_('UNAUTHORIZED', 'Số điện thoại hoặc mật khẩu không đúng.');
+  }
   const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
-  mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.');
+  mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.', 'FORBIDDEN');
+  mnAuthClearLoginFailures_('CUSTOMER', phone);
   mnAuthzEnsureCustomerRole_(user.user_id);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
@@ -6321,6 +6489,7 @@ function mnAuthLogout_(token) {
 }
 
 function mnAuthCreateSession_(userId) {
+  try { mnAuthPruneExpiredSessions_(MN_AUTH.MAX_PRUNE_PER_CREATE); } catch (_) {}
   const token = mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
   const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
   PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),
@@ -6463,8 +6632,25 @@ function mnAuthzResolvePrincipal_(sessionToken) {
   });
 }
 
+function mnAuthzGetUserActiveRoleCodes_(userId) {
+  const activeAssignments = MN_DB.all('UserRoles').filter(row =>
+    String(row.user_id) === String(userId) && String(row.status) === 'ACTIVE' &&
+    !row.revoked_at
+  );
+  if (!activeAssignments.length) return [];
+  const activeRoles = MN_DB.all('Roles').filter(row => String(row.status) === 'ACTIVE');
+  const roleById = {};
+  activeRoles.forEach(row => { roleById[String(row.role_id)] = row; });
+  return Array.from(new Set(
+    activeAssignments
+      .map(row => roleById[String(row.role_id)])
+      .filter(Boolean)
+      .map(row => String(row.role_code))
+  ));
+}
+
 function mnAuthzRequirePrincipal_(principal) {
-  mnAssert_(principal && principal.userId, 'Yêu cầu đăng nhập hợp lệ.');
+  mnAssert_(principal && principal.userId, 'Yêu cầu đăng nhập hợp lệ.', 'UNAUTHORIZED');
   return principal;
 }
 
@@ -6480,14 +6666,14 @@ function mnAuthzHasPermission_(principal, permissionCode) {
 
 function mnAuthzRequireRole_(principal, roleCode) {
   mnAuthzRequirePrincipal_(principal);
-  mnAssert_(mnAuthzHasRole_(principal, roleCode), 'Bạn không có vai trò được phép thực hiện thao tác này.');
+  mnAssert_(mnAuthzHasRole_(principal, roleCode), 'Bạn không có vai trò được phép thực hiện thao tác này.', 'FORBIDDEN');
   return principal;
 }
 
 function mnAuthzRequirePermission_(principal, permissionCode) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzHasPermission_(principal, permissionCode),
-    'Bạn không có quyền thực hiện thao tác này.');
+    'Bạn không có quyền thực hiện thao tác này.', 'FORBIDDEN');
   return principal;
 }
 
@@ -6519,7 +6705,7 @@ function mnAuthzCanAccessCustomer_(principal, customerId) {
 function mnAuthzRequireCustomerScope_(principal, customerId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessCustomer_(principal, customerId),
-    'Bạn không được phép truy cập hồ sơ khách hàng này.');
+    'Bạn không được phép truy cập hồ sơ khách hàng này.', 'FORBIDDEN');
   return true;
 }
 
@@ -6550,7 +6736,7 @@ function mnAuthzCanAccessOrder_(principal, orderId) {
 function mnAuthzRequireOrderScope_(principal, orderId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessOrder_(principal, orderId),
-    'Bạn không được phép truy cập đơn hàng này.');
+    'Bạn không được phép truy cập đơn hàng này.', 'FORBIDDEN');
   return true;
 }
 
@@ -6575,7 +6761,7 @@ function mnAuthzCanAccessShipment_(principal, shipmentId) {
 function mnAuthzRequireShipmentScope_(principal, shipmentId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessShipment_(principal, shipmentId),
-    'Bạn không được phép truy cập chuyến giao này.');
+    'Bạn không được phép truy cập chuyến giao này.', 'FORBIDDEN');
   return true;
 }
 
@@ -6615,7 +6801,7 @@ function mnAuthzAssertCustomerRoleCatalogReady_() {
   return role;
 }
 
-function mnAuthzEnsureCustomerRole_(userId) {
+function mnAuthzEnsureCustomerRoleUnlocked_(userId) {
   const user=MN_DB.byId('Users',userId);
   mnAssert_(user && String(user.user_type)==='CUSTOMER' && String(user.status)==='ACTIVE',
     'Tài khoản khách hàng không hợp lệ.');
@@ -6631,12 +6817,16 @@ function mnAuthzEnsureCustomerRole_(userId) {
     return {success:true,unchanged:true,roleCode:'CUSTOMER'};
   }
   mnAssert_(!assignments.some(row=>String(row.status)==='REVOKED' || row.revoked_at),
-    'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.');
-  MN_DB.insert('UserRoles',{
+    'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.', 'FORBIDDEN');
+  MN_DB.insertUnlocked_('UserRoles',{
     user_role_id:mnId_(),user_id:String(userId),role_id:String(role.role_id),
     assigned_at:mnNow_(),assigned_by:'',revoked_at:'',revoked_by:'',status:'ACTIVE'
   },null);
   return {success:true,assigned:true,roleCode:'CUSTOMER'};
+}
+
+function mnAuthzEnsureCustomerRole_(userId) {
+  return MN_DB.withLock(() => mnAuthzEnsureCustomerRoleUnlocked_(userId));
 }
 
 /** Admin-controlled staff/customer role assignment; never trusts client role IDs. */
@@ -10836,7 +11026,7 @@ function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,princi
     const suffix=mnOrderHash_(next).slice(0,20);
     mnDeliveryAppendEvent_(String(shipmentId)+':ASSIGNED:'+suffix,shipmentId,'',
       'ASSIGNED',{old:old,new:next},principal.userId,String(reason).trim(),old,next);
-    return {success:true,shipmentId:shipmentId,driverUserId:driver.userId,vehicleId:vehicle.vehicle_id};
+    return {success:true,shipmentId:shipmentId,driverUserId:driver.user_id,vehicleId:vehicle.vehicle_id};
   });
 }
 
@@ -11290,13 +11480,11 @@ function mnFinanceAllocateReceipt_(input,principal) {
       mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
       mnAuthzRequireOrderScope_(principal,orderId);
     }
-    if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
-      mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
     mnAssert_(String(receipt.customer_id)===String(order.customer_id),
       'Phiếu thu và đơn hàng phải thuộc cùng khách hàng.');
     mnAssert_(receipt.receipt_status==='CONFIRMED','Chỉ phân bổ phiếu thu đã xác nhận.');
-    mnAssert_(['CONFIRMED','ALLOCATED','PARTIALLY_ALLOCATED','DELIVERED'].includes(String(order.fulfillment_status)),
-      'Chỉ phân bổ tiền vào đơn đã xác nhận.');
+    mnAssert_(['CONFIRMED','WAITING_INBOUND','ALLOCATED','PARTIALLY_ALLOCATED','IN_TRANSIT','PARTIALLY_DELIVERED','DELIVERY_EXCEPTION','DELIVERED'].includes(String(order.fulfillment_status)),
+      'Chỉ phân bổ tiền vào đơn đã xác nhận và chưa bị hủy.');
     const existing=MN_DB.byId('ReceiptAllocations',allocationId);
     if(existing) {
       mnAssert_(Number(existing.allocated_amount)===amount&&String(existing.receipt_id)===receiptId&&
@@ -12141,7 +12329,7 @@ function mnSnapshotResolveDateField_(tableName) {
     ReceiptAllocations:'allocated_at',PaymentEvents:'event_at',
     CustomerLedger:'entry_at',SupplierLedger:'entry_at',
     VATRequests:'requested_at',PointTransactions:'transaction_at',
-    RewardRedemptions:'redeemed_at',AuditLogs:'event_at',
+    RewardRedemptions:'redeemed_at',AuditLogs:'occurred_at',
     PromotionNotices:'received_at',PromotionWindows:'starts_at',
     PromotionDispatches:'scheduled_at',PromotionDeliveryLogs:'sent_at',
     PromotionOrderEvaluations:'evaluated_at',PromotionClaims:'issued_at',
@@ -12150,7 +12338,7 @@ function mnSnapshotResolveDateField_(tableName) {
   const schema=MN_SCHEMA.table(tableName);
   const columns=schema.columns.map(c=>c.name);
   if(preferred[tableName]&&columns.includes(preferred[tableName])) return preferred[tableName];
-  const candidates=['created_at','updated_at','event_at','order_date','received_at',
+  const candidates=['created_at','updated_at','occurred_at','event_at','order_date','received_at',
     'entry_at','movement_at','captured_at','recorded_at','issued_at','uploaded_at',
     'started_at','requested_at','valid_from','scheduled_at','sent_at','evaluated_at',
     'redeemed_at','granted_at','assigned_at','reviewed_at','last_imported_at'];
@@ -12366,17 +12554,9 @@ function mnCreateIsolatedTestWorkbookAndLog() {
   return result;
 }
 
-function mnRunIsolatedWorkbookAcceptanceAndLog() {
-  var result = mnRunIsolatedWorkbookAcceptance();
-  Logger.log(JSON.stringify(result, null, 2));
-  return result;
-}
-
-function mnRunWorkbookSchemaTestsAndLog() {
-  var result = mnRunWorkbookSchemaTests();
-  Logger.log(JSON.stringify(result, null, 2));
-  return result;
-}
+// Note: mnRunIsolatedWorkbookAcceptanceAndLog() and mnRunWorkbookSchemaTestsAndLog()
+// are already defined in gas/db/05_SchemaTests.gs and excluded here to avoid
+// duplicate top-level declarations in the generated bundle.
 
 /**
  * Read-only post-commit audit for a customer batch.

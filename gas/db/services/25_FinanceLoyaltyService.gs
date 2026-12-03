@@ -131,13 +131,11 @@ function mnFinanceAllocateReceipt_(input,principal) {
       mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
       mnAuthzRequireOrderScope_(principal,orderId);
     }
-    if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
-      mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
     mnAssert_(String(receipt.customer_id)===String(order.customer_id),
       'Phiếu thu và đơn hàng phải thuộc cùng khách hàng.');
     mnAssert_(receipt.receipt_status==='CONFIRMED','Chỉ phân bổ phiếu thu đã xác nhận.');
-    mnAssert_(['CONFIRMED','ALLOCATED','PARTIALLY_ALLOCATED','DELIVERED'].includes(String(order.fulfillment_status)),
-      'Chỉ phân bổ tiền vào đơn đã xác nhận.');
+    mnAssert_(['CONFIRMED','WAITING_INBOUND','ALLOCATED','PARTIALLY_ALLOCATED','IN_TRANSIT','PARTIALLY_DELIVERED','DELIVERY_EXCEPTION','DELIVERED'].includes(String(order.fulfillment_status)),
+      'Chỉ phân bổ tiền vào đơn đã xác nhận và chưa bị hủy.');
     const existing=MN_DB.byId('ReceiptAllocations',allocationId);
     if(existing) {
       mnAssert_(Number(existing.allocated_amount)===amount&&String(existing.receipt_id)===receiptId&&

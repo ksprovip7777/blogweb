@@ -207,12 +207,22 @@ const MN_BACKEND2_API = Object.freeze({
 async function mnBackend2Call(action, payload = {}) {
     const baseUrl = MN_BACKEND2_API.baseUrl;
     if (!baseUrl) {
-        throw new Error('Backend 2 chưa được cấu hình. Hãy thiết lập MN_BACKEND2_API_URL trỏ tới TEST Worker trước khi sử dụng.');
+        const err = new Error('Backend 2 chưa được cấu hình. Hãy thiết lập MN_BACKEND2_API_URL trỏ tới TEST Worker trước khi sử dụng.');
+        err.code = 'NOT_CONFIGURED';
+        throw err;
     }
     let url;
     try { url = new URL(baseUrl); }
-    catch (_) { throw new Error('MN_BACKEND2_API_URL không phải URL hợp lệ.'); }
-    if (url.protocol !== 'https:') throw new Error('Backend 2 endpoint phải sử dụng HTTPS.');
+    catch (_) {
+        const err = new Error('MN_BACKEND2_API_URL không phải URL hợp lệ.');
+        err.code = 'INVALID_ENDPOINT';
+        throw err;
+    }
+    if (url.protocol !== 'https:') {
+        const err = new Error('Backend 2 endpoint phải sử dụng HTTPS.');
+        err.code = 'INSECURE_ENDPOINT';
+        throw err;
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), MN_BACKEND2_API.timeoutMs);
     try {
@@ -228,13 +238,26 @@ async function mnBackend2Call(action, payload = {}) {
         const raw = await response.text();
         let result;
         try { result = JSON.parse(raw); }
-        catch (_) { throw new Error('Backend 2 trả về dữ liệu không phải JSON. Kiểm tra Worker/CORS và URL triển khai TEST.'); }
+        catch (_) {
+            const err = new Error('Backend 2 trả về dữ liệu không phải JSON. Kiểm tra Worker/CORS và URL triển khai TEST.');
+            err.code = 'INVALID_RESPONSE';
+            err.status = response.status;
+            throw err;
+        }
         if (!response.ok || !result || result.success === false) {
-            throw new Error((result && (result.error || result.message)) || ('Backend 2 HTTP ' + response.status));
+            const err = new Error((result && (result.message || result.error)) || ('Backend 2 HTTP ' + response.status));
+            err.code = (result && (result.code || result.error)) || ('HTTP_' + response.status);
+            err.requestId = result && result.requestId ? result.requestId : (response.headers && response.headers.get('X-Request-Id')) || '';
+            err.status = response.status;
+            throw err;
         }
         return result;
     } catch (error) {
-        if (error && error.name === 'AbortError') throw new Error('Backend 2 phản hồi quá thời gian chờ.');
+        if (error && error.name === 'AbortError') {
+            const timeoutErr = new Error('Backend 2 phản hồi quá thời gian chờ.');
+            timeoutErr.code = 'TIMEOUT';
+            throw timeoutErr;
+        }
         throw error;
     } finally {
         clearTimeout(timeout);
@@ -245,13 +268,29 @@ async function mnBackend2Health() {
     const baseUrl = MN_BACKEND2_API.baseUrl;
     if (!baseUrl) throw new Error('Chưa cấu hình MN_BACKEND2_API_URL.');
     const url = new URL(baseUrl);
+    if (url.protocol !== 'https:') throw new Error('Backend 2 endpoint phải sử dụng HTTPS.');
     url.searchParams.set('action', 'health');
-    const response = await fetch(url.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' });
-    const result = await response.json();
-    if (!response.ok || !result || result.backend !== 'BACKEND_2' || result.status !== 'READY') {
-        throw new Error('Endpoint chưa xác nhận là Backend 2 READY.');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MN_BACKEND2_API.timeoutMs);
+    try {
+        const response = await fetch(url.toString(), {
+            method: 'GET',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        const result = await response.json();
+        if (!response.ok || !result || result.backend !== 'BACKEND_2' || result.status !== 'READY') {
+            throw new Error('Endpoint chưa xác nhận là Backend 2 READY.');
+        }
+        return result;
+    } catch (error) {
+        if (error && error.name === 'AbortError') throw new Error('Backend 2 health check quá thời gian chờ.');
+        throw error;
+    } finally {
+        clearTimeout(timeout);
     }
-    return result;
 }
 
 // ====================== CUSTOMER API ======================
@@ -307,6 +346,27 @@ async function assignStaffRole(userId, roleCode, reason) {
 }
 async function revokeStaffRole(userId, roleCode, reason) {
     return mnBackend2StaffRequest('mnAuthzRevokeRole', { userId, roleCode, reason });
+}
+async function listStaffOrders(filters = {}) {
+    return mnBackend2StaffRequest('mnOrderList', { filters });
+}
+async function getStaffOrder(orderId) {
+    return mnBackend2StaffRequest('mnOrderGetDetail', { orderId });
+}
+async function confirmStaffOrder(orderId, reason = '') {
+    return mnBackend2StaffRequest('mnOrderConfirm', { orderId, reason });
+}
+async function cancelStaffOrder(orderId, reason) {
+    return mnBackend2StaffRequest('mnOrderCancel', { orderId, reason });
+}
+async function listStaffShipments() {
+    return mnBackend2StaffRequest('mnDeliveryListMyShipments');
+}
+async function getStaffShipment(shipmentId) {
+    return mnBackend2StaffRequest('mnDeliveryGetShipment', { shipmentId });
+}
+async function listStaffWarehouses() {
+    return mnBackend2StaffRequest('mnInventoryListWarehouses');
 }
 
 function saveCustomerSession_(result) {
@@ -383,6 +443,24 @@ async function listMyShipments() {
 async function getMyShipment(shipmentId) {
     return mnBackend2Request('mnDeliveryGetShipment', { shipmentId });
 }
+async function listCatalogProducts(filters = {}) {
+    return mnBackend2Request('mnCatalogListProducts', { filters });
+}
+async function quoteProductPrice(input = {}) {
+    return mnBackend2Request('mnCatalogQuotePrice', { input });
+}
+async function quoteProductTax(input = {}) {
+    return mnBackend2Request('mnCatalogQuoteTax', { input });
+}
+async function quoteDeliveryFee(input = {}) {
+    return mnBackend2Request('mnCatalogQuoteDeliveryFee', { input });
+}
+async function listCustomerCampaigns(filters = {}) {
+    return mnBackend2Request('mnPromotionListCustomerCampaigns', { filters });
+}
+async function getMyLoyaltyBalance() {
+    return mnBackend2Request('mnFinanceGetLoyaltyBalance', {});
+}
 
 // ====================== UTILITY FUNCTIONS ======================
 
@@ -429,40 +507,54 @@ function showLoading(element) {
 }
 
 /**
- * Show error message
+ * Show error message (XSS-safe DOM rendering)
  * @param {HTMLElement} element - Element to show error
  * @param {string} message - Error message
  */
 function showError(element, message = 'Có lỗi xảy ra. Vui lòng thử lại.') {
-    if (element) {
-        element.innerHTML = `
-            <div class="alert alert-danger text-center" role="alert">
-                <i class="fas fa-exclamation-triangle me-2"></i>
-                ${message}
-                <button class="btn btn-outline-danger btn-sm mt-2" onclick="location.reload()">
-                    Thử lại
-                </button>
-            </div>
-        `;
-    }
+    if (!element) return;
+    element.textContent = '';
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-danger text-center';
+    alert.setAttribute('role', 'alert');
+
+    const icon = document.createElement('i');
+    icon.className = 'fas fa-exclamation-triangle me-2';
+    alert.appendChild(icon);
+
+    const text = document.createElement('span');
+    text.textContent = String(message == null ? '' : message);
+    alert.appendChild(text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-outline-danger btn-sm mt-2 ms-2';
+    btn.textContent = 'Thử lại';
+    btn.addEventListener('click', () => location.reload());
+    alert.appendChild(btn);
+
+    element.appendChild(alert);
 }
 
 /**
- * Show success message
+ * Show success message (XSS-safe DOM rendering)
  * @param {string} message - Success message
  */
 function showSuccess(message) {
-    // Create toast notification
     const toast = document.createElement('div');
     toast.className = 'toast-notification success';
-    toast.innerHTML = `
-        <i class="fas fa-check-circle me-2"></i>
-        ${message}
-    `;
-    
+    toast.setAttribute('role', 'status');
+
+    const icon = document.createElement('i');
+    icon.className = 'fas fa-check-circle me-2';
+    toast.appendChild(icon);
+
+    const text = document.createElement('span');
+    text.textContent = String(message == null ? '' : message);
+    toast.appendChild(text);
+
     document.body.appendChild(toast);
-    
-    // Auto remove after 3 seconds
+
     setTimeout(() => {
         toast.remove();
     }, 3000);
@@ -504,24 +596,19 @@ function updateUrl(params) {
 // ====================== INITIALIZATION ======================
 
 /**
- * Initialize API module
+ * Initialize API module.
+ * Skips legacy storefront ping when running inside a Backend 2 portal page.
  */
 function initializeAPI() {
-    console.log('🌸 Lotus Glass API initialized');
-    console.log('🔗 API URL:', LOTUS_API.BASE_URL);
-    
-    // Test API connection
-    getSiteConfig()
-        .then(response => {
-            if (response.success) {
-                console.log('✅ API connection successful');
-            } else {
-                console.warn('⚠️ API connection issue:', response.message);
-            }
-        })
-        .catch(error => {
-            console.error('❌ API connection failed:', error);
-        });
+    if (document.getElementById('mn-platform-root')) {
+        return;
+    }
+    if (window.LOTUS_API_DISABLE_AUTO_PING === true) {
+        return;
+    }
+    getSiteConfig().catch(error => {
+        console.warn('Legacy API connection check failed:', error && error.message ? error.message : error);
+    });
 }
 
 // Auto-initialize when DOM is ready

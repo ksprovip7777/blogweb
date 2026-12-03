@@ -15,17 +15,9 @@ function mnCreateIsolatedTestWorkbookAndLog() {
   return result;
 }
 
-function mnRunIsolatedWorkbookAcceptanceAndLog() {
-  var result = mnRunIsolatedWorkbookAcceptance();
-  Logger.log(JSON.stringify(result, null, 2));
-  return result;
-}
-
-function mnRunWorkbookSchemaTestsAndLog() {
-  var result = mnRunWorkbookSchemaTests();
-  Logger.log(JSON.stringify(result, null, 2));
-  return result;
-}
+// Note: mnRunIsolatedWorkbookAcceptanceAndLog() and mnRunWorkbookSchemaTestsAndLog()
+// are already defined in gas/db/05_SchemaTests.gs and excluded here to avoid
+// duplicate top-level declarations in the generated bundle.
 
 /**
  * Read-only post-commit audit for a customer batch.

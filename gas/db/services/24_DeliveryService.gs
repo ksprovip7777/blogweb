@@ -660,7 +660,7 @@ function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,princi
     const suffix=mnOrderHash_(next).slice(0,20);
     mnDeliveryAppendEvent_(String(shipmentId)+':ASSIGNED:'+suffix,shipmentId,'',
       'ASSIGNED',{old:old,new:next},principal.userId,String(reason).trim(),old,next);
-    return {success:true,shipmentId:shipmentId,driverUserId:driver.userId,vehicleId:vehicle.vehicle_id};
+    return {success:true,shipmentId:shipmentId,driverUserId:driver.user_id,vehicleId:vehicle.vehicle_id};
   });
 }
 

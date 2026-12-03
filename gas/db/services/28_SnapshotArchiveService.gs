@@ -59,7 +59,7 @@ function mnSnapshotResolveDateField_(tableName) {
     ReceiptAllocations:'allocated_at',PaymentEvents:'event_at',
     CustomerLedger:'entry_at',SupplierLedger:'entry_at',
     VATRequests:'requested_at',PointTransactions:'transaction_at',
-    RewardRedemptions:'redeemed_at',AuditLogs:'event_at',
+    RewardRedemptions:'redeemed_at',AuditLogs:'occurred_at',
     PromotionNotices:'received_at',PromotionWindows:'starts_at',
     PromotionDispatches:'scheduled_at',PromotionDeliveryLogs:'sent_at',
     PromotionOrderEvaluations:'evaluated_at',PromotionClaims:'issued_at',
@@ -68,7 +68,7 @@ function mnSnapshotResolveDateField_(tableName) {
   const schema=MN_SCHEMA.table(tableName);
   const columns=schema.columns.map(c=>c.name);
   if(preferred[tableName]&&columns.includes(preferred[tableName])) return preferred[tableName];
-  const candidates=['created_at','updated_at','event_at','order_date','received_at',
+  const candidates=['created_at','updated_at','occurred_at','event_at','order_date','received_at',
     'entry_at','movement_at','captured_at','recorded_at','issued_at','uploaded_at',
     'started_at','requested_at','valid_from','scheduled_at','sent_at','evaluated_at',
     'redeemed_at','granted_at','assigned_at','reviewed_at','last_imported_at'];

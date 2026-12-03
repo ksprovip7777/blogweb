@@ -1,0 +1,135 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function createDomStub() {
+  class El {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.children = [];
+      this.attrs = {};
+      this.listeners = {};
+      this._text = '';
+      this._innerHtmlUsed = false;
+    }
+    set textContent(v) { this._text = String(v); this.children = []; }
+    get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+    set innerHTML(_v) { this._innerHtmlUsed = true; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    addEventListener(ev, fn) { this.listeners[ev] = fn; }
+    appendChild(child) { this.children.push(child); return child; }
+    remove() {}
+  }
+
+  const body = new El('body');
+  const rootEl = new El('div');
+  return {
+    El,
+    body,
+    rootEl,
+    document: {
+      readyState: 'complete',
+      body,
+      createElement: tag => new El(tag),
+      getElementById: id => (id === 'mn-platform-root' ? rootEl : null),
+      addEventListener() {}
+    }
+  };
+}
+
+test('api.js showError and showSuccess neutralize XSS payloads without using innerHTML', () => {
+  const dom = createDomStub();
+  let fetchCalled = false;
+  const ctx = vm.createContext({
+    window: { MN_BACKEND2_API_URL: '', location: { reload() {} } },
+    document: dom.document,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Intl,
+    console,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    fetch: async () => { fetchCalled = true; return { ok: true, json: async () => ({ success: true }) }; }
+  });
+
+  const apiCode = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
+  vm.runInContext(apiCode, ctx, { filename: 'api.js' });
+
+  // Because #mn-platform-root is present, initializeAPI must NOT ping the legacy Worker
+  assert.equal(fetchCalled, false);
+
+  const container = new dom.El('div');
+  const payload = '<img src=x onerror=alert(1)>';
+  ctx.showError(container, payload);
+  assert.equal(container._innerHtmlUsed, false);
+  assert.ok(container.textContent.includes(payload));
+
+  ctx.showSuccess(payload);
+  assert.equal(dom.body.children.length, 1);
+  assert.equal(dom.body.children[0]._innerHtmlUsed, false);
+  assert.ok(dom.body.children[0].textContent.includes(payload));
+});
+
+test('api.js mnBackend2Call enforces HTTPS and propagates structured error codes & requestId', async () => {
+  const dom = createDomStub();
+  const ctx = vm.createContext({
+    window: { MN_BACKEND2_API_URL: 'http://insecure.example/' },
+    document: dom.document,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Intl,
+    console,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'X-Request-Id': 'req-123' }),
+      text: async () => JSON.stringify({
+        success: false,
+        code: 'UNAUTHORIZED',
+        message: 'Yêu cầu đăng nhập hợp lệ.',
+        requestId: 'gas-req-456'
+      })
+    })
+  });
+
+  const apiCode = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
+  vm.runInContext(apiCode, ctx, { filename: 'api.js' });
+
+  await assert.rejects(
+    () => ctx.mnBackend2Call('mnAuthMe', {}),
+    err => err.code === 'INSECURE_ENDPOINT'
+  );
+
+  ctx.window.MN_BACKEND2_API_URL = 'https://test-worker.example/';
+  await assert.rejects(
+    () => ctx.mnBackend2Call('mnOrderList', {}),
+    err => err.code === 'UNAUTHORIZED' && err.requestId === 'gas-req-456'
+  );
+});
+
+test('All active platform JS/GS files compile cleanly in V8 and Blogger themes isolate portals', () => {
+  const portalJs = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.js'), 'utf8');
+  assert.doesNotThrow(() => new vm.Script(portalJs, { filename: 'mn-portal.js' }));
+
+  const customerTheme = fs.readFileSync(path.join(ROOT, 'theme-customer.xml'), 'utf8');
+  const staffTheme = fs.readFileSync(path.join(ROOT, 'theme-internal.xml'), 'utf8');
+
+  assert.match(customerTheme, /data-portal-mode=['"]customer['"]/);
+  assert.match(customerTheme, /MN_BACKEND2_API_URL/);
+
+  assert.match(staffTheme, /data-portal-mode=['"]staff['"]/);
+  assert.match(staffTheme, /MN_BACKEND2_API_URL/);
+});

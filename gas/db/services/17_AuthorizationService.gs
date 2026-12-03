@@ -63,8 +63,25 @@ function mnAuthzResolvePrincipal_(sessionToken) {
   });
 }
 
+function mnAuthzGetUserActiveRoleCodes_(userId) {
+  const activeAssignments = MN_DB.all('UserRoles').filter(row =>
+    String(row.user_id) === String(userId) && String(row.status) === 'ACTIVE' &&
+    !row.revoked_at
+  );
+  if (!activeAssignments.length) return [];
+  const activeRoles = MN_DB.all('Roles').filter(row => String(row.status) === 'ACTIVE');
+  const roleById = {};
+  activeRoles.forEach(row => { roleById[String(row.role_id)] = row; });
+  return Array.from(new Set(
+    activeAssignments
+      .map(row => roleById[String(row.role_id)])
+      .filter(Boolean)
+      .map(row => String(row.role_code))
+  ));
+}
+
 function mnAuthzRequirePrincipal_(principal) {
-  mnAssert_(principal && principal.userId, 'Yêu cầu đăng nhập hợp lệ.');
+  mnAssert_(principal && principal.userId, 'Yêu cầu đăng nhập hợp lệ.', 'UNAUTHORIZED');
   return principal;
 }
 
@@ -80,14 +97,14 @@ function mnAuthzHasPermission_(principal, permissionCode) {
 
 function mnAuthzRequireRole_(principal, roleCode) {
   mnAuthzRequirePrincipal_(principal);
-  mnAssert_(mnAuthzHasRole_(principal, roleCode), 'Bạn không có vai trò được phép thực hiện thao tác này.');
+  mnAssert_(mnAuthzHasRole_(principal, roleCode), 'Bạn không có vai trò được phép thực hiện thao tác này.', 'FORBIDDEN');
   return principal;
 }
 
 function mnAuthzRequirePermission_(principal, permissionCode) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzHasPermission_(principal, permissionCode),
-    'Bạn không có quyền thực hiện thao tác này.');
+    'Bạn không có quyền thực hiện thao tác này.', 'FORBIDDEN');
   return principal;
 }
 
@@ -119,7 +136,7 @@ function mnAuthzCanAccessCustomer_(principal, customerId) {
 function mnAuthzRequireCustomerScope_(principal, customerId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessCustomer_(principal, customerId),
-    'Bạn không được phép truy cập hồ sơ khách hàng này.');
+    'Bạn không được phép truy cập hồ sơ khách hàng này.', 'FORBIDDEN');
   return true;
 }
 
@@ -150,7 +167,7 @@ function mnAuthzCanAccessOrder_(principal, orderId) {
 function mnAuthzRequireOrderScope_(principal, orderId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessOrder_(principal, orderId),
-    'Bạn không được phép truy cập đơn hàng này.');
+    'Bạn không được phép truy cập đơn hàng này.', 'FORBIDDEN');
   return true;
 }
 
@@ -175,7 +192,7 @@ function mnAuthzCanAccessShipment_(principal, shipmentId) {
 function mnAuthzRequireShipmentScope_(principal, shipmentId) {
   mnAuthzRequirePrincipal_(principal);
   mnAssert_(mnAuthzCanAccessShipment_(principal, shipmentId),
-    'Bạn không được phép truy cập chuyến giao này.');
+    'Bạn không được phép truy cập chuyến giao này.', 'FORBIDDEN');
   return true;
 }
 
@@ -215,7 +232,7 @@ function mnAuthzAssertCustomerRoleCatalogReady_() {
   return role;
 }
 
-function mnAuthzEnsureCustomerRole_(userId) {
+function mnAuthzEnsureCustomerRoleUnlocked_(userId) {
   const user=MN_DB.byId('Users',userId);
   mnAssert_(user && String(user.user_type)==='CUSTOMER' && String(user.status)==='ACTIVE',
     'Tài khoản khách hàng không hợp lệ.');
@@ -231,12 +248,16 @@ function mnAuthzEnsureCustomerRole_(userId) {
     return {success:true,unchanged:true,roleCode:'CUSTOMER'};
   }
   mnAssert_(!assignments.some(row=>String(row.status)==='REVOKED' || row.revoked_at),
-    'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.');
-  MN_DB.insert('UserRoles',{
+    'Vai trò CUSTOMER đã bị thu hồi; cần Admin xem xét cấp lại.', 'FORBIDDEN');
+  MN_DB.insertUnlocked_('UserRoles',{
     user_role_id:mnId_(),user_id:String(userId),role_id:String(role.role_id),
     assigned_at:mnNow_(),assigned_by:'',revoked_at:'',revoked_by:'',status:'ACTIVE'
   },null);
   return {success:true,assigned:true,roleCode:'CUSTOMER'};
+}
+
+function mnAuthzEnsureCustomerRole_(userId) {
+  return MN_DB.withLock(() => mnAuthzEnsureCustomerRoleUnlocked_(userId));
 }
 
 /** Admin-controlled staff/customer role assignment; never trusts client role IDs. */

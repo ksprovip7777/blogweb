@@ -6,28 +6,78 @@
  * This adapter validates under ScriptLock and writes a recovery journal.
  */
 const MN_DB = {
+  _cache: {},
+  _pkCache: {},
+  _headerCache: {},
+  _sheetCache: {},
+  _cacheDbId: '',
+  _journalRows: {},
+
+  _ensureCacheScope_() {
+    const id = mnDbId_();
+    if (this._cacheDbId !== id) {
+      this._cache = {};
+      this._pkCache = {};
+      this._headerCache = {};
+      this._sheetCache = {};
+      this._journalRows = {};
+      this._cacheDbId = id;
+    }
+  },
+
+  clearCache(table) {
+    if (table) {
+      delete this._cache[table];
+      delete this._pkCache[table];
+      delete this._headerCache[table];
+      return;
+    }
+    this._cache = {};
+    this._pkCache = {};
+    this._headerCache = {};
+    this._sheetCache = {};
+    this._journalRows = {};
+    this._cacheDbId = '';
+    if (typeof mnDbResetConnection_ === 'function') mnDbResetConnection_();
+  },
+
   sheet(table) {
+    this._ensureCacheScope_();
+    if (this._sheetCache[table]) return this._sheetCache[table];
     const sh = mnDb_().getSheetByName(table);
-    mnAssert_(sh, 'Thiếu tab dữ liệu: ' + table);
+    mnAssert_(sh, 'Thiếu tab dữ liệu: ' + table, 'INTERNAL_ERROR');
+    this._sheetCache[table] = sh;
     return sh;
   },
 
   headers(table) {
+    this._ensureCacheScope_();
+    if (this._headerCache[table]) return this._headerCache[table].slice();
     const sh = this.sheet(table);
-    mnAssert_(sh.getLastColumn() > 0, 'Bảng chưa có header: ' + table);
-    return sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    mnAssert_(sh.getLastColumn() > 0, 'Bảng chưa có header: ' + table, 'INTERNAL_ERROR');
+    const hdrs = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    this._headerCache[table] = hdrs;
+    return hdrs.slice();
   },
 
   all(table) {
-    const sh = this.sheet(table), headers = this.headers(table);
-    if (sh.getLastRow() <= 1) return [];
-    return sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues()
-      .filter(r => r.some(v => v !== '' && v !== null))
-      .map(r => {
-        const o = {};
-        headers.forEach((h, i) => o[h] = r[i]);
-        return o;
-      });
+    this._ensureCacheScope_();
+    if (!this._cache[table]) {
+      const sh = this.sheet(table), headers = this.headers(table);
+      if (sh.getLastRow() <= 1) {
+        this._cache[table] = [];
+      } else {
+        this._cache[table] = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues()
+          .filter(r => r.some(v => v !== '' && v !== null))
+          .map(r => {
+            const o = {};
+            headers.forEach((h, i) => o[h] = r[i]);
+            return o;
+          });
+      }
+      delete this._pkCache[table];
+    }
+    return this._cache[table].map(r => Object.assign({}, r));
   },
 
   /** Bounded read page for archive/export jobs; offset counts physical data rows. */
@@ -47,8 +97,20 @@ const MN_DB = {
   },
 
   byId(table, id) {
+    if (id === '' || id === null || id === undefined) return null;
+    this._ensureCacheScope_();
     const d = MN_SCHEMA.table(table);
-    return this.all(table).find(r => String(r[d.pk]) === String(id)) || null;
+    if (!this._cache[table]) this.all(table);
+    if (!this._pkCache[table]) {
+      const idx = Object.create(null);
+      const rows = this._cache[table];
+      for (let i = 0; i < rows.length; i++) {
+        idx[String(rows[i][d.pk])] = rows[i];
+      }
+      this._pkCache[table] = idx;
+    }
+    const hit = this._pkCache[table][String(id)];
+    return hit ? Object.assign({}, hit) : null;
   },
 
   validate(table, row, excludeId) {
@@ -151,69 +213,11 @@ const MN_DB = {
   },
 
   insert(table, input, actorId, requestKey) {
-    return mnWithLock_(() => {
-      const d = MN_SCHEMA.table(table);
-      const idem = requestKey ? this.idempotencyGet_(requestKey) : null;
-      if (idem) return idem.result;
-
-      const now = mnNow_(), row = Object.assign({}, input || {});
-      row[d.pk] = row[d.pk] || mnId_();
-      const cols = d.columns.map(c => c.name);
-      if (cols.includes('created_at') && !row.created_at) row.created_at = now;
-      if (cols.includes('updated_at')) row.updated_at = now;
-      if (cols.includes('created_by') && actorId && !row.created_by) row.created_by = actorId;
-      if (cols.includes('updated_by') && actorId) row.updated_by = actorId;
-
-      this.normalizeTextColumns_(table, row);
-      this.validate(table, row);
-      const headers = this.headers(table);
-      mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
-        'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
-
-      const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
-      const targetSheet = this.sheet(table);
-      const targetRow = targetSheet.getLastRow() + 1;
-      if (targetRow > targetSheet.getMaxRows()) {
-        targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
-      }
-      this.formatTextColumns_(table, targetRow);
-      targetSheet.getRange(targetRow, 1, 1, headers.length)
-        .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
-      this.journalFinish_(journalId, 'COMMITTED');
-
-      const result = {success: true, id: row[d.pk], data: row};
-      if (requestKey) this.idempotencyPut_(requestKey, result);
-      this.audit_(actorId, table, row[d.pk], 'INSERT', null, row);
-      return result;
-    });
+    return this.withLock(() => this.insertUnlocked_(table, input, actorId, requestKey));
   },
 
   update(table, id, changes, actorId, reason) {
-    return mnWithLock_(() => {
-      const d = MN_SCHEMA.table(table);
-      mnAssert_(!d.appendOnly, 'Bảng append-only không cho update: ' + table);
-      const sh = this.sheet(table), headers = this.headers(table);
-      const old = this.byId(table, id);
-      mnAssert_(old, 'Không tìm thấy ' + table + ' ID=' + id);
-      const next = Object.assign({}, old, changes || {});
-      next[d.pk] = old[d.pk];
-      if (headers.includes('updated_at')) next.updated_at = mnNow_();
-      if (headers.includes('updated_by') && actorId) next.updated_by = actorId;
-      this.normalizeTextColumns_(table, next);
-      this.validate(table, next, id);
-
-      const values = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), headers.length).getValues();
-      const pkIndex = headers.indexOf(d.pk);
-      const index = values.findIndex(r => String(r[pkIndex]) === String(id));
-      mnAssert_(index >= 0, 'Không xác định được dòng dữ liệu cần cập nhật.');
-
-      const journalId = this.journalStart_('UPDATE', table, id, {before: old, after: next});
-      this.formatTextColumns_(table, index + 2);
-      sh.getRange(index + 2, 1, 1, headers.length).setValues([headers.map(h => next[h] ?? '')]);
-      this.journalFinish_(journalId, 'COMMITTED');
-      this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
-      return {success: true, id, data: next};
-    });
+    return this.withLock(() => this.updateUnlocked_(table, id, changes, actorId, reason));
   },
 
   /**
@@ -238,27 +242,34 @@ const MN_DB = {
   },
 
   /**
-   * Force identifier/text columns to Plain text before writing values.
-   * This prevents Sheets from coercing numeric-looking strings (e.g. phone
-   * numbers beginning with 0) into numbers and stripping leading zeroes.
+   * Force identifier/text columns to Plain text in contiguous spans before writing.
+   * Reduces per-cell RPC overhead while preserving non-text column number formats.
    */
   formatTextColumns_(table, rowNumber) {
     const d = MN_SCHEMA.table(table), sh = this.sheet(table);
-    d.columns.forEach((column, index) => {
-      if (['ID', 'TEXT', 'URL', 'JSON'].includes(column.type)) {
-        sh.getRange(rowNumber, index + 1).setNumberFormat('@');
-      }
-    });
+    const cols = d.columns;
+    const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+    let start = 0;
+    while (start < cols.length) {
+      if (!isText(cols[start])) { start++; continue; }
+      let end = start + 1;
+      while (end < cols.length && isText(cols[end])) end++;
+      sh.getRange(rowNumber, start + 1, 1, end - start).setNumberFormat('@');
+      start = end;
+    }
   },
 
   /**
    * Execute a compound domain operation under the ScriptLock.
-   * Call only insertUnlocked_/updateUnlocked_ from inside this callback;
-   * calling insert()/update() here would acquire the same lock recursively.
-   * This prevents concurrent over-allocation but does not provide ACID rollback.
+   * Clears the per-invocation read cache upon acquiring the lock so reads
+   * observe the latest committed sheet state. Call only insertUnlocked_/updateUnlocked_
+   * from inside this callback.
    */
   withLock(callback) {
-    return mnWithLock_(callback);
+    return mnWithLock_(() => {
+      this.clearCache();
+      return callback();
+    });
   },
 
   insertUnlocked_(table, input, actorId, requestKey) {
@@ -278,7 +289,7 @@ const MN_DB = {
     this.validate(table, row);
     const headers = this.headers(table);
     mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
-      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.');
+      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.', 'INTERNAL_ERROR');
 
     const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
     const targetSheet = this.sheet(table);
@@ -289,6 +300,7 @@ const MN_DB = {
     this.formatTextColumns_(table, targetRow);
     targetSheet.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
+    this.clearCache(table);
     this.journalFinish_(journalId, 'COMMITTED');
 
     const result = {success:true,id:row[d.pk],data:row};
@@ -299,10 +311,10 @@ const MN_DB = {
 
   updateUnlocked_(table, id, changes, actorId, reason) {
     const d = MN_SCHEMA.table(table);
-    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table);
+    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table, 'CONFLICT');
     const sh=this.sheet(table),headers=this.headers(table);
     const old=this.byId(table,id);
-    mnAssert_(old,'Không tìm thấy '+table+' ID='+id);
+    mnAssert_(old,'Không tìm thấy '+table+' ID='+id, 'NOT_FOUND');
     const next=Object.assign({},old,changes||{});
     next[d.pk]=old[d.pk];
     if(headers.includes('updated_at')) next.updated_at=mnNow_();
@@ -312,10 +324,11 @@ const MN_DB = {
     const values=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),headers.length).getValues();
     const pkIndex=headers.indexOf(d.pk);
     const index=values.findIndex(row=>String(row[pkIndex])===String(id));
-    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.');
+    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
     const journalId=this.journalStart_('UPDATE',table,id,{before:old,after:next});
     this.formatTextColumns_(table,index+2);
     sh.getRange(index+2,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
+    this.clearCache(table);
     this.journalFinish_(journalId,'COMMITTED');
     this.audit_(actorId,table,id,'UPDATE',old,next,reason);
     return {success:true,id,data:next};
@@ -324,24 +337,40 @@ const MN_DB = {
   /** Infrastructure tables are append/update controlled internally. */
   infra(name) {
     const sh = mnDb_().getSheetByName(name);
-    mnAssert_(sh, 'Thiếu infrastructure tab: ' + name);
+    mnAssert_(sh, 'Thiếu infrastructure tab: ' + name, 'INTERNAL_ERROR');
     return sh;
   },
 
   journalStart_(operation, table, entityId, payload) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL), id = mnId_();
+    const targetRow = sh.getLastRow() + 1;
     sh.appendRow([id, operation, table, String(entityId), 'PREPARED',
       JSON.stringify(payload), mnNow_(), '']);
+    this._journalRows[id] = targetRow;
     return id;
   },
 
   journalFinish_(id, status) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL);
-    const rows = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 8).getValues();
-    const i = rows.findIndex(r => String(r[0]) === String(id));
-    mnAssert_(i >= 0, 'Không tìm thấy transaction journal: ' + id);
-    sh.getRange(i + 2, 5).setValue(status);
-    sh.getRange(i + 2, 8).setValue(mnNow_());
+    const hintRow = this._journalRows[id];
+    let rowNumber = -1;
+    if (hintRow && hintRow >= 2 && hintRow <= sh.getLastRow()) {
+      const checkId = sh.getRange(hintRow, 1).getValue();
+      if (String(checkId) === String(id)) rowNumber = hintRow;
+    }
+    if (rowNumber < 0) {
+      const rows = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 1).getValues();
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (String(rows[i][0]) === String(id)) {
+          rowNumber = i + 2;
+          break;
+        }
+      }
+    }
+    mnAssert_(rowNumber >= 2, 'Không tìm thấy transaction journal: ' + id, 'INTERNAL_ERROR');
+    sh.getRange(rowNumber, 5).setValue(status);
+    sh.getRange(rowNumber, 8).setValue(mnNow_());
+    delete this._journalRows[id];
   },
 
   idempotencyGet_(key) {
@@ -359,9 +388,11 @@ const MN_DB = {
   audit_(actorId, entityType, entityId, action, before, after, reason) {
     if (!MN_SCHEMA._tables.AuditLogs) return;
     const d = MN_SCHEMA.table('AuditLogs'), sh = this.sheet('AuditLogs');
+    const entityDef = MN_SCHEMA._tables[entityType];
+    const moduleCode = entityDef ? entityDef.module : d.module;
     const row = {
       audit_log_id: mnId_(), actor_user_id: actorId || '',
-      module_code: d.module, entity_type: entityType, entity_id: String(entityId),
+      module_code: moduleCode, entity_type: entityType, entity_id: String(entityId),
       action_code: action, before_json: before ? JSON.stringify(before) : '',
       after_json: after ? JSON.stringify(after) : '',
       occurred_at: mnNow_(), reason: reason || ''
@@ -371,13 +402,9 @@ const MN_DB = {
     if (targetRow > sh.getMaxRows()) {
       sh.insertRowsAfter(sh.getMaxRows(), targetRow - sh.getMaxRows());
     }
-    // Audit log identifiers and codes must be Plain text before writing.
-    d.columns.forEach((column, index) => {
-      if (['ID','TEXT','URL','JSON'].includes(column.type)) {
-        sh.getRange(targetRow, index + 1).setNumberFormat('@');
-      }
-    });
+    this.formatTextColumns_('AuditLogs', targetRow);
     sh.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] ?? '')]);
+    this.clearCache('AuditLogs');
   }
 };
