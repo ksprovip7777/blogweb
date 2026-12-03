@@ -193,7 +193,7 @@ function saveCustomerSession_(result) {
 function clearCustomerSession_() { localStorage.removeItem(MN_CUSTOMER_SESSION_KEY); }
 
 async function registerCustomer(customerData = {}) {
-    const result = await apiCallWithRetry('mnAuthRegister', {}, {
+    const result = await apiCall('mnAuthRegister', {}, {
         method: 'POST',
         body: { action:'mnAuthRegister', fullName:customerData.name || customerData.fullName || '',
             phone:customerData.phone || '', email:customerData.email || '', password:customerData.password || '' }
@@ -203,7 +203,7 @@ async function registerCustomer(customerData = {}) {
 }
 
 async function loginCustomer(phone, password) {
-    const result = await apiCallWithRetry('mnAuthLogin', {}, {
+    const result = await apiCall('mnAuthLogin', {}, {
         method:'POST', body:{action:'mnAuthLogin',phone:phone,password:password}
     });
     if (!result || !result.success) throw new Error((result && (result.error || result.message)) || 'Đăng nhập chưa thành công.');
