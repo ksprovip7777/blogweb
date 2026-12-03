@@ -255,14 +255,23 @@ const MN_DB = {
         'Giá trị không thuộc enum ' + table + '.' + c.name + ': ' + value);
     });
 
+    // Read the current table once for PK and in-table UNIQUE checks. This also
+    // keeps all checks in this validation pass on one consistent snapshot.
+    const existingRows = this.all(table);
+    const pkValue = row[d.pk];
+    const duplicatePk = existingRows.some(old =>
+      !(excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) &&
+      String(old[d.pk]) === String(pkValue)
+    );
+    mnAssert_(!duplicatePk, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+
     (d.unique || []).forEach(fields => {
       // SQL-like nullable UNIQUE semantics: a tuple containing any blank value is not constrained.
       if (fields.some(f => row[f] === '' || row[f] === null || row[f] === undefined)) return;
-      const key = fields.map(f => String(row[f])).join('|');
-      const duplicate = this.all(table).some(old => {
-        if (excludeId && String(old[d.pk]) === String(excludeId)) return false;
+      const duplicate = existingRows.some(old => {
+        if (excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) return false;
         if (fields.some(f => old[f] === '' || old[f] === null || old[f] === undefined)) return false;
-        return fields.map(f => String(old[f])).join('|') === key;
+        return fields.every(f => String(old[f]) === String(row[f]));
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ' + table + ': ' + fields.join(' + '));
     });
@@ -4913,6 +4922,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       if(col.type==='JSON') { mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be JSON text'); try { JSON.parse(value); } catch(e) { throw new Error('FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid JSON'); } }
       if(Array.isArray(col.enum)) mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
     });
+    const existing=MN_DB.byId(table,id);
+    mnAssert_(!existing,'FIXTURE_ID_COLLISION '+table+'.'+def.pk+'='+id+' already exists; refusing to journal/delete a pre-existing row.');
     const journal=state.activeStageJournal;
     if(journal) { journal.created.push({table:table,id:id}); save(); }
     const result=MN_DB.insert(table,row,effectiveActor);
