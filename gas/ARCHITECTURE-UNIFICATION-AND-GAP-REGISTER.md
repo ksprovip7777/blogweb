@@ -7,14 +7,14 @@
 
 ## 1. Executive decision
 
-The repository currently contains two distinct backend generations:
+The project decision is to develop **Backend 2 (`gas/db/`) as the sole product backend** for MN_PPTANSAIGON.
 
-1. **Legacy application** — `gas/src/00_Config.gs` through `gas/src/12_Application.gs`. The module map describes a legacy KV Debt & VAT V2.5 application with its own sheet names, database helpers, API actions, import queue, payments and VAT workflows.
-2. **New MN platform** — `gas/db/`, with 76 business schemas, four infrastructure tabs, a schema-driven Sheets adapter, KiotViet source archive, CRM and integrity audits.
+1. **Backend 1 — legacy reference only:** `gas/src/00_Config.gs` through `gas/src/12_Application.gs`. It contains historical KV Debt & VAT V2.5 workflows, legacy sheet helpers, import queue, payments, VAT and snapshots. Keep this code unchanged. Read it only when a business rule, historical behavior or algorithm is useful as a reference.
+2. **Backend 2 — active development:** `gas/db/`, with 76 business schemas, four infrastructure tabs, the schema-driven Sheets adapter, KiotViet source archive, CRM, authentication service and integrity audits. All future product capabilities must be designed and implemented here.
 
-These generations must not be loaded together as if they were one application. They have different data contracts and persistence models. In particular, the legacy `doGet/doPost` gateway and legacy sheet helpers are not an adapter for the new 76-table schema.
+This is not a dual-backend integration project. Backend 1 is not a runtime dependency, compatibility layer, data owner or target for new features. Backend 2 will independently reimplement any required capabilities after their business rules have been reviewed and adapted to its data model.
 
-**Integration rule:** retain legacy source as a reference/compatibility surface; implement new business services against `MN_SCHEMA` and `MN_DB`; expose them through a separately versioned API only after authentication and authorization are implemented. Do not replace legacy entry points in-place before a migration and contract test plan exists.
+**Non-negotiable boundary:** do not modify, merge, extend or delete Backend 1. Do not connect new Backend 2 business flows to legacy handlers or legacy tables.
 
 ## 2. Verified implementation inventory
 
@@ -73,7 +73,7 @@ Blogger UI
    |
    | HTTPS JSON; versioned action contract
    v
-MN API Gateway (new namespace; legacy doGet/doPost unchanged initially)
+Backend 2 API Gateway (owned and deployed with Backend 2; no legacy gateway dependency)
    |
    +--> Authentication / session resolution
    |
@@ -96,12 +96,12 @@ KiotViet remains inbound-only. Its source archive is not the internal customer l
 
 ## 5. Delivery sequence and acceptance gates
 
-### Phase 0 — architecture boundary (this audit)
-- [x] Identify both backend generations.
-- [x] Record the unsafe legacy identity boundary.
+### Phase 0 — architecture boundary
+- [x] Backend 2 is the only active product backend.
+- [x] Backend 1 is reference-only and must remain unchanged.
 - [x] Establish no-merge/no-production-deploy rule.
-- [ ] Inventory every frontend API call and map it to its legacy handler.
-- [ ] Mark legacy endpoints as legacy-only; do not silently redirect them.
+- [ ] Inventory Blogger frontend calls and map each required capability to a Backend 2 contract.
+- [ ] Remove Backend 2's runtime dependency on the legacy gateway; do not redirect new routes into Backend 1.
 
 ### Phase 1 — authentication and authorization (must precede business API)
 - Select a verifiable identity mechanism. Do not implement password storage with plain SHA-256 or trust a user ID supplied in request JSON.
@@ -155,9 +155,9 @@ Each service must validate state transitions, permissions, FK ownership, quantit
 
 ## 7. Next implementation unit
 
-The next code unit must be **Phase 1 authentication/authorization design and implementation**, not order/payment endpoints. Before choosing a login mechanism, inspect the current Blogger login flow and decide whether identity is provided by a trusted external identity provider or by a dedicated password-authentication service. The current inspected source does not provide enough evidence to safely choose either.
+The next code unit is to make the Backend 2 API boundary self-contained: implement its own request entry point, route registry, session resolution, authorization and error contract. Then move the existing `mnAuth*` dispatch off the legacy gateway without changing Backend 1. Validate the complete Backend 2 deployment in an isolated TEST Apps Script project before connecting Blogger.
 
-Once identity is established, implement the new API gateway and CRM hardening, then proceed through order, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
+After the API boundary is independent, harden CRM, then implement catalog/pricing, orders, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
 
 
 ## 8. Frontend contract audit — additional verified gaps
@@ -201,10 +201,20 @@ The inspected API helpers submit `loginCustomer` with credentials, but the inspe
 A first customer-authentication slice has now been added on this branch:
 
 - `gas/db/services/16_AuthenticationService.gs`: phone/password registration and login, linked Customers row, PBKDF2-HMAC-SHA256 password hash (10,000 iterations), per-user salt, Script Properties pepper, opaque 30-day session with only its hash stored server-side, current-session lookup and logout revocation.
-- `gas/src/04_ApiGateway.gs`: routes the four `mnAuth*` POST actions before the legacy global request lock so the MN repository adapter can take its own ScriptLock.
+- The four `mnAuth*` POST actions are currently dispatched by `gas/src/04_ApiGateway.gs`. This is a temporary architectural coupling to Backend 1 and must be removed by moving the route into the independent Backend 2 API Gateway. Do not extend or otherwise modify Backend 1 to add further features.
 - `api.js`, `auth-modals.js`, `lotus-utils.js`: call the new actions, save the session automatically in browser localStorage, restore it on page load, make email optional and revoke on logout.
 - Runbook: `gas/db/services/AUTHENTICATION-MVP-RUNBOOK.md`.
 
-This is an MVP implementation, not a production security certification. Static JavaScript syntax checks passed. Apps Script runtime, Cloudflare proxy routing, browser end-to-end behavior, failure recovery, and concurrent registration have not yet been tested. The old and new backend generations still need to be deployed together in an isolated test Apps Script project before this route can be considered operational. Existing legacy business actions are not thereby authenticated or authorized; do not treat this login slice as a completed RBAC layer.
+This is an MVP implementation, not a production security certification. Static JavaScript syntax checks passed. Apps Script runtime, Cloudflare proxy routing, browser end-to-end behavior, failure recovery, and concurrent registration have not yet been tested. The current authentication route still enters through Backend 1's gateway. It is therefore not yet an independently deployable Backend 2 feature. The route must be moved into Backend 2 before Backend 2 is treated as standalone. Existing legacy business actions are not thereby authenticated or authorized; do not treat this login slice as a completed RBAC layer.
 
 Known MVP limitations: no login rate limit/temporary lockout, no password reset, no OTP, no device/session management UI, no HttpOnly cookie, and Sheets does not provide an ACID transaction across Users and Customers inserts. Production deployment remains unapproved.
+
+
+## 9. Backend ownership policy — confirmed 2026-12-03
+
+- Backend 1 (`gas/src/`) is frozen as a read-only reference for development purposes. No fixes, refactors, feature work, gateway changes or schema integration are planned there.
+- Backend 2 (`gas/db/`) is the sole implementation target and the future owner of all required business capabilities, including capabilities that historically existed in Backend 1.
+- Reuse business knowledge, not legacy runtime dependencies. Re-specify each adopted workflow against Backend 2 schemas, domain services, authorization rules and data ownership.
+- Backend 2 must have its own API entry point and must be deployable/testable without loading Backend 1.
+- The current `mnAuth*` route through Backend 1's `doPost` is a known transitional dependency. Move it to Backend 2; do not solve this by adding more behavior to Backend 1.
+- No production deployment, production workbook mutation or main-branch merge is authorized by this decision.
