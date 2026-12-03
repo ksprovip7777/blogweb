@@ -38,7 +38,7 @@ for path in all_sources:
 header = """/**
  * MN_PPTANSAIGON TEST BUNDLE
  * GENERATED FILE — DO NOT EDIT BY HAND.
- * Source of truth: gas/db/**/*.gs.
+ * Source of truth: all Google Apps Script files under gas/db.
  * Includes TEST runners from gas/MN_PPTANSAIGON_TEST_RUNNERS.gs.
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
