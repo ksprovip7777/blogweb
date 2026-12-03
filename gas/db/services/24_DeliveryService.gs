@@ -483,22 +483,50 @@ function mnDeliveryAddProof_(input, principal) {
   if(mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được tải bằng chứng cho chuyến được phân công.');
+  mnAssert_(String(shipment.shipment_status)!=='CANCELLED','Không tạo bằng chứng cho chuyến đã hủy.');
   const type=mnCatalogText_(input.proof_type,'loại bằng chứng').toUpperCase();
   mnAssert_(['PHOTO','SIGNATURE','GPS','CASH_CONFIRMATION','CREDIT_ACKNOWLEDGEMENT'].includes(type),
     'Loại bằng chứng không hợp lệ.');
-  if(input.file_id) mnAssert_(MN_DB.byId('Files',input.file_id),'Không tìm thấy tệp bằng chứng.');
+  const fileId=String(input.file_id||'');
+  if(['PHOTO','SIGNATURE'].includes(type))mnAssert_(fileId,'Ảnh/chữ ký phải có file_id.');
+  if(fileId)mnAssert_(MN_DB.byId('Files',fileId),'Không tìm thấy tệp bằng chứng.');
   const lat=input.latitude==null||input.latitude===''?'':Number(input.latitude);
   const lng=input.longitude==null||input.longitude===''?'':Number(input.longitude);
-  if(lat!=='') mnAssert_(Number.isFinite(lat)&&lat>=-90&&lat<=90,'Latitude không hợp lệ.');
-  if(lng!=='') mnAssert_(Number.isFinite(lng)&&lng>=-180&&lng<=180,'Longitude không hợp lệ.');
+  if(lat!=='')mnAssert_(Number.isFinite(lat)&&lat>=-90&&lat<=90,'Latitude không hợp lệ.');
+  if(lng!=='')mnAssert_(Number.isFinite(lng)&&lng>=-180&&lng<=180,'Longitude không hợp lệ.');
   mnAssert_((lat===''&&lng==='')||(lat!==''&&lng!==''),'Latitude/longitude phải đi cùng nhau.');
-  return MN_DB.insert('DeliveryProofs',{
-    proof_id:mnId_(),shipment_item_id:item.shipment_item_id,proof_type:type,
-    file_id:input.file_id||'',latitude:lat,longitude:lng,
-    captured_at:mnNow_(),captured_by:principal.userId,
+  if(type==='GPS')mnAssert_(lat!==''&&lng!=='','Bằng chứng GPS phải có tọa độ.');
+  const key=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(key.length>=8&&key.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const payload={
+    shipment_item_id:item.shipment_item_id,proof_type:type,file_id:fileId,
+    latitude:lat,longitude:lng,
     customer_confirmed_by:String(input.customer_confirmed_by||''),
     note:String(input.note||'')
-  },principal.userId);
+  };
+  const proofId='PRF-'+mnOrderHash_({key_hash:mnOrderHash_(key),payload:payload})
+    .slice(0,28).toUpperCase();
+  return MN_DB.withLock(()=>{
+    const existing=MN_DB.byId('DeliveryProofs',proofId);
+    if(existing){
+      mnAssert_(String(existing.shipment_item_id)===String(item.shipment_item_id) &&
+        String(existing.proof_type)===type && String(existing.file_id||'')===fileId &&
+        String(existing.note||'')===payload.note,
+        'Proof idempotent đã tồn tại nhưng payload không khớp.');
+      return {success:true,recovered:true,proofId:proofId};
+    }
+    MN_DB.insertUnlocked_('DeliveryProofs',{
+      proof_id:proofId,shipment_item_id:item.shipment_item_id,proof_type:type,
+      file_id:fileId,latitude:lat,longitude:lng,
+      captured_at:mnNow_(),captured_by:principal.userId,
+      customer_confirmed_by:payload.customer_confirmed_by,note:payload.note
+    },principal.userId);
+    mnDeliveryAppendEvent_(String(shipment.shipment_id)+':PROOF:'+proofId,
+      shipment.shipment_id,item.shipment_item_id,'PROOF_CAPTURED',
+      {proof_id:proofId,proof_type:type,file_id:fileId},
+      principal.userId,'Capture delivery proof');
+    return {success:true,proofId:proofId};
+  });
 }
 
 function mnDeliveryRecordDriverLocation_(input, principal) {
