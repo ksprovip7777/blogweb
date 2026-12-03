@@ -76,3 +76,23 @@ A batch should remain `STAGED` until an explicit commit. The commit gate rejects
 7. Change one source field in a copy of the XLSX, stage and commit it; verify exactly one new version for that customer.
 8. Do not switch the database property to production or deploy until these checks are accepted.
 
+
+
+## 7. Post-commit read-only audit
+
+After a test batch is committed, run:
+
+`mnKvAuditCommittedCustomersReadOnly('BATCH_ID')`
+
+Replace `BATCH_ID` with the exact returned batch ID. The audit is read-only and checks:
+- every customer staging row in the batch is `COMMITTED`;
+- batch and customer scope are exactly `MN_PPTANSAIGON`;
+- no duplicate source customer code or duplicate source customer record;
+- current payload JSON and hashes agree with staging;
+- `last_seen_batch_id` points to the audited batch;
+- each customer has a valid current-version link whose hash matches;
+- source phone value agrees with the payload and is stored as TEXT.
+
+The function returns `success: false` with issue codes if any check fails. In particular, `PHONE_NOT_TEXT` means the existing sheet cell is still numeric; do not treat a successful import count as proof that the phone column is canonical. The audit itself never repairs or writes data.
+
+The bundle also includes `mnLogSchemaRegistration()` and the three workbook test wrappers. These are convenience runners; they do not replace the explicit commit gate.
