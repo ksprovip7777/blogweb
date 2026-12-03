@@ -369,9 +369,8 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
   if (mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được cập nhật chuyến được phân công.');
-  mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
-    !shipment.gps_share_ended_at,
-    'Chỉ cập nhật kết quả khi chuyến đang hoạt động hoặc chờ trả hàng.');
+  mnAssert_(['IN_TRANSIT','PARTIAL','FAILED','DELIVERED','RETURNED'].includes(String(shipment.shipment_status)),
+    'Chuyến chưa khởi hành hoặc đã hủy.');
   const delivered=mnDeliveryQty_(input.quantity_delivered,'Số lượng giao thành công',true);
   const failed=mnDeliveryQty_(input.quantity_failed,'Số lượng giao thất bại',true);
   const returned=mnDeliveryQty_(input.quantity_returned,'Số lượng trả về',true);
@@ -391,8 +390,8 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     if(mnAuthzHasRole_(principal,'DRIVER'))
       mnAssert_(String(currentShipment.driver_user_id)===String(principal.userId),
         'Tài xế không còn được phân công cho chuyến này.');
-    mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(currentShipment.shipment_status)) &&
-      !currentShipment.gps_share_ended_at || !!currentEvent,
+    mnAssert_((['IN_TRANSIT','PARTIAL','FAILED'].includes(String(currentShipment.shipment_status)) &&
+      !currentShipment.gps_share_ended_at) || !!currentEvent,
       'Chuyến đã đóng; không thể ghi kết quả mới.');
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
     mnAssert_(Number(current.quantity_delivered||0)<=delivered &&
@@ -719,6 +718,8 @@ function mnDeliveryCancelShipment_(shipmentId,reason,principal) {
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do hủy chuyến.');
   return MN_DB.withLock(()=>{
     const shipment=MN_DB.byId('Shipments',shipmentId);
+    if(shipment&&String(shipment.shipment_status)==='CANCELLED')
+      return {success:true,unchanged:true,shipmentId:shipmentId,status:'CANCELLED'};
     mnAssert_(shipment&&String(shipment.shipment_status)==='PLANNED',
       'Chỉ được hủy chuyến chưa xuất kho.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
@@ -750,6 +751,8 @@ function mnDeliveryCloseShipment_(shipmentId,reason,principal) {
   return MN_DB.withLock(()=>{
     const shipment=MN_DB.byId('Shipments',shipmentId);
     mnAuthzRequireShipmentScope_(principal,shipmentId);
+    if(shipment&&['DELIVERED','PARTIAL','RETURNED'].includes(String(shipment.shipment_status)) && shipment.gps_share_ended_at)
+      return {success:true,unchanged:true,shipmentId:shipmentId,status:shipment.shipment_status};
     mnAssert_(shipment&&['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)),
       'Chuyến không ở trạng thái có thể đóng.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
