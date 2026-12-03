@@ -21,7 +21,9 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 14. `schema/09_Promotions.gs` – 14 bảng thông báo, campaign, quy tắc ưu đãi, gửi tin và đối soát
 15. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
 16. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
-17. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
+17. `05_SchemaTests.gs` – kiểm thử static, header, kiểu dữ liệu, dropdown và nghiệm thu workbook riêng
+18. `services/10_KiotVietImport.gs` – staging, lọc chi nhánh, chuẩn hóa, hash, version khách nguồn và duyệt liên kết CRM
+19. Các file service nghiệp vụ còn lại (Catalog, Orders, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -51,11 +53,11 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Đã khai báo đủ 75/75 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa có workbook nghiệp vụ, service, seed, kiểm thử runtime hoặc dữ liệu thật.
-- Bộ tạo tab nghiệp vụ từ schema đã có; chưa chạy trên workbook thật. Quy trình seed dữ liệu chuẩn chưa xây dựng.
+- Đã khai báo đủ 76/76 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa tạo workbook thử nghiệm và chưa chạy kiểm thử runtime trên Apps Script.
+- Bộ tạo 76 tab, kiểm tra header/định dạng/dropdown và bộ test static đã có mã; chưa chạy runtime. Chỉ chạy nghiệm thu trong workbook TEST riêng.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
-- Bộ schema KiotViet đã khai báo; nhưng dịch vụ import, kiểm tra hash và xử lý batch chưa được viết.
+- Đã có service import danh sách khách KiotViet: staging → lọc Chi nhánh tạo → chuẩn hóa 35 cột → SHA-256 → version khi thay đổi → gợi ý/liên kết CRM chờ duyệt. Parser XLSX trực tiếp, import đơn/hàng và kiểm thử file thực tế còn ở bước tiếp.
 - Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
 - Schema giao hàng đã khai báo; logic điều phối chuyến, giới hạn tải trọng thực tế, bằng chứng giao và chính sách lưu GPS chưa được triển khai.
 - Công nợ, VAT, loyalty, KPI và hệ thống.
