@@ -15,7 +15,7 @@
 
 ## Chuẩn bị phân quyền trước khi mở đăng ký khách hàng
 1. Trong workbook TEST, chạy `mnRegisterAllSchemas()`.
-2. Chạy `mnSeedAuthorizationCatalog_()` một lần; kiểm tra 6 roles, 74 permissions và các role-permission grants.
+2. Chạy `mnSeedAuthorizationCatalog_()` một lần; kiểm tra 6 roles, 76 permissions và các role-permission grants.
 3. Không có tài khoản nào tự động được gán ADMIN. Nhân viên được Admin phân vai trò bằng `mnAuthzAssignRoleToUser_()` sau khi đã có tài khoản STAFF/ADMIN hợp lệ.
 4. Đăng ký khách hàng sẽ tự gán role CUSTOMER tối thiểu. Đăng nhập khách hàng có thể sửa assignment bị thiếu, nhưng không tự khôi phục role đã bị Admin thu hồi.
 
