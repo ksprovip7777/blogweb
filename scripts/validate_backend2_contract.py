@@ -30,13 +30,13 @@ gateway_text = GATEWAY.read_text(encoding="utf-8")
 client_text = CLIENT.read_text(encoding="utf-8")
 bundle_text = BUNDLE.read_text(encoding="utf-8")
 
-routes = re.findall(r"^\\s{4}(mn[A-Za-z0-9_]+):\\{method:'POST',handler:'(AUTH|BUSINESS)'\\}", gateway_text, re.M)
+routes = re.findall(r"^\s{4}(mn[A-Za-z0-9_]+):\{method:'POST',handler:'(AUTH|BUSINESS)'\}", gateway_text, re.M)
 route_names = {name for name, _ in routes}
 auth_count = sum(1 for _, kind in routes if kind == "AUTH")
 business_count = sum(1 for _, kind in routes if kind == "BUSINESS")
-client_actions = set(re.findall(r"mnBackend2(?:Staff)?Request\\(\\s*['\"]([^'\"]+)['\"]", client_text))
+client_actions = set(re.findall(r"mnBackend2(?:Staff)?Request\(\s*['\"]([^'\"]+)['\"]", client_text))
 missing = sorted(client_actions - route_names)
-markers = re.findall(r"/\\* ================= SOURCE: (.+?) ================= \\*/", bundle_text)
+markers = re.findall(r"/\* ================= SOURCE: (.+?) ================= \*/", bundle_text)
 expected_markers = [p.relative_to(ROOT).as_posix() for p in sources]
 
 digest = hashlib.sha256()
