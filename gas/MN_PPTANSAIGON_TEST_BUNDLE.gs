@@ -3351,6 +3351,376 @@ function mnCrmFindPossibleDuplicates(input) {
 
 
 
+/* ================= SOURCE: gas/db/services/12_DataIntegrityAudit.gs ================= */
+
+/**
+ * Read-only integrity audit for identifier-like columns across all business tables.
+ *
+ * Scans schema-declared ID columns and identifier-like TEXT columns.
+ * It does not change values, formats, headers, or versions.
+ *
+ * Findings:
+ * - IDENTIFIER_SCHEMA_TYPE_MISMATCH: identifier-like column declared as numeric/date/bool.
+ * - IDENTIFIER_VALUE_NOT_TEXT: a non-empty identifier value is stored as Number/Boolean/Date.
+ * - IDENTIFIER_FORMAT_NOT_PLAIN_TEXT: populated identifier cell is not formatted as Plain text.
+ *
+ * Important: a numeric value may already have lost leading zeroes. This audit detects
+ * numeric storage but never guesses the missing digits.
+ */
+function mnAuditIdentifierColumnsReadOnly(options) {
+  mnRegisterAllSchemas();
+  options = options || {};
+  const ss = mnDb_();
+  const findings = [];
+  const tableReports = [];
+  const maxFindings = Math.max(1, Number(options.maxFindings) || 500);
+  const identifierName = /(code|_id$|^id$|phone|mobile|tel|tax|mst|citizen|identity|cccd|cmnd|sku|account|bank|postal|zip|order_no|order_number|tracking|license|plate|card|barcode|serial|member_no|customer_no|product_no|invoice_no|waybill)/i;
+  // Exclude semantic fields whose names contain identifier keywords but are not identifiers.
+  const nonIdentifierName = /(^|_)(verified_at|tax_rate|tax_included|tax_snapshot_json|tax_amount|identity_confidence|matched_rule_codes_json)(_|$)/i;
+  const textTypes = ['ID','TEXT','URL'];
+  let scannedTables = 0, scannedRows = 0, scannedColumns = 0;
+  let schemaTypeIssues = 0, nonTextValues = 0, formatIssues = 0;
+
+  function addFinding(item) {
+    if (findings.length < maxFindings) findings.push(item);
+  }
+
+  MN_SCHEMA.names().forEach(tableName => {
+    const def = MN_SCHEMA.table(tableName);
+    const sh = ss.getSheetByName(tableName);
+    if (!sh) {
+      addFinding({table:tableName, issueCode:'TABLE_MISSING'});
+      return;
+    }
+    scannedTables++;
+    const headers = sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
+    const headerIndex = {};
+    headers.forEach((h,i) => headerIndex[h] = i);
+    const dataRows = Math.max(0, sh.getLastRow()-1);
+    scannedRows += dataRows;
+    const tableColumns = [];
+
+    def.columns.forEach(column => {
+      const isNamedIdentifier = identifierName.test(column.name) && !nonIdentifierName.test(column.name);
+      const isIdentifier = column.type === 'ID' || (isNamedIdentifier && textTypes.includes(column.type));
+      if (!isIdentifier) {
+        if (isNamedIdentifier && !textTypes.includes(column.type)) {
+          schemaTypeIssues++;
+          addFinding({table:tableName,column:column.name,issueCode:'IDENTIFIER_SCHEMA_TYPE_MISMATCH',
+            schemaType:column.type});
+        }
+        return;
+      }
+      const colIndex = headerIndex[column.name];
+      if (colIndex === undefined) {
+        addFinding({table:tableName,column:column.name,issueCode:'SCHEMA_COLUMN_MISSING'});
+        return;
+      }
+      scannedColumns++;
+      tableColumns.push(column.name);
+      if (!dataRows) return;
+
+      const range = sh.getRange(2,colIndex+1,dataRows,1);
+      const values = range.getValues();
+      const formats = range.getNumberFormats();
+      let populated = 0, badType = 0, badFormat = 0;
+
+      values.forEach((entry,i) => {
+        const value = entry[0];
+        if (value === '' || value === null || value === undefined) return;
+        populated++;
+        const valueType = value instanceof Date ? 'Date' : typeof value;
+        if (valueType !== 'string') {
+          badType++;
+          nonTextValues++;
+          addFinding({table:tableName,column:column.name,row:i+2,
+            issueCode:'IDENTIFIER_VALUE_NOT_TEXT',schemaType:column.type,valueType:valueType});
+        }
+        if (formats[i][0] !== '@') {
+          badFormat++;
+          formatIssues++;
+          addFinding({table:tableName,column:column.name,row:i+2,
+            issueCode:'IDENTIFIER_FORMAT_NOT_PLAIN_TEXT',numberFormat:formats[i][0]});
+        }
+      });
+      tableReports.push({table:tableName,column:column.name,populated:populated,
+        nonTextValues:badType,formatIssues:badFormat});
+    });
+
+    // Also report identifier-like schema columns that are not ID/TEXT/URL above.
+    // This catches future schema regressions without changing any declarations.
+  });
+
+  return {
+    success: findings.length === 0 && schemaTypeIssues === 0 && nonTextValues === 0 && formatIssues === 0,
+    readOnly: true,
+    totalSchemaTables: MN_SCHEMA.names().length,
+    scannedTables: scannedTables,
+    scannedRows: scannedRows,
+    scannedIdentifierColumns: scannedColumns,
+    schemaTypeIssueCount: schemaTypeIssues,
+    nonTextValueCount: nonTextValues,
+    formatIssueCount: formatIssues,
+    findingCount: schemaTypeIssues + nonTextValues + formatIssues + findings.filter(x =>
+      ['TABLE_MISSING','SCHEMA_COLUMN_MISSING'].includes(x.issueCode)).length,
+    findingsTruncated: (schemaTypeIssues + nonTextValues + formatIssues) > findings.length,
+    findings: findings,
+    columnSummary: tableReports
+  };
+}
+
+/** Apps Script menu-runner: read-only identifier audit with a compact execution log. */
+function mnAuditIdentifierColumnsReadOnlyAndLog() {
+  const result = mnAuditIdentifierColumnsReadOnly({maxFindings:500});
+  Logger.log(JSON.stringify(result,null,2));
+  return result;
+}
+
+
+/* ================= SOURCE: gas/db/services/13_RelationalIntegrityAudit.gs ================= */
+
+/**
+ * Read-only relational integrity audit for the 76 business tables.
+ *
+ * Checks:
+ * - exact schema/header alignment before reading a table;
+ * - missing primary keys and duplicate primary keys;
+ * - missing required values;
+ * - duplicate declared UNIQUE and UNIQUE ACTIVE keys;
+ * - orphaned / missing foreign-key references.
+ *
+ * This function never writes, repairs, deletes, formats, or creates versions.
+ * Empty values in a UNIQUE tuple are skipped (SQL-style nullable uniqueness).
+ */
+
+function mnAuditRelationalIntegrityReadOnly(options) {
+  mnRegisterAllSchemas();
+  options = options || {};
+  const ss = mnDb_();
+  const maxFindings = Math.max(1, Number(options.maxFindings) || 1000);
+  const findings = [];
+  const tableStats = [];
+  const rowsByTable = {};
+  const defsByTable = {};
+  let scannedTables = 0;
+  let scannedRows = 0;
+  let missingPkCount = 0;
+  let duplicatePkCount = 0;
+  let missingRequiredCount = 0;
+  let duplicateUniqueCount = 0;
+  let duplicateUniqueActiveCount = 0;
+  let missingFkCount = 0;
+  let orphanFkCount = 0;
+  let headerIssueCount = 0;
+
+  function add(item) {
+    if (findings.length < maxFindings) findings.push(item);
+  }
+  function isEmpty(value) {
+    return value === '' || value === null || value === undefined;
+  }
+  function keyOf(values) {
+    return JSON.stringify(values.map(v => isEmpty(v) ? '' : String(v)));
+  }
+
+  // Load and validate every table once. Tables with mismatched headers are
+  // excluded from relationship checks to avoid interpreting wrong columns.
+  MN_SCHEMA.names().forEach(tableName => {
+    const def = MN_SCHEMA.table(tableName);
+    defsByTable[tableName] = def;
+    const sh = ss.getSheetByName(tableName);
+    if (!sh) {
+      headerIssueCount++;
+      add({table:tableName, issueCode:'TABLE_MISSING'});
+      return;
+    }
+    const actualHeaders = sh.getLastColumn()
+      ? sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0]
+      : [];
+    const expectedHeaders = def.columns.map(c => c.name);
+    if (actualHeaders.length !== expectedHeaders.length ||
+        !expectedHeaders.every((h, i) => actualHeaders[i] === h)) {
+      headerIssueCount++;
+      add({table:tableName, issueCode:'HEADER_SCHEMA_MISMATCH',
+        expected:expectedHeaders, actual:actualHeaders});
+      return;
+    }
+    const rows = MN_DB.all(tableName);
+    rowsByTable[tableName] = rows;
+    scannedTables++;
+    scannedRows += rows.length;
+  });
+
+  // Build primary-key indexes first so FK checks are independent of table order.
+  const pkIndexes = {};
+  Object.keys(rowsByTable).forEach(tableName => {
+    const def = defsByTable[tableName];
+    const rows = rowsByTable[tableName];
+    const seen = new Map();
+    pkIndexes[tableName] = new Set();
+    let tableMissingPk = 0;
+    let tableDuplicatePk = 0;
+    rows.forEach((row, index) => {
+      const value = row[def.pk];
+      if (isEmpty(value)) {
+        tableMissingPk++;
+        missingPkCount++;
+        add({table:tableName, row:index + 2, column:def.pk,
+          issueCode:'PRIMARY_KEY_MISSING'});
+        return;
+      }
+      const key = String(value);
+      if (seen.has(key)) {
+        tableDuplicatePk++;
+        duplicatePkCount++;
+        add({table:tableName, row:index + 2, column:def.pk,
+          issueCode:'PRIMARY_KEY_DUPLICATE', value:key,
+          firstRow:seen.get(key) + 2});
+      } else {
+        seen.set(key, index);
+        pkIndexes[tableName].add(key);
+      }
+    });
+    tableStats.push({table:tableName, rowCount:rows.length,
+      missingPrimaryKeys:tableMissingPk, duplicatePrimaryKeys:tableDuplicatePk,
+      duplicateUnique:0, duplicateUniqueActive:0, missingForeignKeys:0,
+      orphanForeignKeys:0, missingRequired:0});
+  });
+
+  const statsByTable = {};
+  tableStats.forEach(s => statsByTable[s.table] = s);
+
+  // Required-field checks and declared uniqueness checks.
+  Object.keys(rowsByTable).forEach(tableName => {
+    const def = defsByTable[tableName];
+    const rows = rowsByTable[tableName];
+    const stats = statsByTable[tableName];
+    const columns = def.columns;
+
+    rows.forEach((row, index) => {
+      columns.forEach(column => {
+        if (column.required && isEmpty(row[column.name])) {
+          missingRequiredCount++;
+          stats.missingRequired++;
+          add({table:tableName, row:index + 2, column:column.name,
+            issueCode:'REQUIRED_VALUE_MISSING'});
+        }
+      });
+    });
+
+    (def.unique || []).forEach(fields => {
+      const seen = new Map();
+      rows.forEach((row, index) => {
+        const values = fields.map(field => row[field]);
+        if (values.some(isEmpty)) return;
+        const key = keyOf(values);
+        if (seen.has(key)) {
+          duplicateUniqueCount++;
+          stats.duplicateUnique++;
+          add({table:tableName, row:index + 2, columns:fields,
+            issueCode:'UNIQUE_DUPLICATE', firstRow:seen.get(key) + 2});
+        } else {
+          seen.set(key, index);
+        }
+      });
+    });
+
+    (def.uniqueActive || []).forEach(rule => {
+      const seen = new Map();
+      rows.forEach((row, index) => {
+        if (row[rule.activeColumn] !== rule.activeValue) return;
+        const values = rule.columns.map(field => row[field]);
+        if (values.some(isEmpty)) return;
+        const key = keyOf(values);
+        if (seen.has(key)) {
+          duplicateUniqueActiveCount++;
+          stats.duplicateUniqueActive++;
+          add({table:tableName, row:index + 2, columns:rule.columns,
+            activeColumn:rule.activeColumn, activeValue:rule.activeValue,
+            issueCode:'UNIQUE_ACTIVE_DUPLICATE', firstRow:seen.get(key) + 2});
+        } else {
+          seen.set(key, index);
+        }
+      });
+    });
+  });
+
+  // Check all declared foreign keys against the target table's primary key or
+  // declared reference column. No inferred/polymorphic references are guessed.
+  Object.keys(rowsByTable).forEach(tableName => {
+    const def = defsByTable[tableName];
+    const rows = rowsByTable[tableName];
+    const stats = statsByTable[tableName];
+    (def.foreignKeys || []).forEach(fk => {
+      const targetRows = rowsByTable[fk.table];
+      if (!targetRows) {
+        headerIssueCount++;
+        add({table:tableName, column:fk.column, targetTable:fk.table,
+          issueCode:'FK_TARGET_TABLE_UNAVAILABLE'});
+        return;
+      }
+      const targetValues = new Set(targetRows
+        .map(row => row[fk.ref])
+        .filter(value => !isEmpty(value))
+        .map(value => String(value)));
+      rows.forEach((row, index) => {
+        const value = row[fk.column];
+        if (isEmpty(value)) {
+          if (!fk.nullable) {
+            missingFkCount++;
+            stats.missingForeignKeys++;
+            add({table:tableName, row:index + 2, column:fk.column,
+              targetTable:fk.table, targetColumn:fk.ref,
+              issueCode:'REQUIRED_FOREIGN_KEY_MISSING'});
+          }
+          return;
+        }
+        if (!targetValues.has(String(value))) {
+          orphanFkCount++;
+          stats.orphanForeignKeys++;
+          add({table:tableName, row:index + 2, column:fk.column,
+            value:String(value), targetTable:fk.table, targetColumn:fk.ref,
+            issueCode:'FOREIGN_KEY_ORPHAN'});
+        }
+      });
+    });
+  });
+
+  const totalIssueCount = headerIssueCount + missingPkCount + duplicatePkCount +
+    missingRequiredCount + duplicateUniqueCount + duplicateUniqueActiveCount +
+    missingFkCount + orphanFkCount;
+
+  return {
+    success:totalIssueCount === 0,
+    readOnly:true,
+    totalSchemaTables:MN_SCHEMA.names().length,
+    scannedTables:scannedTables,
+    scannedRows:scannedRows,
+    checks:{
+      primaryKeyMissing:missingPkCount,
+      primaryKeyDuplicate:duplicatePkCount,
+      requiredValueMissing:missingRequiredCount,
+      uniqueDuplicate:duplicateUniqueCount,
+      uniqueActiveDuplicate:duplicateUniqueActiveCount,
+      requiredForeignKeyMissing:missingFkCount,
+      foreignKeyOrphan:orphanFkCount,
+      tableOrHeaderIssue:headerIssueCount
+    },
+    findingCount:totalIssueCount,
+    findingsTruncated:totalIssueCount > findings.length,
+    findings:findings,
+    tableSummary:tableStats
+  };
+}
+
+/** Apps Script runner: read-only relational integrity audit. */
+function mnAuditRelationalIntegrityReadOnlyAndLog() {
+  const result = mnAuditRelationalIntegrityReadOnly({maxFindings:1000});
+  Logger.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+
 /* ================= SOURCE: gas/MN_PPTANSAIGON_TEST_RUNNERS.gs ================= */
 
 /**
