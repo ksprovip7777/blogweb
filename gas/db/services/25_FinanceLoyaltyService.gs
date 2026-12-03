@@ -84,8 +84,16 @@ function mnFinanceConfirmReceipt_(receiptId,reason,principal) {
   return MN_DB.withLock(()=>{
     const receipt=MN_DB.byId('Receipts',receiptId);
     mnAssert_(receipt,'Không tìm thấy phiếu thu.');
-    if(receipt.receipt_status==='CONFIRMED')
-      return {success:true,unchanged:true,receiptId,status:'CONFIRMED'};
+    if(receipt.receipt_status==='CONFIRMED') {
+      const confirmedEventId=String(receiptId)+':CONFIRMED';
+      if(!MN_DB.byId('PaymentEvents',confirmedEventId)) MN_DB.insertUnlocked_('PaymentEvents',{
+        payment_event_id:confirmedEventId,receipt_id:receiptId,event_type:'CONFIRMED',
+        amount_change:Number(receipt.amount),old_value_json:JSON.stringify({receipt_status:'PENDING'}),
+        new_value_json:JSON.stringify({receipt_status:'CONFIRMED'}),
+        event_at:mnNow_(),event_by:principal.userId,reason:String(reason||'Recovery confirmation event')
+      },principal.userId);
+      return {success:true,recovered:true,receiptId,status:'CONFIRMED'};
+    }
     mnAssert_(receipt.receipt_status==='PENDING','Phiếu thu không ở trạng thái PENDING.');
     MN_DB.updateUnlocked_('Receipts',receiptId,{receipt_status:'CONFIRMED'},principal.userId,
       String(reason||'Confirm receipt'));
@@ -120,6 +128,8 @@ function mnFinanceAllocateReceipt_(input,principal) {
     mnAssert_(receipt&&order,'Không tìm thấy phiếu thu hoặc đơn hàng.');
     mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
     mnAuthzRequireOrderScope_(principal,orderId);
+    if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
+      mnAuthzRequireCustomerScope_(principal,receipt.customer_id);
     mnAssert_(String(receipt.customer_id)===String(order.customer_id),
       'Phiếu thu và đơn hàng phải thuộc cùng khách hàng.');
     mnAssert_(receipt.receipt_status==='CONFIRMED','Chỉ phân bổ phiếu thu đã xác nhận.');
@@ -129,7 +139,6 @@ function mnFinanceAllocateReceipt_(input,principal) {
     if(existing) {
       mnAssert_(Number(existing.allocated_amount)===amount&&String(existing.receipt_id)===receiptId&&
         String(existing.sales_order_id)===orderId,'Allocation ID đã tồn tại nhưng không khớp.');
-      return {success:true,recovered:true,allocationId,amount,status:existing.status};
     }
     const receiptAllocated=MN_DB.all('ReceiptAllocations').filter(row=>
       String(row.receipt_id)===receiptId&&String(row.status)!=='REVERSED'
@@ -137,11 +146,11 @@ function mnFinanceAllocateReceipt_(input,principal) {
     const orderAllocated=MN_DB.all('ReceiptAllocations').filter(row=>
       String(row.sales_order_id)===orderId&&String(row.status)!=='REVERSED'
     ).reduce((sum,row)=>sum+Number(row.allocated_amount||0),0);
-    mnAssert_(receiptAllocated+amount<=Number(receipt.amount),
+    mnAssert_(receiptAllocated+(existing?0:amount)<=Number(receipt.amount),
       'Số phân bổ vượt số tiền còn lại của phiếu thu.');
-    mnAssert_(orderAllocated+amount<=Number(order.grand_total),
+    mnAssert_(orderAllocated+(existing?0:amount)<=Number(order.grand_total),
       'Số phân bổ vượt tổng giá trị đơn hàng.');
-    MN_DB.insertUnlocked_('ReceiptAllocations',{
+    if(!existing) MN_DB.insertUnlocked_('ReceiptAllocations',{
       receipt_allocation_id:allocationId,receipt_id:receiptId,
       sales_order_id:orderId,allocated_amount:amount,
       allocated_at:mnNow_(),allocated_by:principal.userId,status:'ACTIVE'
@@ -154,12 +163,12 @@ function mnFinanceAllocateReceipt_(input,principal) {
       reference_type:'RECEIPT_ALLOCATION',reference_id:allocationId,
       description:'Phân bổ phiếu thu '+receipt.receipt_code,created_by:principal.userId
     },principal.userId);
-    const paid=orderAllocated+amount;
+    const paid=orderAllocated+(existing?0:amount);
     MN_DB.updateUnlocked_('SalesOrders',orderId,{
       paid_amount_cache:paid,
       payment_status:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')
     },principal.userId,'Allocate receipt '+receipt.receipt_code);
-    return {success:true,allocationId,amount,paidAmount:paid,
+    return {success:true,recovered:!!existing,allocationId,amount,paidAmount:paid,
       paymentStatus:paid>=Number(order.grand_total)?'PAID':'PARTIAL',
       customerReceivableBalance:mnFinanceCustomerBalance_(order.customer_id)};
   });
@@ -167,7 +176,8 @@ function mnFinanceAllocateReceipt_(input,principal) {
 
 function mnFinanceGetCustomerLedger_(customerId,principal) {
   mnFinanceRequire_(principal,'CUSTOMER_LEDGER.READ');
-  mnAuthzRequireCustomerScope_(principal,customerId);
+  if(!mnAuthzHasRole_(principal,'ADMIN')&&!mnAuthzHasRole_(principal,'ACCOUNTANT'))
+    mnAuthzRequireCustomerScope_(principal,customerId);
   const rows=MN_DB.all('CustomerLedger').filter(row=>String(row.customer_id)===String(customerId))
     .sort((a,b)=>String(a.entry_at).localeCompare(String(b.entry_at)));
   return {success:true,customerId,entries:rows,balance:rows.reduce((sum,row)=>sum+Number(row.balance_effect||0),0)};
