@@ -9,7 +9,7 @@
 
 ## Mã nguồn
 - `gas/db/services/16_AuthenticationService.gs`
-- Cổng POST hiện tại: `gas/src/04_ApiGateway.gs` (định tuyến bốn action MN Auth trước legacy lock).
+- Cổng độc lập Backend 2: `gas/db/06_ApiGateway.gs` (route registry bốn action MN Auth). Không sử dụng gateway Backend 1.
 - Frontend: `api.js`, `auth-modals.js`, `lotus-utils.js`.
 
 ## API POST
@@ -42,10 +42,10 @@ Khôi phục phiên:
 - Thời hạn phiên 30 ngày.
 
 ## Cài đặt và kiểm thử
-1. Thêm toàn bộ file nền tảng `gas/db` và schema vào cùng Apps Script project với `gas/src` đang cung cấp API; không tạo một project chỉ có riêng service này.
+1. Tạo Apps Script project TEST độc lập, thêm toàn bộ file nền tảng, schema, services của `gas/db/` và `06_ApiGateway.gs`. Không thêm bất kỳ file nào từ `gas/src/`.
 2. Xác nhận cấu hình `MN_DB_SPREADSHEET_ID` trỏ tới workbook TEST đã nghiệm thu.
 3. Cấp quyền Apps Script cần thiết và kiểm tra `mnRegisterAllSchemas()`.
-4. Triển khai một phiên bản Web App thử nghiệm; cấu hình Cloudflare proxy trỏ đúng endpoint thử nghiệm.
+4. Triển khai Web App TEST của Backend 2; gọi GET `?action=health` và xác nhận phản hồi có `backend=BACKEND_2`. Nếu dùng Cloudflare proxy, cấu hình proxy trỏ tới URL TEST này.
 5. Thử đăng ký bằng số điện thoại test, gọi `mnAuthMe`, đăng xuất, đăng nhập lại; xác nhận user và customer được tạo đúng một lần.
 6. Thử đăng ký trùng số điện thoại và mật khẩu sai; phải nhận thông báo lỗi, không tạo thêm hồ sơ.
 7. Chỉ sau khi kiểm thử thành công trên workbook TEST mới xem xét triển khai.
@@ -54,4 +54,5 @@ Khôi phục phiên:
 - Google Sheets không có transaction ACID. Nếu tạo User thành công nhưng tạo Customer lỗi, có thể cần rà soát hồ sơ User mồ côi trước khi thử lại.
 - Chưa có rate limit/khóa tạm khi nhập sai mật khẩu; không dùng công khai quy mô lớn trước khi bổ sung.
 - localStorage tiện lợi nhưng có thể bị đọc nếu trang có lỗ hổng XSS. Chỉ dùng HTTPS và không đưa script không tin cậy vào trang.
+- Gateway độc lập mới có entry point và route registry; RBAC/record-scope cho nhân viên và các business route chưa được triển khai.
 - Chưa có kiểm thử runtime Apps Script/proxy trong lần commit này. Chưa bật production.
