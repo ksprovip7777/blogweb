@@ -1,0 +1,331 @@
+/**
+ * MN_PPTANSAIGON – internal Sales Order domain service (Backend 2).
+ *
+ * Create is recoverable rather than ACID: the order header stores the complete
+ * immutable item/price/tax/delivery snapshots. Deterministic child IDs allow a
+ * retry with the same idempotency key to resume missing item/event writes.
+ * Never describe Google Sheets multi-row writes as a database transaction.
+ */
+
+function mnOrderHash_(value) {
+  const bytes=Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify(value)
+  );
+  return bytes.map(b=>('0'+(b&255).toString(16)).slice(-2)).join('');
+}
+
+function mnOrderMoney_(value,label) {
+  mnAssert_(Number.isFinite(value) && Number.isInteger(value) && value>=0,
+    label+' phải là số nguyên VND không âm.');
+  return value;
+}
+
+function mnOrderEvent_(orderId,eventType,actorId,reason,oldValue,newValue) {
+  const eventId=String(orderId)+':'+String(eventType);
+  const existing=MN_DB.byId('SalesOrderEvents',eventId);
+  if (existing) return {success:true,existing:true,eventId};
+  return MN_DB.insert('SalesOrderEvents',{
+    order_event_id:eventId,sales_order_id:String(orderId),
+    event_type:String(eventType),
+    old_value_json:oldValue===undefined?'':JSON.stringify(oldValue),
+    new_value_json:newValue===undefined?'':JSON.stringify(newValue),
+    event_at:mnNow_(),event_by:actorId||'',reason:String(reason||'')
+  },actorId||null);
+}
+
+function mnOrderResolveSalesOwner_(customerId,inputSalesUserId,principal) {
+  if (principal.userType==='STAFF' && mnAuthzHasRole_(principal,'SALES')) {
+    return principal.userId;
+  }
+  let targetId=String(inputSalesUserId||'');
+  if (!targetId) {
+    const current=MN_DB.all('SalesAssignments').find(row=>
+      String(row.customer_id)===String(customerId) && row.is_current===true
+    );
+    targetId=current?String(current.sales_user_id):'';
+  }
+  if (!targetId) return '';
+  const target=MN_DB.byId('Users',targetId);
+  mnAssert_(target && String(target.status)==='ACTIVE' && String(target.user_type)==='STAFF',
+    'Sales phụ trách không hoạt động.');
+  const roleIds=MN_DB.all('UserRoles').filter(row=>
+    String(row.user_id)===targetId && String(row.status)==='ACTIVE' && !row.revoked_at
+  ).map(row=>String(row.role_id));
+  const hasSales=MN_DB.all('Roles').some(role=>
+    roleIds.includes(String(role.role_id)) && String(role.role_code)==='SALES' &&
+    String(role.status)==='ACTIVE'
+  );
+  mnAssert_(hasSales,'Người phụ trách phải có vai trò SALES đang hoạt động.');
+  return targetId;
+}
+
+function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHash) {
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
+  const address=MN_DB.byId('CustomerAddresses',addressId);
+  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) &&
+    String(address.status)==='ACTIVE','Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+
+  mnAssert_(Array.isArray(input.items) && input.items.length>0 && input.items.length<=100,
+    'Đơn hàng phải có từ 1 đến 100 dòng hàng.');
+  const builtItems=[];
+  let subtotal=0,taxTotal=0,lineTotal=0;
+  input.items.forEach((raw,index)=>{
+    const quantity=Number(raw.quantity);
+    mnAssert_(Number.isFinite(quantity) && quantity>0,'Số lượng dòng '+(index+1)+' phải lớn hơn 0.');
+    const price=mnCatalogQuotePrice_({
+      customer_id:customer.customer_id,product_id:raw.product_id,
+      unit_id:raw.unit_id,quantity:quantity
+    },principal);
+    const gross=mnOrderMoney_(Math.round(price.unitPrice*quantity),'Thành tiền dòng '+(index+1));
+    const tax=mnCatalogQuoteTax_({
+      customer_id:customer.customer_id,product_id:price.productId,amount:gross
+    },principal);
+    const net=tax.taxIncluded?gross-tax.taxAmount:gross;
+    const finalLine=net+tax.taxAmount;
+    subtotal+=net;
+    taxTotal+=tax.taxAmount;
+    lineTotal+=finalLine;
+    builtItems.push({
+      order_item_id:String(orderId)+'-I'+String(index+1).padStart(3,'0'),
+      sales_order_id:String(orderId),product_id:price.productId,
+      sku_snapshot:price.sku,product_name_snapshot:price.productName,
+      unit_id:price.unitId,unit_snapshot:price.unitCode,
+      quantity_ordered:quantity,quantity_confirmed:0,
+      quantity_delivered:0,quantity_returned:0,
+      unit_price:price.unitPrice,discount_amount:0,
+      tax_rate:tax.taxRatePercent,tax_amount:tax.taxAmount,
+      line_total:finalLine,kv_reference_sku:String(raw.kv_reference_sku||''),
+      line_status:'DRAFT'
+    });
+  });
+
+  const delivery=mnCatalogQuoteDeliveryFee_({
+    customer_id:customer.customer_id,address_id:address.address_id,
+    delivery_type:input.delivery_type,
+    merchandise_subtotal:subtotal
+    // distance_km is intentionally omitted. A later trusted route provider may
+    // supply it internally; never accept a browser-supplied distance at commit.
+  },principal);
+  const deliveryFee=mnOrderMoney_(delivery.deliveryFee,'Phí giao hàng');
+  subtotal=mnOrderMoney_(subtotal,'Tạm tính');
+  taxTotal=mnOrderMoney_(taxTotal,'Tổng VAT');
+  lineTotal=mnOrderMoney_(lineTotal,'Tổng dòng hàng');
+  const grandTotal=mnOrderMoney_(lineTotal+deliveryFee,'Tổng thanh toán');
+  const now=mnNow_();
+  const salesOwner=mnOrderResolveSalesOwner_(customer.customer_id,input.sales_user_id,principal);
+  const recipient={
+    customer_id:customer.customer_id,customer_code:customer.customer_code,
+    customer_name:customer.customer_name,address_id:address.address_id,
+    recipient_name:address.recipient_name,recipient_phone:address.recipient_phone,
+    province:address.province,district:address.district,ward:address.ward,
+    address_line:address.address_line,latitude:address.latitude,longitude:address.longitude,
+    access_instructions:address.access_instructions,truck_access:address.truck_access,
+    parking_notes:address.parking_notes,delivery_time_note:address.delivery_time_note,
+    fragile_handling_note:address.fragile_handling_note
+  };
+  const pricingSnapshot={
+    version:1,idempotency_key_hash:keyHash,request_hash:requestHash,
+    currency:'VND',calculated_at:now,
+    lines:builtItems.map((item,index)=>({
+      order_item_id:item.order_item_id,product_id:item.product_id,sku:item.sku_snapshot,
+      product_name:item.product_name_snapshot,unit_id:item.unit_id,unit:item.unit_snapshot,
+      quantity:item.quantity_ordered,unit_price:item.unit_price,
+      price_line_total:Math.round(item.unit_price*item.quantity_ordered),
+      price_item_id:MN_DB.all('PriceListItems').find(p=>String(p.product_id)===String(item.product_id) &&
+        String(p.unit_id)===String(item.unit_id) && String(p.status)==='ACTIVE')?.price_item_id || '',
+      line_total:item.line_total
+    })),
+    subtotal:subtotal,discount_amount:0,tax_amount:taxTotal,
+    merchandise_total_including_tax:lineTotal,delivery_fee:deliveryFee,
+    grand_total:grandTotal
+  };
+  const taxSnapshot={
+    version:1,calculated_at:now,
+    lines:builtItems.map(item=>({
+      order_item_id:item.order_item_id,product_id:item.product_id,
+      tax_rate_percent:item.tax_rate,tax_amount:item.tax_amount
+    })),
+    tax_total:taxTotal
+  };
+  const deliverySnapshot=Object.assign({},delivery,{
+    customer_address_id:address.address_id,
+    zone_source:'SYSTEM_SETTINGS_DELIVERY_ZONE_MAP',
+    distance_source:'NOT_APPLIED_NO_TRUSTED_ROUTE_DISTANCE'
+  });
+  return {
+    order:{
+      sales_order_id:String(orderId),order_code:orderCode,
+      customer_id:customer.customer_id,sales_user_id:salesOwner,
+      created_by:principal.userId,address_id:address.address_id,
+      order_source:principal.userType==='CUSTOMER'?'WEBSITE':
+        (mnAuthzHasRole_(principal,'SALES')?'SALES':String(input.order_source||'INTERNAL')),
+      order_date:now,requested_delivery_at:input.requested_delivery_at||'',
+      confirmed_at:'',recipient_snapshot_json:JSON.stringify(recipient),
+      pricing_snapshot_json:JSON.stringify(pricingSnapshot),
+      tax_snapshot_json:JSON.stringify(taxSnapshot),
+      delivery_fee_snapshot_json:JSON.stringify(deliverySnapshot),
+      subtotal:subtotal,discount_amount:0,tax_amount:taxTotal,
+      delivery_fee:deliveryFee,grand_total:grandTotal,paid_amount_cache:0,
+      payment_status:'UNPAID',fulfillment_status:'DRAFT',
+      delivery_status:'NOT_SCHEDULED',
+      customer_note:String(input.customer_note||''),
+      internal_note:principal.userType==='CUSTOMER'?'':String(input.internal_note||''),
+      cancelled_at:'',cancelled_by:'',cancel_reason:'',
+      updated_at:now,updated_by:principal.userId
+    },
+    items:builtItems,
+    recipient:recipient
+  };
+}
+
+/**
+ * Required input.idempotency_key (8–128 chars). Same key + same payload resumes
+ * a partially completed write; same key + different payload is rejected.
+ */
+function mnOrderCreateDraft_(input,principal) {
+  mnAuthzRequirePermission_(principal,'ORDER.CREATE');
+  input=input||{};
+  const idempotencyKey=mnCatalogText_(input.idempotency_key,'idempotency_key');
+  mnAssert_(idempotencyKey.length>=8 && idempotencyKey.length<=128,
+    'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const normalizedRequest={
+    customer_id:customer.customer_id,address_id:String(input.address_id||''),
+    delivery_type:String(input.delivery_type||'').toUpperCase(),
+    requested_delivery_at:String(input.requested_delivery_at||''),
+    customer_note:String(input.customer_note||''),
+    items:(input.items||[]).map(item=>({
+      product_id:String(item.product_id||''),unit_id:String(item.unit_id||''),
+      quantity:Number(item.quantity),kv_reference_sku:String(item.kv_reference_sku||'')
+    }))
+  };
+  const keyHash=mnOrderHash_(idempotencyKey);
+  const requestHash=mnOrderHash_(normalizedRequest);
+  const orderCode='ORD-'+keyHash.slice(0,24).toUpperCase();
+  let order=MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode);
+  let itemRows=[];
+  if (order) {
+    const saved=JSON.parse(order.pricing_snapshot_json);
+    mnAssert_(saved.idempotency_key_hash===keyHash && saved.request_hash===requestHash,
+      'Idempotency key đã được dùng cho một yêu cầu khác.');
+    itemRows=saved.lines.map((line,index)=>({
+      order_item_id:line.order_item_id,sales_order_id:order.sales_order_id,
+      product_id:line.product_id,sku_snapshot:line.sku,
+      product_name_snapshot:line.product_name,unit_id:line.unit_id,
+      unit_snapshot:line.unit,quantity_ordered:line.quantity,
+      quantity_confirmed:0,quantity_delivered:0,quantity_returned:0,
+      unit_price:line.unit_price,discount_amount:0,
+      tax_rate:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_rate_percent||0),
+      tax_amount:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_amount||0),
+      line_total:line.line_total,kv_reference_sku:'',line_status:'DRAFT'
+    }));
+  } else {
+    const orderId=mnId_();
+    const built=mnOrderBuildDraft_(Object.assign({},input,{customer_id:customer.customer_id}),
+      principal,orderId,orderCode,requestHash,keyHash);
+    order=built.order;
+    itemRows=built.items;
+    MN_DB.insert('SalesOrders',order,principal.userId);
+  }
+
+  // Recover missing child rows using deterministic IDs stored in the header snapshot.
+  itemRows.forEach(item=>{
+    if (!MN_DB.byId('SalesOrderItems',item.order_item_id)) {
+      MN_DB.insert('SalesOrderItems',item,principal.userId);
+    }
+  });
+  mnOrderEvent_(order.sales_order_id,'CREATED',principal.userId,'Tạo đơn hàng',null,{
+    order_code:order.order_code,grand_total:order.grand_total
+  });
+  return {
+    success:true,recovered:!!MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode &&
+      String(row.sales_order_id)===String(order.sales_order_id)),
+    orderId:order.sales_order_id,orderCode:order.order_code,
+    itemCount:itemRows.length,grandTotal:order.grand_total,
+    fulfillmentStatus:order.fulfillment_status
+  };
+}
+
+function mnOrderGetDetail_(orderId,principal) {
+  mnAuthzRequirePermission_(principal,'ORDER.READ');
+  mnAuthzRequireOrderScope_(principal,orderId);
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng.');
+  const created=MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED');
+  mnAssert_(created,'Đơn hàng đang được hoàn tất; vui lòng thử lại sau.');
+  return {
+    success:true,order:order,
+    items:MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId))
+  };
+}
+
+function mnOrderConfirm_(orderId,reason,principal) {
+  mnAuthzRequirePermission_(principal,'ORDER.CONFIRM');
+  mnAuthzRequireOrderScope_(principal,orderId);
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng.');
+  mnAssert_(String(order.fulfillment_status)!=='CANCELLED','Đơn hàng đã hủy.');
+  mnAssert_(!!MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED'),
+    'Đơn hàng chưa hoàn tất khởi tạo.');
+  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  mnAssert_(items.length>0,'Đơn hàng không có dòng hàng.');
+  if (String(order.fulfillment_status)==='DRAFT') {
+    MN_DB.update('SalesOrders',orderId,{
+      fulfillment_status:'CONFIRMED',confirmed_at:mnNow_()
+    },principal.userId,String(reason||'Confirm order'));
+  }
+  items.forEach(item=>{
+    if (String(item.line_status)!=='CONFIRMED') {
+      MN_DB.update('SalesOrderItems',item.order_item_id,{
+        quantity_confirmed:Number(item.quantity_ordered),line_status:'CONFIRMED'
+      },principal.userId,'Confirm order item');
+    }
+  });
+  mnOrderEvent_(orderId,'CONFIRMED',principal.userId,String(reason||'Xác nhận đơn hàng'),{
+    fulfillment_status:'DRAFT'
+  },{fulfillment_status:'CONFIRMED'});
+  return {success:true,orderId,fulfillmentStatus:'CONFIRMED',confirmedItems:items.length};
+}
+
+function mnOrderCancel_(orderId,reason,principal) {
+  mnAuthzRequirePermission_(principal,'ORDER.CANCEL');
+  mnAuthzRequireOrderScope_(principal,orderId);
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do hủy đơn.');
+  const order=MN_DB.byId('SalesOrders',orderId);
+  mnAssert_(order,'Không tìm thấy đơn hàng.');
+  mnAssert_(String(order.fulfillment_status)!=='DELIVERED',
+    'Không thể hủy đơn đã giao; phải xử lý trả hàng/đảo nghiệp vụ.');
+  const activeReservations=MN_DB.all('StockReservations').filter(row=>
+    MN_DB.all('SalesOrderItems').some(item=>String(item.sales_order_id)===String(orderId) &&
+      String(item.order_item_id)===String(row.order_item_id)) &&
+    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+  );
+  const activeAllocations=MN_DB.all('Allocations').filter(row=>
+    MN_DB.all('SalesOrderItems').some(item=>String(item.sales_order_id)===String(orderId) &&
+      String(item.order_item_id)===String(row.order_item_id)) &&
+    ['RESERVED','PARTIAL'].includes(String(row.allocation_status))
+  );
+  mnAssert_(!activeReservations.length && !activeAllocations.length,
+    'Đơn đã giữ chỗ/phân bổ tồn; phải giải phóng qua Inventory Service trước khi hủy.');
+  if (String(order.fulfillment_status)==='CANCELLED') {
+    return {success:true,unchanged:true,orderId,fulfillmentStatus:'CANCELLED'};
+  }
+  mnAssert_(['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
+    'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
+  MN_DB.update('SalesOrders',orderId,{
+    fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
+    cancelled_by:principal.userId,cancel_reason:String(reason).trim()
+  },principal.userId,String(reason).trim());
+  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  items.forEach(item=>{
+    if (String(item.line_status)!=='CANCELLED') {
+      MN_DB.update('SalesOrderItems',item.order_item_id,{line_status:'CANCELLED'},
+        principal.userId,'Cancel order item: '+String(reason).trim());
+    }
+  });
+  mnOrderEvent_(orderId,'CANCELLED',principal.userId,String(reason).trim(),
+    {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
+  return {success:true,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:items.length};
+}
