@@ -98,7 +98,7 @@ function mnAuthLogout_(token) {
 }
 
 function mnAuthCreateSession_(userId) {
-  const token = Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
+  const token = mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
   const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
   PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),
     JSON.stringify({userId:String(userId),expiresAt:expiresAt}));
