@@ -4,7 +4,7 @@
 const rootId='mn-platform-root', $=(s,r=document)=>r.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(Number(v)||0);
-let mnDriverGpsWatchId=null,mnDriverGpsShipmentId='';
+let mnDriverGpsWatchId=null,mnDriverGpsShipmentId='',mnDriverGpsLastSentAt=0;
 const state={view:'customer',customer:null,staff:null,products:[],cart:[],checkout:null,staffCustomer:null,staffOrder:null};
 const portalMode=()=>((host()&&host().dataset.portalMode)||'customer').toLowerCase();
 const host=()=>document.getElementById(rootId);
@@ -108,8 +108,10 @@ async function mnStartDriverGps(shipmentId){
   if(!navigator.geolocation) throw new Error('Trình duyệt không hỗ trợ định vị GPS.');
   if(mnDriverGpsWatchId!==null) navigator.geolocation.clearWatch(mnDriverGpsWatchId);
   await mnBackend2StaffRequest('mnDeliveryStartGpsShare',{shipmentId});
-  mnDriverGpsShipmentId=shipmentId;
+  mnDriverGpsShipmentId=shipmentId;mnDriverGpsLastSentAt=0;
   mnDriverGpsWatchId=navigator.geolocation.watchPosition(async pos=>{
+    if(Date.now()-mnDriverGpsLastSentAt<15000)return;
+    mnDriverGpsLastSentAt=Date.now();
     try{
       await mnBackend2StaffRequest('mnDeliveryRecordDriverLocation',{input:{
         shipment_id:shipmentId,latitude:pos.coords.latitude,
