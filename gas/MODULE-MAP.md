@@ -213,7 +213,7 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Delivery | `db/services/24_DeliveryService.gs`, `db/schema/06_Delivery.gs` | Phương tiện, chuyến giao, xuất kho theo allocation, giao/thất bại/hoàn hàng, proof, GPS và event history |
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
-Gateway Backend 2 hiện chỉ mở health và các action xác thực `mnAuth*`; chưa bật business routes. Domain service Catalog/Pricing/VAT/Delivery Fee, Sales Orders, KiotViet source order importer, Inventory và Delivery đã có ở source nhưng chưa có API routes hoặc kiểm thử GAS runtime. Chưa coi RBAC hoàn chỉnh cho đến khi middleware được nối vào từng handler và qua regression TEST. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+Gateway Backend 2 hiện có allowlist 96 POST actions (5 auth + 91 business/admin), middleware session/principal và các domain route cho CRM/address, catalog/pricing/VAT/fee, orders, KiotViet import, inventory, delivery, finance, promotions và snapshot export. Đây là source-level implementation; Apps Script runtime, proxy CORS/upstream và Blogger E2E vẫn chưa được nghiệm thu. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
 
 
 ---
@@ -227,15 +227,15 @@ Backend 2 nằm trong `gas/db/`. Backend 1 ở `gas/src/` chỉ đọc tham kh�
 | API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 96 action, session middleware, dispatch API độc lập |
 | Schema registry | `gas/db/01_SchemaRegistry.gs`, `gas/db/schema/` | 78 bảng, 10 module, PK/UNIQUE/FK |
 | Repository | `gas/db/02_Database.gs` | Sheets adapter, ScriptLock, journal, idempotency, audit |
-| Authentication | `services/16_AuthenticationService.gs` | Đăng ký/đăng nhập CUSTOMER và STAFF/ADMIN, session |
+| Authentication | `services/16_AuthenticationService.gs` | Đăng ký/đăng nhập CUSTOMER và STAFF/ADMIN, session, cập nhật hồ sơ/email |
 | Authorization | `services/17_AuthorizationService.gs`, `19_AuthorizationSeed.gs` | RBAC, role/permission, record-scope |
-| CRM / KiotViet customer | `services/11_CRMService.gs`, `18_CRMAccessService.gs`, `26_KiotVietCustomerAccessService.gs` | Hồ sơ khách, Sales owner, import khách nguồn |
+| CRM / KiotViet customer | `services/11_CRMService.gs`, `18_CRMAccessService.gs`, `26_KiotVietCustomerAccessService.gs` | Hồ sơ khách, địa chỉ giao hàng, Sales owner, import khách nguồn |
 | Catalog / Pricing / VAT / Delivery Fee | `services/20_CatalogPricingService.gs` | Danh mục, bảng giá, tính VAT và phí giao theo cấu hình |
 | Sales Orders | `services/21_SalesOrderService.gs` | Đơn nội bộ, snapshot, xác nhận/hủy |
 | KiotViet order import | `services/22_KiotVietOrderImport.gs` | Import đơn nguồn một chiều, stage/audit/commit |
 | Inventory / Allocation | `services/23_InventoryService.gs` | Nhập kho, tồn thực, hàng chờ về, phân bổ và điều chỉnh |
 | Delivery | `services/24_DeliveryService.gs` | Chuyến giao, xuất/hoàn kho, tài xế, proof, GPS |
-| Finance / Loyalty | `services/25_FinanceLoyaltyService.gs` | Phiếu thu, phân bổ, CustomerLedger, VAT, loyalty |
+| Finance / Loyalty | `services/25_FinanceLoyaltyService.gs` | Phiếu thu, phân bổ/đảo, CustomerLedger, SupplierLedger thủ công, VAT, loyalty |
 | Promotions | `services/27_PromotionService.gs` | Thông báo nguồn, chiến dịch, rule/benefit đã xác minh, đối soát |
 | Snapshot archive | `services/28_SnapshotArchiveService.gs`, `02_Database.gs` | Xuất JSON phân trang theo tuần/tháng/quý hoặc MASTER lên Drive riêng tư |
 | Data quality | `services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra dữ liệu và quan hệ |
