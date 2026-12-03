@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the standalone MN_PPTANSAIGON Backend 2 Apps Script bundle."""
+"""Build the standalone MN_PPTANSAIGON Backend 2 Apps Script bundle.\n\nIncludes every GAS source under gas/db in deterministic dependency order."""
 from __future__ import annotations
 import hashlib
 from pathlib import Path
