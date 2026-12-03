@@ -43,7 +43,7 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/14_SyntheticBusinessFlowTests.gs`, `15_SyntheticBusinessFlowStages.gs` – bộ kiểm thử tổng hợp theo giai đoạn; không chạy lại 25 ca đã đạt nếu không có lý do mới.
 - `services/16_AuthenticationService.gs` – đăng ký/đăng nhập CUSTOMER, STAFF/ADMIN, PBKDF2, phiên 30 ngày, khôi phục phiên, cập nhật hồ sơ/email sau đăng ký và logout.
 - `services/17_AuthorizationService.gs` – principal, RBAC default-deny, role assignment/revoke và record-scope.
-- `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, 77 permissions, 140 grants; không tự gán ADMIN.
+- `services/19_AuthorizationSeed.gs` – seed idempotent 6 role, 77 permissions, 140 grants; không tự gán ADMIN. Bootstrap Admin đầu tiên chỉ chạy thủ công trong workbook TEST qua `mnAuthBootstrapFirstAdmin_()`.
 - `services/20_CatalogPricingService.gs` – danh mục/sản phẩm, bảng giá, VAT, vùng và phí giao.
 - `services/21_SalesOrderService.gs` – tạo đơn nháp idempotent, danh sách đơn theo phạm vi, snapshot giá/VAT/phí giao, xác nhận/hủy và event; xác nhận đơn tạo bút toán phải thu.
 - `services/22_KiotVietOrderImport.gs` – nhập đơn/dòng KiotViet đúng mapping 39 cột A:AM; inbound-only, không tạo đơn nội bộ hay ghi ngược KiotViet.
@@ -52,7 +52,6 @@ Mục tiêu lưu trữ giai đoạn đầu là Google Sheets + GAS với một w
 - `services/25_FinanceLoyaltyService.gs` – phiếu thu, phân bổ/đảo phân bổ, CustomerLedger, SupplierLedger thủ công, yêu cầu VAT, metadata hóa đơn điện tử, điểm loyalty và đổi quà.
 - `services/26_KiotVietCustomerAccessService.gs` – wrapper phân quyền cho import/audit/commit khách KiotViet; actor lấy từ session.
 - `services/27_PromotionService.gs` – quản lý thông báo nguồn, chiến dịch, rule/benefit, duyệt và đối soát thủ công; không tự suy diễn thể lệ.
-- `services/28_SnapshotArchiveService.gs` – xuất JSON theo tuần/tháng/quý hoặc MASTER thành các phần nhỏ lên thư mục Drive riêng tư; tiếp tục theo batch và manifest.
 - `services/28_SnapshotArchiveService.gs` – xuất JSON theo tuần/tháng/quý hoặc MASTER thành các phần nhỏ lên thư mục Drive riêng tư; tiếp tục theo batch và manifest.
 
 ## Quy tắc nghiệp vụ đã chốt
