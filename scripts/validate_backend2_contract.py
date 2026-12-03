@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Backend 2 bundle manifest and Blogger/Gateway action contract."""
+"""Validate the Backend 2 bundle manifest and Blogger/Gateway action contract.\n\nFail closed when a frontend action is not explicitly allowlisted."""
 from __future__ import annotations
 import hashlib
 import re
