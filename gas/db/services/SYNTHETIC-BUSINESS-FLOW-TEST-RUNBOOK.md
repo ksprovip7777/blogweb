@@ -5,6 +5,18 @@ Run only against the isolated workbook whose name starts with `TEST_MN_PPTANSAIG
 
 The original one-shot runner `mnRunSyntheticBusinessFlowTestsAndLog()` remains available for reference but can exceed the Apps Script execution limit. Use the staged runner below instead.
 
+## One-command reset and restart (recommended after the previous timeout)
+
+After updating module 15 or the bundle in Apps Script, run this function once:
+
+```javascript
+mnSyntheticResetAndStart()
+```
+
+It verifies the workbook name, scans every registered business table, finds rows whose primary keys begin with `SYNTH_MN_`, recursively finds dependent rows through declared foreign keys (including CRM-generated child records), removes synthetic AuditLogs, clears the staged-run Script Property, and then immediately starts a new FOUNDATION session.
+
+It intentionally does **not** delete `TransactionJournal`; that evidence is retained. It never clears whole business tabs and refuses to run outside the TEST workbook. The function logs the per-table deletion counts and the newly started run ID.
+
 ## Run in this exact order
 Run one function per Apps Script execution, wait for its log/result, then run the next:
 
