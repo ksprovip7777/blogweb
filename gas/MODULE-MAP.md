@@ -213,3 +213,36 @@ Backend 2 nằm trong [`gas/db/`](./db/README.md), độc lập với Backend 1 
 | Kiểm toán dữ liệu | `db/services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra định danh và quan hệ dữ liệu |
 
 Gateway Backend 2 hiện chỉ mở health và các action xác thực `mnAuth*`; chưa bật business routes. Domain service Catalog/Pricing/VAT/Delivery Fee, Sales Orders, KiotViet source order importer và Inventory đã có ở source nhưng chưa có API routes hoặc kiểm thử GAS runtime. Chưa coi RBAC hoàn chỉnh cho đến khi middleware được nối vào từng handler và qua regression TEST. Xem [API Gateway Security Baseline](./API-GATEWAY-SECURITY-BASELINE.md).
+
+
+---
+
+## 4. Backend 2 – nền tảng đang phát triển chính thức
+
+Backend 2 nằm trong `gas/db/`. Backend 1 ở `gas/src/` chỉ đọc tham khảo và đã đóng băng. Không thêm route mới vào Backend 1, không gọi hàm Backend 1 từ Backend 2.
+
+| Nhóm | File chính | Vai trò |
+|---|---|---|
+| API Gateway | `gas/db/06_ApiGateway.gs` | Health, allowlist 79 action, session middleware, dispatch API độc lập |
+| Schema registry | `gas/db/01_SchemaRegistry.gs`, `gas/db/schema/` | 78 bảng, 10 module, PK/UNIQUE/FK |
+| Repository | `gas/db/02_Database.gs` | Sheets adapter, ScriptLock, journal, idempotency, audit |
+| Authentication | `services/16_AuthenticationService.gs` | Đăng ký/đăng nhập CUSTOMER và STAFF/ADMIN, session |
+| Authorization | `services/17_AuthorizationService.gs`, `19_AuthorizationSeed.gs` | RBAC, role/permission, record-scope |
+| CRM / KiotViet customer | `services/11_CRMService.gs`, `18_CRMAccessService.gs`, `26_KiotVietCustomerAccessService.gs` | Hồ sơ khách, Sales owner, import khách nguồn |
+| Catalog / Pricing / VAT / Delivery Fee | `services/20_CatalogPricingService.gs` | Danh mục, bảng giá, tính VAT và phí giao theo cấu hình |
+| Sales Orders | `services/21_SalesOrderService.gs` | Đơn nội bộ, snapshot, xác nhận/hủy |
+| KiotViet order import | `services/22_KiotVietOrderImport.gs` | Import đơn nguồn một chiều, stage/audit/commit |
+| Inventory / Allocation | `services/23_InventoryService.gs` | Nhập kho, tồn thực, hàng chờ về, phân bổ và điều chỉnh |
+| Delivery | `services/24_DeliveryService.gs` | Chuyến giao, xuất/hoàn kho, tài xế, proof, GPS |
+| Finance / Loyalty | `services/25_FinanceLoyaltyService.gs` | Phiếu thu, phân bổ, CustomerLedger, VAT, loyalty |
+| Promotions | `services/27_PromotionService.gs` | Thông báo nguồn, chiến dịch, rule/benefit đã xác minh, đối soát |
+| Data quality | `services/12_DataIntegrityAudit.gs`, `13_RelationalIntegrityAudit.gs` | Kiểm tra dữ liệu và quan hệ |
+
+### Trạng thái xác minh
+
+- Schema registry chạy tĩnh: 78 bảng, 220 FK; schema static tests 0 lỗi.
+- Cú pháp Gateway và service files đã kiểm tra; không trùng tên hàm cấp cao trong các service đã kiểm tra.
+- Bộ synthetic business flow trước đó đạt 25/25 và đã cleanup; không chạy lại nếu không có lý do mới.
+- Chưa chạy Apps Script runtime với source mới nhất, chưa deploy Web App TEST, chưa xác minh Cloudflare/Blogger E2E.
+- Workbook TEST ban đầu có 76 tab; source hiện có 78 bảng. Cần thêm hai tab `ShipmentEvents` và `LoyaltyPrograms` trên TEST trước khi runtime test.
+- Chưa merge main, chưa deploy production. Không thay đổi Backend 1.
