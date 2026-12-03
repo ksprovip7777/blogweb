@@ -1,7 +1,7 @@
 # MN_PPTANSAIGON – GAS database platform
 
 ## Trạng thái
-Đã khai báo 62/62 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
+Đã khai báo 75/75 schema nghiệp vụ trên nhánh phát triển; chưa phải bản production và chưa chạy kiểm thử runtime trên Apps Script.
 Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase adapter sau này.
 
 ## Thứ tự file GAS
@@ -20,7 +20,7 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 13. `schema/08_Operations.gs` – 7 bảng KPI, audit, thông báo và tệp
 14. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
 15. `04_BusinessTables.gs` – lập kế hoạch, tạo tab nghiệp vụ từ schema và kiểm tra header
-16. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
+17. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
 
@@ -32,7 +32,7 @@ Apps Script gom các file .gs vào cùng project; thứ tự file không phải 
 5. Chạy `mnRunMigrations()` một lần và cấp quyền.
 6. Kiểm tra 4 tab hạ tầng bắt đầu bằng dấu gạch dưới đã được tạo/ẩn.
 7. Chạy `mnPlanBusinessTables()` để xem trước tab cần tạo và tab có header không khớp.
-8. Chỉ trên workbook thử nghiệm riêng: chạy `mnCreateBusinessTables()` để tạo 62 tab và header; sau đó chạy `mnValidateBusinessTableHeaders()` để nghiệm thu. Không chạy trên workbook production.
+8. Chỉ trên workbook thử nghiệm riêng: chạy `mnCreateBusinessTables()` để tạo 75 tab và header; sau đó chạy `mnValidateBusinessTableHeaders()` để nghiệm thu. Không chạy trên workbook production.
 
 Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài đồng thời bộ `00_Core.gs` cũ và bộ modular này vì trùng hàm/const và khác kiến trúc.
 
@@ -50,7 +50,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Đã khai báo đủ 62/62 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa có workbook nghiệp vụ, service, seed, kiểm thử runtime hoặc dữ liệu thật.
+- Đã khai báo đủ 75/75 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa có workbook nghiệp vụ, service, seed, kiểm thử runtime hoặc dữ liệu thật.
 - Bộ tạo tab nghiệp vụ từ schema đã có; chưa chạy trên workbook thật. Quy trình seed dữ liệu chuẩn chưa xây dựng.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
@@ -62,3 +62,15 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 
 ## Bảo mật
 Workbook DB chỉ Admin được truy cập trực tiếp. Không chia sẻ workbook cho Sales, kế toán, kho, tài xế hoặc khách hàng. Frontend phải gọi GAS endpoint có xác thực và kiểm tra quyền server-side. Không lưu mật khẩu rõ, token hoặc secret trong Sheets. Script Properties chỉ dùng cho cấu hình bí mật phù hợp; không phải kho bí mật chuyên dụng cho mọi loại dữ liệu.
+
+
+## Phân hệ khuyến mãi PLVT/Lotus Glass
+
+- Nhận thông báo gốc vào `PromotionNotices`, lưu file và checksum; bản điều chỉnh tạo version mới.
+- Tách mỗi chương trình và các khoảng đặt hàng/thanh toán/giao/live thành bản ghi riêng.
+- Mỗi rule phải có nguồn điều khoản, mức độ xác minh, nhóm SKU, đối tượng, lợi ích và chính sách cộng dồn.
+- Không kích hoạt tự động khi thể lệ thiếu, mâu thuẫn hoặc chỉ dẫn chiếu tài liệu chưa nhận.
+- Dùng `PromotionDispatches` và `PromotionDeliveryLogs` để lập lịch gửi, theo dõi theo từng khách và từng kênh; nếu chưa tích hợp API, Sales gửi thủ công và xác nhận log.
+- Dùng `PromotionOrderEvaluations` để đối soát đơn nội bộ/đơn KiotViet; `PromotionClaims` để theo dõi quà/voucher đã cấp và đã thực hiện.
+- Tách chương trình tích lũy PLVT khỏi loyalty nội bộ NPP. Không suy diễn công thức điểm công ty khi chưa có thể lệ.
+- Thời điểm gửi gợi ý: ngay khi chương trình được Admin duyệt; nhắc trước hạn đặt, hạn thanh toán, hạn giao; gửi theo nhóm khách phù hợp. Lịch nhắc cần cấu hình và giới hạn tần suất để tránh spam.
