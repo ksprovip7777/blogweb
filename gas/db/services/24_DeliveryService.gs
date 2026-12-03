@@ -384,6 +384,15 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     quantity_failed:failed,quantity_returned:returned,notes:note
   });
   return MN_DB.withLock(()=>{
+    const currentShipment=MN_DB.byId('Shipments',shipment.shipment_id);
+    const currentEvent=MN_DB.byId('ShipmentEvents',String(shipmentItemId)+':OUTCOME:'+outcomeHash);
+    mnAuthzRequireShipmentScope_(principal,shipment.shipment_id);
+    if(mnAuthzHasRole_(principal,'DRIVER'))
+      mnAssert_(String(currentShipment.driver_user_id)===String(principal.userId),
+        'Tài xế không còn được phân công cho chuyến này.');
+    mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(currentShipment.shipment_status)) &&
+      !currentShipment.gps_share_ended_at || !!currentEvent,
+      'Chuyến đã đóng; không thể ghi kết quả mới.');
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
     mnAssert_(Number(current.quantity_delivered||0)<=delivered &&
       Number(current.quantity_failed||0)<=failed &&
@@ -544,6 +553,12 @@ function mnDeliveryAddProof_(input, principal) {
   const proofId='PRF-'+mnOrderHash_({key_hash:mnOrderHash_(key),payload:payload})
     .slice(0,28).toUpperCase();
   return MN_DB.withLock(()=>{
+    const currentShipment=MN_DB.byId('Shipments',shipment.shipment_id);
+    mnAssert_(String(currentShipment.shipment_status)!=='CANCELLED',
+      'Không tạo bằng chứng cho chuyến đã hủy.');
+    if(mnAuthzHasRole_(principal,'DRIVER'))
+      mnAssert_(String(currentShipment.driver_user_id)===String(principal.userId),
+        'Tài xế không còn được phân công cho chuyến này.');
     const existing=MN_DB.byId('DeliveryProofs',proofId);
     if(existing){
       mnAssert_(String(existing.shipment_item_id)===String(item.shipment_item_id) &&
