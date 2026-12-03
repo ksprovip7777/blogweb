@@ -514,7 +514,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     const benefitId = runId + '_PROMO_BENEFIT';
     put('PromotionNotices', noticeId, {notice_code:runId + '_NOTICE',
       notice_version:1, issuer_name:'Synthetic Issuer', brand_name:'Synthetic Brand',
-      notice_title:'Synthetic test promotion', received_at:iso,
+      notice_title:'Synthetic test promotion', received_at:iso, review_status:'RECEIVED',
       source_checksum:runId + '_CHECKSUM', source_format:'SYNTHETIC',
       transcription_text:'Synthetic-only test'});
     put('PromotionCampaigns', campaignId, {notice_id:noticeId,
