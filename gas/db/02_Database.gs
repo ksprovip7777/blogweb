@@ -86,28 +86,38 @@ const MN_DB = {
         'Giá trị không thuộc enum ' + table + '.' + c.name + ': ' + value);
     });
 
+    // Read the current table once for PK and in-table UNIQUE checks. This also
+    // keeps all checks in this validation pass on one consistent snapshot.
+    const existingRows = this.all(table);
+    const pkValue = row[d.pk];
+    const duplicatePk = existingRows.some(old =>
+      !(excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) &&
+      String(old[d.pk]) === String(pkValue)
+    );
+    mnAssert_(!duplicatePk, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+
     (d.unique || []).forEach(fields => {
       // SQL-like nullable UNIQUE semantics: a tuple containing any blank value is not constrained.
       if (fields.some(f => row[f] === '' || row[f] === null || row[f] === undefined)) return;
-      const key = fields.map(f => String(row[f])).join('|');
-      const duplicate = this.all(table).some(old => {
-        if (excludeId && String(old[d.pk]) === String(excludeId)) return false;
+      const duplicate = existingRows.some(old => {
+        if (excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) return false;
         if (fields.some(f => old[f] === '' || old[f] === null || old[f] === undefined)) return false;
-        return fields.map(f => String(old[f])).join('|') === key;
+        return fields.every(f => String(old[f]) === String(row[f]));
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ' + table + ': ' + fields.join(' + '));
     });
 
     (d.uniqueActive || []).forEach(rule => {
       if (row[rule.activeColumn] !== rule.activeValue) return;
-      const duplicate = this.all(table).some(old => {
-        if (excludeId && String(old[d.pk]) === String(excludeId)) return false;
+      const duplicate = existingRows.some(old => {
+        if (excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) return false;
         return old[rule.activeColumn] === rule.activeValue &&
           rule.columns.every(f => String(old[f] ?? '') === String(row[f] ?? ''));
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
     });
 
+    const foreignRowsCache = {};
     (d.foreignKeys || []).forEach(fk => {
       const value = row[fk.column];
       if (value === '' || value === null || value === undefined) {
@@ -115,7 +125,8 @@ const MN_DB = {
         return;
       }
       const parentDef = MN_SCHEMA.table(fk.table);
-      mnAssert_(this.all(fk.table).some(p => String(p[fk.ref]) === String(value)),
+      if (!foreignRowsCache[fk.table]) foreignRowsCache[fk.table] = this.all(fk.table);
+      mnAssert_(foreignRowsCache[fk.table].some(p => String(p[fk.ref]) === String(value)),
         'FK không tồn tại: ' + table + '.' + fk.column + ' → ' + fk.table + '.' + fk.ref);
       mnAssert_(parentDef.columns.some(c => c.name === fk.ref), 'FK đích không có trong schema.');
     });
