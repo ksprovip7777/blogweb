@@ -1007,7 +1007,7 @@ Google Sheets không có index database truyền thống. GAS cần tổ chức 
 - PointTransactions: customer_id, sales_order_id, transaction_at.
 - AuditLogs: entity_type + entity_id + occurred_at.
 
-Không tải toàn bộ 55 tab vào trình duyệt. API phải phân trang, lọc ở server và trả đúng tập dữ liệu cần dùng.
+Không tải toàn bộ 62 tab vào trình duyệt. API phải phân trang, lọc ở server và trả đúng tập dữ liệu cần dùng.
 
 ---
 
@@ -1031,9 +1031,9 @@ Tạo Categories → Units → Products → PriceLists → PriceListItems → Ta
 Nghiệm thu: SKU, bảng giá, snapshot giá/VAT/phí, đơn website/Sales/NPP trực tiếp.
 
 ### Đợt 3 – KiotViet và hàng chờ về
-Tạo KVImportBatches → KVSourceFiles → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → KVSourceItemVersions → KVFieldMappings → KVNoteReviews → InboundReservations.
+Tạo KVImportBatches → KVSourceFiles → KVSourceOrders → KVSourceItems → KVSourceOrderVersions → KVSourceItemVersions → KVSourceCustomers → KVSourceCustomerVersions → KVCustomerLinks → KVFieldMappings → KVNoteReviews → InboundReservations.
 
-Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, không tự động tạo hồ sơ CRM từ khách nguồn; chỉ tạo bản lưu tham chiếu và hàng chờ đối chiếu, không ghi ngược.
+Nghiệm thu: import nguyên bản, versioning, hash, chống trùng, lọc đúng scope MN_PPTANSAIGON; khách nguồn chỉ được lưu tham chiếu, CRM chỉ liên kết sau duyệt, không ghi ngược.
 
 ### Đợt 4 – Nhận hàng và phân bổ tồn thực
 Tạo Warehouses → StockReceipts → StockReceiptItems → StockMovements → StockReservations → Allocations → AllocationEvents.
@@ -1136,14 +1136,14 @@ Bên trong gồm:
 4. `KV_RAW_ARCHIVE/YYYY/MM/` – thư mục Drive lưu file XLSX gốc và JSON payload/snapshot KiotViet theo tháng. Có thể gom quý nếu lượng file thấp; không nhét payload lớn vào một ô Sheets.
 5. `BACKUP/YYYY/MM/DD/` – bản sao lưu định kỳ và bản xuất schema/metadata phục vụ khôi phục.
 
-Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workbook CONFIG và REPORTS có thể tạo sau khi có nhu cầu. Không cần tạo 59 workbook riêng lẻ.
+Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workbook CONFIG và REPORTS có thể tạo sau khi có nhu cầu. Không cần tạo 62 workbook riêng lẻ.
 
 ### 13.3. Cách lưu dữ liệu KiotViet và phân vùng theo thời gian
 
 - Dữ liệu hiện hành, khóa tra cứu và trạng thái import đặt trong các tab `KVImportBatches`, `KVSourceFiles`, `KVSourceOrders`, `KVSourceItems`, `KVFieldMappings`, `KVNoteReviews`.
 - Lịch sử phiên bản chi tiết được giữ theo nguyên tắc chỉ tạo version khi payload thực sự thay đổi. Không tạo version chỉ vì file được tải lại.
 - File XLSX gốc, payload JSON lớn và snapshot bất biến lưu trong Drive theo `YYYY/MM` hoặc `YYYY/Qn`; Sheets chỉ giữ `file_id`, `file_url` nội bộ, SHA-256, source IDs, version, timestamp và metadata cần tra cứu.
-- Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 59 tab theo kỳ.
+- Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 62 tab theo kỳ.
 - Nếu bảng lịch sử tăng lớn, tách riêng các bảng append-only như `KVSourceOrderVersions`, `KVSourceItemVersions`, `AuditLogs`, `DriverLocationLogs` sang workbook archive theo năm/quý ở một giai đoạn có migration rõ ràng. GAS repository adapter phải che giấu vị trí lưu vật lý để nghiệp vụ không phụ thuộc workbook ID.
 - Không chia nhỏ dữ liệu hiện hành chỉ vì dự đoán. Chỉ archive khi có ngưỡng dung lượng/độ trễ được đo và có quy trình đối chiếu, backup, restore.
 
