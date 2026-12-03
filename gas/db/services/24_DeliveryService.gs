@@ -817,7 +817,30 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được xem chuyến được phân công.');
   const itemIds=new Set(items.map(row=>String(row.shipment_item_id)));
-  return {success:true,shipment:shipment,items:items,
+  const orderIds=[...new Set(items.map(row=>String(row.sales_order_id)))];
+  const orders=orderIds.map(orderId=>{
+    const order=MN_DB.byId('SalesOrders',orderId);
+    if(!order) return null;
+    let recipient={};
+    try { recipient=JSON.parse(String(order.recipient_snapshot_json||'{}')); } catch(e) {}
+    return {
+      sales_order_id:order.sales_order_id,order_code:order.order_code,
+      requested_delivery_at:order.requested_delivery_at,
+      delivery_status:order.delivery_status,customer_note:order.customer_note,
+      recipient:{
+        recipient_name:recipient.recipient_name||'',
+        recipient_phone:recipient.recipient_phone||'',
+        province:recipient.province||'',district:recipient.district||'',
+        ward:recipient.ward||'',address_line:recipient.address_line||'',
+        access_instructions:recipient.access_instructions||'',
+        truck_access:recipient.truck_access||'',
+        parking_notes:recipient.parking_notes||'',
+        delivery_time_note:recipient.delivery_time_note||'',
+        fragile_handling_note:recipient.fragile_handling_note||''
+      }
+    };
+  }).filter(Boolean);
+  return {success:true,shipment:shipment,items:items,orders:orders,
     proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
     events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId))};
 }
