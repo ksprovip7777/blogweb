@@ -80,4 +80,4 @@ const MN_SCHEMA_SALES_ORDERS = {
     ]
   }
 };
-MN_SCHEMA.registerModule('SALES_ORDERS','1.0.0',MN_SCHEMA_SALES_ORDERS);
+function mnRegisterSalesOrdersSchema_(){ MN_SCHEMA.registerModule('SALES_ORDERS','1.0.0',MN_SCHEMA_SALES_ORDERS); }
