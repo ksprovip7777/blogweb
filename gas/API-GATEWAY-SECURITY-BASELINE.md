@@ -14,8 +14,8 @@ Backend 2 must own its complete API boundary: request entry point, route registr
 ## 2. Current implementation facts and known coupling
 
 - `gas/db/services/16_AuthenticationService.gs` contains the customer authentication MVP: phone/password registration and login, optional email, PBKDF2-HMAC-SHA256 password hash, per-user salt, Script Properties pepper, opaque 30-day session and logout revocation.
-- The four `mnAuth*` actions are currently dispatched from `gas/src/04_ApiGateway.gs`. This means the authentication service is in Backend 2 but its HTTP entry point still depends on Backend 1.
-- This is a transitional dependency to remove. Move the dispatch into the independent Backend 2 API Gateway. Do not extend or refactor Backend 1 to accommodate future routes.
+- `gas/db/06_ApiGateway.gs` now provides Backend 2's independent `doGet/doPost`, a public health route, and a POST route registry for the four `mnAuth*` actions. It calls `mnAuthDispatch_()` directly; no Backend 1 handler is called.
+- This is source-level independence. A fresh standalone Apps Script TEST project, live Web App deployment, Cloudflare upstream and Blogger end-to-end path have not yet been verified. Do not infer that the old deployed route has been switched or retired.
 - Static JavaScript syntax checks passed for the previously changed frontend files. Apps Script runtime, browser end-to-end behavior, proxy routing and deployment configuration have not been verified.
 - The authentication MVP is not a completed staff authentication or RBAC layer. Existing legacy business actions are not secured by it.
 
@@ -64,10 +64,11 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 ## 6. Implementation sequence
 
 ### Phase A — independent Backend 2 gateway
-- Create Backend 2's own `doGet/doPost` entry points in a standalone Backend 2 Apps Script project/source bundle.
-- Move the four `mnAuth*` routes out of the legacy gateway and into the Backend 2 route registry.
-- Ensure Backend 2 can be loaded, deployed and tested without any file from `gas/src/`.
-- Establish versioned request/response contracts and safe error codes.
+- [x] Add Backend 2's own `doGet/doPost` entry points in `gas/db/06_ApiGateway.gs`.
+- [x] Add a Backend 2 route registry for the four `mnAuth*` routes; no Backend 1 handler is called.
+- [ ] Load/deploy/test in a fresh Apps Script project containing only Backend 2 files and the TEST workbook.
+- [ ] Verify versioned request/response contracts through the TEST Cloudflare/Blogger path.
+- [x] Add JSON parsing guards, request IDs, unknown-route rejection and safe generic errors for internal failures.
 
 ### Phase B — executable authentication and RBAC
 - Resolve sessions centrally and derive actor identity server-side.
@@ -121,8 +122,9 @@ Each route is enabled only after service-level, authorization, idempotency and r
 
 ## 9. Exit criteria
 
-- Backend 2 has an independent API entry point and route registry.
-- No runtime dependency on Backend 1 remains.
+- Backend 2 source has an independent API entry point and route registry.
+- Standalone Apps Script TEST execution is verified without loading Backend 1.
+- No live Blogger/Cloudflare path is assumed migrated until end-to-end tests pass.
 - Every protected route uses shared session resolution, RBAC and record-scope middleware.
 - Actor identity comes only from a verified session.
 - Security regression tests pass on an isolated TEST Apps Script project and TEST workbook.
