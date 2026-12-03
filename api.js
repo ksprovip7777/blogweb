@@ -239,7 +239,7 @@ async function logoutCustomer() {
 async function mnBackend2Request(action, payload = {}) {
     const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
     if (!sessionToken) throw new Error('Vui lòng đăng nhập để tiếp tục.');
-    const body = { action, sessionToken, ...payload };
+    const body = { ...payload, action, sessionToken };
     const result = await apiCall(action, {}, { method:'POST', body });
     if (!result || result.success === false) {
         throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
