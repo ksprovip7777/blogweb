@@ -69,7 +69,7 @@
         <option value="QUARTER">Quý</option>
         <option value="WEEK">Tuần</option>
       </select>
-      <input type="month" id="kvSnapshotPeriod" class="form-control form-control-sm" style="max-width:180px" aria-label="Kỳ tra cứu snapshot">
+      <input type="month" id="kvSnapshotPeriod" class="form-control form-control-sm" style="max-width:180px" aria-label="Kỳ tra cứu snapshot" />
       <button type="button" class="btn btn-outline-primary btn-sm" onclick="KV.load()">Tra cứu</button>
       <span class="small text-muted">Để trống: dashboard hiện tại</span>
     </div>
