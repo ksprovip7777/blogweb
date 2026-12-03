@@ -425,7 +425,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | 35 | `kv_pay_card` | MONEY | Thanh toán thẻ theo nguồn |
 | 36 | `kv_pay_transfer` | MONEY | Thanh toán chuyển khoản theo nguồn |
 | 37 | `kv_pay_wallet` | MONEY | Thanh toán ví theo nguồn |
-| 38 | `kv_pay_points` | MONEY | Thanh toán bằng điểm theo nguồn |
+| 38 | `kv_pay_points` | INT | Số điểm loyalty khách dùng để thanh toán theo dữ liệu KiotViet; là số lượng điểm, không phải số tiền VND |
 | 39 | `kv_order_note` | TEXT | Ghi chú cấp đơn raw; đưa qua KVNoteReviews |
 
 - `kv_order_time`, `kv_created_at`, `kv_delivery_time`: giữ chuỗi raw và giá trị parse riêng; chỉ chuẩn hóa sang timestamp khi xác định được múi giờ/định dạng nguồn.
@@ -462,7 +462,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | W | `ĐVT` | `kv_uom` | TEXT | 9/9 |
 | X | `Chuyển khoản` | `kv_pay_transfer` | MONEY VND | 9/9 |
 | Y | `Ví` | `kv_pay_wallet` | MONEY VND | 9/9 |
-| Z | `Điểm` | `kv_pay_points` | INT nguồn; ý nghĩa là số điểm hay giá trị tiền quy đổi cần xác nhận | 9/9 |
+| Z | `Điểm` | `kv_pay_points` | INT – số điểm loyalty đã dùng để thanh toán | 9/9 |
 | AA | `Thời gian giao hàng` | `kv_delivery_time` | DATETIME/TEXT raw | 0/9 |
 | AB | `Trạng thái` | `kv_order_status` | TEXT | 9/9 |
 | AC | `Mã hàng` | `kv_sku_code` | TEXT | 9/9 |
@@ -477,7 +477,7 @@ Các tên dưới đây là tên trường nội bộ đã chuẩn hóa, không 
 | AL | `Giá bán` | `kv_sell_price` | DECIMAL(18,2) | 9/9 |
 | AM | `Thành tiền` | `kv_line_total` | MONEY VND | 9/9 |
 
-Trạng thái mapping: **VERIFIED về header, vị trí cột và quan hệ nguồn → trường đích cho đúng workbook/sheet đã kiểm tra**. Riêng ý nghĩa nghiệp vụ/kiểu đích của `kv_pay_points` (cột Z `Điểm`) vẫn cần xác nhận trước khi chốt mapping datatype. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
+Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồn → trường đích và ý nghĩa cột Z theo xác nhận của người quản lý**. Cột Z `Điểm` được xác định là số điểm loyalty khách dùng để thanh toán; kiểu đích `INT`. Khóa mapping phải lưu cả `source_header_exact` và `source_column_position` (1-based); không chỉ dựa vào tên header. Nếu KiotViet đổi header hoặc thứ tự cột ở lần xuất khác, tạo phiên bản mapping mới và đối soát trước khi import.
 
 **Kết quả kiểm tra workbook mẫu**
 - File: `DanhSachChiTietDatHang_KV01122026-090258-777.xlsx`; sheet `DanhSachChiTietDatHang_KV011220`; vùng dữ liệu A1:AM10; 39 header duy nhất, không có header trùng; 9 dòng chi tiết; 6 mã đặt hàng; không có công thức trong vùng dữ liệu.
@@ -490,7 +490,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột và quan hệ ngu
 - `Đơn giá` và `Giá bán` có giá trị nguyên hoặc thập phân, độ chính xác quan sát tối đa 2 chữ số; `Thành tiền` là số nguyên VND. Giữ đúng giá trị nguồn và kiểu canonical tương ứng.
 - 9/9 giá trị `Tên hàng` có khoảng trắng ở cuối. Giữ nguyên `kv_product_name` và `raw_item_json`; chỉ tạo trường chuẩn hóa riêng phục vụ tìm kiếm.
 - 7/9 dòng có nội dung ở cột `Ghi chú` (P), mapping vào `kv_order_note` và chuyển qua `KVNoteReviews` với `note_scope=ORDER_NOTE`. Cột `Ghi chú hàng hóa` (AG) hiện trống; nếu có dữ liệu ở file khác, mapping vào `kv_item_note` với `note_scope=ITEM_NOTE`. Không nhầm hai phạm vi ghi chú.
-- Các cột thanh toán T–Z hiện đều bằng 0 trong mẫu; điều này không cho phép suy luận mọi đơn hàng tương lai đều chưa thanh toán. Riêng cột Z `Điểm` cần xác nhận đây là số điểm đã dùng hay giá trị tiền quy đổi trước khi quyết định kiểu đích cuối cùng cho `kv_pay_points`.
+- Các cột thanh toán T–Z hiện đều bằng 0 trong mẫu; điều này không cho phép suy luận mọi đơn hàng tương lai đều chưa thanh toán. Theo xác nhận nghiệp vụ, cột Z `Điểm` là số điểm loyalty khách dùng để thanh toán, kiểu đích `INT`. Đây chỉ là dữ liệu thanh toán được KiotViet ghi nhận; không tự tạo bút toán trừ điểm trong `PointTransactions` nội bộ và không thay thế sổ điểm loyalty của hệ thống.
 - `kv_customer_area` ánh xạ chính xác từ header `Khu vực (Khách hàng)`, không tự diễn giải thành tỉnh/quận. `kv_customer_ward` ánh xạ từ `Phường/Xã (Khách hàng)` và được phép null.
 - Các giá trị datetime trong workbook được đọc là datetime Excel; khi nhập phải giữ giá trị raw và chỉ chuẩn hóa timestamp sau khi xác định múi giờ/ý nghĩa thời gian nguồn.
 
@@ -1024,3 +1024,78 @@ Nghiệm thu: backlog theo Sales, ngày KPI là ngày gửi, riêng/gộp, audit
 - Quy tắc chuyển trạng thái chi tiết phải thành state machine trước khi viết code.
 
 **Kết luận:** Đây là Data Dictionary bản 1.1-draft đã cập nhật quyết định versioning và review ghi chú KiotViet. Bản này là thiết kế, không phải workbook đã tạo, không phải dữ liệu đã nhập, không phải code đã triển khai hay kiểm thử runtime. Chỉ chuyển trạng thái sang bản 1.0 chính thức sau khi rà soát mẫu dữ liệu KiotViet và xác nhận các điểm nghiệp vụ còn cần cấu hình.
+
+## 13. Thiết kế triển khai Google Sheets – bản thiết kế đề xuất
+
+### 13.1. Nguyên tắc tổ chức
+
+- Google Sheets là kho dữ liệu giai đoạn đầu; GAS là lớp backend duy nhất được phép ghi dữ liệu. Frontend Blogger chỉ gọi GAS API, không đọc/ghi Spreadsheet trực tiếp.
+- Giữ 59 bảng nghiệp vụ theo Data Dictionary. Dòng 1 là header cố định; không merge, không chèn dòng tiêu đề phụ, không đổi tên header tùy tiện.
+- Mỗi tab là một bảng dữ liệu, mỗi dòng là một bản ghi; không dùng màu nền, vị trí dòng hoặc công thức trình bày làm dữ liệu nghiệp vụ.
+- Khóa chính ID phải là giá trị text bất biến do GAS cấp; không dùng số thứ tự dòng, số dòng Sheets hoặc công thức ROW() làm ID.
+- Các cột mã, số điện thoại, SKU, barcode, mã đơn và ID luôn lưu dạng TEXT để giữ số 0 đầu và nguyên dạng nguồn.
+- Ngày giờ lưu theo chuẩn ISO 8601 thống nhất; giữ thêm raw source value khi dữ liệu đến từ KiotViet. Chốt timezone nghiệp vụ trước khi chạy import tự động.
+- Số tiền VND lưu số nguyên; đơn giá/giá có phần lẻ dùng số thập phân; số lượng/điểm lưu kiểu số phù hợp. Không định dạng hiển thị thay đổi giá trị gốc.
+- Không xóa dòng lịch sử. Dùng status, reversal hoặc event để thể hiện hủy/điều chỉnh.
+- Không đặt công thức volatile hoặc công thức liên-tab nặng trong bảng giao dịch. Tính toán và kiểm tra nghiệp vụ tại GAS; công thức chỉ dùng cho báo cáo nhẹ, không phải nguồn chân lý.
+
+### 13.2. Cấu trúc file Google Drive
+
+Đề xuất tạo một thư mục gốc riêng cho hệ thống, không trộn với file KiotViet gốc hoặc tài liệu cá nhân:
+
+`MN_PPTANSAIGON_SYSTEM/`
+
+Bên trong gồm:
+
+1. `MN_PPTANSAIGON_DB` – workbook dữ liệu vận hành, chứa 59 tab theo danh mục. Đây là nguồn dữ liệu chuẩn cho CRM, catalog, đơn nội bộ, phân bổ, kho, giao hàng, tài chính, VAT, loyalty và KPI.
+2. `MN_PPTANSAIGON_CONFIG` – workbook cấu hình triển khai và môi trường (ID workbook, schema version, feature flags, folder IDs, cấu hình batch). Không lưu bí mật/token dạng rõ trong sheet.
+3. `MN_PPTANSAIGON_REPORTS` – workbook báo cáo/tổng hợp chỉ đọc, nhận dữ liệu tổng hợp từ GAS; không ghi ngược vào bảng nghiệp vụ.
+4. `KV_RAW_ARCHIVE/YYYY/MM/` – thư mục Drive lưu file XLSX gốc và JSON payload/snapshot KiotViet theo tháng. Có thể gom quý nếu lượng file thấp; không nhét payload lớn vào một ô Sheets.
+5. `BACKUP/YYYY/MM/DD/` – bản sao lưu định kỳ và bản xuất schema/metadata phục vụ khôi phục.
+
+Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workbook CONFIG và REPORTS có thể tạo sau khi có nhu cầu. Không cần tạo 59 workbook riêng lẻ.
+
+### 13.3. Cách lưu dữ liệu KiotViet và phân vùng theo thời gian
+
+- Dữ liệu hiện hành, khóa tra cứu và trạng thái import đặt trong các tab `KVImportBatches`, `KVSourceFiles`, `KVSourceOrders`, `KVSourceItems`, `KVFieldMappings`, `KVNoteReviews`.
+- Lịch sử phiên bản chi tiết được giữ theo nguyên tắc chỉ tạo version khi payload thực sự thay đổi. Không tạo version chỉ vì file được tải lại.
+- File XLSX gốc, payload JSON lớn và snapshot bất biến lưu trong Drive theo `YYYY/MM` hoặc `YYYY/Qn`; Sheets chỉ giữ `file_id`, `file_url` nội bộ, SHA-256, source IDs, version, timestamp và metadata cần tra cứu.
+- Tạo chỉ mục tháng/quý để tra cứu lịch sử. Không tạo tab mới mỗi tuần/tháng trong workbook chính; không nhân bản 59 tab theo kỳ.
+- Nếu bảng lịch sử tăng lớn, tách riêng các bảng append-only như `KVSourceOrderVersions`, `KVSourceItemVersions`, `AuditLogs`, `DriverLocationLogs` sang workbook archive theo năm/quý ở một giai đoạn có migration rõ ràng. GAS repository adapter phải che giấu vị trí lưu vật lý để nghiệp vụ không phụ thuộc workbook ID.
+- Không chia nhỏ dữ liệu hiện hành chỉ vì dự đoán. Chỉ archive khi có ngưỡng dung lượng/độ trễ được đo và có quy trình đối chiếu, backup, restore.
+
+### 13.4. Quy ước cột và nhập liệu
+
+- Header dùng đúng tên field trong Data Dictionary, viết `snake_case`, không dấu, không khoảng trắng; ví dụ `customer_id`, `created_at`, `kv_order_code`.
+- Cột PK đặt đầu tiên; FK đặt gần PK liên quan; cột trạng thái và thời gian nghiệp vụ đặt ở nhóm cuối hoặc theo thứ tự schema.
+- Bảng danh mục/cấu hình có thể có `record_status`, `created_at`, `created_by`, `updated_at`, `updated_by` theo mục 2.2. Bảng event, audit, ledger, snapshot giữ cấu trúc bất biến riêng, không thêm cột quản trị trùng nghĩa.
+- Tạo dropdown validation cho enum và các trường nhập thủ công; validation trên giao diện chỉ hỗ trợ người dùng, GAS vẫn phải kiểm tra lại.
+- Không cho người dùng sửa trực tiếp các tab kỹ thuật như KV versions, ledger, stock movements, audit logs. Bảo vệ sheet/range; cấp quyền theo vai trò và chỉ cho thao tác qua giao diện GAS.
+- Dữ liệu import phải qua staging/validation trước khi commit. Một batch lỗi không được làm mất các bản ghi hợp lệ khác; ghi số dòng thành công/thất bại và lỗi theo từng dòng.
+- Không dùng công thức VLOOKUP/IMPORTRANGE làm cơ chế FK hoặc đồng bộ nghiệp vụ.
+
+### 13.5. Bảo vệ dữ liệu và vận hành
+
+- Tách quyền Google Drive: Admin sở hữu workbook; nhân viên dùng giao diện hệ thống, không cần quyền sửa workbook dữ liệu.
+- Dùng GAS `LockService` khi cấp mã, phân bổ hàng, ghi nhận thu tiền, trừ/cộng điểm, nhận hàng và import.
+- Mọi lệnh ghi quan trọng có `request_id`/idempotency key; lưu actor, timestamp, entity, action, kết quả và correlation ID trong audit.
+- Không lưu mật khẩu, OTP, access token, refresh token hoặc dữ liệu thanh toán nhạy cảm trong Sheets. Chỉ lưu hash/metadata cần thiết theo thiết kế bảo mật.
+- GPS chỉ lưu khi có nhiệm vụ, có thời hạn lưu và chính sách xóa/ẩn danh phù hợp.
+- Thiết lập backup tự động, kiểm tra khôi phục định kỳ; backup phải có timestamp, schema version và checksum.
+- Có cảnh báo dung lượng, số dòng, thời gian phản hồi API, quota GAS/Sheets và lỗi batch. Không đợi đến khi chạm giới hạn mới chuyển kiến trúc.
+
+### 13.6. Lộ trình tạo workbook
+
+1. Chốt thiết kế logic 59 tab, header, PK/FK, enum và trạng thái.
+2. Tạo workbook DB trống với đúng header, freeze row 1, filter, định dạng cột và bảo vệ vùng kỹ thuật.
+3. Tạo README và DATA_DICTIONARY tham chiếu tài liệu versioned trong GitHub.
+4. Tạo GAS repository adapter đọc/ghi theo schema; kiểm tra FK, unique, idempotency và lock.
+5. Seed danh mục tối thiểu: Users/Roles/Permissions, SystemSettings, Categories/Units, Warehouses, Vehicles, CustomerTierRules, TaxRules, DeliveryFeeRules.
+6. Import thử file KiotViet vào staging, đối chiếu mapping 39 cột và chạy kiểm thử idempotent; chưa tự động hóa lịch chạy khi chưa duyệt.
+7. Nghiệm thu từng đợt theo mục 10; chỉ nạp dữ liệu thật sau khi có phê duyệt riêng.
+
+### 13.7. Ngưỡng cần xem xét chuyển sang Supabase
+
+Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. Bắt đầu đánh giá chuyển khi xuất hiện một hoặc nhiều dấu hiệu: workbook tiến gần giới hạn 10 triệu ô; bảng lịch sử tăng nhanh; nhiều người ghi đồng thời gây lock/đụng độ; API thường xuyên chậm hoặc chạm quota; cần transaction/FK/unique thực; hoặc cần phân quyền truy vấn chi tiết. Khi chuyển, giữ nguyên canonical field names và ID; Supabase trở thành database, Sheets chỉ còn báo cáo/đối soát hoặc công cụ quản trị phụ.
+
+**Trạng thái:** đây là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
