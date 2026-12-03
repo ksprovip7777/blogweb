@@ -157,7 +157,7 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
   mnAssert_(batch.source_scope_code==='MN_PPTANSAIGON','Import batch sai scope.');
   const sh=mnKvEnsureStagingSheet_(),sourceFileId=options.sourceFileId||'';
   let accepted=0,filtered=0,invalid=0;
-  const staged=[],seenSourceCodes={};
+  const staged=[],seenSourceCodes=new Set();
   rawRows.forEach((raw,index)=>{
     const branch=mnKvRawText_(raw['Chi nhánh tạo']);
     if(branch!=='MN_PPTANSAIGON'){filtered++;return;}
@@ -165,9 +165,9 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
     try{
       normalized=mnKvNormalizeCustomerRow_(raw);
       sourceKey=normalized.source_customer_code;
-      mnAssert_(!seenSourceCodes[sourceKey],
+      mnAssert_(!seenSourceCodes.has(sourceKey),
         'Mã khách hàng bị lặp trong cùng file nguồn: '+sourceKey);
-      seenSourceCodes[sourceKey]=true;
+      seenSourceCodes.add(sourceKey);
       hash=mnKvHash_(normalized);
     }catch(e){status='ERROR';error=String(e.message||e);invalid++;}
     staged.push([
