@@ -56,7 +56,7 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 ## Những việc chưa được bật
 - Đã khai báo đủ 76/76 schema nghiệp vụ trong các module hiện tại. Đây mới là định nghĩa cấu trúc; chưa tạo workbook thử nghiệm và chưa chạy kiểm thử runtime trên Apps Script.
 - Bộ tạo 76 tab, kiểm tra header/định dạng/dropdown và bộ test static đã có mã; chưa chạy runtime. Chỉ chạy nghiệm thu trong workbook TEST riêng.
-- Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Service nhận dữ liệu đã parse thành object; parser XLSX trực tiếp và importer đơn hàng/dòng hàng còn phải hoàn thiện.
+- Có service import danh sách khách KiotViet theo staging, scope, chuẩn hóa, hash, version và duyệt liên kết CRM. Đã có entry point đọc XLSX qua Drive API v3, chuyển đổi bản tạm và đưa khách vào staging; importer đơn hàng/dòng hàng còn phải hoàn thiện.
 - Có service tạo CRM nội bộ và phân công Sales; chưa có giao diện quản trị, đăng nhập/authorization và kiểm thử runtime.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
