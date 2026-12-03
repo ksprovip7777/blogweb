@@ -180,7 +180,11 @@ function mnDeliveryPlanShipment_(input, principal) {
     const weight=Number(product.weight_gram)*quantity/1000;
     totalWeight+=weight;
     if(product.volume_ml===''||product.volume_ml==null||product.volume_ml===undefined)hasVolume=false;
-    else totalVolume+=Number(product.volume_ml)*quantity/1000000;
+    else {
+      mnAssert_(Number.isFinite(Number(product.volume_ml))&&Number(product.volume_ml)>0,
+        'Thể tích sản phẩm không hợp lệ: '+String(product.sku));
+      totalVolume+=Number(product.volume_ml)*quantity/1000000;
+    }
     prepared.push({
       shipment_item_id:shipmentId+'-I'+String(index+1).padStart(3,'0'),
       shipment_id:shipmentId,sales_order_id:order.sales_order_id,
@@ -323,6 +327,11 @@ function mnDeliveryDispatchShipment_(shipmentId, principal) {
       return {success:true,unchanged:true,shipmentId,status:'IN_TRANSIT'};
     }
     mnAssert_(shipment.shipment_status==='PLANNED','Chuyến không ở trạng thái PLANNED.');
+    mnDeliveryDriver_(shipment.driver_user_id);
+    mnAssert_(mnDeliveryActive_(MN_DB.byId('Vehicles',shipment.vehicle_id)),
+      'Phương tiện không còn hoạt động.');
+    mnAssert_(Number(shipment.total_weight_kg)<=Number((MN_DB.byId('Vehicles',shipment.vehicle_id)||{}).payload_capacity_kg),
+      'Tải trọng phương tiện hiện tại không còn đáp ứng chuyến.');
     const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
     mnAssert_(items.length>0,'Chuyến chưa có hàng.');
     // Issue allocated physical stock before the truck departs. The inventory
