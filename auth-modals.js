@@ -11,6 +11,28 @@ class AuthModals {
     init() {
         this.createModals();
         this.bindEvents();
+        this.restoreCustomerSession();
+    }
+
+    async restoreCustomerSession() {
+        if (typeof getCurrentCustomerSession !== 'function') return;
+        try {
+            const result = await getCurrentCustomerSession();
+            if (result && result.authenticated && result.user) {
+                setCurrentUser({
+                    id:result.user.userId,
+                    customerId:result.user.customerId,
+                    name:result.user.fullName,
+                    phone:result.user.phone,
+                    userType:result.user.userType,
+                    memberLevel:'Đồng'
+                });
+            } else {
+                setCurrentUser(null);
+            }
+        } catch (error) {
+            console.warn('Không thể khôi phục phiên khách hàng:', error);
+        }
     }
 
     createModals() {
