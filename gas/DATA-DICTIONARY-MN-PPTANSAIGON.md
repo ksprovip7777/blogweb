@@ -1083,6 +1083,12 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 Chỉ tạo EARN khi cả hai điều kiện đúng: trạng thái giao hàng là DELIVERED/hoàn tất theo định nghĩa vận hành và số tiền đã thanh toán phân bổ đủ cho nghĩa vụ của đơn. Giao thành công nhưng còn nợ: chưa cộng. Đã trả đủ nhưng chưa giao: chưa cộng. Trả hàng/hoàn tiền sau cộng: tạo reversal/adjustment.
 
 
+### 7.5. Hai sổ công nợ
+- CustomerLedger chỉ phản ánh NPP ↔ khách.
+- SupplierLedger chỉ phản ánh NPP ↔ công ty.
+- Không tự động lấy KV paid amount để ghi có CustomerLedger.
+- Mọi bút toán phải có chứng từ nguồn, người tạo và thời điểm; điều chỉnh có lý do.
+
 ### 7.6. Luồng thông báo và áp dụng khuyến mãi
 1. **Tiếp nhận:** Admin/Sales tải ảnh/PDF/email công ty lên; tạo PromotionNotice với checksum, ngày nhận, đơn vị phát hành và version. Không sửa bản gốc.
 2. **Bóc tách:** nhập từng chương trình, mã, nhóm khách, danh sách SKU, quà/chiết khấu, điều kiện đơn, hạn đặt/thanh toán/giao/live, điều kiện cộng dồn và điều khoản không đổi trả. Mỗi dữ kiện phải gắn nguồn điều khoản hoặc ảnh/trang tham chiếu.
@@ -1096,13 +1102,6 @@ Chỉ tạo EARN khi cả hai điều kiện đúng: trạng thái giao hàng l�
 10. **Đo hiệu quả:** báo cáo khách đã tiếp cận, tỷ lệ gửi/đọc, đơn phát sinh, giá trị đơn đủ điều kiện, quyền lợi đã cấp/đã thực hiện, chi phí khuyến mãi và khách chưa chuyển đổi. Không ghi chi phí PLVT được công ty chi trả thành chi phí nội bộ nếu chưa có chứng từ/đối soát.
 
 **Phân vai:** Admin duyệt nguồn, điều khoản, lịch gửi và cộng dồn; Sales rà soát khách mục tiêu, gửi thủ công khi cần và theo dõi phản hồi; kế toán/đối soát xác nhận giá trị voucher/chi phí/điểm công ty; kho xác nhận hàng quà thực xuất. Khách chỉ xem thông tin và quyền lợi thuộc hồ sơ của mình.
-
-### 7.5. Hai sổ công nợ
-- CustomerLedger chỉ phản ánh NPP ↔ khách.
-- SupplierLedger chỉ phản ánh NPP ↔ công ty.
-- Không tự động lấy KV paid amount để ghi có CustomerLedger.
-- Mọi bút toán phải có chứng từ nguồn, người tạo và thời điểm; điều chỉnh có lý do.
-
 ---
 
 ## 8. Thiết kế kỹ thuật riêng cho Google Sheets và GAS
@@ -1138,6 +1137,16 @@ Google Sheets không có index database truyền thống. GAS cần tổ chức 
 - KVSourceCustomers: source_system + source_scope_code + source_customer_code, source_phone (normalized search index only), source_customer_name.
 - KVSourceCustomerVersions: kv_customer_id + version_number.
 - KVCustomerLinks: kv_customer_id + link_status; customer_id + link_status.
+
+- PromotionNotices: notice_code + notice_version + source_checksum.
+- PromotionCampaigns: campaign_code + campaign_version + campaign_status.
+- PromotionWindows: campaign_id + window_type + starts_at/ends_at.
+- PromotionRuleProducts: promotion_rule_id + source_sku/product_group_code.
+- PromotionAudienceRules: campaign_id + audience_type + customer_type/tier_code.
+- PromotionDeliveryLogs: customer_id + campaign_id + channel + delivery_status + sent_at.
+- PromotionOrderEvaluations: sales_order_id/kv_order_id + campaign_id + evaluation_version.
+- PromotionClaims: campaign_id + customer_id + sales_order_id + claim_status.
+- CustomerChannelPreferences: customer_id + contact_id + channel + consent_status.
 - KVSourceItems: kv_order_id, source_item_id, source_sku, order_line_uid.
 - KVSourceFiles: file_hash_sha256, import_batch_id, captured_at.
 - KVSourceItemVersions: kv_item_id + version_number.
