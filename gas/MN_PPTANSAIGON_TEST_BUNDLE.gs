@@ -88,7 +88,7 @@ const MN_SCHEMA = {
       mnAssert_(!this._tables[tableName], 'Tên bảng bị đăng ký trùng: ' + tableName);
       const d = definitions[tableName];
       mnAssert_(d && d.pk && Array.isArray(d.columns), 'Schema không hợp lệ: ' + tableName);
-      mnAssert_(d.columns.includes(d.pk), 'PK không nằm trong columns: ' + tableName);
+      mnAssert_(d.columns.some(c => c.name === d.pk), 'PK không nằm trong columns: ' + tableName);
       const seen = {};
       d.columns.forEach(c => {
         mnAssert_(!seen[c.name], 'Cột trùng trong ' + tableName + ': ' + c.name);
