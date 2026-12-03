@@ -973,3 +973,24 @@ function mnSyntheticResetAndStart() {
   Logger.log('SYNTHETIC_RESET_AND_START ' + JSON.stringify(result));
   return result;
 }
+
+
+/** Print rollback result explicitly in the Apps Script execution log. */
+function mnSyntheticRollbackInterruptedStageAndLog() {
+  const result=mnSyntheticRollbackInterruptedStage();
+  Logger.log('SYNTHETIC_INTERRUPTED_STAGE_ROLLBACK '+JSON.stringify(result));
+  return result;
+}
+
+/** Read-only status of the currently persisted synthetic test session. */
+function mnSyntheticGetStageRecoveryStatus() {
+  const raw=PropertiesService.getScriptProperties().getProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
+  if(!raw) return {success:false,reason:'Không có phiên kiểm thử đang lưu.'};
+  const state=JSON.parse(raw);
+  const journal=state.activeStageJournal||null;
+  return {success:true,runId:state.runId||null,completedStages:state.completedStages||[],
+    activeStage:journal?journal.stage:null,rollbackFailed:!!state.rollbackFailed,
+    rollbackFailures:state.rollbackFailures||[],pendingCreatedCount:journal?(journal.created||[]).length:0,
+    pendingUpdatedCount:journal?Object.keys(journal.updated||{}).length:0,
+    workbookName:state.workbookName||null};
+}
