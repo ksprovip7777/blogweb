@@ -175,6 +175,9 @@ function mnAuthBootstrapFirstAdmin_(input) {
   const expected=String(props.getProperty('MN_AUTH_BOOTSTRAP_SECRET')||'');
   mnAssert_(expected.length>=32&&String(input.bootstrapSecret||'')===expected,
     'Bootstrap secret không hợp lệ hoặc chưa được cấu hình.');
+  const workbook=SpreadsheetApp.openById(mnDbId_());
+  mnAssert_(String(workbook.getName()).startsWith('TEST_MN_PPTANSAIGON_DB_'),
+    'Bootstrap ADMIN chỉ được phép chạy trên workbook TEST_MN_PPTANSAIGON_DB_.');
   mnRegisterAllSchemas();
   const adminRole=MN_DB.all('Roles').find(row=>
     String(row.role_code)==='ADMIN'&&String(row.status)==='ACTIVE'
