@@ -4733,7 +4733,6 @@ function mnRunSyntheticBusinessFlowTestsAndLog() {
  * Only TEST_MN_PPTANSAIGON_DB_ workbooks are accepted. No KV writeback or external messages.
  * TransactionJournal is intentionally retained; synthetic business rows and AuditLogs are cleaned.
  */
-const MN_SYNTHETIC_STAGE_STATE_KEY = 'MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1';
 const MN_SYNTHETIC_STAGE_TABLES = ["Customers","CustomerContacts","CustomerAddresses","SalesAssignments","Users","Roles","Permissions","UserRoles","RolePermissions","Categories","Units","Products","PriceLists","PriceListItems","TaxRules","DeliveryFeeRules","KVImportBatches","KVSourceFiles","KVSourceOrders","KVSourceOrderVersions","KVSourceItems","KVSourceCustomers","KVSourceCustomerVersions","SalesOrders","SalesOrderItems","SalesOrderEvents","Warehouses","InboundReservations","StockReceipts","StockReceiptItems","StockMovements","Allocations","AllocationEvents","StockReservations","Vehicles","Shipments","ShipmentItems","Files","DeliveryProofs","DriverLocationLogs","Receipts","ReceiptAllocations","PaymentEvents","CustomerLedger","SupplierLedger","LoyaltyPrograms","PointTransactions","RewardCatalog","RewardRedemptions","VATRequests","EInvoices","WorkSchedules","SubmissionBatches","SalesBacklog","SubmissionBatchItems","Notifications","PromotionNotices","PromotionCampaigns","PromotionWindows","PromotionRules","PromotionRuleProducts","PromotionBenefits","PromotionStackingRules","PromotionAudienceRules","CustomerChannelPreferences","PromotionDispatches","PromotionDeliveryLogs","PromotionOrderEvaluations","PromotionClaims"];
 
 function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
@@ -4746,7 +4745,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
     'TỪ CHỐI: chỉ được chạy trên workbook TEST_MN_PPTANSAIGON_DB_.');
   const props = PropertiesService.getScriptProperties();
   let state = {};
-  const raw = props.getProperty(MN_SYNTHETIC_STAGE_STATE_KEY);
+  const raw = props.getProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
   if (raw) { try { state = JSON.parse(raw) || {}; } catch (e) { throw new Error('State kiểm thử hỏng; không tự ghi đè.'); } }
   const order = allowed;
   const stageIndex = order.indexOf(stage);
@@ -4794,7 +4793,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   const stockReceiptItem=runId+'_STOCK_RECEIPT_ITEM', inboundReservation=runId+'_INBOUND_RESERVATION';
   const allocationId=runId+'_ALLOCATION', shipmentId=runId+'_SHIPMENT', shipmentItemId=runId+'_SHIPMENT_ITEM';
   const passed=state.passed, failures=state.failures;
-  function save(){ props.setProperty(MN_SYNTHETIC_STAGE_STATE_KEY, JSON.stringify(state)); }
+  function save(){ props.setProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1', JSON.stringify(state)); }
   function put(table,id,fields,writeActor) {
     const def=MN_SCHEMA.table(table), row=Object.assign({},fields||{});
     row[def.pk]=id;
@@ -5353,7 +5352,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         passedCount:passed.length,failureCount:failures.length,passed:passed,failures:failures,
         auditResults:state.auditResults,productionTouched:false,kiotVietWriteback:false,
         transactionJournalEvidenceRetained:true};
-      props.deleteProperty(MN_SYNTHETIC_STAGE_STATE_KEY);
+      props.deleteProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
       Logger.log(JSON.stringify(result,null,2));
       return result;
     }
@@ -5520,7 +5519,7 @@ function mnSyntheticResetAndStart() {
   }
 
   SpreadsheetApp.flush();
-  PropertiesService.getScriptProperties().deleteProperty(MN_SYNTHETIC_STAGE_STATE_KEY);
+  PropertiesService.getScriptProperties().deleteProperty('MN_SYNTHETIC_BUSINESS_FLOW_STAGE_V1');
 
   const reset = {
     success:true, workbookName:ss.getName(), prefix:prefix,
