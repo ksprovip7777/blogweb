@@ -12,6 +12,13 @@ function mnCatalogRequire_(principal, permission) {
   return principal;
 }
 
+function mnCatalogRequireAny_(principal, permissions) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAssert_(permissions.some(code=>mnAuthzHasPermission_(principal,code)),
+    'Bạn không có quyền thực hiện thao tác này.');
+  return principal;
+}
+
 function mnCatalogText_(value, label) {
   const out = String(value == null ? '' : value).trim();
   mnAssert_(out, 'Thiếu ' + label + '.');
@@ -296,7 +303,7 @@ function mnCatalogQuotePrice_(input, principal) {
 }
 
 function mnCatalogQuoteTax_(input, principal) {
-  mnCatalogRequire_(principal, 'TAX_RULE.READ');
+  mnCatalogRequireAny_(principal, ['TAX_RULE.READ','ORDER.CREATE']);
   input=input||{};
   const base=mnCatalogMoney_(input.amount,'Giá trị tính VAT',true);
   const productId=String(input.product_id||'');
@@ -325,8 +332,7 @@ function mnCatalogQuoteTax_(input, principal) {
     (Number(r.priority)||0)===(Number(best.priority)||0) &&
     mnCatalogDateMs_(r.valid_from,-Infinity)===mnCatalogDateMs_(best.valid_from,-Infinity)
   );
-  const signatures=Array.from(new Set(tied.map(r=>String(r.tax_rate)+'|'+String(r.tax_included))));
-  mnAssert_(signatures.length===1,'Có nhiều quy tắc VAT đồng hạng nhưng khác cách tính; cần Admin xử lý.');
+  mnAssert_(tied.length===1,'Có nhiều quy tắc VAT đồng hạng cùng phù hợp; cần Admin xử lý xung đột.');
   const rate=Number(best.tax_rate);
   const tax=best.tax_included
     ? Math.round(base*rate/(100+rate))
@@ -340,7 +346,7 @@ function mnCatalogQuoteTax_(input, principal) {
 }
 
 function mnCatalogQuoteDeliveryFee_(input, principal) {
-  mnCatalogRequire_(principal, 'DELIVERY_FEE.READ');
+  mnCatalogRequireAny_(principal, ['DELIVERY_FEE.READ','ORDER.CREATE']);
   input=input||{};
   const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
   const zone=String(input.zone_code||'').toUpperCase();
@@ -368,10 +374,7 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
     (Number(r.priority)||0)===(Number(best.priority)||0) &&
     (Number(r.min_distance_km)||0)===(Number(best.min_distance_km)||0)
   );
-  const signatures=Array.from(new Set(tied.map(r=>
-    [r.base_fee,r.fee_per_km,r.min_fee,r.free_shipping_threshold].join('|')
-  )));
-  mnAssert_(signatures.length===1,'Có nhiều quy tắc phí giao đồng hạng nhưng khác kết quả.');
+  mnAssert_(tied.length===1,'Có nhiều quy tắc phí giao đồng hạng cùng phù hợp; cần Admin xử lý xung đột.');
   mnAssert_(!best.surcharge_json,'Quy tắc có phụ phí chưa được hỗ trợ; không tự tính thiếu phụ phí.');
   const freeThreshold=best.free_shipping_threshold===''||best.free_shipping_threshold==null
     ? null:Number(best.free_shipping_threshold);
