@@ -183,7 +183,7 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   mnAssert_(query.length>=2,'Nhập ít nhất 2 ký tự để tìm khách hàng.');
   const rows=MN_DB.all('Customers').filter(row=>
     String(row.status)==='ACTIVE' &&
-    mnAuthzCanAccessCustomer_(principal,row.customer_id) &&
+    (mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT')) &&
     (!query || [
       row.customer_code,row.customer_name,row.phone,row.tax_code
     ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
