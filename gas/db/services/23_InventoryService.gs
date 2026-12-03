@@ -560,6 +560,18 @@ function mnInventoryCreateInboundReservation_(input,principal) {
       mnAssert_(idem.result.requestHash===requestHash,'idempotency_key đã dùng cho cam kết khác.');
       return Object.assign({replayed:true},idem.result);
     }
+    const existingReservation=MN_DB.byId('InboundReservations',id);
+    if (existingReservation) {
+      mnAssert_(String(existingReservation.kv_item_id)===String(kvItem.kv_item_id) &&
+        String(existingReservation.order_item_id)===String(orderItem.order_item_id) &&
+        Number(existingReservation.quantity_committed)===quantity,
+        'Inbound reservation idempotent hiện có không khớp nội dung.');
+      const existingStatus=mnInventoryRefreshOrderFulfillment_(order.sales_order_id,principal.userId);
+      const replay={success:true,inboundReservationId:id,orderId:order.sales_order_id,
+        quantityCommitted:quantity,fulfillmentStatus:existingStatus,requestHash:requestHash};
+      MN_DB.idempotencyPut_(idemKey,replay);
+      return Object.assign({replayed:true},replay);
+    }
     const sourceCommitted=MN_DB.all('InboundReservations').filter(row=>
       String(row.kv_item_id)===String(kvItem.kv_item_id) &&
       !['RELEASED','CANCELLED'].includes(String(row.reservation_status))
@@ -730,18 +742,24 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
           reservationCount++;
         }
       } else if (allocation.quantity_allocated>0) {
-        mnInventoryEnsureAllocationArtifacts_(allocation,principal.userId,'ALLOCATE',
-          'SALES_ORDER',orderId,'Repair missing reservation mirror before release');
-        const repaired=MN_DB.byId('StockReservations',reservationId);
-        const remaining=Math.max(0,Number(repaired.quantity_reserved)-
-          Number(repaired.quantity_fulfilled||0)-Number(repaired.quantity_released||0));
-        if (remaining>0) {
-          MN_DB.updateUnlocked_('StockReservations',reservationId,{
-            quantity_released:Number(repaired.quantity_released||0)+remaining,
-            reservation_status:'RELEASED',released_at:mnNow_()
-          },principal.userId,String(reason).trim());
-          reservationCount++;
-        }
+        const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
+        const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+        mnAssert_(receiptItem&&receipt,'Allocation thiếu phiếu nhập nguồn; cần đối soát.');
+        const eventType=String(allocation.notes||'').startsWith('INBOUND_RESERVATION:')?'RECEIVE':'ALLOCATE';
+        mnInventoryAllocationEvent_(allocation.allocation_id,eventType,
+          Number(allocation.quantity_allocated),0,Number(allocation.quantity_allocated),
+          principal.userId,'Repair missing allocation event before release',
+          'SALES_ORDER',orderId);
+        MN_DB.insertUnlocked_('StockReservations',{
+          stock_reservation_id:reservationId,warehouse_id:receipt.warehouse_id,
+          product_id:receiptItem.product_id,order_item_id:allocation.order_item_id,
+          quantity_reserved:Number(allocation.quantity_allocated),
+          quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
+          quantity_released:Number(allocation.quantity_released||0),
+          reserved_at:allocation.allocated_at,reserved_by:allocation.allocated_by||'',
+          released_at:mnNow_(),reservation_status:'RELEASED'
+        },principal.userId);
+        reservationCount++;
       }
     });
     const stockReservations=MN_DB.all('StockReservations').filter(row=>
