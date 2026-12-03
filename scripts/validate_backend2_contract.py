@@ -48,7 +48,7 @@ for path in sources:
 digest_match = re.search(r"Source SHA-256: ([0-9a-f]{64})", bundle_text)
 
 errors = []
-if len(routes) != 98 or auth_count != 5 or business_count != 93:
+if len(routes) != 99 or auth_count != 5 or business_count != 94:
     errors.append(f"Unexpected Gateway routes: total={len(routes)}, auth={auth_count}, business={business_count}")
 if missing:
     errors.append("Blogger Backend 2 actions absent from Gateway: " + ", ".join(missing))
