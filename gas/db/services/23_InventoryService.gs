@@ -208,11 +208,13 @@ function mnInventoryIssueShipmentItemUnlocked_(shipment,shipmentItem,actorId) {
         'Allocation đã thay đổi ngoài event xuất kho; cần đối soát.');
     }
     if (currentOutstanding===Number(event?event.quantity_before:currentOutstanding)) {
+      const newFulfilled=Number(allocation.quantity_fulfilled||0)+issueQty;
+      const released=Number(allocation.quantity_released||0);
+      const outstandingAfter=Number(allocation.quantity_allocated)-newFulfilled-released;
+      const nextStatus=outstandingAfter<=0?(released>0?'RELEASED':'FULFILLED'):
+        (newFulfilled>0?'PARTIAL':'RESERVED');
       const updated=MN_DB.updateUnlocked_('Allocations',allocation.allocation_id,{
-        quantity_fulfilled:Number(allocation.quantity_fulfilled||0)+issueQty,
-        allocation_status:
-          Number(allocation.quantity_fulfilled||0)+issueQty+Number(allocation.quantity_released||0)>=Number(allocation.quantity_allocated)
-            ?'FULFILLED':'PARTIAL'
+        quantity_fulfilled:newFulfilled,allocation_status:nextStatus
       },actorId,'Fulfill allocation for shipment').data;
       mnInventorySyncStockReservation_(updated,actorId);
     } else {
@@ -272,14 +274,15 @@ function mnInventoryReturnShipmentItemUnlocked_(shipment,shipmentItem,quantity,k
         qty<=availableReturn,'StockMovement trả hàng đã tồn tại nhưng không khớp.');
     }
     const allocation=MN_DB.byId('Allocations',allocationId);
-    mnAssert_(allocation&&Number(allocation.quantity_fulfilled)>=qty,
-      'Số lượng trả vượt số lượng đã xuất của Allocation.');
+    mnAssert_(allocation,'Không tìm thấy Allocation của hàng trả về.');
     const eventSuffix=String(shipmentItem.shipment_item_id)+':'+String(keyHash);
     const eventId=String(allocationId)+':REVERSE:'+eventSuffix;
     const event=MN_DB.byId('AllocationEvents',eventId);
     const currentOutstanding=Math.max(0,Number(allocation.quantity_allocated)-
       Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
     if (!event) {
+      mnAssert_(Number(allocation.quantity_fulfilled)>=qty,
+        'Số lượng trả vượt số lượng đã xuất của Allocation.');
       mnInventoryAllocationEvent_(allocationId,'REVERSE',qty,currentOutstanding,
         currentOutstanding+qty,actorId,'Nhập lại hàng giao thất bại',
         'SHIPMENT_ITEM_RETURN',shipmentItem.shipment_item_id,eventSuffix);
@@ -292,12 +295,15 @@ function mnInventoryReturnShipmentItemUnlocked_(shipment,shipmentItem,quantity,k
         'Allocation đã thay đổi ngoài event trả hàng; cần đối soát.');
     }
     if (currentOutstanding===Number(event?event.quantity_before:currentOutstanding)) {
+      mnAssert_(Number(allocation.quantity_fulfilled)>=qty,
+        'Số lượng trả vượt số lượng đã xuất của Allocation.');
+      const newFulfilled=Number(allocation.quantity_fulfilled)-qty;
+      const released=Number(allocation.quantity_released||0);
+      const outstandingAfter=Number(allocation.quantity_allocated)-newFulfilled-released;
+      const nextStatus=outstandingAfter<=0?(released>0?'RELEASED':'FULFILLED'):
+        (newFulfilled>0?'PARTIAL':'RESERVED');
       const updated=MN_DB.updateUnlocked_('Allocations',allocationId,{
-        quantity_fulfilled:Number(allocation.quantity_fulfilled)-qty,
-        allocation_status:
-          Number(allocation.quantity_fulfilled)-qty+Number(allocation.quantity_released||0)>=Number(allocation.quantity_allocated)
-            ?'FULFILLED':
-            (Number(allocation.quantity_fulfilled)-qty>0?'PARTIAL':'RESERVED')
+        quantity_fulfilled:newFulfilled,allocation_status:nextStatus
       },actorId,'Reverse failed shipment quantity').data;
       mnInventorySyncStockReservation_(updated,actorId);
     } else {
