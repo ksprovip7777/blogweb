@@ -53,7 +53,7 @@ function mnAuthRegisterCustomer_(input) {
   const session = mnAuthCreateSession_(userId);
   return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
-    fullName:fullName,phone:phone,userType:'CUSTOMER'}};
+    fullName:fullName,phone:phone,email:String(input.email||'').trim(),userType:'CUSTOMER'}};
 }
 
 
@@ -98,6 +98,7 @@ function mnAuthLoginStaff_(input) {
       userId:user.user_id,
       fullName:user.full_name,
       phone:user.phone,
+      email:user.email||'',
       userType:user.user_type,
       roleCodes:principal.roleCodes
     }
@@ -142,7 +143,7 @@ function mnAuthGetCurrentUser_(token) {
       return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
     }
     return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
-      fullName:user.full_name,phone:user.phone,userType:'CUSTOMER'}};
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
   }
   if (['STAFF','ADMIN'].includes(String(user.user_type))) {
     const principal=mnAuthzResolvePrincipal_(token);
