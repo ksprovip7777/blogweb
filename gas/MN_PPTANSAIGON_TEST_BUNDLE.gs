@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 3e6fd89ebc923899d4fecdb6ab48f67385912d8cc8b209595936937e322212f4
+ * Source SHA-256: 81531e4811797a743879e28a4213a86ad292b69ff0dcc654202662fe10269a03
  */
 
 
@@ -2794,6 +2794,7 @@ const MN_API = Object.freeze({
     mnDeliveryStopGpsShare:{method:'POST',handler:'BUSINESS'},
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryListMyShipments:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryListOperationalShipments:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
     mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
@@ -3016,6 +3017,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryGetShipment_(body.shipmentId,principal);
     case 'mnDeliveryListMyShipments':
       return mnDeliveryListMyShipments_(principal);
+    case 'mnDeliveryListOperationalShipments':
+      return mnDeliveryListOperationalShipments_(principal);
     case 'mnDeliveryAssignDriver':
       return mnDeliveryAssignDriver_(body.shipmentId,body.driverUserId,body.vehicleId,body.reason,principal);
     case 'mnDeliverySetVehicleStatus':
@@ -11061,6 +11064,25 @@ function mnDeliveryStopGpsShare_(shipmentId,principal) {
       'GPS_SHARE_STOPPED',{endedAt:now},principal.userId,'Tài xế kết thúc ca chia sẻ vị trí');
     return {success:true,shipmentId,gpsSharing:false,endedAt:now};
   });
+}
+
+
+
+/** Internal dispatcher view of active shipments; never available to customers or drivers. */
+function mnDeliveryListOperationalShipments_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được xem danh sách vận hành chuyến.');
+  const rows=MN_DB.all('Shipments').filter(row=>
+    ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+  ).sort((a,b)=>Date.parse(a.planned_departure_at||a.created_at||0)-
+    Date.parse(b.planned_departure_at||b.created_at||0));
+  return {success:true,items:rows.map(row=>({
+    shipmentId:row.shipment_id,shipmentCode:row.shipment_code,
+    shipmentStatus:row.shipment_status,driverUserId:row.driver_user_id,
+    vehicleId:row.vehicle_id,gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+    gpsStartedAt:row.gps_share_started_at||'',gpsEndedAt:row.gps_share_ended_at||''
+  }))};
 }
 
 /* ================= SOURCE: gas/db/services/25_FinanceLoyaltyService.gs ================= */
