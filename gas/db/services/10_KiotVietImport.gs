@@ -102,7 +102,7 @@ function mnKvImportCustomerXlsx(fileId,options) {
     });
     // Safe default: import only stages data. Commit must be explicitly requested.
     const processed=options.commit===true
-      ?mnKvProcessCustomerBatch(started.batchId,options.actorId||null)
+      ?mnKvCommitCustomerImportBatch(started.batchId,options.actorId||null)
       :null;
     return {success:processed?processed.errors===0:staged.success,
       stageOnly:!processed,batchId:started.batchId,
