@@ -11,7 +11,7 @@
 - `gas/db/services/16_AuthenticationService.gs` – customer register/login, staff login, session lifecycle.
 - `gas/db/services/17_AuthorizationService.gs` – resolve principal, RBAC permission checks and customer/order/shipment record-scope predicates.
 - Cổng độc lập Backend 2: `gas/db/06_ApiGateway.gs` (route registry auth actions including `mnAuthStaffLogin`). Không sử dụng gateway Backend 1.
-- Frontend: `api.js`, `auth-modals.js`, `lotus-utils.js`.
+- Frontend: `api.js`, `auth-modals.js`, `lotus-utils.js`; có `loginStaff()`, `getCurrentStaffSession()`, `logoutStaff()`, `createStaffUser()` và role helpers tách session nhân viên khỏi session khách.
 
 ## Chuẩn bị phân quyền trước khi mở đăng ký khách hàng
 1. Trong workbook TEST, chạy `mnRegisterAllSchemas()`.
@@ -43,8 +43,14 @@ function RUN_FIRST_ADMIN_TEST_ONLY() {
 4. Xóa wrapper tạm khỏi Apps Script. Đăng nhập qua `mnAuthStaffLogin`; sau đó tạo các tài khoản STAFF và gán role bằng chức năng Admin.
 5. Không chạy bootstrap trên production. Hàm có chặn tên workbook TEST ở phía server.
 
-## Đăng nhập nhân viên
-Nhân viên/Admin phải được tạo tài khoản nội bộ trước, có `Users.user_type` là `STAFF` hoặc `ADMIN`, `status=ACTIVE`, mật khẩu đã băm theo cùng cơ chế và ít nhất một `UserRoles`/`Roles` đang hoạt động. API không nhận role từ trình duyệt.
+## Tạo và đăng nhập nhân viên
+Sau khi đã bootstrap Admin đầu tiên, Admin tạo tài khoản nhân viên qua `mnAuthCreateStaff` (hoặc helper `createStaffUser()` trong `api.js`). Chỉ cho phép role `SALES`, `WAREHOUSE_DISPATCH`, `DRIVER`, `ACCOUNTANT`; không thể tự tạo Admin qua route này. Ví dụ POST body:
+
+```json
+{"action":"mnAuthCreateStaff","sessionToken":"<admin-session>","input":{"phone":"0900000002","fullName":"Sales TEST 1","email":"","password":"MatKhauTestDai!123","roleCodes":["SALES"]}}
+```
+
+Nhân viên/Admin phải có `Users.user_type` là `STAFF` hoặc `ADMIN`, `status=ACTIVE`, mật khẩu đã băm theo cùng cơ chế và ít nhất một `UserRoles`/`Roles` đang hoạt động. Admin có thể phân/thu hồi role bằng `mnAuthzAssignRole` / `mnAuthzRevokeRole`; API không nhận role từ payload đăng nhập.
 
 ```json
 {"action":"mnAuthStaffLogin","phone":"0900000001","password":"matkhau"}
