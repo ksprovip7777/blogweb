@@ -1,7 +1,7 @@
 # DATA DICTIONARY – MN_PPTANSAIGON
 ## Thiết kế dữ liệu Google Sheets → GAS → Supabase
 
-> **Phiên bản:** 1.3-draft  
+> **Phiên bản:** 1.4-draft  
 > **Ngày chuẩn hóa:** 03/12/2026  
 > **Trạng thái:** Bản thiết kế chuẩn để rà soát; chưa tạo Google Sheets, chưa nhập dữ liệu, chưa triển khai GAS production.  
 > **Repository/branch:** `ksprovip7777/blogweb` / `feature/blogger-cdn-assets`  
@@ -85,7 +85,7 @@ Không tự động thêm các cột này vào bảng event, audit, ledger hoặ
 
 ## 3. Danh mục tab và thứ tự triển khai
 
-Dự kiến có **75 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 62 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 64 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
+Dự kiến có **76 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài liệu hướng dẫn, không tính vào 62 bảng nghiệp vụ; nếu tạo thành tab riêng thì workbook có tối đa 64 tab. Có thể duy trì các tài liệu này trong repository để giảm tab không cần thiết.
 
 | Đợt | Thứ tự | Tab | Mục đích |
 |---|---:|---|---|
@@ -164,9 +164,10 @@ Dự kiến có **75 tab dữ liệu**. `README` và `DATA_DICTIONARY` là tài 
 | Khuyến mãi | 73 | PromotionOrderEvaluations | Kết quả đối soát khuyến mãi theo đơn |
 | Khuyến mãi | 74 | PromotionClaims | Quyền lợi/voucher/quà khách được nhận |
 | Loyalty | 75 | LoyaltyPrograms | Cấu hình chương trình tích lũy theo đơn vị phát hành |
+| CRM | 76 | CustomerChannelPreferences | Đồng ý và giới hạn liên hệ theo kênh của khách hàng |
 | Hướng dẫn | — | README | Hướng dẫn sử dụng workbook |
 
-**Lưu ý đếm:** danh mục hiện có 75 tab dữ liệu nghiệp vụ. README và DATA_DICTIONARY là tài liệu, không phải bảng nghiệp vụ.
+**Lưu ý đếm:** danh mục hiện có 76 tab dữ liệu nghiệp vụ. README và DATA_DICTIONARY là tài liệu, không phải bảng nghiệp vụ.
 
 ---
 
@@ -816,7 +817,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - Bản gốc và phiên bản thông báo không bị ghi đè; thông báo điều chỉnh tạo version mới và đánh dấu bản cũ SUPERSEDED.
 
 #### PromotionCampaigns
-- `campaign_id: ID [PK]`; `notice_id: ID [FK → PromotionNotices.notice_id, REQ]`; `campaign_code: TEXT [UK, REQ]`; `campaign_name: TEXT [REQ]`.
+- `campaign_id: ID [PK]`; `notice_id: ID [FK → PromotionNotices.notice_id, REQ]`; `campaign_code: TEXT [REQ]`; `campaign_version: INT [REQ]`; unique `campaign_code + campaign_version`; `campaign_name: TEXT [REQ]`.
 - `campaign_type: TEXT [REQ]` – MEGA_LIVE/FLASH_SALE/HORECA/ORDER_BUNDLE/SEASONAL/LOYALTY_MULTIPLIER/OTHER.
 - Lưu đơn vị phát hành/chương trình thành viên, tóm tắt đối tượng, mô tả, độ ưu tiên, trạng thái và mức độ đầy đủ của thể lệ.
 - `stacking_mode`: EXCLUSIVE/ALLOW_LIST_ONLY/ALLOW_ALL/UNCONFIRMED. Không suy diễn cộng dồn khi nguồn không nói rõ.
@@ -851,6 +852,12 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 - Xác định ALL_CUSTOMERS, CUSTOMER_TYPE, CUSTOMER_TIER, LOYALTY_MEMBER, HORECA, CUSTOMER_LIST hoặc CUSTOM_RULE.
 - Hỗ trợ nhóm khách, hạng thành viên, chương trình thành viên do công ty phát hành, danh sách bao gồm/loại trừ và điều kiện bổ sung.
 - Tên “VIP Lotus Glass”, “Thành viên Gắn kết Lotus Glass 2026” là membership của chương trình công ty, không mặc định đồng nhất với tier_code nội bộ của NPP.
+
+#### CustomerChannelPreferences
+- Một bản ghi theo khách + contact (nếu có) + channel; lưu WEBSITE/IN_APP/ZALO/SMS/EMAIL/PHONE.
+- `consent_status`: UNKNOWN/OPTED_IN/OPTED_OUT/RESTRICTED; lưu nguồn, thời điểm đồng ý/thu hồi, kênh ưu tiên, khung giờ yên tĩnh, giới hạn tần suất ngày/tuần và lần liên hệ gần nhất.
+- Không gửi chiến dịch chủ động qua kênh cần đồng ý nếu consent là UNKNOWN/OPTED_OUT/RESTRICTED. Thông báo trong tài khoản/website và tác vụ Sales tuân theo phân quyền và cài đặt hệ thống.
+- OPTED_IN phải có bằng chứng consent_at và consent_source; việc từ chối phải được tôn trọng ngay ở lần gửi kế tiếp.
 
 #### PromotionDispatches và PromotionDeliveryLogs
 - Dispatch lưu campaign, kênh, snapshot đối tượng, lịch gửi, trạng thái và số lượng dự kiến/thành công/thất bại.
@@ -983,6 +990,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 | AuditLogs | actor_user_id | Users | Người thao tác |
 | Notifications | user_id | Users | Người nhận |
 | Files | uploaded_by | Users | Người tải |
+| CustomerChannelPreferences | customer_id/contact_id/updated_by | Customers/CustomerContacts/Users | Quyền liên hệ theo kênh |
 | PromotionNotices | source_file_id/reviewed_by | Files/Users | Tệp gốc/người duyệt |
 | PromotionCampaigns | notice_id/approved_by/created_by | PromotionNotices/Users | Thông báo gốc/người duyệt/người tạo |
 | PromotionWindows | campaign_id | PromotionCampaigns | Các cửa sổ hiệu lực |
@@ -1033,6 +1041,7 @@ Trạng thái mapping: **VERIFIED về header, vị trí cột, quan hệ nguồ
 28. Stacking phải được kiểm tra theo cặp campaign; thiếu một cạnh trong ma trận cộng dồn không đồng nghĩa được phép cộng.
 29. Một quyền lợi có giới hạn khách/đơn phải có idempotency key theo campaign + rule + customer + order/event để tránh cấp trùng khi import/retry.
 30. Mỗi dispatch phải chụp snapshot audience và nội dung; delivery log không được thay đổi nội dung đã gửi. Gửi lại là attempt mới.
+31. Không gửi marketing qua ZALO/SMS/EMAIL/PHONE nếu trạng thái đồng ý là UNKNOWN/OPTED_OUT/RESTRICTED; tuân thủ giới hạn tần suất và khung giờ khách đã cấu hình.
 
 **Ghi chú triển khai:** Google Sheets không tự cưỡng chế FK/UNIQUE như RDBMS. Các ràng buộc trên phải được kiểm tra ở lớp GAS trước khi ghi, kèm audit log và cơ chế khóa/kiểm soát đồng thời phù hợp.
 
@@ -1315,4 +1324,4 @@ Trong giai đoạn đầu có thể triển khai DB workbook trước; hai workb
 
 Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. Bắt đầu đánh giá chuyển khi xuất hiện một hoặc nhiều dấu hiệu: workbook tiến gần giới hạn 10 triệu ô; bảng lịch sử tăng nhanh; nhiều người ghi đồng thời gây lock/đụng độ; API thường xuyên chậm hoặc chạm quota; cần transaction/FK/unique thực; hoặc cần phân quyền truy vấn chi tiết. Khi chuyển, giữ nguyên canonical field names và ID; Supabase trở thành database, Sheets chỉ còn báo cáo/đối soát hoặc công cụ quản trị phụ.
 
-**Trạng thái:** Data Dictionary 1.3-draft đã bổ sung chính sách khách hàng KiotViet tham chiếu, mapping 35 cột và phân hệ khuyến mãi/tiếp cận khách hàng theo thông báo PLVT/Lotus Glass. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
+**Trạng thái:** Data Dictionary 1.4-draft đã bổ sung chính sách khách hàng KiotViet tham chiếu, mapping 35 cột và phân hệ khuyến mãi/tiếp cận khách hàng theo thông báo PLVT/Lotus Glass. Đây vẫn là thiết kế triển khai Google Sheets đề xuất, chưa tạo workbook, chưa cấp quyền, chưa nhập dữ liệu thật và chưa kết nối GAS production.
