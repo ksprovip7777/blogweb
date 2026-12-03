@@ -29,7 +29,7 @@ This is not a dual-backend integration project. Backend 1 is not a runtime depen
 | Legacy API | `gas/src/04_ApiGateway.gs` | `doGet`, `doPost`, legacy action dispatch | Exists, but belongs to legacy data model |
 | Legacy security | `gas/src/02_Security.gs` | `validateActionPayload_` checks only supported action names | **Not authentication or authorization** |
 | Legacy order/payment/VAT | `gas/src/05_Orders.gs`, `06_Payments.gs`, `08_VAT.gs` | Direct legacy sheet reads/writes | Legacy workflows; not wired to new MN tables |
-| Blogger frontend | repository theme/assets | Not audited in this pass | Pending contract mapping to the new API |
+| Backend 2 API Gateway | `gas/db/06_ApiGateway.gs` | Independent `doGet/doPost`, health route, allowlisted auth routes, JSON/error handling, request IDs | Source implementation added; Apps Script TEST runtime and proxy E2E pending |
 
 ## 3. Critical findings
 
@@ -101,7 +101,7 @@ KiotViet remains inbound-only. Its source archive is not the internal customer l
 - [x] Backend 1 is reference-only and must remain unchanged.
 - [x] Establish no-merge/no-production-deploy rule.
 - [ ] Inventory Blogger frontend calls and map each required capability to a Backend 2 contract.
-- [ ] Remove Backend 2's runtime dependency on the legacy gateway; do not redirect new routes into Backend 1.
+- [x] Add independent Backend 2 `doGet/doPost` and route registry at `gas/db/06_ApiGateway.gs`; do not redirect new routes into Backend 1.\n- [ ] Prove standalone execution in a fresh TEST Apps Script project containing only Backend 2 files; verify Cloudflare/Blogger routing before considering the old live path retired.
 
 ### Phase 1 — authentication and authorization (must precede business API)
 - Select a verifiable identity mechanism. Do not implement password storage with plain SHA-256 or trust a user ID supplied in request JSON.
@@ -155,7 +155,7 @@ Each service must validate state transitions, permissions, FK ownership, quantit
 
 ## 7. Next implementation unit
 
-The next code unit is to make the Backend 2 API boundary self-contained: implement its own request entry point, route registry, session resolution, authorization and error contract. Then move the existing `mnAuth*` dispatch off the legacy gateway without changing Backend 1. Validate the complete Backend 2 deployment in an isolated TEST Apps Script project before connecting Blogger.
+The Backend 2 source now contains its own `doGet/doPost` entry point and a narrow route registry for health plus the four `mnAuth*` actions in `gas/db/06_ApiGateway.gs`. The gateway calls `mnAuthDispatch_()` directly and contains no call to Backend 1. Static V8 syntax and mocked route tests passed. This does not yet prove Apps Script runtime, standalone project loading, workbook access or Cloudflare/Blogger end-to-end routing. The previously deployed/live frontend path has not been changed or declared retired. Next: standalone TEST project validation, then central session/RBAC/record-scope middleware before enabling business routes.
 
 After the API boundary is independent, harden CRM, then implement catalog/pricing, orders, inventory, delivery and finance services. Never mark a workflow complete solely because its tables exist or synthetic fixture rows pass.
 
@@ -201,11 +201,11 @@ The inspected API helpers submit `loginCustomer` with credentials, but the inspe
 A first customer-authentication slice has now been added on this branch:
 
 - `gas/db/services/16_AuthenticationService.gs`: phone/password registration and login, linked Customers row, PBKDF2-HMAC-SHA256 password hash (10,000 iterations), per-user salt, Script Properties pepper, opaque 30-day session with only its hash stored server-side, current-session lookup and logout revocation.
-- The four `mnAuth*` POST actions are currently dispatched by `gas/src/04_ApiGateway.gs`. This is a temporary architectural coupling to Backend 1 and must be removed by moving the route into the independent Backend 2 API Gateway. Do not extend or otherwise modify Backend 1 to add further features.
+- `gas/db/06_ApiGateway.gs` now owns a separate Backend 2 `doGet/doPost` entry point and allowlisted POST dispatch for the four `mnAuth*` actions. It calls `mnAuthDispatch_()` directly and does not invoke Backend 1. This is source-level separation only; the old deployed path has not been switched or retired.
 - `api.js`, `auth-modals.js`, `lotus-utils.js`: call the new actions, save the session automatically in browser localStorage, restore it on page load, make email optional and revoke on logout.
 - Runbook: `gas/db/services/AUTHENTICATION-MVP-RUNBOOK.md`.
 
-This is an MVP implementation, not a production security certification. Static JavaScript syntax checks passed. Apps Script runtime, Cloudflare proxy routing, browser end-to-end behavior, failure recovery, and concurrent registration have not yet been tested. The current authentication route still enters through Backend 1's gateway. It is therefore not yet an independently deployable Backend 2 feature. The route must be moved into Backend 2 before Backend 2 is treated as standalone. Existing legacy business actions are not thereby authenticated or authorized; do not treat this login slice as a completed RBAC layer.
+This is an MVP implementation, not a production security certification. The Backend 2 gateway source is now independent, and its syntax plus mocked health/unknown-route/invalid-JSON/auth-dispatch tests passed. Apps Script runtime, fresh standalone-project loading, Cloudflare proxy routing, browser end-to-end behavior, failure recovery and concurrent registration remain untested. Existing legacy business actions are not thereby authenticated or authorized; do not treat this login slice as completed RBAC.
 
 Known MVP limitations: no login rate limit/temporary lockout, no password reset, no OTP, no device/session management UI, no HttpOnly cookie, and Sheets does not provide an ACID transaction across Users and Customers inserts. Production deployment remains unapproved.
 
