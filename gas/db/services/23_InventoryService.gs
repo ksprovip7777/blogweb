@@ -260,6 +260,7 @@ function mnInventoryCreateStockReceipt_(input,principal) {
   return MN_DB.withLock(()=>{
     let receipt=MN_DB.all('StockReceipts').find(row=>String(row.receipt_code)===receiptCode);
     const wasExisting=!!receipt;
+    const alreadyReceived=receipt && String(receipt.receipt_status)==='RECEIVED';
     if (receipt) {
       let saved;
       try { saved=JSON.parse(receipt.notes||'{}'); } catch(e) { saved={}; }
@@ -267,8 +268,8 @@ function mnInventoryCreateStockReceipt_(input,principal) {
         saved._mn_receipt_meta.key_hash===keyHash &&
         saved._mn_receipt_meta.request_hash===requestHash,
         'Idempotency key phiếu nhập đã được dùng cho nội dung khác.');
-      mnAssert_(String(receipt.receipt_status)==='DRAFT',
-        'Phiếu nhập đã xác nhận; không thể thay đổi nội dung.');
+      mnAssert_(['DRAFT','RECEIVED'].includes(String(receipt.receipt_status)),
+        'Phiếu nhập không ở trạng thái có thể phục hồi.');
     } else {
       const receiptId=mnId_();
       receipt=MN_DB.insertUnlocked_('StockReceipts',{
@@ -289,10 +290,15 @@ function mnInventoryCreateStockReceipt_(input,principal) {
       if (existing) {
         mnAssert_(String(existing.receipt_id)===String(receipt.receipt_id) &&
           String(existing.product_id)===String(row.product_id) &&
+          String(existing.source_kv_item_id||'')===String(row.source_kv_item_id||'') &&
+          String(existing.unit_id)===String(row.unit_id) &&
           Number(existing.quantity_received)===Number(row.quantity_received) &&
-          Number(existing.quantity_expected)===Number(row.quantity_expected),
+          Number(existing.quantity_expected)===Number(row.quantity_expected) &&
+          Number(existing.quantity_damaged)===Number(row.quantity_damaged) &&
+          Number(existing.quantity_rejected)===Number(row.quantity_rejected),
           'Dòng phiếu nhập hiện có không khớp payload; dừng phục hồi.');
       } else {
+        mnAssert_(!alreadyReceived,'Phiếu đã xác nhận nhưng thiếu dòng chi tiết; cần đối soát thủ công.');
         existing=MN_DB.insertUnlocked_('StockReceiptItems',row,principal.userId).data;
       }
       receiptItems.push(existing);
@@ -345,7 +351,6 @@ function mnInventoryEnsureInboundAllocation_(inbound,receiptItem,quantity,actorI
 
 function mnInventoryAutoConvertInboundForReceipt_(receiptItem,actorId) {
   if (!receiptItem.source_kv_item_id) return [];
-  const receipt=MN_DB.byId('StockReceipts',receiptItem.receipt_id);
   const accepted=mnInventoryAcceptedQty_(receiptItem);
   if (accepted<=0) return [];
   const rows=MN_DB.all('InboundReservations').filter(row=>
@@ -401,6 +406,12 @@ function mnInventoryAutoConvertInboundForReceipt_(receiptItem,actorId) {
 function mnInventoryRefreshOrderFulfillment_(orderId,actorId) {
   const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
   if (!items.length) return 'CONFIRMED';
+  const currentOrder=MN_DB.byId('SalesOrders',orderId);
+  if (!currentOrder) return 'CONFIRMED';
+  if (['CANCELLED','DELIVERED'].includes(String(currentOrder.fulfillment_status))) {
+    return String(currentOrder.fulfillment_status);
+  }
+  if (String(currentOrder.fulfillment_status)==='DRAFT') return 'DRAFT';
   let anyAllocated=false,anyInbound=false,allAllocated=true;
   items.forEach(item=>{
     const target=Math.max(0,Number(item.quantity_confirmed)-Number(item.quantity_delivered||0)-Number(item.quantity_returned||0));
@@ -467,12 +478,14 @@ function mnInventoryConfirmStockReceipt_(receiptId,reason,principal) {
             performed_by:principal.userId,reason:note||'Xác nhận phiếu nhập'
           },principal.userId);
         }
-        const converted=mnInventoryAutoConvertInboundForReceipt_(item,principal.userId);
-        converted.forEach(x=>{
-          const allocation=MN_DB.byId('Allocations',x.allocationId);
-          const orderItem=allocation?MN_DB.byId('SalesOrderItems',allocation.order_item_id):null;
-          if (orderItem) affectedOrders.add(String(orderItem.sales_order_id));
-        });
+        mnInventoryAutoConvertInboundForReceipt_(item,principal.userId);
+        if (item.source_kv_item_id) {
+          MN_DB.all('InboundReservations').filter(row=>String(row.kv_item_id)===String(item.source_kv_item_id))
+            .forEach(inbound=>{
+              const orderItem=MN_DB.byId('SalesOrderItems',inbound.order_item_id);
+              if (orderItem) affectedOrders.add(String(orderItem.sales_order_id));
+            });
+        }
       }
     });
     if (String(receipt.receipt_status)==='DRAFT') {
@@ -525,18 +538,17 @@ function mnInventoryCreateInboundReservation_(input,principal) {
   const kvItem=MN_DB.byId('KVSourceItems',mnCatalogText_(input.kv_item_id,'dòng nguồn KiotViet'));
   const orderItem=MN_DB.byId('SalesOrderItems',mnCatalogText_(input.order_item_id,'dòng đơn bán'));
   mnAssert_(kvItem&&orderItem,'Không tìm thấy dòng nguồn hoặc dòng đơn bán.');
+  const sourceOrder=MN_DB.byId('KVSourceOrders',kvItem.kv_order_id);
+  mnAssert_(sourceOrder&&String(sourceOrder.source_scope_code)==='MN_PPTANSAIGON',
+    'Dòng nguồn không thuộc phạm vi MN_PPTANSAIGON.');
   const order=MN_DB.byId('SalesOrders',orderItem.sales_order_id);
   mnAuthzRequireOrderScope_(principal,order.sales_order_id);
   mnAssert_(['CONFIRMED','WAITING_INBOUND','PARTIALLY_ALLOCATED','ALLOCATED'].includes(String(order.fulfillment_status)),
     'Chỉ tạo cam kết hàng chờ về cho đơn đã xác nhận.');
   const product=MN_DB.byId('Products',orderItem.product_id);
   const unit=MN_DB.byId('Units',orderItem.unit_id);
-  const sourceSku=String(kvItem.source_sku||'').trim().toUpperCase();
-  mnAssert_(sourceSku&&sourceSku===String(product.sku||'').trim().toUpperCase(),
-    'SKU dòng nguồn chưa khớp SKU sản phẩm nội bộ.');
-  mnAssert_(mnKvNormalizeText_(kvItem.source_unit)===mnKvNormalizeText_(unit.unit_code) ||
-    mnKvNormalizeText_(kvItem.source_unit)===mnKvNormalizeText_(unit.unit_name),
-    'Đơn vị dòng nguồn chưa khớp đơn vị nội bộ.');
+  mnAssert_(product&&unit,'Thiếu sản phẩm hoặc đơn vị nội bộ.');
+  mnInventorySourceItemMatches_(kvItem,product,unit);
   const quantity=mnInventoryQty_(input.quantity_committed,'Số lượng cam kết',false);
   const keyHash=mnOrderHash_(key);
   const requestHash=mnOrderHash_({kv_item_id:kvItem.kv_item_id,order_item_id:orderItem.order_item_id,quantity:quantity});
