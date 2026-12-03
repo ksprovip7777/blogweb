@@ -51,7 +51,8 @@ Chưa hoàn thiện:
 - Tài xế chủ động bắt đầu/kết thúc phiên chia sẻ GPS từ Blogger Nội bộ; trình duyệt dùng Geolocation API và gửi vị trí tối đa khoảng một lần mỗi 15 giây. Backend kiểm tra tài xế được phân công, chuyến đang hoạt động, cửa sổ chia sẻ và giới hạn tối thiểu 10 giây giữa các lần ghi. Dừng GPS không kết thúc chuyến giao và không chặn cập nhật kết quả giao.
 - Admin/Kho-Điều phối có danh sách chuyến vận hành, xem vị trí mới nhất và lịch sử sự kiện; tọa độ chỉ trả về qua API chi tiết chuyến đã kiểm tra quyền. Có thể mở tọa độ mới nhất trên Google Maps và làm mới thủ công; chưa có bản đồ nhúng tự cập nhật.
 - Màn hình chi tiết chuyến đã có biểu mẫu ghi kết quả giao thành công/thất bại/trả kho cho từng dòng hàng, được Backend kiểm tra số lượng và quyền.
-- Màn hình kho, kế toán, công nợ, thu/chi, VAT, loyalty, khuyến mãi và báo cáo.
+- Kế toán đã có tra cứu sổ công nợ khách hàng và nhà cung cấp theo quyền ACCOUNTANT; phiếu thu, xác nhận/phân bổ thanh toán, yêu cầu VAT, hóa đơn và báo cáo vẫn cần màn hình.
+- Màn hình kho, quản trị danh mục/giá, loyalty, khuyến mãi và báo cáo.
 - Admin quản lý danh mục, giá, VAT, phí giao hàng, kho, nhân sự và phân quyền.
 
 ## Cấu hình an toàn
