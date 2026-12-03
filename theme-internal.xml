@@ -18,6 +18,6 @@
     window.MN_BACKEND2_API_URL = 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
   </script>
   <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/api.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@9fc54e65ba7cfe1d9936fdd814750ad529f00d84/assets/mn-platform/mn-portal.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@8b5d880b897539255fa2eb8ecdfd872e92a4153f/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>
