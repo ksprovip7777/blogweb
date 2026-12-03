@@ -247,6 +247,39 @@ function mnPromotionRecordEvaluation_(input,principal) {
   },principal.userId);
 }
 
+function mnPromotionSetCampaignStatus_(campaignId,nextStatus,reason,principal) {
+  mnPromotionRequire_(principal,'PROMOTION.MANAGE');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được đổi trạng thái chiến dịch.');
+  nextStatus=String(nextStatus||'').toUpperCase();
+  mnAssert_(['SCHEDULED','ACTIVE','SUSPENDED','ENDED','CANCELLED'].includes(nextStatus),
+    'Trạng thái chiến dịch không hợp lệ.');
+  const campaign=MN_DB.byId('PromotionCampaigns',campaignId);
+  mnAssert_(campaign,'Không tìm thấy chiến dịch.');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do thay đổi chiến dịch.');
+  const current=String(campaign.campaign_status);
+  if(current===nextStatus) return {success:true,unchanged:true,campaignId,status:current};
+  const allowed={
+    APPROVED:['SCHEDULED','ACTIVE','CANCELLED'],
+    SCHEDULED:['ACTIVE','SUSPENDED','CANCELLED','ENDED'],
+    ACTIVE:['SUSPENDED','ENDED'],
+    SUSPENDED:['ACTIVE','ENDED','CANCELLED']
+  };
+  mnAssert_((allowed[current]||[]).includes(nextStatus),
+    'Không cho phép chuyển trạng thái chiến dịch '+current+' → '+nextStatus+'.');
+  if(nextStatus==='ACTIVE') {
+    mnAssert_(campaign.campaign_status==='APPROVED'||campaign.campaign_status==='SCHEDULED'||
+      campaign.campaign_status==='SUSPENDED','Chiến dịch chưa được duyệt.');
+    const now=Date.now();
+    const windows=MN_DB.all('PromotionWindows').filter(row=>
+      String(row.campaign_id)===String(campaignId)&&row.window_status==='ACTIVE'&&
+      Date.parse(row.starts_at)<=now&&now<=Date.parse(row.ends_at));
+    mnAssert_(windows.length>0,'Không có khung thời gian khuyến mãi đang hiệu lực.');
+  }
+  return MN_DB.update('PromotionCampaigns',campaignId,{
+    campaign_status:nextStatus,updated_at:mnNow_(),updated_by:principal.userId
+  },principal.userId,String(reason).trim());
+}
+
 function mnPromotionListCampaigns_(filters,principal) {
   mnPromotionRequire_(principal,'PROMOTION.READ');
   filters=filters||{};
