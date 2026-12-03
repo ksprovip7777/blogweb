@@ -13,6 +13,7 @@ function mnAuthDispatch_(body) {
   const action = String(body.action || '');
   if (action === 'mnAuthRegister') return mnAuthRegisterCustomer_(body);
   if (action === 'mnAuthLogin') return mnAuthLoginCustomer_(body);
+  if (action === 'mnAuthStaffLogin') return mnAuthLoginStaff_(body);
   if (action === 'mnAuthMe') return mnAuthGetCurrentUser_(body.sessionToken);
   if (action === 'mnAuthLogout') return mnAuthLogout_(body.sessionToken);
   throw new Error('Thao tác xác thực không được hỗ trợ.');
@@ -51,6 +52,54 @@ function mnAuthRegisterCustomer_(input) {
   return {success:true,message:'Đăng ký thành công.',sessionToken:session.token,
     expiresAt:session.expiresAt,user:{userId:userId,customerId:customerId,
     fullName:fullName,phone:phone,userType:'CUSTOMER'}};
+}
+
+
+/**
+ * Staff/Admin login. Staff identities must be provisioned by an authorized
+ * administrator and have at least one active role assignment before login.
+ * No role or permission is inferred from client-supplied fields.
+ */
+function mnAuthLoginStaff_(input) {
+  input = input || {};
+  const phone = mnAuthNormalizePhone_(input.phone);
+  const password = String(input.password || '');
+  mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
+
+  mnRegisterAllSchemas();
+  const user = MN_DB.all('Users').find(row =>
+    mnAuthNormalizePhone_(row.phone || row.username) === phone &&
+    ['STAFF', 'ADMIN'].includes(String(row.user_type))
+  );
+  mnAssert_(user && String(user.status) === 'ACTIVE',
+    'Số điện thoại hoặc mật khẩu không đúng.');
+
+  const actual = mnAuthPasswordHash_(password, String(user.password_salt || ''));
+  mnAssert_(mnAuthConstantTimeEqual_(actual, String(user.password_hash || '')),
+    'Số điện thoại hoặc mật khẩu không đúng.');
+
+  const session = mnAuthCreateSession_(user.user_id);
+  const principal = mnAuthzResolvePrincipal_(session.token);
+  if (!principal || !principal.roleCodes.length) {
+    mnAuthDeleteSession_(session.token);
+    throw new Error('Tài khoản chưa được phân quyền hoạt động.');
+  }
+
+  const now = mnNow_();
+  MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Staff login');
+  return {
+    success:true,
+    message:'Đăng nhập thành công.',
+    sessionToken:session.token,
+    expiresAt:session.expiresAt,
+    user:{
+      userId:user.user_id,
+      fullName:user.full_name,
+      phone:user.phone,
+      userType:user.user_type,
+      roleCodes:principal.roleCodes
+    }
+  };
 }
 
 function mnAuthLoginCustomer_(input) {
