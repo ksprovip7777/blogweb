@@ -81,6 +81,8 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       if(!expectedText || msg.indexOf(expectedText)>=0) passed.push(name);
       else failures.push({test:name,detail:'Rejected for unexpected reason: '+msg}); }
   }
+  // Persist the run ID before the first fixture write so a hard timeout is recoverable.
+  if (stage === 'FOUNDATION') save();
   try {
     if(stage==='FOUNDATION') {
       {
