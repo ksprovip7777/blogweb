@@ -132,3 +132,10 @@ Chi tiết request/response envelope, session tách CUSTOMER/STAFF, quy tắc re
 6. Kiểm thử catalog/price/VAT/delivery fee, tạo đơn, xác nhận đơn, inbound, nhận kho, allocation, shipment dispatch, giao thất bại/trả kho, phiếu thu/phân bổ, VAT và promotion review.
 7. Kiểm thử replay idempotency, lỗi giữa chừng, phục hồi, concurrent allocation/dispatch, nhật ký và đối soát.
 8. Chỉ kết nối Cloudflare/Blogger TEST sau khi request/response contract đã xác minh. Production rollout và merge main là quyết định riêng.
+
+
+## Hai Blogger tách biệt
+
+- [Kiến trúc Blogger Khách hàng và Blogger Nội bộ](BLOGGER-TWO-PORTAL-ARCHITECTURE.md)
+- Theme khách hàng: `../../theme-customer.xml`
+- Theme nội bộ: `../../theme-internal.xml`
