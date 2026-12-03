@@ -4,6 +4,7 @@
 const rootId='mn-platform-root', $=(s,r=document)=>r.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(Number(v)||0);
+let mnDriverGpsWatchId=null,mnDriverGpsShipmentId='';
 const state={view:'customer',customer:null,staff:null,products:[],cart:[],checkout:null,staffCustomer:null,staffOrder:null};
 const portalMode=()=>((host()&&host().dataset.portalMode)||'customer').toLowerCase();
 const host=()=>document.getElementById(rootId);
@@ -27,10 +28,10 @@ else{const r=await listCustomerAddresses(),a=r.items||[];p.innerHTML='<h3>Địa
 async function loadStaff(tab){const p=$('#mn-staff-panel');if(!p)return;p.innerHTML='Đang tải…';document.querySelectorAll('[data-staff]').forEach(x=>x.classList.toggle('active',x.dataset.staff===tab));try{
 if(tab==='create-order'){state.staffCustomer=null;state.staffOrder=null;p.innerHTML='<h3>Lên đơn đặt hàng</h3><form class="mn-form-grid" data-form="staff-customer-search"><label class="mn-span-2">Tìm khách hàng theo tên, số điện thoại hoặc mã<input name="query" minlength="2" required placeholder="Nhập ít nhất 2 ký tự"></label><button class="mn-btn mn-primary" type="submit">Tìm khách hàng</button></form><div id="mn-staff-customer-results"></div>';}
 else if(tab==='orders'){const r=await mnBackend2StaffRequest('mnOrderList',{filters:{limit:50,offset:0}}),a=r.items||[];p.innerHTML='<h3>Đơn hàng ('+Number(r.total||0)+')</h3>'+(a.length?'<div class="mn-table-wrap"><table><thead><tr><th>Mã đơn</th><th>Ngày</th><th>Hoàn tất</th><th>Thanh toán</th><th>Giao</th><th>Tổng</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+esc(x.order_code)+'</td><td>'+esc(x.order_date)+'</td><td>'+esc(x.fulfillment_status)+'</td><td>'+esc(x.payment_status)+'</td><td>'+esc(x.delivery_status)+'</td><td>'+money(x.grand_total)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mn-empty">Không có đơn hàng trong phạm vi được cấp.</p>');}
-else if(tab==='shipments'){const r=await mnBackend2StaffRequest('mnDeliveryListMyShipments'),a=r.items||[];p.innerHTML='<h3>Chuyến giao được phân công</h3>'+(a.length?'<div class="mn-table-wrap"><table><thead><tr><th>Mã chuyến</th><th>Trạng thái</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+esc(x.shipment_code||x.shipment_id)+'</td><td>'+esc(x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mn-empty">Không có chuyến giao.</p>');}
+else if(tab==='shipments'){const r=await mnBackend2StaffRequest('mnDeliveryListMyShipments'),a=r.items||[];p.innerHTML='<h3>Chuyến giao được phân công</h3><p class="mn-muted">Chỉ bật chia sẻ vị trí khi bạn bắt đầu ca giao. Trình duyệt sẽ yêu cầu quyền truy cập vị trí.</p>'+(a.length?'<div class="mn-address-list">'+a.map(x=>'<article class="mn-address"><strong>'+esc(x.shipment_code||x.shipment_id)+'</strong><p>Trạng thái: '+esc(x.shipment_status)+'</p>'+(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(x.shipment_status))?(x.gps_share_started_at&&!x.gps_share_ended_at?'<button class="mn-btn mn-outline" data-action="gps-stop" data-id="'+esc(x.shipment_id)+'">Kết thúc chia sẻ GPS</button>':'<button class="mn-btn mn-primary" data-action="gps-start" data-id="'+esc(x.shipment_id)+'">Bắt đầu chia sẻ GPS</button>'):'<span class="mn-muted">Chờ điều phối xuất chuyến</span>')+'</article>').join('')+'</div>':'<p class="mn-empty">Không có chuyến giao.</p>');}
 else{p.innerHTML='<h3>Tạo tài khoản nhân viên</h3><p class="mn-muted">Chỉ Admin mới được thực hiện thao tác này.</p><form class="mn-form-grid" data-form="staff-create"><label>Họ tên<input name="fullName" required></label><label>Điện thoại<input name="phone" required></label><label>Email<input name="email" type="email"></label><label>Mật khẩu tạm<input name="password" type="password" minlength="12" required></label><label>Vai trò<select name="roleCode"><option value="SALES">Sales</option><option value="DRIVER">Tài xế</option><option value="WAREHOUSE_DISPATCH">Kho / Điều phối</option><option value="ACCOUNTANT">Kế toán</option></select></label><button class="mn-btn mn-primary">Tạo nhân viên</button></form>';}
 }catch(e){p.innerHTML='<div class="mn-error">'+esc(e.message)+'</div>';}}
-async function click(e){const v=e.target.closest('[data-view]');if(v){state.view=v.dataset.view;render();return;}const ct=e.target.closest('[data-customer]');if(ct){loadCustomer(ct.dataset.customer);return;}const st=e.target.closest('[data-staff]');if(st){loadStaff(st.dataset.staff);return;}const a=e.target.closest('[data-action]');if(!a)return;if(a.dataset.action==='customer-order-detail'){await task(a,()=>mnLoadCustomerOrderDetail(a.dataset.id));return;}if(a.dataset.action==='staff-select-customer'){await task(a,()=>mnStaffSelectCustomer(a.dataset.id));return;}if(a.dataset.action==='staff-order-place'){await task(a,mnStaffOrderPlace);return;}if(a.dataset.action==='checkout-start'){loadCustomer('checkout');return;}if(a.dataset.action==='checkout-place'){await task(a,()=>mnCheckoutPlace(a));return;}if(a.dataset.action==='add-cart'){const x=state.products[Number(a.dataset.index)];if(x){const old=state.cart.find(z=>z.productId===x.productId);if(old)old.quantity++;else state.cart.push({productId:x.productId,productName:x.productName,unitId:x.unitId,quantity:1});try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}note('Đã thêm sản phẩm vào giỏ.');}return;}if(a.dataset.action==='remove-cart'){state.cart.splice(Number(a.dataset.index),1);try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}loadCustomer('cart');return;}if(a.dataset.action==='logout-customer')await task(a,async()=>{await logoutCustomer();state.customer=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='logout-staff')await task(a,async()=>{await logoutStaff();state.staff=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='default-address')await task(a,async()=>{await setDefaultCustomerAddress(a.dataset.id);await loadCustomer('addresses');note('Đã cập nhật địa chỉ mặc định.');});}
+async function click(e){const v=e.target.closest('[data-view]');if(v){state.view=v.dataset.view;render();return;}const ct=e.target.closest('[data-customer]');if(ct){loadCustomer(ct.dataset.customer);return;}const st=e.target.closest('[data-staff]');if(st){loadStaff(st.dataset.staff);return;}const a=e.target.closest('[data-action]');if(!a)return;if(a.dataset.action==='customer-order-detail'){await task(a,()=>mnLoadCustomerOrderDetail(a.dataset.id));return;}if(a.dataset.action==='gps-start'){await task(a,()=>mnStartDriverGps(a.dataset.id));return;}if(a.dataset.action==='gps-stop'){await task(a,()=>mnStopDriverGps(a.dataset.id));return;}if(a.dataset.action==='staff-select-customer'){await task(a,()=>mnStaffSelectCustomer(a.dataset.id));return;}if(a.dataset.action==='staff-order-place'){await task(a,mnStaffOrderPlace);return;}if(a.dataset.action==='checkout-start'){loadCustomer('checkout');return;}if(a.dataset.action==='checkout-place'){await task(a,()=>mnCheckoutPlace(a));return;}if(a.dataset.action==='add-cart'){const x=state.products[Number(a.dataset.index)];if(x){const old=state.cart.find(z=>z.productId===x.productId);if(old)old.quantity++;else state.cart.push({productId:x.productId,productName:x.productName,unitId:x.unitId,quantity:1});try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}note('Đã thêm sản phẩm vào giỏ.');}return;}if(a.dataset.action==='remove-cart'){state.cart.splice(Number(a.dataset.index),1);try{localStorage.setItem('mn_customer_cart_v1',JSON.stringify(state.cart));}catch(_){}loadCustomer('cart');return;}if(a.dataset.action==='logout-customer')await task(a,async()=>{await logoutCustomer();state.customer=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='logout-staff')await task(a,async()=>{await logoutStaff();state.staff=null;render();note('Đã đăng xuất.');});if(a.dataset.action==='default-address')await task(a,async()=>{await setDefaultCustomerAddress(a.dataset.id);await loadCustomer('addresses');note('Đã cập nhật địa chỉ mặc định.');});}
 
 
 async function mnLoadCustomerOrderDetail(orderId){
@@ -101,6 +102,36 @@ async function mnCheckoutPlace(button){
   await loadCustomer('orders');
 }
 
+
+
+async function mnStartDriverGps(shipmentId){
+  if(!navigator.geolocation) throw new Error('Trình duyệt không hỗ trợ định vị GPS.');
+  if(mnDriverGpsWatchId!==null) navigator.geolocation.clearWatch(mnDriverGpsWatchId);
+  await mnBackend2StaffRequest('mnDeliveryStartGpsShare',{shipmentId});
+  mnDriverGpsShipmentId=shipmentId;
+  mnDriverGpsWatchId=navigator.geolocation.watchPosition(async pos=>{
+    try{
+      await mnBackend2StaffRequest('mnDeliveryRecordDriverLocation',{input:{
+        shipment_id:shipmentId,latitude:pos.coords.latitude,
+        longitude:pos.coords.longitude,accuracy_m:pos.coords.accuracy
+      }});
+    }catch(err){note('Không gửi được vị trí: '+err.message);}
+  },async err=>{
+    note('Không lấy được vị trí GPS: '+err.message);
+    if(mnDriverGpsWatchId!==null)navigator.geolocation.clearWatch(mnDriverGpsWatchId);
+    mnDriverGpsWatchId=null;
+    try{await mnBackend2StaffRequest('mnDeliveryStopGpsShare',{shipmentId});}catch(_){}
+  },{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  note('Đã bắt đầu chia sẻ vị trí cho chuyến giao.');
+  await loadStaff('shipments');
+}
+async function mnStopDriverGps(shipmentId){
+  if(mnDriverGpsWatchId!==null)navigator.geolocation.clearWatch(mnDriverGpsWatchId);
+  mnDriverGpsWatchId=null;mnDriverGpsShipmentId='';
+  await mnBackend2StaffRequest('mnDeliveryStopGpsShare',{shipmentId});
+  note('Đã kết thúc chia sẻ vị trí. Chuyến giao vẫn tiếp tục hoạt động.');
+  await loadStaff('shipments');
+}
 
 async function mnStaffSelectCustomer(customerId){
   const result=await mnBackend2StaffRequest('mnCrmListCustomerAddresses',{customerId:customerId});
