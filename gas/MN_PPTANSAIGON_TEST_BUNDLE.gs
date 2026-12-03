@@ -436,7 +436,18 @@ const MN_DB = {
       occurred_at: mnNow_(), reason: reason || ''
     };
     const headers = this.headers('AuditLogs');
-    sh.appendRow(headers.map(h => row[h] ?? ''));
+    const targetRow = sh.getLastRow() + 1;
+    if (targetRow > sh.getMaxRows()) {
+      sh.insertRowsAfter(sh.getMaxRows(), targetRow - sh.getMaxRows());
+    }
+    // Audit log identifiers and codes must be Plain text before writing.
+    d.columns.forEach((column, index) => {
+      if (['ID','TEXT','URL','JSON'].includes(column.type)) {
+        sh.getRange(targetRow, index + 1).setNumberFormat('@');
+      }
+    });
+    sh.getRange(targetRow, 1, 1, headers.length)
+      .setValues([headers.map(h => row[h] ?? '')]);
   }
 };
 
