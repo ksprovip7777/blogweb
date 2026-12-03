@@ -727,6 +727,16 @@ function mnInventoryReleaseOrderReservations_(orderId,reason,principal) {
     let allocationCount=0,reservationCount=0,inboundCount=0,releasedQuantity=0;
     // Mark inbound commitments released first. A retry then cannot auto-convert
     // a receipt into an order allocation while the release is being recovered.
+    MN_DB.all('InboundReservations').filter(row=>
+      itemIds.has(String(row.order_item_id)) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    ).forEach(inbound=>{
+      MN_DB.updateUnlocked_('InboundReservations',inbound.inbound_reservation_id,{
+        reservation_status:'RELEASED',released_at:mnNow_(),
+        reason:String(reason).trim()
+      },principal.userId,String(reason).trim());
+      inboundCount++;
+    });
 
     const allocations=MN_DB.all('Allocations').filter(row=>itemIds.has(String(row.order_item_id)));
     allocations.forEach(allocation=>{
