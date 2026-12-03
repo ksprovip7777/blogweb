@@ -14,10 +14,11 @@ Backend 2 must own its complete API boundary: request entry point, route registr
 ## 2. Current implementation facts and known coupling
 
 - `gas/db/services/16_AuthenticationService.gs` contains the customer authentication MVP: phone/password registration and login, optional email, PBKDF2-HMAC-SHA256 password hash, per-user salt, Script Properties pepper, opaque 30-day session and logout revocation.
-- `gas/db/06_ApiGateway.gs` now provides Backend 2's independent `doGet/doPost`, a public health route, and a POST route registry for the four `mnAuth*` actions. It calls `mnAuthDispatch_()` directly; no Backend 1 handler is called.
+- `gas/db/06_ApiGateway.gs` provides Backend 2's independent `doGet/doPost`, a public health route, and a POST registry for customer register/login/session/logout plus `mnAuthStaffLogin`. It calls `mnAuthDispatch_()` directly; no Backend 1 handler is called.
+- `gas/db/services/17_AuthorizationService.gs` adds session-to-principal resolution, active role/permission joins, default-deny permission checks and initial customer/order/shipment scope predicates. These primitives are not yet wired into business routes; role/permission seed data and runtime tests remain outstanding.
 - This is source-level independence. A fresh standalone Apps Script TEST project, live Web App deployment, Cloudflare upstream and Blogger end-to-end path have not yet been verified. Do not infer that the old deployed route has been switched or retired.
 - Static JavaScript syntax checks passed for the previously changed frontend files. Apps Script runtime, browser end-to-end behavior, proxy routing and deployment configuration have not been verified.
-- The authentication MVP is not a completed staff authentication or RBAC layer. Existing legacy business actions are not secured by it.
+- Staff login and initial RBAC primitives now exist in Backend 2 source, but no business routes are protected yet. This is not a completed/verified RBAC layer. Existing legacy business actions remain out of scope and are not secured by Backend 2.
 
 ## 3. Backend 2 target request pipeline
 
@@ -71,8 +72,11 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 - [x] Add JSON parsing guards, request IDs, unknown-route rejection and safe generic errors for internal failures.
 
 ### Phase B — executable authentication and RBAC
-- Resolve sessions centrally and derive actor identity server-side.
-- Seed role and permission definitions idempotently.
+- [x] Add reusable session-to-principal resolution and permission/role checks in `17_AuthorizationService.gs`.
+- [x] Add initial record-scope predicates for customer, order and shipment records.
+- [x] Add staff login requiring at least one active role assignment.
+- [ ] Wire middleware into each business service/API handler and derive actor identity server-side.
+- [ ] Seed role and permission definitions idempotently.
 - Apply default deny and independent record-scope predicates.
 - Add brute-force protection, safe session lifecycle and audit controls.
 - Do not claim complete authorization until all protected routes pass regression tests.
