@@ -334,83 +334,133 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
   if (mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được cập nhật chuyến được phân công.');
-  mnAssert_(shipment.shipment_status==='IN_TRANSIT' || shipment.shipment_status==='PARTIAL',
-    'Chỉ cập nhật kết quả khi chuyến đang giao.');
+  mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)) &&
+    !shipment.gps_share_ended_at,
+    'Chỉ cập nhật kết quả khi chuyến đang hoạt động hoặc chờ trả hàng.');
   const delivered=mnDeliveryQty_(input.quantity_delivered,'Số lượng giao thành công',true);
   const failed=mnDeliveryQty_(input.quantity_failed,'Số lượng giao thất bại',true);
   const returned=mnDeliveryQty_(input.quantity_returned,'Số lượng trả về',true);
   mnAssert_(delivered+failed<=Number(item.quantity_loaded),
     'Giao thành công và thất bại vượt số lượng đã xếp.');
   mnAssert_(returned<=failed,'Số lượng trả về kho không được vượt số lượng giao thất bại.');
-  const completedQuantity=delivered+failed;
-  const status=completedQuantity>=Number(item.quantity_loaded)
-    ? (failed>0?(delivered>0?'PARTIAL':'FAILED'):'DELIVERED')
-    : (delivered>0||failed>0?'PARTIAL':'IN_TRANSIT');
+  const note=String(input.notes||'');
+  const outcomeHash=mnOrderHash_({
+    shipment_item_id:shipmentItemId,quantity_delivered:delivered,
+    quantity_failed:failed,quantity_returned:returned,notes:note
+  });
   return MN_DB.withLock(()=>{
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
     mnAssert_(Number(current.quantity_delivered||0)<=delivered &&
-      Number(current.quantity_failed||0)<=failed && Number(current.quantity_returned||0)<=returned,
+      Number(current.quantity_failed||0)<=failed &&
+      Number(current.quantity_returned||0)<=returned,
       'Không cho phép giảm số lượng giao/thất bại/trả đã ghi nhận; cần quy trình điều chỉnh riêng.');
-    mnAssert_(Number(current.quantity_delivered||0)<=delivered,
-      'Không cho phép giảm số lượng đã ghi nhận; cần quy trình điều chỉnh riêng.');
     const returnDelta=returned-Number(current.quantity_returned||0);
+    mnDeliveryAppendEvent_(String(shipmentItemId)+':OUTCOME:'+outcomeHash,
+      shipment.shipment_id,shipmentItemId,'DELIVERY_OUTCOME',{
+        quantity_delivered:delivered,quantity_failed:failed,
+        quantity_returned:returned,notes:note
+      },principal.userId,'Cập nhật kết quả giao hàng');
     if(returnDelta>0) mnInventoryReturnShipmentItemUnlocked_(shipment,current,returnDelta,
       mnOrderHash_({shipment_item_id:shipmentItemId,returned_total:returned}),principal.userId);
+
+    const itemStatus=delivered>=Number(item.quantity_loaded)?'DELIVERED':
+      (delivered+failed>=Number(item.quantity_loaded)
+        ?(returned>=failed?(delivered>0?'PARTIAL':'RETURNED'):'FAILED')
+        :(delivered>0||failed>0?'PARTIAL':'IN_TRANSIT'));
     MN_DB.updateUnlocked_('ShipmentItems',shipmentItemId,{
       quantity_delivered:delivered,quantity_failed:failed,
-      quantity_returned:returned,delivery_status:status,
-      notes:input.notes===undefined?current.notes:String(input.notes)
+      quantity_returned:returned,delivery_status:itemStatus,notes:note
     },principal.userId,'Update delivery result');
+
     const orderItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
     const deliveredAcrossShipments=MN_DB.all('ShipmentItems').filter(row=>
       String(row.order_item_id)===String(orderItem.order_item_id)
     ).reduce((sum,row)=>sum+Number(row.quantity_delivered||0),0);
-    const failedAcrossShipments=MN_DB.all('ShipmentItems').filter(row=>
-      String(row.order_item_id)===String(orderItem.order_item_id)
-    ).reduce((sum,row)=>sum+Number(row.quantity_failed||0),0);
-    const priorDelivered=Number(orderItem.quantity_delivered||0);
-    const nextLineStatus=deliveredAcrossShipments>=Number(orderItem.quantity_confirmed)
-      ? 'DELIVERED' : (deliveredAcrossShipments>0?'PARTIAL':(failedAcrossShipments>0?'DELIVERY_FAILED':'CONFIRMED'));
-    if(deliveredAcrossShipments!==priorDelivered || String(orderItem.line_status)!==nextLineStatus)
+    mnAssert_(deliveredAcrossShipments<=Number(orderItem.quantity_confirmed),
+      'Tổng giao thành công vượt số lượng xác nhận của đơn.');
+    const lineStatus=deliveredAcrossShipments>=Number(orderItem.quantity_confirmed)
+      ?'DELIVERED':(deliveredAcrossShipments>0?'PARTIAL':
+        (failed>0?'DELIVERY_FAILED':'CONFIRMED'));
+    if(Number(orderItem.quantity_delivered||0)!==deliveredAcrossShipments ||
+      String(orderItem.line_status)!==lineStatus){
       MN_DB.updateUnlocked_('SalesOrderItems',orderItem.order_item_id,{
-        quantity_delivered:deliveredAcrossShipments,line_status:nextLineStatus
+        quantity_delivered:deliveredAcrossShipments,line_status:lineStatus
       },principal.userId,'Aggregate delivered quantity across shipments');
-    const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipment.shipment_id));
-    const allDone=shipmentItems.every(row=>{
-      const loaded=row.shipment_item_id===shipmentItemId?Number(item.quantity_loaded):Number(row.quantity_loaded);
-      const done=row.shipment_item_id===shipmentItemId?delivered+failed:
-        Number(row.quantity_delivered||0)+Number(row.quantity_failed||0);
-      return done>=loaded && (row.shipment_item_id===shipmentItemId
-        ? returned>=failed : Number(row.quantity_returned||0)>=Number(row.quantity_failed||0));
-    });
-    const anyDone=shipmentItems.some(row=>row.shipment_item_id===shipmentItemId
-      ? delivered>0||failed>0 : Number(row.quantity_delivered||0)>0||Number(row.quantity_failed||0)>0);
-    if(allDone) {
-      const hasFailure=shipmentItems.some(row=>row.shipment_item_id===shipmentItemId
-        ? failed>0 : Number(row.quantity_failed||0)>0);
-      MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
-        shipment_status:hasFailure?'PARTIAL':'DELIVERED',actual_return_at:mnNow_(),gps_share_ended_at:mnNow_()
-      },principal.userId,'Shipment completed');
     }
-    else if(anyDone) MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
-      shipment_status:'PARTIAL'
-    },principal.userId,'Shipment partially completed');
-    const orderItems=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(item.sales_order_id));
-    const orderShipments=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(item.sales_order_id));
-    const fullyDelivered=orderItems.every(row=>
-      Number(row.quantity_delivered||0)>=Number(row.quantity_confirmed||0));
-    const someDelivered=orderItems.some(row=>Number(row.quantity_delivered||0)>0);
-    const orderHasFailure=orderShipments.some(row=>Number(row.quantity_failed||0)>0);
-    const orderStatus=fullyDelivered?'DELIVERED':(someDelivered||orderHasFailure?'PARTIAL':'IN_TRANSIT');
-    MN_DB.updateUnlocked_('SalesOrders',item.sales_order_id,{
-      delivery_status:orderStatus,
-      fulfillment_status:fullyDelivered?'DELIVERED':String(
-        (MN_DB.byId('SalesOrders',item.sales_order_id)||{}).fulfillment_status
-      )
-    },principal.userId,'Refresh order delivery status');
-    return {success:true,shipmentItemId,deliveryStatus:status,
+
+    const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>
+      String(row.shipment_id)===String(shipment.shipment_id));
+    const allOutcomeComplete=shipmentItems.every(row=>
+      Number(row.quantity_delivered)+Number(row.quantity_failed)>=Number(row.quantity_loaded));
+    const allReturned=shipmentItems.every(row=>
+      Number(row.quantity_returned)>=Number(row.quantity_failed));
+    const allDelivered=shipmentItems.every(row=>
+      Number(row.quantity_delivered)>=Number(row.quantity_loaded));
+    const anyDone=shipmentItems.some(row=>
+      Number(row.quantity_delivered)>0||Number(row.quantity_failed)>0);
+    const nextShipmentStatus=allDelivered?'DELIVERED':
+      (allOutcomeComplete?(allReturned?
+        (shipmentItems.some(row=>Number(row.quantity_delivered)>0)?'PARTIAL':'RETURNED'):'FAILED')
+        :(anyDone?'PARTIAL':'IN_TRANSIT'));
+    const closeGps=allOutcomeComplete&&allReturned;
+    const oldShipmentStatus=shipment.shipment_status;
+    if(oldShipmentStatus!==nextShipmentStatus || (closeGps&&!shipment.gps_share_ended_at)){
+      const now=mnNow_();
+      MN_DB.updateUnlocked_('Shipments',shipment.shipment_id,{
+        shipment_status:nextShipmentStatus,
+        actual_return_at:closeGps?(shipment.actual_return_at||now):shipment.actual_return_at,
+        gps_share_ended_at:closeGps?(shipment.gps_share_ended_at||now):shipment.gps_share_ended_at
+      },principal.userId,'Refresh shipment status from delivery results');
+      mnDeliveryAppendEvent_(String(shipment.shipment_id)+':STATUS:'+outcomeHash,
+        shipment.shipment_id,'','STATUS_CHANGED',
+        {old_status:oldShipmentStatus,new_status:nextShipmentStatus,gps_closed:closeGps},
+        principal.userId,'Refresh shipment status',
+        {shipment_status:oldShipmentStatus},{shipment_status:nextShipmentStatus});
+    }
+
+    const orderItems=MN_DB.all('SalesOrderItems').filter(row=>
+      String(row.sales_order_id)===String(item.sales_order_id));
+    const orderShipments=MN_DB.all('ShipmentItems').filter(row=>
+      String(row.sales_order_id)===String(item.sales_order_id));
+    const totalConfirmed=orderItems.reduce((sum,row)=>sum+Number(row.quantity_confirmed),0);
+    const totalDelivered=orderItems.reduce((sum,row)=>sum+Number(row.quantity_delivered||0),0);
+    const pendingFailure=orderShipments.some(row=>
+      Number(row.quantity_failed)>Number(row.quantity_returned));
+    const anyFailure=orderShipments.some(row=>Number(row.quantity_failed)>0);
+    const activeShipmentItems=orderShipments.filter(row=>{
+      const parent=MN_DB.byId('Shipments',row.shipment_id);
+      return parent && ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(parent.shipment_status)) &&
+        Number(row.quantity_loaded)-Number(row.quantity_delivered||0)-Number(row.quantity_returned||0)>0;
+    });
+    let orderDeliveryStatus='NOT_SCHEDULED';
+    if(totalConfirmed>0&&totalDelivered>=totalConfirmed)orderDeliveryStatus='DELIVERED';
+    else if(totalDelivered>0)orderDeliveryStatus='PARTIAL';
+    else if(activeShipmentItems.length)orderDeliveryStatus='IN_TRANSIT';
+    else if(anyFailure)orderDeliveryStatus='FAILED';
+    let orderFulfillmentStatus=String((MN_DB.byId('SalesOrders',item.sales_order_id)||{}).fulfillment_status||'');
+    if(orderDeliveryStatus==='DELIVERED')orderFulfillmentStatus='DELIVERED';
+    else if(totalDelivered>0)orderFulfillmentStatus='PARTIALLY_DELIVERED';
+    else if(pendingFailure)orderFulfillmentStatus='DELIVERY_EXCEPTION';
+    else if(orderDeliveryStatus==='FAILED')
+      orderFulfillmentStatus=mnInventoryRefreshOrderFulfillment_(item.sales_order_id,principal.userId);
+    const order=MN_DB.byId('SalesOrders',item.sales_order_id);
+    const oldOrder={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
+    if(oldOrder.delivery_status!==orderDeliveryStatus ||
+      oldOrder.fulfillment_status!==orderFulfillmentStatus){
+      const nextOrder={delivery_status:orderDeliveryStatus,fulfillment_status:orderFulfillmentStatus};
+      MN_DB.updateUnlocked_('SalesOrders',item.sales_order_id,{
+        delivery_status:orderDeliveryStatus,fulfillment_status:orderFulfillmentStatus,
+        updated_at:mnNow_(),updated_by:principal.userId
+      },principal.userId,'Refresh order delivery status');
+      mnDeliveryAppendOrderEvent_(item.sales_order_id,
+        item.sales_order_id+':DELIVERY_STATUS:'+outcomeHash,
+        'DELIVERY_STATUS_CHANGED',oldOrder,nextOrder,principal.userId,
+        'Refresh order delivery status from shipment result');
+    }
+    return {success:true,shipmentItemId:shipmentItemId,
+      deliveryStatus:itemStatus,shipmentStatus:nextShipmentStatus,
       quantityDelivered:delivered,quantityFailed:failed,quantityReturned:returned,
-      orderDeliveryStatus:orderStatus};
+      orderDeliveryStatus:orderDeliveryStatus};
   });
 }
 
