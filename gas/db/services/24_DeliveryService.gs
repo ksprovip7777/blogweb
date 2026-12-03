@@ -212,14 +212,30 @@ function mnDeliveryPlanShipment_(input, principal) {
           'Dòng chuyến hiện có không khớp payload; dừng phục hồi.');
         else MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId);
       });
+      mnAssert_(MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===shipmentId).length===prepared.length,
+        'Số dòng chuyến đã lưu không khớp payload.');
+      mnDeliveryAppendEvent_(shipmentId+':CREATED',shipmentId,'','CREATED',
+        {request_hash:requestHash,shipment_code:shipmentCode,item_count:prepared.length,
+          driver_user_id:driver.user_id,vehicle_id:vehicle.vehicle_id},
+        principal.userId,'Recover planned shipment');
       const orderIds=new Set(prepared.map(row=>row.sales_order_id));
-      orderIds.forEach(orderId=>MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'PLANNED'},
-        principal.userId,'Recover planned shipment '+shipmentCode));
+      orderIds.forEach(orderId=>{
+        const order=MN_DB.byId('SalesOrders',orderId);
+        const oldStatus=order.delivery_status;
+        if(oldStatus!=='PLANNED'){
+          MN_DB.updateUnlocked_('SalesOrders',orderId,{delivery_status:'PLANNED',
+            updated_at:mnNow_(),updated_by:principal.userId},
+            principal.userId,'Recover planned shipment '+shipmentCode);
+        }
+        mnDeliveryAppendOrderEvent_(orderId,orderId+':SHIPMENT_PLANNED:'+shipmentId,
+          'SHIPMENT_PLANNED',{delivery_status:oldStatus},
+          {delivery_status:'PLANNED',shipment_id:shipmentId},principal.userId,'Lập chuyến giao');
+      });
       return {success:true,recovered:true,shipmentId,shipmentCode,
         itemCount:prepared.length,totalWeightKg:totalWeight,status:existingShipment.shipment_status};
     }
     const activeTrips=MN_DB.all('Shipments').filter(row=>
-      ['PLANNED','IN_TRANSIT','PARTIAL'].includes(String(row.shipment_status)) &&
+      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) &&
       (String(row.driver_user_id)===String(driver.user_id)||String(row.vehicle_id)===String(vehicle.vehicle_id))
     );
     mnAssert_(!activeTrips.length,'Tài xế hoặc phương tiện đang có chuyến chưa hoàn tất.');
@@ -245,10 +261,21 @@ function mnDeliveryPlanShipment_(input, principal) {
       gps_share_started_at:'',gps_share_ended_at:'',created_by:principal.userId
     },principal.userId).data;
     prepared.forEach(row=>MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId));
+    mnDeliveryAppendEvent_(shipmentId+':CREATED',shipmentId,'','CREATED',
+      {request_hash:requestHash,shipment_code:shipmentCode,item_count:prepared.length,
+        driver_user_id:driver.user_id,vehicle_id:vehicle.vehicle_id},
+      principal.userId,'Create shipment');
     const orders=new Set(prepared.map(row=>row.sales_order_id));
-    orders.forEach(orderId=>MN_DB.updateUnlocked_('SalesOrders',orderId,{
-      delivery_status:'PLANNED'
-    },principal.userId,'Shipment planned '+shipmentCode));
+    orders.forEach(orderId=>{
+      const order=MN_DB.byId('SalesOrders',orderId);
+      const oldStatus=order.delivery_status;
+      MN_DB.updateUnlocked_('SalesOrders',orderId,{
+        delivery_status:'PLANNED',updated_at:mnNow_(),updated_by:principal.userId
+      },principal.userId,'Shipment planned '+shipmentCode);
+      mnDeliveryAppendOrderEvent_(orderId,orderId+':SHIPMENT_PLANNED:'+shipmentId,
+        'SHIPMENT_PLANNED',{delivery_status:oldStatus},
+        {delivery_status:'PLANNED',shipment_id:shipmentId},principal.userId,'Lập chuyến giao');
+    });
     return {success:true,shipmentId:shipment.shipment_id,shipmentCode,
       itemCount:prepared.length,totalWeightKg:totalWeight,status:shipment.shipment_status};
   });
