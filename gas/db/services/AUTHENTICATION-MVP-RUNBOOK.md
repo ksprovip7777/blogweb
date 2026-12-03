@@ -8,9 +8,17 @@
 - Không có OTP, khôi phục mật khẩu, giới hạn thiết bị hoặc quản trị phiên ở MVP.
 
 ## Mã nguồn
-- `gas/db/services/16_AuthenticationService.gs`
-- Cổng độc lập Backend 2: `gas/db/06_ApiGateway.gs` (route registry bốn action MN Auth). Không sử dụng gateway Backend 1.
+- `gas/db/services/16_AuthenticationService.gs` – customer register/login, staff login, session lifecycle.
+- `gas/db/services/17_AuthorizationService.gs` – resolve principal, RBAC permission checks and customer/order/shipment record-scope predicates.
+- Cổng độc lập Backend 2: `gas/db/06_ApiGateway.gs` (route registry auth actions including `mnAuthStaffLogin`). Không sử dụng gateway Backend 1.
 - Frontend: `api.js`, `auth-modals.js`, `lotus-utils.js`.
+
+## Đăng nhập nhân viên
+Nhân viên/Admin phải được tạo tài khoản nội bộ trước, có `Users.user_type` là `STAFF` hoặc `ADMIN`, `status=ACTIVE`, mật khẩu đã băm theo cùng cơ chế và ít nhất một `UserRoles`/`Roles` đang hoạt động. API không nhận role từ trình duyệt.
+
+```json
+{"action":"mnAuthStaffLogin","phone":"0900000001","password":"matkhau"}
+```
 
 ## API POST
 Đăng ký:
@@ -54,5 +62,5 @@ Khôi phục phiên:
 - Google Sheets không có transaction ACID. Nếu tạo User thành công nhưng tạo Customer lỗi, có thể cần rà soát hồ sơ User mồ côi trước khi thử lại.
 - Chưa có rate limit/khóa tạm khi nhập sai mật khẩu; không dùng công khai quy mô lớn trước khi bổ sung.
 - localStorage tiện lợi nhưng có thể bị đọc nếu trang có lỗ hổng XSS. Chỉ dùng HTTPS và không đưa script không tin cậy vào trang.
-- Gateway độc lập mới có entry point và route registry; RBAC/record-scope cho nhân viên và các business route chưa được triển khai.
+- Đã có primitive phân giải session/role/permission và predicate scope cho khách hàng, đơn hàng, chuyến giao. Chưa seed role/permission, chưa nối middleware vào các route nghiệp vụ và chưa kiểm thử runtime. Đăng nhập nhân viên chỉ chấp nhận tài khoản đã được phân quyền trước.
 - Chưa có kiểm thử runtime Apps Script/proxy trong lần commit này. Chưa bật production.
