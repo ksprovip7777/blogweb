@@ -58,8 +58,8 @@ function mnInventoryGetReserved_(warehouseId,productId) {
   return allocatedOutstanding+standalone;
 }
 
-function mnInventoryAllocationEvent_(allocationId,eventType,quantityChange,before,after,actorId,reason,referenceType,referenceId) {
-  const eventId=String(allocationId)+':'+String(eventType);
+function mnInventoryAllocationEvent_(allocationId,eventType,quantityChange,before,after,actorId,reason,referenceType,referenceId,eventSuffix) {
+  const eventId=String(allocationId)+':'+String(eventType)+(eventSuffix?':'+String(eventSuffix):'');
   const existing=MN_DB.byId('AllocationEvents',eventId);
   if (existing) {
     mnAssert_(String(existing.allocation_id)===String(allocationId) &&
@@ -77,29 +77,28 @@ function mnInventoryAllocationEvent_(allocationId,eventType,quantityChange,befor
   },actorId||null).data;
 }
 
-function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,referenceType,referenceId,reason) {
+function mnInventorySyncStockReservation_(allocation,actorId) {
   const reservationId=String(allocation.allocation_id)+':SR';
-  let reservation=MN_DB.byId('StockReservations',reservationId);
+  const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
+  const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+  mnAssert_(receiptItem&&receipt,'Allocation không có phiếu nhập nguồn hợp lệ.');
   const status=['RELEASED','REVERSED'].includes(String(allocation.allocation_status))?'RELEASED':
     (allocation.allocation_status==='FULFILLED'?'FULFILLED':
       (allocation.allocation_status==='PARTIAL'?'PARTIAL':'ACTIVE'));
+  let reservation=MN_DB.byId('StockReservations',reservationId);
   if (!reservation) {
     reservation=MN_DB.insertUnlocked_('StockReservations',{
-      stock_reservation_id:reservationId,
-      warehouse_id:MN_DB.byId('StockReceipts',MN_DB.byId('StockReceiptItems',allocation.receipt_item_id).receipt_id).warehouse_id,
-      product_id:MN_DB.byId('StockReceiptItems',allocation.receipt_item_id).product_id,
-      order_item_id:allocation.order_item_id,
+      stock_reservation_id:reservationId,warehouse_id:receipt.warehouse_id,
+      product_id:receiptItem.product_id,order_item_id:allocation.order_item_id,
       quantity_reserved:Number(allocation.quantity_allocated),
       quantity_fulfilled:Number(allocation.quantity_fulfilled||0),
       quantity_released:Number(allocation.quantity_released||0),
       reserved_at:allocation.allocated_at,reserved_by:allocation.allocated_by||'',
-      released_at:status==='RELEASED'?mnNow_():'',reservation_status:status
+      released_at:status==='RELEASED'?mnNow_():'',
+      reservation_status:status
     },actorId||null).data;
   } else {
-    const receiptItem=MN_DB.byId('StockReceiptItems',allocation.receipt_item_id);
-    const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
-    mnAssert_(receiptItem&&receipt &&
-      String(reservation.warehouse_id)===String(receipt.warehouse_id) &&
+    mnAssert_(String(reservation.warehouse_id)===String(receipt.warehouse_id) &&
       String(reservation.product_id)===String(receiptItem.product_id) &&
       String(reservation.order_item_id)===String(allocation.order_item_id) &&
       Number(reservation.quantity_reserved)===Number(allocation.quantity_allocated),
@@ -111,15 +110,201 @@ function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,refe
       released_at:status==='RELEASED'?(reservation.released_at||mnNow_()):reservation.released_at
     };
     if (Object.keys(changes).some(k=>String(reservation[k]??'')!==String(changes[k]??''))) {
-      MN_DB.updateUnlocked_('StockReservations',reservationId,changes,actorId,'Synchronize allocation reservation mirror');
+      reservation=MN_DB.updateUnlocked_('StockReservations',reservationId,changes,actorId,
+        'Synchronize allocation reservation mirror').data;
     }
   }
+  return reservation;
+}
+
+function mnInventoryEnsureAllocationArtifacts_(allocation,actorId,eventType,referenceType,referenceId,reason) {
+  const reservation=mnInventorySyncStockReservation_(allocation,actorId);
   mnInventoryAllocationEvent_(
     allocation.allocation_id,eventType,
     Number(allocation.quantity_allocated),0,Number(allocation.quantity_allocated),
     actorId,reason,referenceType,referenceId
   );
   return reservation;
+}
+
+/**
+ * Caller must hold MN_DB.withLock(). Stock movement is written first, then an
+ * append-only allocation event acts as a recoverable operation marker, then
+ * Allocation and StockReservation mirrors are updated.
+ */
+function mnInventoryIssueShipmentItemUnlocked_(shipment,shipmentItem,actorId) {
+  const orderItem=MN_DB.byId('SalesOrderItems',shipmentItem.order_item_id);
+  mnAssert_(orderItem&&String(orderItem.sales_order_id)===String(shipmentItem.sales_order_id),
+    'ShipmentItem không khớp SalesOrderItem.');
+  const allocations=MN_DB.all('Allocations').filter(row=>
+    String(row.order_item_id)===String(orderItem.order_item_id)
+  ).map(row=>{
+    const receiptItem=MN_DB.byId('StockReceiptItems',row.receipt_item_id);
+    const receipt=receiptItem?MN_DB.byId('StockReceipts',receiptItem.receipt_id):null;
+    return {allocation:row,receiptItem:receiptItem,receipt:receipt};
+  }).filter(x=>x.receipt && x.receiptItem &&
+    String(x.receipt.warehouse_id)===String(shipment.warehouse_id))
+    .sort((a,b)=>String(a.receipt.received_at||a.receipt.created_at)
+      .localeCompare(String(b.receipt.received_at||b.receipt.created_at)));
+
+  const shipmentPrefix=String(shipmentItem.shipment_item_id)+':ISSUE:';
+  const existingMovements=MN_DB.all('StockMovements').filter(row=>
+    String(row.reference_type)==='SHIPMENT_ITEM' &&
+    String(row.reference_id)===String(shipmentItem.shipment_item_id) &&
+    String(row.movement_id).startsWith(shipmentPrefix)
+  );
+  let issuedAlready=existingMovements.reduce((sum,row)=>sum-Math.min(0,Number(row.quantity_change)),0);
+  const remainingToIssue=Math.max(0,Number(shipmentItem.quantity_loaded)-issuedAlready);
+  const available=allocations.reduce((sum,x)=>sum+Math.max(0,
+    Number(x.allocation.quantity_allocated)-Number(x.allocation.quantity_fulfilled||0)-
+    Number(x.allocation.quantity_released||0)),0);
+  mnAssert_(available>=remainingToIssue,
+    'Tồn đã phân bổ không đủ để xuất kho cho chuyến giao.');
+
+  let remaining=remainingToIssue;
+  allocations.forEach(entry=>{
+    if (remaining<=0) return;
+    const allocation=MN_DB.byId('Allocations',entry.allocation.allocation_id);
+    const outstanding=Math.max(0,Number(allocation.quantity_allocated)-
+      Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
+    const movementId=shipmentPrefix+String(allocation.allocation_id);
+    const existing=MN_DB.byId('StockMovements',movementId);
+    let issueQty=0;
+    if (existing) {
+      issueQty=-Number(existing.quantity_change);
+      mnAssert_(String(existing.reference_id)===String(shipmentItem.shipment_item_id) &&
+        String(existing.reference_type)==='SHIPMENT_ITEM' && issueQty>0,
+        'StockMovement xuất kho đã tồn tại nhưng không khớp.');
+    } else {
+      issueQty=Math.min(remaining,outstanding);
+      if (issueQty<=0) return;
+      const before=mnInventoryGetOnHand_(shipment.warehouse_id,entry.receiptItem.product_id);
+      MN_DB.insertUnlocked_('StockMovements',{
+        movement_id:movementId,warehouse_id:shipment.warehouse_id,
+        product_id:entry.receiptItem.product_id,movement_type:'ISSUE',
+        quantity_change:-issueQty,quantity_before:before,
+        quantity_after:before-issueQty,reference_type:'SHIPMENT_ITEM',
+        reference_id:shipmentItem.shipment_item_id,movement_at:mnNow_(),
+        performed_by:actorId,reason:'Xuất kho giao hàng '+shipment.shipment_code
+      },actorId);
+    }
+
+    const eventId=String(allocation.allocation_id)+':FULFILL:'+String(shipmentItem.shipment_item_id);
+    const event=MN_DB.byId('AllocationEvents',eventId);
+    const currentOutstanding=Math.max(0,Number(allocation.quantity_allocated)-
+      Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
+    if (!event) {
+      const after=currentOutstanding-issueQty;
+      mnAssert_(after>=0,'Số lượng xuất vượt phân bổ.');
+      mnInventoryAllocationEvent_(allocation.allocation_id,'FULFILL',-issueQty,
+        currentOutstanding,after,actorId,'Xuất kho cho chuyến giao',
+        'SHIPMENT_ITEM',shipmentItem.shipment_item_id,shipmentItem.shipment_item_id);
+    } else {
+      mnAssert_(Number(event.quantity_change)===-issueQty &&
+        Number(event.quantity_after)===Number(event.quantity_before)-issueQty,
+        'AllocationEvent xuất kho không khớp StockMovement.');
+      mnAssert_(currentOutstanding===Number(event.quantity_before) ||
+        currentOutstanding===Number(event.quantity_after),
+        'Allocation đã thay đổi ngoài event xuất kho; cần đối soát.');
+    }
+    if (currentOutstanding===Number(event?event.quantity_before:currentOutstanding)) {
+      const updated=MN_DB.updateUnlocked_('Allocations',allocation.allocation_id,{
+        quantity_fulfilled:Number(allocation.quantity_fulfilled||0)+issueQty,
+        allocation_status:
+          Number(allocation.quantity_fulfilled||0)+issueQty+Number(allocation.quantity_released||0)>=Number(allocation.quantity_allocated)
+            ?'FULFILLED':'PARTIAL'
+      },actorId,'Fulfill allocation for shipment').data;
+      mnInventorySyncStockReservation_(updated,actorId);
+    } else {
+      mnInventorySyncStockReservation_(allocation,actorId);
+    }
+    remaining-=issueQty;
+    issuedAlready+=issueQty;
+  });
+  mnAssert_(remaining<=0,'Không thể hoàn tất xuất kho; còn thiếu '+remaining+' đơn vị.');
+  return {success:true,shipmentItemId:shipmentItem.shipment_item_id,
+    issuedQuantity:issuedAlready};
+}
+
+/** Caller must hold MN_DB.withLock(); returns failed-delivery goods to warehouse. */
+function mnInventoryReturnShipmentItemUnlocked_(shipment,shipmentItem,quantity,keyHash,actorId) {
+  let remaining=Number(quantity);
+  if (remaining<=0) return 0;
+  const issuePrefix=String(shipmentItem.shipment_item_id)+':ISSUE:';
+  const issues=MN_DB.all('StockMovements').filter(row=>
+    String(row.reference_type)==='SHIPMENT_ITEM' &&
+    String(row.reference_id)===String(shipmentItem.shipment_item_id) &&
+    String(row.movement_id).startsWith(issuePrefix)
+  );
+  const returns=MN_DB.all('StockMovements').filter(row=>
+    String(row.reference_type)==='SHIPMENT_ITEM_RETURN' &&
+    String(row.reference_id)===String(shipmentItem.shipment_item_id)
+  );
+  const returnedByAllocation={};
+  returns.forEach(row=>{
+    const allocationId=String(row.movement_id).split(':').slice(-1)[0];
+    returnedByAllocation[allocationId]=(returnedByAllocation[allocationId]||0)+Number(row.quantity_change);
+  });
+  issues.slice().reverse().forEach(issue=>{
+    if (remaining<=0) return;
+    const allocationId=String(issue.movement_id).slice(issuePrefix.length);
+    const alreadyReturned=Number(returnedByAllocation[allocationId]||0);
+    const issueQty=-Number(issue.quantity_change);
+    const availableReturn=Math.max(0,issueQty-alreadyReturned);
+    const qty=Math.min(remaining,availableReturn);
+    if (qty<=0) return;
+    const returnId=String(shipmentItem.shipment_item_id)+':RETURN:'+String(keyHash)+':'+allocationId;
+    let movement=MN_DB.byId('StockMovements',returnId);
+    if (!movement) {
+      const before=mnInventoryGetOnHand_(shipment.warehouse_id,issue.product_id);
+      movement=MN_DB.insertUnlocked_('StockMovements',{
+        movement_id:returnId,warehouse_id:shipment.warehouse_id,
+        product_id:issue.product_id,movement_type:'RETURN',
+        quantity_change:qty,quantity_before:before,quantity_after:before+qty,
+        reference_type:'SHIPMENT_ITEM_RETURN',
+        reference_id:shipmentItem.shipment_item_id,movement_at:mnNow_(),
+        performed_by:actorId,reason:'Hàng giao thất bại được trả về kho'
+      },actorId).data;
+    } else {
+      mnAssert_(Number(movement.quantity_change)===qty,
+        'StockMovement trả hàng đã tồn tại nhưng không khớp.');
+    }
+    const allocation=MN_DB.byId('Allocations',allocationId);
+    mnAssert_(allocation&&Number(allocation.quantity_fulfilled)>=qty,
+      'Số lượng trả vượt số lượng đã xuất của Allocation.');
+    const eventSuffix=String(shipmentItem.shipment_item_id)+':'+String(keyHash);
+    const eventId=String(allocationId)+':REVERSE:'+eventSuffix;
+    const event=MN_DB.byId('AllocationEvents',eventId);
+    const currentOutstanding=Math.max(0,Number(allocation.quantity_allocated)-
+      Number(allocation.quantity_fulfilled||0)-Number(allocation.quantity_released||0));
+    if (!event) {
+      mnInventoryAllocationEvent_(allocationId,'REVERSE',qty,currentOutstanding,
+        currentOutstanding+qty,actorId,'Nhập lại hàng giao thất bại',
+        'SHIPMENT_ITEM_RETURN',shipmentItem.shipment_item_id,eventSuffix);
+    } else {
+      mnAssert_(Number(event.quantity_change)===qty &&
+        Number(event.quantity_after)===Number(event.quantity_before)+qty,
+        'AllocationEvent trả hàng không khớp.');
+      mnAssert_(currentOutstanding===Number(event.quantity_before) ||
+        currentOutstanding===Number(event.quantity_after),
+        'Allocation đã thay đổi ngoài event trả hàng; cần đối soát.');
+    }
+    if (currentOutstanding===Number(event?event.quantity_before:currentOutstanding)) {
+      const updated=MN_DB.updateUnlocked_('Allocations',allocationId,{
+        quantity_fulfilled:Number(allocation.quantity_fulfilled)-qty,
+        allocation_status:
+          Number(allocation.quantity_fulfilled)-qty+Number(allocation.quantity_released||0)>=Number(allocation.quantity_allocated)
+            ?'FULFILLED':
+            (Number(allocation.quantity_fulfilled)-qty>0?'PARTIAL':'RESERVED')
+      },actorId,'Reverse failed shipment quantity').data;
+      mnInventorySyncStockReservation_(updated,actorId);
+    } else {
+      mnInventorySyncStockReservation_(allocation,actorId);
+    }
+    remaining-=qty;
+  });
+  mnAssert_(remaining<=0,'Không đủ số lượng xuất trước đó để ghi nhận hàng trả về.');
+  return Number(quantity);
 }
 
 function mnInventoryCreateWarehouse_(input,principal) {
