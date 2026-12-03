@@ -4801,6 +4801,12 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   function put(table,id,fields,writeActor) {
     const def=MN_SCHEMA.table(table), row=Object.assign({},fields||{});
     row[def.pk]=id;
+    const effectiveActor=arguments.length>=4?writeActor:actor;
+    const schemaNames=def.columns.map(col=>col.name);
+    if(schemaNames.indexOf('created_at')>=0 && !row.created_at) row.created_at=iso;
+    if(schemaNames.indexOf('updated_at')>=0 && !row.updated_at) row.updated_at=iso;
+    if(schemaNames.indexOf('created_by')>=0 && effectiveActor && !row.created_by) row.created_by=effectiveActor;
+    if(schemaNames.indexOf('updated_by')>=0 && effectiveActor && !row.updated_by) row.updated_by=effectiveActor;
     // Fixture preflight: required columns and enum domains are checked against the live schema.
     def.columns.forEach(col => {
       let value=row[col.name];
@@ -4818,7 +4824,6 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       if(col.type==='JSON') { mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be JSON text'); try { JSON.parse(value); } catch(e) { throw new Error('FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid JSON'); } }
       if(Array.isArray(col.enum)) mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
     });
-    const effectiveActor=arguments.length>=4?writeActor:actor;
     const result=MN_DB.insert(table,row,effectiveActor);
     return result.data;
   }
