@@ -435,14 +435,15 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     let orderDeliveryStatus='NOT_SCHEDULED';
     if(totalConfirmed>0&&totalDelivered>=totalConfirmed)orderDeliveryStatus='DELIVERED';
     else if(totalDelivered>0)orderDeliveryStatus='PARTIAL';
+    else if(pendingFailure)orderDeliveryStatus='FAILED';
     else if(activeShipmentItems.length)orderDeliveryStatus='IN_TRANSIT';
     else if(anyFailure)orderDeliveryStatus='FAILED';
     const order=MN_DB.byId('SalesOrders',item.sales_order_id);
     const oldOrder={delivery_status:order.delivery_status,fulfillment_status:order.fulfillment_status};
     let orderFulfillmentStatus=String(order.fulfillment_status||'');
     if(orderDeliveryStatus==='DELIVERED')orderFulfillmentStatus='DELIVERED';
-    else if(totalDelivered>0)orderFulfillmentStatus='PARTIALLY_DELIVERED';
     else if(pendingFailure)orderFulfillmentStatus='DELIVERY_EXCEPTION';
+    else if(totalDelivered>0)orderFulfillmentStatus='PARTIALLY_DELIVERED';
     else if(orderDeliveryStatus==='FAILED'){
       // Set delivery_status first so Inventory recomputes against reopened stock
       // allocations after failed goods have been returned to the warehouse.
