@@ -314,12 +314,29 @@ function mnFinanceRedeemReward_(input,principal) {
   const id='RDM-'+mnOrderHash_({customer_id:customerId,reward_id:reward.reward_id,key:key}).slice(0,28).toUpperCase();
   return MN_DB.withLock(()=>{
     const old=MN_DB.byId('RewardRedemptions',id);
-    if(old) return {success:true,recovered:true,redemptionId:id,status:old.redemption_status};
+    const pointId=id+':REDEEM';
+    if(old) {
+      const prior=MN_DB.byId('PointTransactions',pointId);
+      if(!prior) {
+        const recoverBalance=mnFinanceGetLoyaltyBalance_(customerId,principal).balance;
+        mnAssert_(recoverBalance>=Number(old.points_used),'Không đủ điểm để hoàn tất đổi quà dở dang.');
+        MN_DB.insertUnlocked_('PointTransactions',{
+          point_transaction_id:pointId,customer_id:customerId,sales_order_id:'',
+          transaction_type:'REDEEM',points_change:-Number(old.points_used),
+          points_before:recoverBalance,points_after:recoverBalance-Number(old.points_used),
+          eligible_amount:'',transaction_at:mnNow_(),reference_id:id,
+          reason:'Khôi phục đổi quà '+reward.reward_code
+        },principal.userId);
+      }
+      return {success:true,recovered:true,redemptionId:id,status:old.redemption_status,
+        balance:mnFinanceGetLoyaltyBalance_(customerId,principal).balance};
+    }
     const balance=mnFinanceGetLoyaltyBalance_(customerId,principal).balance;
     const points=Number(reward.points_required);
     mnAssert_(balance>=points,'Số dư điểm không đủ để đổi quà.');
     const stock=reward.stock_quantity===''||reward.stock_quantity==null?null:Number(reward.stock_quantity);
-    if(stock!==null) mnAssert_(stock>0,'Quà tặng đã hết tồn.');
+    mnAssert_(stock===null,
+      'Quà có tồn hữu hạn cần quy trình giữ chỗ kho quà riêng; tạm thời chưa cho phép đổi tự động.');
     const after=balance-points;
     MN_DB.insertUnlocked_('RewardRedemptions',{
       redemption_id:id,redemption_code:'RDM-'+id.slice(-12),
@@ -328,16 +345,12 @@ function mnFinanceRedeemReward_(input,principal) {
       redeemed_at:mnNow_(),processed_by:principal.userId,
       redemption_status:'PENDING',notes:String(input.notes||'')
     },principal.userId);
-    const pointId=id+':REDEEM';
     MN_DB.insertUnlocked_('PointTransactions',{
       point_transaction_id:pointId,customer_id:customerId,sales_order_id:'',
       transaction_type:'REDEEM',points_change:-points,
       points_before:balance,points_after:after,eligible_amount:'',
       transaction_at:mnNow_(),reference_id:id,reason:'Đổi quà '+reward.reward_code
     },principal.userId);
-    if(stock!==null) MN_DB.updateUnlocked_('RewardCatalog',reward.reward_id,{
-      stock_quantity:stock-1
-    },principal.userId,'Reserve reward redemption');
     return {success:true,redemptionId:id,pointsUsed:points,balanceAfter:after,status:'PENDING'};
   });
 }
