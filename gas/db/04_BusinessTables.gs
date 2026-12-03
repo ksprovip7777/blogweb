@@ -97,6 +97,24 @@ function mnCreateBusinessTables() {
   });
 }
 
+/**
+ * Reapply schema-driven number formats and dropdowns to all existing business tabs.
+ * Safe for data: formatting only; does not rewrite cell values.
+ */
+function mnRefreshBusinessTableFormatting() {
+  mnRegisterAllSchemas();
+  const ss=mnDb_(),missing=[],formatted=[];
+  MN_SCHEMA.names().forEach(name=>{
+    const d=MN_SCHEMA.table(name),sh=ss.getSheetByName(name);
+    if(!sh){missing.push(name);return;}
+    mnApplyBusinessTableFormatting_(sh,d);
+    formatted.push(name);
+  });
+  SpreadsheetApp.flush();
+  return {success:missing.length===0,formattedCount:formatted.length,
+    missingCount:missing.length,formatted:formatted,missing:missing};
+}
+
 /** Checks that every business tab exists and its header matches the schema. */
 function mnValidateBusinessTableHeaders() {
   mnRegisterAllSchemas();
