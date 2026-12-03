@@ -14,8 +14,8 @@ Backend 2 must own its complete API boundary: request entry point, route registr
 ## 2. Current implementation facts and known coupling
 
 - `gas/db/services/16_AuthenticationService.gs` contains the customer authentication MVP: phone/password registration and login, optional email, PBKDF2-HMAC-SHA256 password hash, per-user salt, Script Properties pepper, opaque 30-day session and logout revocation.
-- `gas/db/06_ApiGateway.gs` provides Backend 2's independent `doGet/doPost`, a public health route and a 84-action POST allowlist (5 auth + 79 business/admin). Business actions resolve a server-side session, derive actor from principal and dispatch only to Backend 2 domain services; no Backend 1 handler is called.
-- `gas/db/services/17_AuthorizationService.gs` adds session-to-principal resolution, active role/permission joins, default-deny permission checks and initial customer/order/shipment scope predicates. These primitives are wired into the current business route handlers. The role/permission seed is defined (6 roles, 76 permissions, 138 baseline grants), but must still be run/reviewed in the isolated TEST workbook and the routes still require Apps Script runtime and security regression tests.
+- `gas/db/06_ApiGateway.gs` provides Backend 2's independent `doGet/doPost`, a public health route and a 87-action POST allowlist (5 auth + 82 business/admin). Business actions resolve a server-side session, derive actor from principal and dispatch only to Backend 2 domain services; no Backend 1 handler is called.
+- `gas/db/services/17_AuthorizationService.gs` adds session-to-principal resolution, active role/permission joins, default-deny permission checks and initial customer/order/shipment scope predicates. These primitives are wired into the current business route handlers. The role/permission seed is defined (6 roles, 77 permissions, 139 baseline grants), but must still be run/reviewed in the isolated TEST workbook and the routes still require Apps Script runtime and security regression tests.
 - This is source-level independence. A fresh standalone Apps Script TEST project, live Web App deployment, Cloudflare upstream and Blogger end-to-end path have not yet been verified. Do not infer that the old deployed route has been switched or retired.
 - Static JavaScript syntax checks passed for the previously changed frontend files. Apps Script runtime, browser end-to-end behavior, proxy routing and deployment configuration have not been verified.
 - Staff login, session restoration for CUSTOMER/STAFF/ADMIN, RBAC primitives and protected business routes now exist in Backend 2 source. This is not yet a runtime-verified RBAC/security certification. Existing legacy business actions remain out of scope and are not secured by Backend 2.
@@ -66,7 +66,7 @@ Resolve permissions from Backend 2's `Users`, `Roles`, `Permissions`, `UserRoles
 
 ### Phase A — independent Backend 2 gateway
 - [x] Add Backend 2's own `doGet/doPost` entry points in `gas/db/06_ApiGateway.gs`.
-- [x] Add a Backend 2 allowlist with 84 POST actions (5 auth + 79 business/admin); no Backend 1 handler is called.
+- [x] Add a Backend 2 allowlist with 87 POST actions (5 auth + 82 business/admin); no Backend 1 handler is called.
 - [ ] Load/deploy/test in a fresh Apps Script project containing only Backend 2 files and the TEST workbook.
 - [ ] Verify versioned request/response contracts through the TEST Cloudflare/Blogger path.
 - [x] Add JSON parsing guards, request IDs, unknown-route rejection and safe generic errors for internal failures.
