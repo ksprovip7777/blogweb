@@ -208,10 +208,13 @@ function mnValidateBusinessTablePresentation() {
           if(c.enum.some(v=>!values.includes(v)))issues.push({table:name,column:c.name,issue:'ENUM_VALUES_MISMATCH'});
         }
       }
-      if(c.type==='ID'||c.type==='TEXT'||c.type==='URL'||c.type==='JSON'){
-        if(fmt!=='@')issues.push({table:name,column:c.name,issue:'TEXT_FORMAT'});
-      }
-      if(c.type==='INT'&&fmt!=='0')issues.push({table:name,column:c.name,issue:'INT_FORMAT'});
+      const expectedFormat={
+        ID:'@',TEXT:'@',URL:'@',JSON:'@',INT:'0',
+        MONEY:'#,##0;[Red]-#,##0',DECIMAL:'0.########',
+        DATE:'yyyy-mm-dd',TS:'yyyy-mm-dd"T"hh:mm:ss'
+      }[c.type];
+      if(expectedFormat&&fmt!==expectedFormat)
+        issues.push({table:name,column:c.name,issue:'FORMAT_MISMATCH',expected:expectedFormat,actual:fmt});
     });
   });
   return {success:issues.length===0,totalTables:MN_SCHEMA.names().length,issueCount:issues.length,issues};
