@@ -1,5 +1,5 @@
 /**
- * Read-only relational integrity audit for the 76 business tables.
+ * Read-only relational integrity audit for the 78 business tables.
  *
  * Checks:
  * - exact schema/header alignment before reading a table;
