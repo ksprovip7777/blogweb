@@ -1,5 +1,5 @@
 /**
- * Generate and validate the 76 business tabs from the registered schema.
+ * Generate and validate the 78 business tabs from the registered schema.
  *
  * IMPORTANT:
  * - This file does not create a spreadsheet; it only adds tabs to mnDb_().
@@ -202,7 +202,7 @@ function mnProtectTechnicalTable_(sheet,tableName) {
   p.setWarningOnly(true);
 }
 
-/** Validate all 76 business headers, column formats and enum dropdown rules. */
+/** Validate all 78 business headers, column formats and enum dropdown rules. */
 function mnValidateBusinessTablePresentation() {
   mnRegisterAllSchemas();
   const ss=mnDb_(),issues=[];
