@@ -1,0 +1,76 @@
+# KIẾN TRÚC HAI BLOGGER – MN_PPTANSAIGON
+
+## Nguyên tắc triển khai
+
+MN_PPTANSAIGON sử dụng hai Blogger độc lập, hai theme XML độc lập và một Backend 2 dùng chung. Hai website không chia sẻ giao diện hoặc phiên đăng nhập; dữ liệu nghiệp vụ vẫn nằm trong cùng workbook Backend 2.
+
+| Thành phần | Blogger Khách hàng | Blogger Nội bộ |
+|---|---|---|
+| Theme | `theme-customer.xml` | `theme-internal.xml` |
+| Portal mode | `customer` | `staff` |
+| Đăng nhập | Số điện thoại + mật khẩu | Tài khoản nhân viên |
+| Phiên trình duyệt | `mn_customer_session_v1` | `mn_staff_session_v1` |
+| Worker URL | Worker riêng theo origin khách hàng | Worker riêng theo origin nội bộ |
+| Backend / workbook | Backend 2 dùng chung | Backend 2 dùng chung |
+
+Theme `theme.xml` hiện hữu được giữ nguyên cho ứng dụng KV Debt V2.5 tham chiếu; không dùng theme này làm theme của hai Blogger mới.
+
+## Blogger Khách hàng
+
+Đã có trong portal hiện tại:
+- Đăng ký bằng số điện thoại, họ tên và mật khẩu; email không bắt buộc.
+- Đăng nhập, khôi phục phiên trên cùng trình duyệt và đăng xuất.
+- Danh mục sản phẩm đang hoạt động, tìm kiếm cục bộ trong tập kết quả tải về.
+- Thêm/xóa sản phẩm trong giỏ và sửa số lượng; giỏ lưu cục bộ trên thiết bị.
+- Thêm địa chỉ giao hàng, xem địa chỉ và đặt địa chỉ mặc định.
+- Xem lịch sử đơn hàng thuộc tài khoản.
+
+Chưa hoàn thiện:
+- Báo giá theo khách hàng, bảng giá, VAT và phí giao hàng; tạo đơn và xác nhận đơn.
+- Trang chi tiết đơn, timeline giao hàng và thông báo thay đổi trạng thái.
+- Điểm loyalty hiện tại, lịch sử cộng/trừ/đổi điểm.
+- Khu vực chiến dịch khuyến mãi, sản phẩm mới và bán chạy. Không dùng endpoint quản trị khuyến mãi hiện tại cho khách hàng vì endpoint đó yêu cầu quyền PROMOTION.READ; cần API đọc công khai có kiểm soát trạng thái, thời hạn và nội dung đã duyệt.
+- Phân trang và tìm kiếm máy chủ cho danh mục lớn; hiện tại chỉ tải tối đa 100 sản phẩm rồi lọc phía trình duyệt.
+
+Giỏ hàng hiện chỉ là bản nháp cục bộ; nút tiếp tục đặt hàng được khóa có chủ đích cho tới khi hoàn thiện quy trình quote → kiểm tra tồn/giữ chỗ → tạo đơn idempotent.
+
+## Blogger Nội bộ
+
+Đã có trong portal hiện tại:
+- Đăng nhập nhân viên/Admin bằng tài khoản được cấp.
+- Xem đơn hàng qua endpoint có kiểm tra phạm vi quyền ở Backend 2.
+- Tài xế xem chuyến được phân công.
+- Admin tạo tài khoản Sales, Driver, Warehouse/Dispatcher và Accountant.
+
+Chưa hoàn thiện:
+- Tạo đơn bởi Sales; tra cứu khách hàng, chọn hàng, quote và lưu đơn.
+- Chi tiết đơn, cập nhật/chỉnh sửa có kiểm soát trạng thái, lý do và audit trail.
+- Quy trình duyệt đơn, giữ chỗ hàng đã đặt, hàng chờ về và hàng thực nhận.
+- Điều phối chuyến, phân công tài xế/phương tiện, xem bản đồ vị trí và nhật ký hành trình.
+- Tài xế thao tác bắt đầu/kết thúc ca chia sẻ GPS. Backend hiện ghi GPS trong cửa sổ chuyến đang IN_TRANSIT; việc dispatch hiện tự mở cửa sổ GPS. Cần hoàn thiện hành động start/stop do tài xế chủ động và màn hình theo dõi vị trí có kiểm soát quyền.
+- Màn hình kho, kế toán, công nợ, thu/chi, VAT, loyalty, khuyến mãi và báo cáo.
+- Admin quản lý danh mục, giá, VAT, phí giao hàng, kho, nhân sự và phân quyền.
+
+## Cấu hình an toàn
+
+Mỗi theme có biến `window.MN_BACKEND2_API_URL` riêng. Chỉ thay URL placeholder sau khi tạo và kiểm tra hai Worker TEST riêng, mỗi Worker chỉ cho phép origin Blogger tương ứng. Cả hai Worker phải proxy tới cùng Backend 2 TEST Web App; tuyệt đối không trỏ về Backend 1 hoặc Worker KV Debt cũ.
+
+Không đặt GAS URL production, token, mật khẩu hoặc bí mật trong theme. Không đưa URL TEST vào theme production.
+
+## Quyền và ranh giới bảo mật
+
+- Ẩn giao diện không phải là kiểm soát quyền. Mọi API nghiệp vụ phải xác minh session, permission, role và record scope ở Backend 2.
+- Hai key phiên localStorage tách biệt; không có cơ chế chia sẻ phiên giữa hai Blogger.
+- Tài khoản nhân viên chỉ do Admin tạo/cấp quyền; người dùng trình duyệt không được tự khai báo vai trò.
+- Backend 1 `gas/src/` vẫn đóng băng và không được nhập vào Backend 2.
+
+## Cách nạp theme
+
+1. Tạo Blogger Khách hàng và Blogger Nội bộ riêng.
+2. Nạp `theme-customer.xml` vào Blogger Khách hàng.
+3. Nạp `theme-internal.xml` vào Blogger Nội bộ.
+4. Tạo hai Worker TEST với allowlist origin tương ứng, cùng trỏ tới Backend 2 TEST.
+5. Thay URL placeholder trong theme bằng đúng Worker URL tương ứng.
+6. Chỉ kiểm thử sau khi GAS TEST Web App, workbook TEST và hai Worker TEST đã sẵn sàng.
+
+Chưa triển khai production, chưa merge main và chưa thực hiện kiểm thử trình duyệt/GAS/Cloudflare end-to-end.
