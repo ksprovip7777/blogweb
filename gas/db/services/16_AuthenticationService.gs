@@ -194,13 +194,12 @@ function mnAuthBootstrapFirstAdmin_(input) {
   mnAssert_(fullName.length>=2&&fullName.length<=120,'Họ tên phải từ 2 đến 120 ký tự.');
   mnAssert_(password.length>=12&&password.length<=128,'Mật khẩu Admin đầu tiên phải từ 12 đến 128 ký tự.');
   mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
-  const duplicateEmail=email&&MN_DB.all('Users').find(row=>
-    String(row.email||'').trim().toLowerCase()===email
-  );
-  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
-
   let userId=String(props.getProperty('MN_AUTH_BOOTSTRAP_USER_ID')||'');
   let user=userId?MN_DB.byId('Users',userId):null;
+  const duplicateEmail=email&&MN_DB.all('Users').find(row=>
+    String(row.user_id)!==userId&&String(row.email||'').trim().toLowerCase()===email
+  );
+  mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.');
   if(user) {
     mnAssert_(String(user.user_type)==='ADMIN'&&String(user.status)==='ACTIVE'&&
       mnAuthNormalizePhone_(user.phone||user.username)===phone,
