@@ -152,9 +152,12 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
   };
   const taxSnapshot={
     version:1,calculated_at:now,
-    lines:builtItems.map(item=>({
+    lines:builtItems.map((item,index)=>({
       order_item_id:item.order_item_id,product_id:item.product_id,
-      tax_rate_percent:item.tax_rate,tax_amount:item.tax_amount
+      tax_rule_id:taxQuotes[index].taxRuleId,
+      tax_rate_percent:taxQuotes[index].taxRatePercent,
+      tax_included:taxQuotes[index].taxIncluded,
+      tax_amount:taxQuotes[index].taxAmount
     })),
     tax_total:taxTotal
   };
@@ -200,14 +203,20 @@ function mnOrderCreateDraft_(input,principal) {
   mnAssert_(idempotencyKey.length>=8 && idempotencyKey.length<=128,
     'idempotency_key phải dài từ 8 đến 128 ký tự.');
   const customer=mnCatalogResolveCustomer_(input,principal);
+  const isSales=principal.userType==='STAFF' && mnAuthzHasRole_(principal,'SALES');
+  const effectiveSource=principal.userType==='CUSTOMER'?'WEBSITE':
+    (isSales?'SALES':String(input.order_source||'INTERNAL'));
+  mnAssert_(['WEBSITE','SALES','NPP_DIRECT','INTERNAL'].includes(effectiveSource),
+    'Nguồn tạo đơn không hợp lệ.');
+  const effectiveSalesOwner=isSales?principal.userId:String(input.sales_user_id||'');
   const normalizedRequest={
     customer_id:customer.customer_id,address_id:String(input.address_id||''),
     delivery_type:String(input.delivery_type||'').toUpperCase(),
     requested_delivery_at:String(input.requested_delivery_at||''),
     customer_note:String(input.customer_note||''),
-    order_source:String(input.order_source||''),
-    sales_user_id:String(input.sales_user_id||''),
-    internal_note:String(input.internal_note||''),
+    order_source:effectiveSource,
+    sales_user_id:effectiveSalesOwner,
+    internal_note:principal.userType==='CUSTOMER'?'':String(input.internal_note||''),
     items:(Array.isArray(input.items)?input.items:[]).map(item=>({
       product_id:String(item.product_id||''),unit_id:String(item.unit_id||''),
       quantity:Number(item.quantity),kv_reference_sku:String(item.kv_reference_sku||'')
@@ -224,6 +233,9 @@ function mnOrderCreateDraft_(input,principal) {
     const saved=JSON.parse(order.pricing_snapshot_json);
     mnAssert_(saved.idempotency_key_hash===keyHash && saved.request_hash===requestHash,
       'Idempotency key đã được dùng cho một yêu cầu khác.');
+    const savedTax=JSON.parse(order.tax_snapshot_json);
+    mnAssert_(Array.isArray(saved.lines) && Array.isArray(savedTax.lines) &&
+      saved.lines.length===savedTax.lines.length,'Snapshot đơn hàng không đầy đủ; cần đối soát thủ công.');
     itemRows=saved.lines.map((line,index)=>({
       order_item_id:line.order_item_id,sales_order_id:order.sales_order_id,
       product_id:line.product_id,sku_snapshot:line.sku,
@@ -231,8 +243,8 @@ function mnOrderCreateDraft_(input,principal) {
       unit_snapshot:line.unit,quantity_ordered:line.quantity,
       quantity_confirmed:0,quantity_delivered:0,quantity_returned:0,
       unit_price:line.unit_price,discount_amount:0,
-      tax_rate:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_rate_percent||0),
-      tax_amount:Number((JSON.parse(order.tax_snapshot_json).lines[index]||{}).tax_amount||0),
+      tax_rate:Number(savedTax.lines[index].tax_rate_percent),
+      tax_amount:Number(savedTax.lines[index].tax_amount),
       line_total:line.line_total,kv_reference_sku:String(line.kv_reference_sku||''),line_status:'DRAFT'
     }));
   } else {
@@ -246,7 +258,11 @@ function mnOrderCreateDraft_(input,principal) {
 
   // Recover missing child rows using deterministic IDs stored in the header snapshot.
   itemRows.forEach(item=>{
-    if (!MN_DB.byId('SalesOrderItems',item.order_item_id)) {
+    const existingItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
+    if (existingItem) {
+      mnAssert_(String(existingItem.sales_order_id)===String(order.sales_order_id),
+        'ID dòng đơn đã thuộc một đơn hàng khác; dừng phục hồi để bảo toàn dữ liệu.');
+    } else {
       MN_DB.insert('SalesOrderItems',item,principal.userId);
     }
   });
@@ -254,8 +270,7 @@ function mnOrderCreateDraft_(input,principal) {
     order_code:order.order_code,grand_total:order.grand_total
   });
   return {
-    success:true,recovered:!!MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode &&
-      String(row.sales_order_id)===String(order.sales_order_id)),
+    success:true,recovered:wasExisting,
     orderId:order.sales_order_id,orderCode:order.order_code,
     itemCount:itemRows.length,grandTotal:order.grand_total,
     fulfillmentStatus:order.fulfillment_status
