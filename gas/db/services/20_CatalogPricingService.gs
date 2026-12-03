@@ -436,3 +436,77 @@ function mnCatalogSetStatus_(table, id, status, reason, principal) {
   if (String(current.status)===String(status)) return {success:true,unchanged:true,id};
   return MN_DB.update(table,id,{status:String(status)},principal.userId,String(reason).trim());
 }
+
+
+/** Update mutable product attributes; SKU remains an immutable business key. */
+function mnCatalogUpdateProduct_(productId, changes, reason, principal) {
+  mnCatalogRequire_(principal,'PRODUCT.MANAGE');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật sản phẩm.');
+  const old=MN_DB.byId('Products',productId);
+  mnAssert_(mnCatalogActive_(old),'Không tìm thấy sản phẩm đang hoạt động.');
+  changes=changes||{};
+  const allowed=[
+    'product_name','barcode','category_id','unit_id','brand','material',
+    'volume_ml','length_mm','width_mm','height_mm','weight_gram',
+    'carton_quantity','carton_weight_kg','description','specifications_json',
+    'main_image_url','gallery_json','is_featured'
+  ];
+  Object.keys(changes).forEach(key=>mnAssert_(allowed.includes(key),'Không được phép cập nhật trường Products.'+key));
+  const patch=Object.assign({},changes);
+  if (patch.product_name !== undefined) patch.product_name=mnCatalogText_(patch.product_name,'tên sản phẩm');
+  if (patch.category_id !== undefined) {
+    const category=MN_DB.byId('Categories',patch.category_id);
+    mnAssert_(mnCatalogActive_(category),'Danh mục mới không hoạt động.');
+  }
+  if (patch.unit_id !== undefined) {
+    const unit=MN_DB.byId('Units',patch.unit_id);
+    mnAssert_(mnCatalogActive_(unit),'Đơn vị mới không hoạt động.');
+  }
+  ['volume_ml','length_mm','width_mm','height_mm','weight_gram','carton_quantity','carton_weight_kg'].forEach(key=>{
+    if (patch[key] === undefined || patch[key] === '') return;
+    patch[key]=Number(patch[key]);
+    mnAssert_(Number.isFinite(patch[key]) && patch[key]>=0,key+' không hợp lệ.');
+  });
+  if (patch.specifications_json !== undefined) patch.specifications_json=mnCatalogJson_(patch.specifications_json,'Thông số sản phẩm');
+  if (patch.gallery_json !== undefined) patch.gallery_json=mnCatalogJson_(patch.gallery_json,'Thư viện ảnh');
+  if (patch.is_featured !== undefined) mnAssert_(typeof patch.is_featured==='boolean','is_featured phải là TRUE/FALSE.');
+  mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
+  return MN_DB.update('Products',productId,patch,principal.userId,String(reason).trim());
+}
+
+/** Update display fields while keeping category/unit codes stable. */
+function mnCatalogUpdateCategory_(categoryId, changes, reason, principal) {
+  mnCatalogRequire_(principal,'PRODUCT.MANAGE');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật danh mục.');
+  const old=MN_DB.byId('Categories',categoryId);
+  mnAssert_(mnCatalogActive_(old),'Không tìm thấy danh mục đang hoạt động.');
+  changes=changes||{};
+  const allowed=['category_name','parent_category_id','description','sort_order','image_url'];
+  Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật Categories.'+k));
+  const patch=Object.assign({},changes);
+  if (patch.category_name!==undefined) patch.category_name=mnCatalogText_(patch.category_name,'tên danh mục');
+  if (patch.parent_category_id!==undefined && patch.parent_category_id!=='') {
+    mnAssert_(String(patch.parent_category_id)!==String(categoryId),'Danh mục không thể là cha của chính nó.');
+    mnAssert_(mnCatalogActive_(MN_DB.byId('Categories',patch.parent_category_id)),'Danh mục cha không hoạt động.');
+  }
+  if (patch.sort_order!==undefined) {
+    patch.sort_order=Number(patch.sort_order);
+    mnAssert_(Number.isInteger(patch.sort_order),'sort_order phải là số nguyên.');
+  }
+  mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
+  return MN_DB.update('Categories',categoryId,patch,principal.userId,String(reason).trim());
+}
+
+function mnCatalogUpdateUnit_(unitId, changes, reason, principal) {
+  mnCatalogRequire_(principal,'PRODUCT.MANAGE');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật đơn vị.');
+  const old=MN_DB.byId('Units',unitId);
+  mnAssert_(mnCatalogActive_(old),'Không tìm thấy đơn vị đang hoạt động.');
+  changes=changes||{};
+  const allowed=['unit_name','description'];
+  Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật Units.'+k));
+  const patch=Object.assign({},changes);
+  if (patch.unit_name!==undefined) patch.unit_name=mnCatalogText_(patch.unit_name,'tên đơn vị');
+  mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
+  return MN_DB.update('Units',unitId,patch,principal.userId,String(reason).trim());
+}
