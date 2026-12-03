@@ -1,5 +1,5 @@
 /**
- * Generate and validate the 62 business tabs from the registered schema.
+ * Generate and validate the 76 business tabs from the registered schema.
  *
  * IMPORTANT:
  * - This file does not create a spreadsheet; it only adds tabs to mnDb_().
@@ -83,6 +83,7 @@ function mnCreateBusinessTables() {
         sh.getRange(1,1,Math.max(2,sh.getMaxRows()),headers.length).createFilter();
       }
       mnApplyBusinessTableFormatting_(sh,d);
+      mnProtectTechnicalTable_(sh,tableName);
     });
     SpreadsheetApp.flush();
     return {
@@ -163,4 +164,55 @@ function mnApplyBusinessTableFormatting_(sheet, definition) {
       .build();
     sheet.getRange(2,index+1,rowCount,1).setDataValidation(rule);
   });
+}
+
+
+/** Protect append-only/source-history tabs from accidental manual edits. */
+function mnProtectTechnicalTable_(sheet,tableName) {
+  const d=MN_SCHEMA.table(tableName);
+  const protectedNames=[
+    'KVSourceOrders','KVSourceItems','KVSourceOrderVersions','KVSourceItemVersions',
+    'KVSourceCustomers','KVSourceCustomerVersions','KVCustomerLinks',
+    'KVImportBatches','KVSourceFiles','AuditLogs','CustomerLedger','SupplierLedger',
+    'PointTransactions','StockMovements','DriverLocationLogs','PromotionDeliveryLogs'
+  ];
+  if(!d.appendOnly && !protectedNames.includes(tableName)) return;
+  const existing=sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET)
+    .filter(p=>p.getDescription()==='MN_SYSTEM_PROTECTED:'+tableName);
+  if(existing.length) return;
+  const p=sheet.protect().setDescription('MN_SYSTEM_PROTECTED:'+tableName);
+  p.setWarningOnly(true);
+}
+
+/** Validate all 76 business headers, column formats and enum dropdown rules. */
+function mnValidateBusinessTablePresentation() {
+  mnRegisterAllSchemas();
+  const ss=mnDb_(),issues=[];
+  MN_SCHEMA.names().forEach(name=>{
+    const d=MN_SCHEMA.table(name),sh=ss.getSheetByName(name);
+    if(!sh){issues.push({table:name,issue:'MISSING_TAB'});return;}
+    const headers=d.columns.map(c=>c.name);
+    const actual=sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0];
+    if(actual.length!==headers.length||!headers.every((h,i)=>actual[i]===h)){
+      issues.push({table:name,issue:'HEADER_MISMATCH'});return;
+    }
+    d.columns.forEach((c,i)=>{
+      const cell=sh.getRange(2,i+1);
+      const fmt=cell.getNumberFormat();
+      if(c.enum&&c.enum.length){
+        const dv=cell.getDataValidation();
+        if(!dv||dv.getCriteriaType()!==SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST){
+          issues.push({table:name,column:c.name,issue:'ENUM_DROPDOWN_MISSING'});
+        } else {
+          const values=dv.getCriteriaValues()[0]||[];
+          if(c.enum.some(v=>!values.includes(v)))issues.push({table:name,column:c.name,issue:'ENUM_VALUES_MISMATCH'});
+        }
+      }
+      if(c.type==='ID'||c.type==='TEXT'||c.type==='URL'||c.type==='JSON'){
+        if(fmt!=='@')issues.push({table:name,column:c.name,issue:'TEXT_FORMAT'});
+      }
+      if(c.type==='INT'&&fmt!=='0')issues.push({table:name,column:c.name,issue:'INT_FORMAT'});
+    });
+  });
+  return {success:issues.length===0,totalTables:MN_SCHEMA.names().length,issueCount:issues.length,issues};
 }
