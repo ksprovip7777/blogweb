@@ -134,3 +134,22 @@ function mnRunIsolatedWorkbookAcceptance() {
     migrations:migrations,creation:creation,tests:tests
   };
 }
+
+/** Editor-friendly wrappers: write full JSON reports to the execution log. */
+function mnRunIsolatedWorkbookAcceptanceAndLog() {
+  const result=mnRunIsolatedWorkbookAcceptance();
+  Logger.log(JSON.stringify(result,null,2));
+  return result;
+}
+
+function mnRunWorkbookSchemaTestsAndLog() {
+  const result=mnRunWorkbookSchemaTests();
+  Logger.log(JSON.stringify(result,null,2));
+  return result;
+}
+
+function mnRestorePreviousDatabaseWorkbookAndLog() {
+  const result=mnRestorePreviousDatabaseWorkbook();
+  Logger.log(JSON.stringify(result,null,2));
+  return result;
+}
