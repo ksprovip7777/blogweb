@@ -82,3 +82,35 @@ function mnAdditiveColumns(tableName, newColumns) {
     return {success:true, added:missing.map(c => c.name)};
   });
 }
+
+
+/**
+ * Persist registered schema metadata for inspection and migration review.
+ * Call only after all schema module files have loaded/registered.
+ */
+function mnPersistSchemaRegistry() {
+  return mnWithLock_(() => {
+    const sh = mnDb_().getSheetByName(MN.INFRA.SCHEMA_REGISTRY);
+    mnAssert_(sh, 'Chạy mnRunMigrations() trước.');
+    const existing = sh.getLastRow() > 1
+      ? sh.getRange(2,1,sh.getLastRow()-1,5).getValues()
+      : [];
+    const byName = {};
+    existing.forEach((r,i) => byName[String(r[0])] = i + 2);
+
+    MN_SCHEMA.names().forEach(tableName => {
+      const d = MN_SCHEMA.table(tableName);
+      const row = [
+        tableName, d.module, MN_SCHEMA._modules[d.module].version,
+        JSON.stringify(d), mnNow_()
+      ];
+      if (byName[tableName]) {
+        // Keep history of prior schema versions by appending, not overwriting.
+        sh.appendRow(row);
+      } else {
+        sh.appendRow(row);
+      }
+    });
+    return {success:true, registeredTables:MN_SCHEMA.names().length};
+  });
+}
