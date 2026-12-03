@@ -67,7 +67,7 @@ const MN_DB = {
           mnAssert_(typeof value === 'boolean', 'Sai kiểu BOOL: ' + table + '.' + c.name);
           break;
         case 'DATE':
-          mnAssert_(typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value),
+          mnAssert_(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
             'DATE phải có dạng YYYY-MM-DD: ' + table + '.' + c.name);
           break;
         case 'TS':
