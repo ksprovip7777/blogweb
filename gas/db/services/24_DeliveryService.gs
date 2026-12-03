@@ -242,7 +242,8 @@ function mnDeliveryPlanShipment_(input, principal) {
         itemCount:prepared.length,totalWeightKg:totalWeight,status:existingShipment.shipment_status};
     }
     const activeTrips=MN_DB.all('Shipments').filter(row=>
-      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) &&
+      (String(row.shipment_status)==='PLANNED' ||
+        (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) && !row.gps_share_ended_at)) &&
       (String(row.driver_user_id)===String(driver.user_id)||String(row.vehicle_id)===String(vehicle.vehicle_id))
     );
     mnAssert_(!activeTrips.length,'Tài xế hoặc phương tiện đang có chuyến chưa hoàn tất.');
@@ -605,7 +606,8 @@ function mnDeliveryAssignDriver_(shipmentId,driverUserId,vehicleId,reason,princi
       'Phương tiện mới không đủ tải trọng.');
     const otherTrips=MN_DB.all('Shipments').filter(row=>
       String(row.shipment_id)!==String(shipmentId) &&
-      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) &&
+      (String(row.shipment_status)==='PLANNED' ||
+        (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) && !row.gps_share_ended_at)) &&
       (String(row.driver_user_id)===String(driver.user_id) ||
        String(row.vehicle_id)===String(vehicle.vehicle_id))
     );
@@ -633,7 +635,8 @@ function mnDeliverySetVehicleStatus_(vehicleId,status,reason,principal) {
   if(status!=='ACTIVE'){
     const active=MN_DB.all('Shipments').some(row=>
       String(row.vehicle_id)===String(vehicleId) &&
-      ['PLANNED','IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status))
+      (String(row.shipment_status)==='PLANNED' ||
+        (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) && !row.gps_share_ended_at))
     );
     mnAssert_(!active,'Phương tiện còn chuyến giao đang mở.');
   }
