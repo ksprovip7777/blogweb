@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 8ce473fe1f78d02c9884170527437c07a7bf3389480fb2d41aa90e33a5d199c1
+ * Source SHA-256: 3e6fd89ebc923899d4fecdb6ab48f67385912d8cc8b209595936937e322212f4
  */
 
 
@@ -2790,6 +2790,8 @@ const MN_API = Object.freeze({
     mnDeliveryUpdateItem:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAddProof:{method:'POST',handler:'BUSINESS'},
     mnDeliveryRecordDriverLocation:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryStartGpsShare:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryStopGpsShare:{method:'POST',handler:'BUSINESS'},
     mnDeliveryGetShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryListMyShipments:{method:'POST',handler:'BUSINESS'},
     mnDeliveryAssignDriver:{method:'POST',handler:'BUSINESS'},
@@ -3006,6 +3008,10 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryAddProof_(input,principal);
     case 'mnDeliveryRecordDriverLocation':
       return mnDeliveryRecordDriverLocation_(input,principal);
+    case 'mnDeliveryStartGpsShare':
+      return mnDeliveryStartGpsShare_(body.shipmentId,principal);
+    case 'mnDeliveryStopGpsShare':
+      return mnDeliveryStopGpsShare_(body.shipmentId,principal);
     case 'mnDeliveryGetShipment':
       return mnDeliveryGetShipment_(body.shipmentId,principal);
     case 'mnDeliveryListMyShipments':
@@ -10416,7 +10422,7 @@ function mnDeliveryPlanShipment_(input, principal) {
     }
     const activeTrips=MN_DB.all('Shipments').filter(row=>
       (String(row.shipment_status)==='PLANNED' ||
-        (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)) && !row.gps_share_ended_at)) &&
+        (['IN_TRANSIT','PARTIAL','FAILED'].includes(String(row.shipment_status)))) &&
       (String(row.driver_user_id)===String(driver.user_id)||String(row.vehicle_id)===String(vehicle.vehicle_id))
     );
     mnAssert_(!activeTrips.length,'Tài xế hoặc phương tiện đang có chuyến chưa hoàn tất.');
@@ -10514,7 +10520,7 @@ function mnDeliveryDispatchShipment_(shipmentId, principal) {
     const now=mnNow_();
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
       shipment_status:'IN_TRANSIT',actual_departure_at:shipment.actual_departure_at||now,
-      gps_share_started_at:shipment.gps_share_started_at||now,gps_share_ended_at:''
+      gps_share_started_at:'',gps_share_ended_at:''
     },principal.userId,'Dispatch shipment');
     mnDeliveryAppendEvent_(String(shipmentId)+':DISPATCHED',shipmentId,'',
       'DISPATCHED',{status:'IN_TRANSIT',item_count:items.length},
@@ -10568,8 +10574,7 @@ function mnDeliveryUpdateItem_(shipmentItemId, input, principal) {
     if(mnAuthzHasRole_(principal,'DRIVER'))
       mnAssert_(String(currentShipment.driver_user_id)===String(principal.userId),
         'Tài xế không còn được phân công cho chuyến này.');
-    mnAssert_((['IN_TRANSIT','PARTIAL','FAILED'].includes(String(currentShipment.shipment_status)) &&
-      !currentShipment.gps_share_ended_at) || !!currentEvent,
+    mnAssert_((['IN_TRANSIT','PARTIAL','FAILED'].includes(String(currentShipment.shipment_status))) || !!currentEvent,
       'Chuyến đã đóng; không thể ghi kết quả mới.');
     const current=MN_DB.byId('ShipmentItems',shipmentItemId);
     mnAssert_(Number(current.quantity_delivered||0)<=delivered &&
@@ -11004,9 +11009,58 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
       }
     };
   }).filter(Boolean);
+  const latestLocations=MN_DB.all('DriverLocationLogs').filter(row=>String(row.shipment_id)===String(shipmentId))
+    .sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)).slice(0,50)
+    .map(row=>({latitude:row.latitude,longitude:row.longitude,accuracy_m:row.accuracy_m,recorded_at:row.recorded_at}));
   return {success:true,shipment:shipment,items:items,orders:orders,
     proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
-    events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId))};
+    events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId)),
+    latestLocations:latestLocations};
+}
+
+
+/** Driver explicitly opens a GPS sharing window after starting the delivery shift. */
+function mnDeliveryStartGpsShare_(shipmentId,principal) {
+  mnDeliveryRequire_(principal,'DRIVER_GPS.WRITE_ASSIGNED');
+  mnAssert_(mnAuthzHasRole_(principal,'DRIVER'),'Chỉ tài xế được bắt đầu chia sẻ GPS.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&String(shipment.driver_user_id)===String(principal.userId),
+      'Chỉ được bắt đầu GPS cho chuyến được phân công.');
+    mnAuthzRequireShipmentScope_(principal,shipmentId);
+    mnAssert_(['IN_TRANSIT','PARTIAL','FAILED'].includes(String(shipment.shipment_status)),
+      'Chỉ bắt đầu chia sẻ GPS khi chuyến đã được xuất phát.');
+    if(shipment.gps_share_started_at&&!shipment.gps_share_ended_at)
+      return {success:true,unchanged:true,shipmentId,gpsSharing:true,startedAt:shipment.gps_share_started_at};
+    const now=mnNow_();
+    MN_DB.updateUnlocked_('Shipments',shipmentId,{gps_share_started_at:now,gps_share_ended_at:''},
+      principal.userId,'Driver started GPS sharing');
+    const suffix=mnOrderHash_({shipmentId,startedAt:now}).slice(0,16);
+    mnDeliveryAppendEvent_(String(shipmentId)+':GPS_STARTED:'+suffix,shipmentId,'',
+      'GPS_SHARE_STARTED',{startedAt:now},principal.userId,'Tài xế bắt đầu ca chia sẻ vị trí');
+    return {success:true,shipmentId,gpsSharing:true,startedAt:now};
+  });
+}
+
+/** Driver closes only the GPS window; the delivery trip remains operational. */
+function mnDeliveryStopGpsShare_(shipmentId,principal) {
+  mnDeliveryRequire_(principal,'DRIVER_GPS.WRITE_ASSIGNED');
+  mnAssert_(mnAuthzHasRole_(principal,'DRIVER'),'Chỉ tài xế được kết thúc chia sẻ GPS.');
+  return MN_DB.withLock(()=>{
+    const shipment=MN_DB.byId('Shipments',shipmentId);
+    mnAssert_(shipment&&String(shipment.driver_user_id)===String(principal.userId),
+      'Chỉ được kết thúc GPS cho chuyến được phân công.');
+    mnAuthzRequireShipmentScope_(principal,shipmentId);
+    mnAssert_(shipment.gps_share_started_at&&!shipment.gps_share_ended_at,
+      'Chuyến hiện không có phiên chia sẻ GPS đang hoạt động.');
+    const now=mnNow_();
+    MN_DB.updateUnlocked_('Shipments',shipmentId,{gps_share_ended_at:now},
+      principal.userId,'Driver stopped GPS sharing');
+    const suffix=mnOrderHash_({shipmentId,endedAt:now}).slice(0,16);
+    mnDeliveryAppendEvent_(String(shipmentId)+':GPS_STOPPED:'+suffix,shipmentId,'',
+      'GPS_SHARE_STOPPED',{endedAt:now},principal.userId,'Tài xế kết thúc ca chia sẻ vị trí');
+    return {success:true,shipmentId,gpsSharing:false,endedAt:now};
+  });
 }
 
 /* ================= SOURCE: gas/db/services/25_FinanceLoyaltyService.gs ================= */
