@@ -190,6 +190,69 @@ async function getOrder(orderId) {
     return await apiCallWithRetry('getOrder', { id: orderId });
 }
 
+// ====================== BACKEND 2 TRANSPORT ======================
+/**
+ * Backend 2 has an independent endpoint. Configure
+ * window.MN_BACKEND2_API_URL with the TEST Worker URL before enabling the portal.
+ * It intentionally never falls back to the legacy KV Debt Worker.
+ */
+const MN_BACKEND2_API = Object.freeze({
+    get baseUrl() {
+        return String(window.MN_BACKEND2_API_URL || '').trim();
+    },
+    timeoutMs: 15000
+});
+
+async function mnBackend2Call(action, payload = {}) {
+    const baseUrl = MN_BACKEND2_API.baseUrl;
+    if (!baseUrl) {
+        throw new Error('Backend 2 chưa được cấu hình. Hãy thiết lập MN_BACKEND2_API_URL trỏ tới TEST Worker trước khi sử dụng.');
+    }
+    let url;
+    try { url = new URL(baseUrl); }
+    catch (_) { throw new Error('MN_BACKEND2_API_URL không phải URL hợp lệ.'); }
+    if (url.protocol !== 'https:') throw new Error('Backend 2 endpoint phải sử dụng HTTPS.');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MN_BACKEND2_API.timeoutMs);
+    try {
+        const response = await fetch(url.toString(), {
+            method: 'POST',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, action }),
+            signal: controller.signal
+        });
+        const raw = await response.text();
+        let result;
+        try { result = JSON.parse(raw); }
+        catch (_) { throw new Error('Backend 2 trả về dữ liệu không phải JSON. Kiểm tra Worker/CORS và URL triển khai TEST.'); }
+        if (!response.ok || !result || result.success === false) {
+            throw new Error((result && (result.error || result.message)) || ('Backend 2 HTTP ' + response.status));
+        }
+        return result;
+    } catch (error) {
+        if (error && error.name === 'AbortError') throw new Error('Backend 2 phản hồi quá thời gian chờ.');
+        throw error;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+async function mnBackend2Health() {
+    const baseUrl = MN_BACKEND2_API.baseUrl;
+    if (!baseUrl) throw new Error('Chưa cấu hình MN_BACKEND2_API_URL.');
+    const url = new URL(baseUrl);
+    url.searchParams.set('action', 'health');
+    const response = await fetch(url.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' });
+    const result = await response.json();
+    if (!response.ok || !result || result.backend !== 'BACKEND_2' || result.status !== 'READY') {
+        throw new Error('Endpoint chưa xác nhận là Backend 2 READY.');
+    }
+    return result;
+}
+
 // ====================== CUSTOMER API ======================
 const MN_CUSTOMER_SESSION_KEY = 'mn_customer_session_v1';
 const MN_STAFF_SESSION_KEY = 'mn_staff_session_v1';
@@ -238,7 +301,7 @@ async function mnBackend2StaffRequest(action, payload = {}) {
     const sessionToken = localStorage.getItem(MN_STAFF_SESSION_KEY);
     if (!sessionToken) throw new Error('Vui lòng đăng nhập tài khoản nhân viên/Admin.');
     const body = { ...payload, action, sessionToken };
-    const result = await apiCall(action, {}, { method:'POST', body });
+    const result = await mnBackend2Call(action, body);
     if (!result || result.success === false) {
         throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
     }
@@ -310,7 +373,7 @@ async function mnBackend2Request(action, payload = {}) {
     const sessionToken = localStorage.getItem(MN_CUSTOMER_SESSION_KEY);
     if (!sessionToken) throw new Error('Vui lòng đăng nhập để tiếp tục.');
     const body = { ...payload, action, sessionToken };
-    const result = await apiCall(action, {}, { method:'POST', body });
+    const result = await mnBackend2Call(action, body);
     if (!result || result.success === false) {
         throw new Error((result && (result.error || result.message)) || 'Yêu cầu chưa thành công.');
     }
