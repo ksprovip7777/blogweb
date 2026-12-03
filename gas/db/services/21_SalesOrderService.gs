@@ -24,7 +24,12 @@ function mnOrderMoney_(value,label) {
 function mnOrderEvent_(orderId,eventType,actorId,reason,oldValue,newValue) {
   const eventId=String(orderId)+':'+String(eventType);
   const existing=MN_DB.byId('SalesOrderEvents',eventId);
-  if (existing) return {success:true,existing:true,eventId};
+  if (existing) {
+    mnAssert_(String(existing.sales_order_id)===String(orderId) &&
+      String(existing.event_type)===String(eventType),
+      'Event ID đã tồn tại nhưng không khớp nội dung đơn hàng.');
+    return {success:true,existing:true,eventId};
+  }
   return MN_DB.insert('SalesOrderEvents',{
     order_event_id:eventId,sales_order_id:String(orderId),
     event_type:String(eventType),
@@ -100,7 +105,7 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
       quantity_delivered:0,quantity_returned:0,
       unit_price:price.unitPrice,discount_amount:0,
       tax_rate:tax.taxRatePercent,tax_amount:tax.taxAmount,
-      line_total:finalLine,kv_reference_sku:String(raw.kv_reference_sku||''),
+      line_total:finalLine,kv_reference_sku:'',
       line_status:'DRAFT'
     });
   });
@@ -236,6 +241,10 @@ function mnOrderCreateDraft_(input,principal) {
     const savedTax=JSON.parse(order.tax_snapshot_json);
     mnAssert_(Array.isArray(saved.lines) && Array.isArray(savedTax.lines) &&
       saved.lines.length===savedTax.lines.length,'Snapshot đơn hàng không đầy đủ; cần đối soát thủ công.');
+    saved.lines.forEach((line,index)=>mnAssert_(
+      String(line.order_item_id)===String(savedTax.lines[index].order_item_id),
+      'Snapshot dòng hàng và VAT không đồng bộ; cần đối soát thủ công.'
+    ));
     itemRows=saved.lines.map((line,index)=>({
       order_item_id:line.order_item_id,sales_order_id:order.sales_order_id,
       product_id:line.product_id,sku_snapshot:line.sku,
@@ -260,8 +269,12 @@ function mnOrderCreateDraft_(input,principal) {
   itemRows.forEach(item=>{
     const existingItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
     if (existingItem) {
-      mnAssert_(String(existingItem.sales_order_id)===String(order.sales_order_id),
-        'ID dòng đơn đã thuộc một đơn hàng khác; dừng phục hồi để bảo toàn dữ liệu.');
+      mnAssert_(String(existingItem.sales_order_id)===String(order.sales_order_id) &&
+        String(existingItem.product_id)===String(item.product_id) &&
+        Number(existingItem.quantity_ordered)===Number(item.quantity_ordered) &&
+        Number(existingItem.unit_price)===Number(item.unit_price) &&
+        Number(existingItem.line_total)===Number(item.line_total),
+        'Dòng đơn hiện có không khớp snapshot; dừng phục hồi để bảo toàn dữ liệu.');
     } else {
       MN_DB.insert('SalesOrderItems',item,principal.userId);
     }
