@@ -4733,7 +4733,7 @@ function mnRunSyntheticBusinessFlowTestsAndLog() {
  * Only TEST_MN_PPTANSAIGON_DB_ workbooks are accepted. No KV writeback or external messages.
  * TransactionJournal is intentionally retained; synthetic business rows and AuditLogs are cleaned.
  */
-const MN_SYNTHETIC_STAGE_TABLES = ["Customers","CustomerContacts","CustomerAddresses","SalesAssignments","Users","Roles","Permissions","UserRoles","RolePermissions","Categories","Units","Products","PriceLists","PriceListItems","TaxRules","DeliveryFeeRules","KVImportBatches","KVSourceFiles","KVSourceOrders","KVSourceOrderVersions","KVSourceItems","KVSourceCustomers","KVSourceCustomerVersions","SalesOrders","SalesOrderItems","SalesOrderEvents","Warehouses","InboundReservations","StockReceipts","StockReceiptItems","StockMovements","Allocations","AllocationEvents","StockReservations","Vehicles","Shipments","ShipmentItems","Files","DeliveryProofs","DriverLocationLogs","Receipts","ReceiptAllocations","PaymentEvents","CustomerLedger","SupplierLedger","LoyaltyPrograms","PointTransactions","RewardCatalog","RewardRedemptions","VATRequests","EInvoices","WorkSchedules","SubmissionBatches","SalesBacklog","SubmissionBatchItems","Notifications","PromotionNotices","PromotionCampaigns","PromotionWindows","PromotionRules","PromotionRuleProducts","PromotionBenefits","PromotionStackingRules","PromotionAudienceRules","CustomerChannelPreferences","PromotionDispatches","PromotionDeliveryLogs","PromotionOrderEvaluations","PromotionClaims"];
+function mnSyntheticStageTables_() { return ["Customers","CustomerContacts","CustomerAddresses","SalesAssignments","Users","Roles","Permissions","UserRoles","RolePermissions","Categories","Units","Products","PriceLists","PriceListItems","TaxRules","DeliveryFeeRules","KVImportBatches","KVSourceFiles","KVSourceOrders","KVSourceOrderVersions","KVSourceItems","KVSourceCustomers","KVSourceCustomerVersions","SalesOrders","SalesOrderItems","SalesOrderEvents","Warehouses","InboundReservations","StockReceipts","StockReceiptItems","StockMovements","Allocations","AllocationEvents","StockReservations","Vehicles","Shipments","ShipmentItems","Files","DeliveryProofs","DriverLocationLogs","Receipts","ReceiptAllocations","PaymentEvents","CustomerLedger","SupplierLedger","LoyaltyPrograms","PointTransactions","RewardCatalog","RewardRedemptions","VATRequests","EInvoices","WorkSchedules","SubmissionBatches","SalesBacklog","SubmissionBatchItems","Notifications","PromotionNotices","PromotionCampaigns","PromotionWindows","PromotionRules","PromotionRuleProducts","PromotionBenefits","PromotionStackingRules","PromotionAudienceRules","CustomerChannelPreferences","PromotionDispatches","PromotionDeliveryLogs","PromotionOrderEvaluations","PromotionClaims"]; }
 
 function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
   const allowed = ['FOUNDATION','OPERATIONS','FINANCE','AUDIT_RELATIONAL','AUDIT_IDENTIFIERS','CLEANUP'];
@@ -5334,7 +5334,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
         CustomerAddresses:MN_DB.all('CustomerAddresses').filter(x=>customerIds.indexOf(String(x.customer_id))>=0).map(x=>String(x.address_id)),
         SalesAssignments:MN_DB.all('SalesAssignments').filter(x=>customerIds.indexOf(String(x.customer_id))>=0).map(x=>String(x.assignment_id))
       };
-      MN_SYNTHETIC_STAGE_TABLES.forEach(table=>{
+      mnSyntheticStageTables_().forEach(table=>{
         try {
           const d=MN_SCHEMA.table(table), sh=ss.getSheetByName(table);
           if(!sh || sh.getLastRow()<2) return;
