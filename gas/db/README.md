@@ -46,13 +46,14 @@ Chưa chạy `setupDatabase()` từ đoạn mã thử nghiệm cũ. Không cài 
 - Google Sheets không có transaction thực. Journal hỗ trợ phát hiện/đối soát thao tác dở dang, không được quảng cáo như transaction ACID.
 
 ## Những việc chưa được bật
-- Các schema module đã khai báo hiện tại: 37/59 bảng; 22 bảng còn lại chưa được định nghĩa.
+- Các schema module đã khai báo hiện tại: 42/59 bảng; 17 bảng còn lại chưa được định nghĩa.
 - Hàm tạo tab nghiệp vụ từ schema và quy trình seed dữ liệu chuẩn.
 - Đăng nhập an toàn, OTP, phân quyền server-side.
 - Nghiệp vụ tính giá/VAT/phí giao.
 - Bộ schema KiotViet đã khai báo; nhưng dịch vụ import, kiểm tra hash và xử lý batch chưa được viết.
 - Schema tồn kho/giữ chỗ/phân bổ đã khai báo; logic khóa đồng thời, tính tồn khả dụng và ghi movement vẫn chưa được triển khai.
-- Giao hàng, công nợ, loyalty.
+- Schema giao hàng đã khai báo; logic điều phối chuyến, giới hạn tải trọng thực tế, bằng chứng giao và chính sách lưu GPS chưa được triển khai.
+- Công nợ, VAT, loyalty, KPI và hệ thống.
 - Kiểm thử đồng thời, khôi phục và kiểm thử dữ liệu thật.
 
 ## Bảo mật
