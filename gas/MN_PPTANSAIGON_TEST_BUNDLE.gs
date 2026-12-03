@@ -4819,7 +4819,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       if(['INT','MONEY'].includes(col.type)) mnAssert_(numeric && Number.isInteger(value),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be integer');
       if(col.type==='DECIMAL') mnAssert_(numeric,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be numeric');
       if(col.type==='BOOL') mnAssert_(typeof value==='boolean','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be boolean');
-      if(col.type==='DATE') mnAssert_(typeof value==='string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be YYYY-MM-DD');
+      if(col.type==='DATE') mnAssert_(typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be YYYY-MM-DD');
       if(col.type==='TS') mnAssert_((value instanceof Date && !isNaN(value.getTime())) || (typeof value==='string' && !isNaN(Date.parse(value))),'FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be timestamp');
       if(col.type==='JSON') { mnAssert_(typeof value==='string','FIXTURE_PREFLIGHT '+table+'.'+col.name+' must be JSON text'); try { JSON.parse(value); } catch(e) { throw new Error('FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid JSON'); } }
       if(Array.isArray(col.enum)) mnAssert_(col.enum.indexOf(value)>=0,'FIXTURE_PREFLIGHT '+table+'.'+col.name+' invalid enum: '+value);
