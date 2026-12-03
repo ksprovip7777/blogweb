@@ -5,7 +5,7 @@
 - Modular source of truth: `gas/db/`.
 - Generated Apps Script artifact: `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs`.
 - Blogger browser client: `api.js` (legacy API transport) plus `assets/mn-platform/mn-portal.js` (Backend 2 portal).\n- Portal styles: `assets/mn-platform/mn-portal.css`; mounted at `#mn-platform-root` in `theme.xml`.
-- Optional Cloudflare Worker: proxy/CORS layer only. It is not a business backend.
+- Cloudflare Worker template: `workers/backend2-proxy.js` (proxy/CORS layer only; it is not a business backend).
 - Data store: the TEST Google Spreadsheet selected by Script Property `MN_DB_SPREADSHEET_ID`.
 
 Backend 1 (`gas/src/`) is frozen and is not part of this contract or the generated bundle.
@@ -92,7 +92,7 @@ The old storefront helper `createOrder` in `api.js` is not a Backend 2 allowlist
 ## 6. Proxy and deployment contract
 
 - GAS Gateway currently provides health and POST API routes; CORS/preflight is not implemented in GAS.
-- If Cloudflare Worker remains in the path, it must answer OPTIONS/preflight, allow only the intended Blogger origins/methods/headers, forward POST JSON to the TEST Web App URL, and avoid logging credentials/session tokens.
+- Deploy the isolated TEST proxy from `workers/backend2-proxy.js` using the instructions in `workers/README-BACKEND2-TEST.md`. It answers OPTIONS/preflight, restricts exact origins, forwards POST JSON to the TEST Web App URL, and does not log credentials/session tokens.
 - Legacy `apiCall()` in `api.js` still points to the existing Worker for frozen KV Debt screens. Backend 2 uses a separate transport `mnBackend2Call()` and reads only `window.MN_BACKEND2_API_URL`; it never falls back to the legacy Worker.\n- The Backend 2 portal remains disconnected until `MN_BACKEND2_API_URL` is configured with the dedicated TEST Worker URL. The portal shows a connection warning while this setting is empty. Do not point it at production.
 - Deploy a distinct TEST Web App and TEST Worker route first. Verify health, auth, business actions, browser origin, and error handling before changing any production endpoint.
 
