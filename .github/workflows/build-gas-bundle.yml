@@ -1,4 +1,4 @@
-name: Build Backend 2 GAS bundle
+name: Build and validate Backend 2 GAS bundle and Blogger portal
 
 on:
   push:
@@ -9,6 +9,8 @@ on:
       - "gas/MN_PPTANSAIGON_TEST_RUNNERS.gs"
       - "api.js"
       - "assets/mn-platform/**/*.js"
+      - "assets/mn-platform/**/*.css"
+      - "gas/db/BLOGGER-PORTAL-TEST-RUNBOOK.md"
       - "theme.xml"
       - "scripts/build_gas_bundle.py"
       - "scripts/validate_backend2_contract.py"
