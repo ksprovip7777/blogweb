@@ -68,6 +68,22 @@ const MN_SCHEMA_DELIVERY = {
         'Số lượng trả về không được vượt số lượng đã xếp.');
     }
   },
+  ShipmentEvents: {
+    pk:'shipment_event_id',
+    appendOnly:true,
+    columns:[
+      C('shipment_event_id','ID',true),C('shipment_id','ID',true),
+      C('shipment_item_id','ID',false),C('event_type','TEXT',true),
+      C('old_value_json','JSON',false),C('new_value_json','JSON',false),
+      C('event_payload_json','JSON',false),C('event_at','TS',true),
+      C('event_by','ID',false),C('reason','TEXT',false)
+    ],
+    foreignKeys:[
+      FK('shipment_id','Shipments','shipment_id'),
+      FK('shipment_item_id','ShipmentItems','shipment_item_id',true),
+      FK('event_by','Users','user_id',true)
+    ]
+  },
   DeliveryProofs: {
     pk:'proof_id',
     appendOnly:true,
