@@ -1350,7 +1350,8 @@ Không lấy một con số dòng đơn lẻ làm điều kiện duy nhất. B�
 - `mnRunSchemaStaticTests()`: số bảng, PK, cột trùng, kiểu dữ liệu hỗ trợ, enum, UNIQUE, uniqueActive và FK đích.
 - `mnValidateBusinessTableHeaders()`: tab thiếu, header thiếu/thừa/sai thứ tự.
 - `mnValidateBusinessTablePresentation()`: định dạng cột và dropdown enum.
-- `mnRunWorkbookSchemaTests()`: tổng hợp ba nhóm kết quả, không sửa dữ liệu nghiệp vụ.
+- `mnRunKiotVietCustomerNormalizerTests()`: kiểm tra 35 header, số 0 đầu điện thoại, mã khách dạng TEXT, tiền, MST, hash ổn định và chặn chi nhánh ngoài scope.
+- `mnRunWorkbookSchemaTests()`: tổng hợp kiểm thử schema, header, presentation và normalizer; không sửa dữ liệu nghiệp vụ.
 - Các kiểm thử này chưa thay thế kiểm thử tải, cạnh tranh ghi đồng thời, khôi phục và kiểm thử dữ liệu thật.
 
 ### 14.3. Luồng import danh sách khách KiotViet hiện đã có mã
