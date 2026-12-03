@@ -100,8 +100,8 @@ const MN_SCHEMA_PROMOTIONS = {
     validate:function(row){
       mnAssert_(!!row.source_sku || !!row.product_id || !!row.product_group_code || !!row.source_product_label,
         'Phải xác định SKU, sản phẩm, nhóm hoặc nhãn hàng nguồn.');
-      if(row.min_quantity!=='' && row.max_quantity!=='' &&
-         row.min_quantity!==null && row.max_quantity!==null)
+      if(row.min_quantity!==undefined && row.min_quantity!=='' && row.min_quantity!==null &&
+         row.max_quantity!==undefined && row.max_quantity!=='' && row.max_quantity!==null)
         mnAssert_(row.min_quantity<=row.max_quantity,'Số lượng tối thiểu không được lớn hơn tối đa.');
     }
   },
@@ -168,9 +168,9 @@ const MN_SCHEMA_PROMOTIONS = {
     validate:function(row){
       if(row.consent_status==='OPTED_IN')
         mnAssert_(!!row.consent_at,'OPTED_IN phải có thời điểm và nguồn đồng ý.');
-      if(row.daily_frequency_cap!=='' && row.daily_frequency_cap!==null)
+      if(row.daily_frequency_cap!==undefined && row.daily_frequency_cap!=='' && row.daily_frequency_cap!==null)
         mnAssert_(row.daily_frequency_cap>=0,'Giới hạn gửi mỗi ngày không được âm.');
-      if(row.weekly_frequency_cap!=='' && row.weekly_frequency_cap!==null)
+      if(row.weekly_frequency_cap!==undefined && row.weekly_frequency_cap!=='' && row.weekly_frequency_cap!==null)
         mnAssert_(row.weekly_frequency_cap>=0,'Giới hạn gửi mỗi tuần không được âm.');
     }
   },
