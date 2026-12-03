@@ -15,7 +15,8 @@ Mục tiêu: Google Sheets adapter hiện tại, có thể thay bằng Supabase 
 8. `schema/03_SalesOrders.gs` – SalesOrders, SalesOrderItems, SalesOrderEvents
 9. `schema/04_KiotViet.gs` – 8 bảng nhập nguồn, versioning, mapping và duyệt ghi chú
 10. `schema/05_Inventory.gs` – 8 bảng hàng chờ về, nhập kho, tồn thực và phân bổ
-11. Các file schema module còn lại theo Data Dictionary
+11. `schema/99_Bootstrap.gs` – đăng ký schema theo thứ tự tường minh
+12. Các file schema module còn lại theo Data Dictionary
 6. Các file service nghiệp vụ (CRM, Catalog, Orders, KiotViet, Inventory, Delivery, Finance, Loyalty...)
 
 Apps Script gom các file .gs vào cùng project; thứ tự file không phải thứ tự thực thi. Các hàm và const cấp cao phải có tên duy nhất.
