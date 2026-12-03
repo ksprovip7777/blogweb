@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 6c80b836b894566435adf630ee1f716f5325753d905d176632377f87ea668f02
+ * Source SHA-256: 8d2b630e30d1d97b49ccc965b3df10c8ad33a4e5210eacfc448961fe6c46633c
  */
 
 
@@ -7718,7 +7718,7 @@ function mnCatalogUpdateUnit_(unitId, changes, reason, principal) {
  * Returns distinct delivery types only; pricing remains server-calculated.
  */
 function mnCatalogListCustomerDeliveryOptions_(input,principal) {
-  mnAuthzRequireRole_(principal,'CUSTOMER');
+  mnAuthzRequirePermission_(principal,'ORDER.CREATE');
   input=input||{};
   const customer=mnCatalogResolveCustomer_(input,principal);
   const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
