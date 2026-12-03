@@ -794,7 +794,7 @@ function mnRunSyntheticBusinessFlowStage(stageName, cleanupRunId) {
       state.failures=[]; save();
       rollback=mnSyntheticRollbackActiveStage_(state,props);
     }
-    const out={success:false,stage:stage,runId:runId,completedStages:[],
+    const out={success:false,stage:stage,runId:runId,completedStages:(state.completedStages||[]).slice(),
       failureCount:stageFailures.length,failures:stageFailures.slice(-5),
       autoRollback:rollback,
       recovery:rollback && rollback.success ? 'Chặng lỗi đã tự thu hồi; các chặng trước được giữ nguyên. Sau khi sửa mã, chạy lại đúng chặng '+stage+'.' : 'Thu hồi chặng chưa hoàn tất; không chạy tiếp, cần xử lý rollbackFailures.'};
