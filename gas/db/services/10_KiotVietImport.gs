@@ -98,6 +98,15 @@ function mnKvImportCustomerXlsx(fileId,options) {
   }
 }
 
+/** Convenience runner: set Script Property MN_KV_IMPORT_FILE_ID to the Drive XLSX file ID. */
+function mnKvImportCustomerXlsxFromProperty() {
+  const fileId=PropertiesService.getScriptProperties().getProperty('MN_KV_IMPORT_FILE_ID');
+  mnAssert_(!!fileId,'Hãy đặt Script Property MN_KV_IMPORT_FILE_ID bằng Drive file ID của file XLSX.');
+  const result=mnKvImportCustomerXlsx(fileId,{});
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
 function mnKvStartCustomerImport(options) {
   options=options||{};
   const now=mnNow_(),batchId=mnId_();
