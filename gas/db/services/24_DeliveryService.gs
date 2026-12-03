@@ -839,9 +839,13 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
       }
     };
   }).filter(Boolean);
+  const latestLocations=MN_DB.all('DriverLocationLogs').filter(row=>String(row.shipment_id)===String(shipmentId))
+    .sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)).slice(0,50)
+    .map(row=>({latitude:row.latitude,longitude:row.longitude,accuracy_m:row.accuracy_m,recorded_at:row.recorded_at}));
   return {success:true,shipment:shipment,items:items,orders:orders,
     proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
-    events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId))};
+    events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId)),
+    latestLocations:latestLocations};
 }
 
 
