@@ -11,7 +11,7 @@
 const MN_KV_STAGE = Object.freeze({
   SHEET:'_KVStaging',
   HEADERS:[
-    'stage_id','import_batch_id','entity_type','source_scope_code',
+    'stage_id','import_batch_id','source_file_id','entity_type','source_scope_code',
     'source_branch_code','source_key','source_row_number','raw_json',
     'normalized_json','payload_hash','stage_status','error_message',
     'result_entity_id','created_at','processed_at'
@@ -81,7 +81,7 @@ function mnKvStageCustomerRows(batchId,rawRows,options) {
       hash=mnKvHash_(normalized);
     }catch(e){status='ERROR';error=String(e.message||e);invalid++;}
     staged.push([
-      mnId_(),batchId,'CUSTOMER','MN_PPTANSAIGON',branch,sourceKey,
+      mnId_(),batchId,sourceFileId,'CUSTOMER','MN_PPTANSAIGON',branch,sourceKey,
       Number(options.firstDataRowNumber||2)+index,
       JSON.stringify(raw),status==='READY'?JSON.stringify(normalized):'',
       hash,status,error,'',mnNow_(),''
@@ -166,7 +166,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
       let current=MN_DB.all('KVSourceCustomers').find(x=>
         x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
         String(x.source_customer_code)===sourceCode);
-      const now=mnNow_(),sourceFileId=batch.source_file_id||'';
+      const now=mnNow_(),sourceFileId=r[index.source_file_id]||'';
       if(!current){
         const kvCustomerId=mnId_();
         const base={
