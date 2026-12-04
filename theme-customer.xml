@@ -16,9 +16,13 @@
   <b:elseif cond="data:view.isPage"/>
     <title><data:blog.pageName/> | <data:blog.title/></title>
   <b:elseif cond="data:view.isLabelSearch"/>
-    <title>Danh mục <data:blog.searchLabel/> | <data:blog.title/></title>
+    <title>Danh mục <data:view.search.label/> | <data:blog.title/></title>
   <b:elseif cond="data:view.isSearch"/>
-    <title>Tìm kiếm: <data:blog.searchQuery/> | <data:blog.title/></title>
+    <b:if cond="data:view.search.query">
+      <title>Tìm kiếm: <data:view.search.query/> | <data:blog.title/></title>
+    <b:else/>
+      <title>Tìm kiếm sản phẩm &amp; bài viết | <data:blog.title/></title>
+    </b:if>
   <b:elseif cond="data:view.isError"/>
     <title>Không tìm thấy trang (404) | <data:blog.title/></title>
   <b:else/>
@@ -1167,10 +1171,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <b:else/>
                 <div class="mn-heading-center">
                   <b:if cond="data:view.isLabelSearch">
-                    <h1><span data-i18n="topicPrefix">Chủ đề: </span><span class="mn-i18n-term"><data:blog.searchLabel/></span></h1>
+                    <h1><span data-i18n="topicPrefix">Chủ đề: </span><span class="mn-i18n-term"><data:view.search.label/></span></h1>
                     <p><a data-i18n="btnBackHomeArrow" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
                   <b:elseif cond="data:view.isSearch"/>
-                    <h1><span data-i18n="searchResultPrefix">Kết quả tìm bài viết: </span>“<data:blog.searchQuery/>”</h1>
+                    <b:if cond="data:view.search.query">
+                      <h1><span data-i18n="searchResultPrefix">Kết quả tìm bài viết: </span>“<data:view.search.query/>”</h1>
+                    <b:else/>
+                      <h1 data-i18n="ftLinkSearch">Tìm kiếm</h1>
+                    </b:if>
                     <p><a data-i18n="btnClearSearch" expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
                   <b:else/>
                     <h2 data-i18n="secNewsTitle">Tin Tức</h2>

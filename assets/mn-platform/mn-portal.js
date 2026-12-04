@@ -359,6 +359,9 @@
     view: 'customer',
     forcedPortalMode: '',
     gasOutdatedWarning: false,
+    modalSeq: 0,
+    staffLoadSeq: 0,
+    customerLoadSeq: 0,
     customer: null,
     staff: null,
     activeCustomerTab: 'catalog',
@@ -594,21 +597,27 @@
   // ==================== SHELL & AUTH ====================
 
   function openModal(title, html) {
+    state.modalSeq += 1;
     const bd = $('#mn-modal-backdrop');
     const ttl = $('#mn-modal-title');
     const body = $('#mn-modal-body');
     if (!bd || !ttl || !body) return;
     ttl.textContent = String(title || '');
     body.innerHTML = html || '';
+    bd.style.display = '';
     bd.hidden = false;
     const firstInput = body.querySelector('input:not([type="hidden"]), select, textarea');
     if (firstInput) setTimeout(() => { try { firstInput.focus(); } catch (_) {} }, 20);
   }
 
   function closeModal() {
+    state.modalSeq += 1;
     const bd = $('#mn-modal-backdrop');
     const body = $('#mn-modal-body');
-    if (bd) bd.hidden = true;
+    if (bd) {
+      bd.hidden = true;
+      bd.style.display = 'none';
+    }
     if (body) body.innerHTML = '';
   }
 
@@ -1532,35 +1541,37 @@
     note('Đã nhân bản đơn ' + o.order_code + ' sang tab POS mới.');
   }
 
-  async function loadStaff(tab) {
+  async function loadStaff(tab, opts = {}) {
     closeModal();
+    const keepCache = !!(opts && opts.keepCache);
+    const seq = ++state.staffLoadSeq;
     state.activeStaffTab = tab;
-    state.gasOutdatedWarning = false;
+    if (!keepCache) state.gasOutdatedWarning = false;
     const p = $('#mn-staff-panel');
     if (!p) return;
-    p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+    if (!keepCache) p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
     document.querySelectorAll('[data-staff]').forEach(x => x.classList.toggle('active', x.dataset.staff === tab));
 
     try {
-      if (tab === 'overview') await renderStaffOverviewTab(p);
-      else if (tab === 'orders') await renderStaffOrdersTab(p);
-      else if (tab === 'create-order') await renderStaffPosTab(p);
-      else if (tab === 'inventory') await renderStaffInventoryTab(p);
-      else if (tab === 'shipments') await renderStaffShipmentsTab(p);
-      else if (tab === 'finance') await renderStaffFinanceTab(p);
-      else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p);
-      else if (tab === 'users') await renderStaffAdminTab(p);
-      if (state.gasOutdatedWarning && !p.querySelector('.mn-warn-banner')) {
+      if (tab === 'overview') await renderStaffOverviewTab(p, seq, keepCache);
+      else if (tab === 'orders') await renderStaffOrdersTab(p, seq);
+      else if (tab === 'create-order') await renderStaffPosTab(p, seq, keepCache);
+      else if (tab === 'inventory') await renderStaffInventoryTab(p, seq, keepCache);
+      else if (tab === 'shipments') await renderStaffShipmentsTab(p, seq, keepCache);
+      else if (tab === 'finance') await renderStaffFinanceTab(p, seq, keepCache);
+      else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p, seq, keepCache);
+      else if (tab === 'users') await renderStaffAdminTab(p, seq, keepCache);
+      if (seq === state.staffLoadSeq && state.gasOutdatedWarning && !p.querySelector('.mn-warn-banner')) {
         p.insertAdjacentHTML('afterbegin', legacyWarnBannerHtml());
       }
     } catch (err) {
-      if (!handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
+      if (seq === state.staffLoadSeq && !handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
     }
   }
 
   // ==================== STAFF TAB 0: OVERVIEW & REPORTS ====================
 
-  async function renderStaffOverviewTab(p) {
+  async function renderStaffOverviewTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const canOrders = staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
     const canInv = staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
     const canFin = staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT');
@@ -1568,9 +1579,10 @@
 
     const [ordRes, invRes, finRes] = await Promise.allSettled([
       canOrders ? mnBackend2StaffRequest('mnOrderList', { filters: { limit: 100, offset: 0 } }) : Promise.resolve({ items: [] }),
-      canInv ? ensureInvWorkspace(true) : Promise.resolve(null),
-      canFin ? ensureFinWorkspace(true) : Promise.resolve(null)
+      canInv ? ensureInvWorkspace(!keepCache) : Promise.resolve(null),
+      canFin ? ensureFinWorkspace(!keepCache) : Promise.resolve(null)
     ]);
+    if (seq !== state.staffLoadSeq) return;
 
     const orders = (ordRes.status === 'fulfilled' && ordRes.value && ordRes.value.items) || [];
     const inv = (invRes.status === 'fulfilled' && invRes.value) || null;
@@ -1638,13 +1650,14 @@
 
   // ==================== STAFF TAB 1: ORDERS ====================
 
-  async function renderStaffOrdersTab(p) {
+  async function renderStaffOrdersTab(p, seq = state.staffLoadSeq) {
     const filters = { limit: 80, offset: 0 };
     if (state.staffOrderFilter) filters.fulfillment_status = state.staffOrderFilter;
     if (state.staffOrderSearch) filters.search = state.staffOrderSearch;
     if (state.staffOrderFromDate) filters.from_date = state.staffOrderFromDate;
     if (state.staffOrderToDate) filters.to_date = state.staffOrderToDate;
     const r = await mnBackend2StaffRequest('mnOrderList', { filters });
+    if (seq !== state.staffLoadSeq) return;
     const a = r.items || [];
     state.lastOrdersList = a;
     const validIds = new Set(a.map(x => String(x.sales_order_id)));
@@ -2162,13 +2175,14 @@
     renderPosRightDetail();
   }
 
-  async function renderStaffPosTab(p) {
+  async function renderStaffPosTab(p, seq = state.staffLoadSeq, keepCache = false) {
     loadPosTabs();
     await Promise.allSettled([
-      ensureCatalogWorkspace(),
-      ensureInvWorkspace(),
-      ensureCrmCustomers()
+      ensureCatalogWorkspace(!keepCache),
+      ensureInvWorkspace(!keepCache),
+      ensureCrmCustomers(!keepCache)
     ]);
+    if (seq !== state.staffLoadSeq) return;
     renderPosShell();
   }
 
@@ -2272,7 +2286,10 @@
   }
 
   async function openPosQuickOrdersModal() {
+    const reqTab = state.activeStaffTab;
+    const reqSeq = state.modalSeq;
     const r = await mnBackend2StaffRequest('mnOrderList', { filters: { limit: 30, offset: 0 } });
+    if (state.activeStaffTab !== reqTab || state.modalSeq !== reqSeq) return;
     const list = r.items || [];
     openModal('📋 Xử lý nhanh đơn đặt hàng (' + list.length + ' gần nhất)',
       (list.length
@@ -2295,14 +2312,15 @@
 
   // ==================== STAFF TAB 3: INVENTORY ====================
 
-  async function renderStaffInventoryTab(p) {
+  async function renderStaffInventoryTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.inv || 'balances';
     const canManage = staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH');
     const isAdmin = staffHasRole('ADMIN');
     const [inv] = await Promise.all([
-      ensureInvWorkspace(true),
+      ensureInvWorkspace(!keepCache),
       ensureCatalogWorkspace()
     ]);
+    if (seq !== state.staffLoadSeq) return;
     const whs = inv.warehouses || [];
     const activeWhs = whs.filter(w => w.status === 'ACTIVE');
     const balances = inv.balances || [];
@@ -2434,11 +2452,12 @@
 
   // ==================== STAFF TAB 4: SHIPMENTS ====================
 
-  async function renderStaffShipmentsTab(p) {
+  async function renderStaffShipmentsTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const isDriver = staffHasRole('DRIVER');
     const canOps = staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH');
     if (isDriver && !canOps) {
       const r = await mnBackend2StaffRequest('mnDeliveryListMyShipments');
+      if (seq !== state.staffLoadSeq) return;
       const a = r.items || [];
       p.innerHTML =
         '<div class="mn-panel-title"><div><h3>Chuyến giao được phân công</h3><p>Chỉ bật GPS khi bắt đầu ca giao; bấm chi tiết để cập nhật kết quả và bằng chứng.</p></div></div>' +
@@ -2464,7 +2483,8 @@
     }
 
     const sub = state.staffSubTabs.ship || 'trips';
-    const [res] = await Promise.all([ensureDelResources(true), mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }))]);
+    const [res] = await Promise.all([ensureDelResources(!keepCache), mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }))]);
+    if (seq !== state.staffLoadSeq) return;
     const shipments = res.shipments || [];
     const vehicles = res.vehicles || [];
     const isAdmin = staffHasRole('ADMIN');
@@ -2482,7 +2502,7 @@
       '</div>' +
       subnavPills('ship', sub, [
         { id: 'trips', label: 'Danh sách chuyến giao' },
-        { id: 'vehicles', label: 'Quản lý phương tiện &amp; tài xế' }
+        { id: 'vehicles', label: 'Quản lý phương tiện & tài xế' }
       ]) +
       (sub === 'vehicles'
         ? '<div class="mn-panel-title"><h4>Phương tiện (' + vehicles.length + ')</h4>' +
@@ -2659,10 +2679,11 @@
 
   // ==================== STAFF TAB 5: FINANCE & VAT ====================
 
-  async function renderStaffFinanceTab(p) {
+  async function renderStaffFinanceTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.fin || 'receipts';
     const isAdmin = staffHasRole('ADMIN');
-    const [fin, custs] = await Promise.all([ensureFinWorkspace(true), ensureCrmCustomers()]);
+    const [fin, custs] = await Promise.all([ensureFinWorkspace(!keepCache), ensureCrmCustomers()]);
+    if (seq !== state.staffLoadSeq) return;
     const receipts = fin.receipts || [], allocs = fin.allocations || [], vats = fin.vatRequests || [], openOrders = fin.openOrders || [], supSums = fin.supplierSummaries || [], supEntries = fin.supplierEntries || [];
 
     const pendRct = receipts.filter(r => r.receiptStatus === 'PENDING').length;
@@ -2776,9 +2797,9 @@
         { label: 'Yêu cầu VAT chờ duyệt', value: pendVat }
       ]) +
       subnavPills('fin', sub, [
-        { id: 'receipts', label: 'Phiếu thu &amp; Phân bổ' },
+        { id: 'receipts', label: 'Phiếu thu & Phân bổ' },
         { id: 'vat', label: 'Hóa đơn VAT (' + pendVat + ')' },
-        { id: 'ledgers', label: 'Sổ công nợ KH &amp; NCC' },
+        { id: 'ledgers', label: 'Sổ công nợ KH & NCC' },
         { id: 'loyalty', label: 'Điểm thưởng Loyalty' }
       ]) +
       bodyHtml;
@@ -2799,12 +2820,13 @@
 
   // ==================== STAFF TAB 6: CATALOG, PRICING & PROMOTIONS ====================
 
-  async function renderStaffCatalogAdminTab(p) {
+  async function renderStaffCatalogAdminTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.cat || 'products';
     const [ws, promo] = await Promise.all([
-      ensureCatalogWorkspace(true),
-      sub === 'promotions' ? ensurePromoWorkspace(true) : Promise.resolve(state.promoWorkspace)
+      ensureCatalogWorkspace(!keepCache),
+      sub === 'promotions' ? ensurePromoWorkspace(!keepCache || !state.promoWorkspace) : Promise.resolve(state.promoWorkspace)
     ]);
+    if (seq !== state.staffLoadSeq) return;
     const cats = ws.categories || [], units = ws.units || [], prods = ws.products || [], pls = ws.priceLists || [], plItems = ws.priceListItems || [], taxes = ws.taxRules || [], fees = ws.deliveryFeeRules || [], zm = ws.zoneMap || [];
     const catById = {}; cats.forEach(c => { catById[c.categoryId] = c; });
     const unitById = {}; units.forEach(u => { unitById[u.unitId] = u; });
@@ -3013,13 +3035,13 @@
         { label: 'Sản phẩm hoạt động', value: prods.filter(x => x.status === 'ACTIVE').length + ' / ' + prods.length },
         { label: 'Danh mục · Đơn vị', value: cats.length + ' · ' + units.length },
         { label: 'Bảng giá · Dòng giá', value: pls.length + ' · ' + plItems.length },
-        { label: 'Quy tắc VAT &amp; Ship', value: taxes.length + fees.length }
+        { label: 'Quy tắc VAT & Ship', value: taxes.length + fees.length }
       ]) +
       subnavPills('cat', sub, [
         { id: 'products', label: 'Sản phẩm (' + prods.length + ')' },
-        { id: 'taxo', label: 'Danh mục &amp; Đơn vị' },
-        { id: 'pricing', label: 'Bảng giá &amp; Đơn giá' },
-        { id: 'rules', label: 'VAT &amp; Phí giao' },
+        { id: 'taxo', label: 'Danh mục & Đơn vị' },
+        { id: 'pricing', label: 'Bảng giá & Đơn giá' },
+        { id: 'rules', label: 'VAT & Phí giao' },
         { id: 'promotions', label: 'Khuyến mãi' }
       ]) +
       bodyHtml;
@@ -3027,9 +3049,10 @@
 
   // ==================== STAFF TAB 7: ADMIN SYSTEM & CRM ====================
 
-  async function renderStaffAdminTab(p) {
+  async function renderStaffAdminTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.sys || 'staff';
-    const [staffList, crmList] = await Promise.all([ensureStaffUsers(true), ensureCrmCustomers(true)]);
+    const [staffList, crmList] = await Promise.all([ensureStaffUsers(!keepCache), ensureCrmCustomers(!keepCache)]);
+    if (seq !== state.staffLoadSeq) return;
     const salesUsers = staffList.filter(u => u.status === 'ACTIVE' && (u.roleCodes || []).includes('SALES'));
 
     let bodyHtml = '';
@@ -3108,7 +3131,7 @@
         { label: 'Admin đang bật', value: staffList.filter(u => u.userType === 'ADMIN' && u.status === 'ACTIVE').length }
       ]) +
       subnavPills('sys', sub, [
-        { id: 'staff', label: 'Nhân sự &amp; Phân quyền' },
+        { id: 'staff', label: 'Nhân sự & Phân quyền' },
         { id: 'crm', label: 'Khách hàng CRM' },
         { id: 'snapshots', label: 'Sao lưu Snapshot Drive' }
       ]) +
@@ -3346,7 +3369,7 @@
     // Staff sub-navigation & Print
     if (act === 'staff-subtab') {
       state.staffSubTabs[a.dataset.group] = a.dataset.subtab;
-      await loadStaff(state.activeStaffTab);
+      await loadStaff(state.activeStaffTab, { keepCache: true });
       return;
     }
     if (act === 'print-last-order' && window.__mnLastPrintOrder) {
@@ -3803,7 +3826,7 @@
       const res = await ensureDelResources();
       const drivers = (res.drivers || []).filter(d => d.status === 'ACTIVE');
       const vehicles = (res.vehicles || []).filter(v => v.status === 'ACTIVE');
-      openModal('Phân công lại Tài xế &amp; Phương tiện',
+      openModal('Phân công lại Tài xế & Phương tiện',
         '<form class="mn-form-grid" data-form="shipment-reassign">' +
           '<input type="hidden" name="shipmentId" value="' + esc(a.dataset.id) + '">' +
           '<label>Tài xế<select name="driverUserId" required>' + optHtml(drivers, 'userId', d => d.fullName + ' · ' + d.phone) + '</select></label>' +

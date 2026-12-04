@@ -1136,7 +1136,7 @@ html.mn-font-xl #mn-platform-root textarea { font-size: 1em; min-height: 46px; }
 }
 
 .mn-modal-backdrop[hidden] {
-  display: none;
+  display: none !important;
 }
 
 .mn-modal-card {
