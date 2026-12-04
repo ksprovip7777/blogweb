@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: dd2d0d91bc6b544384a5ae87157ce492ec53b44a3ac098033eefbad39ce16b3f
+ * Source SHA-256: 9d4d606ca3a8741fd2ad0ee445813833f510f44e14acf45b4c8d3ecf60490c05
  */
 
 
@@ -8278,6 +8278,14 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   MN_DB.all('SalesAssignments').forEach(sa=>{
     if(sa.is_current===true) salesByCustomer[String(sa.customer_id)]=String(sa.sales_user_id);
   });
+  const addrById={};
+  const fallbackAddrByCustomer={};
+  MN_DB.all('CustomerAddresses').forEach(ad=>{
+    if(String(ad.status)!=='ACTIVE') return;
+    addrById[String(ad.address_id)]=ad;
+    const cid=String(ad.customer_id);
+    if(!fallbackAddrByCustomer[cid] || ad.is_default===true) fallbackAddrByCustomer[cid]=ad;
+  });
 
   const rows=MN_DB.all('Customers').filter(row=>{
     if(!includeInactive && String(row.status)!=='ACTIVE') return false;
@@ -8292,10 +8300,11 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
     ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query));
   }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(filters.limit)||25)));
+  const limit=Math.min(500,Math.max(1,Math.floor(Number(filters.limit)||25)));
   return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>{
     const cid=String(row.customer_id);
     const linked=row.user_id?usersById[String(row.user_id)]:null;
+    const defAddr=(row.default_address_id && addrById[String(row.default_address_id)]) || fallbackAddrByCustomer[cid] || null;
     return {
       customerId:cid,customerCode:row.customer_code,
       customerName:row.customer_name,
@@ -8308,6 +8317,10 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
       tierCode:row.tier_code||'',
       totalEligiblePurchase:Number(row.total_eligible_purchase||0),
       defaultAddressId:row.default_address_id||'',
+      province:defAddr?String(defAddr.province||''):'',
+      district:defAddr?String(defAddr.district||''):'',
+      ward:defAddr?String(defAddr.ward||''):'',
+      addressLine:defAddr?String(defAddr.address_line||''):'',
       status:row.status,
       salesUserId:salesByCustomer[cid]||'',
       salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''

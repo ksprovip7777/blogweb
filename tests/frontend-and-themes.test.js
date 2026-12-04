@@ -294,4 +294,108 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(customerTheme, /lh3\.googleusercontent\.com/);
   assert.match(customerTheme, /function fastImgUrl/);
   assert.match(customerTheme, /function extractDriveId/);
+
+  // SWR instant tab switching, prefetching & complete Import/Export UI guards
+  assert.match(portalJs, /FRESH_TTL_MS/);
+  assert.match(portalJs, /STALE_TTL_MS/);
+  assert.match(portalJs, /function coalescedFetch/);
+  assert.match(portalJs, /function scheduleStaffPrefetch/);
+  assert.match(portalJs, /function scheduleCustomerPrefetch/);
+  assert.match(portalJs, /function onTabIntent/);
+  assert.match(portalJs, /force-refresh-tab/);
+  assert.match(portalJs, /download-import-template/);
+  assert.match(portalJs, /cat-bulk-unit-modal/);
+  assert.match(portalJs, /cat-export-categories-csv/);
+  assert.match(portalJs, /cat-export-units-csv/);
+  assert.match(portalJs, /inv-export-receipts-csv/);
+  assert.match(portalJs, /inv-export-movements-csv/);
+  assert.match(portalJs, /mn-bulk-file-load/);
+  assert.match(portalCss, /\.mn-sync-bar/);
+  assert.match(portalCss, /\.mn-sync-pill/);
+  assert.match(portalCss, /\.mn-io-toolbar/);
+});
+
+test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {
+  const portalJs = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.js'), 'utf8');
+  const sliceBetween = (startMarker, endMarker) => {
+    const a = portalJs.indexOf(startMarker);
+    const b = portalJs.indexOf(endMarker, a);
+    assert.ok(a >= 0 && b > a, 'Missing marker range: ' + startMarker + ' .. ' + endMarker);
+    return portalJs.slice(a, b);
+  };
+  const snippet = [
+    sliceBetween('function extractDriveId(raw)', 'function readFileAsDataUrl(file)'),
+    sliceBetween('const IMPORT_TEMPLATES = {', 'function exportCsvFile('),
+    sliceBetween('function parseSpreadsheetNumber(v)', 'function openCatalogBulkCategoryModal()')
+  ].join('\n');
+
+  const ctx = {};
+  vm.runInNewContext(snippet + '\nthis.__out = { IMPORT_TEMPLATES, parseSpreadsheetMatrix, parseBulkCategories, parseBulkUnits, parseBulkProducts, parseBulkPrices, parseBulkCustomers, parseBulkReceiptLines };', ctx);
+  const api = ctx.__out;
+
+  const expectedTemplates = ['categories', 'units', 'products', 'prices', 'customers', 'receipts', 'media', 'pos_items'];
+  for (const key of expectedTemplates) {
+    const tpl = api.IMPORT_TEMPLATES[key];
+    assert.ok(tpl && tpl.filename.endsWith('.csv'), 'Invalid template for ' + key);
+    assert.ok(Array.isArray(tpl.headers) && tpl.headers.length >= 2);
+    assert.ok(Array.isArray(tpl.rows) && tpl.rows.length >= 2);
+  }
+
+  const toCsv = (headers, rows) => {
+    const escCell = v => {
+      const s = String(v == null ? '' : v);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    return '\uFEFF' + [headers, ...rows].map(r => r.map(escCell).join(',')).join('\r\n');
+  };
+
+  // Quoted commas, escaped quotes, Lotus boolean status
+  const catCsv = toCsv(api.IMPORT_TEMPLATES.categories.headers, [
+    ['CTG-001', 'Đồ Uống, Gia Dụng', 'NULL', 'Mô tả "cao cấp", trong suốt', 'https://drive.google.com/file/d/1DriveFileIdMau0001/view', 1, 'TRUE'],
+    ['CTG-002', 'Ly Đá', 'CTG-001', 'Ngừng tạm', '', 2, 'FALSE']
+  ]);
+  const cats = api.parseBulkCategories(catCsv);
+  assert.equal(cats.length, 2);
+  assert.equal(cats[0].name, 'Đồ Uống, Gia Dụng');
+  assert.equal(cats[0].description, 'Mô tả "cao cấp", trong suốt');
+  assert.equal(cats[0].status, 'ACTIVE');
+  assert.equal(cats[0].parentCode, '');
+  assert.match(cats[0].imageUrl, /lh3\.googleusercontent\.com\/d\/1DriveFileIdMau0001/);
+  assert.equal(cats[1].status, 'INACTIVE');
+  assert.equal(cats[1].parentCode, 'CTG-001');
+
+  const units = api.parseBulkUnits(toCsv(api.IMPORT_TEMPLATES.units.headers, api.IMPORT_TEMPLATES.units.rows));
+  assert.equal(units.length, 2);
+  assert.equal(units[0].unit_code, 'CAI');
+
+  const prods = api.parseBulkProducts(toCsv(api.IMPORT_TEMPLATES.products.headers, api.IMPORT_TEMPLATES.products.rows));
+  assert.equal(prods.length, 2);
+  assert.equal(prods[0].sku, 'LG-CUP-350');
+  assert.equal(prods[0].unit_price, 250000);
+  assert.equal(prods[0].length_mm, 78);
+  assert.equal(prods[0].carton_weight_kg, 6.2);
+  assert.equal(prods[0].description, 'Ly cường lực trong suốt, an toàn máy rửa chén');
+  assert.equal(prods[0].is_featured, true);
+  assert.equal(prods[1].is_featured, false);
+
+  const prices = api.parseBulkPrices(toCsv(api.IMPORT_TEMPLATES.prices.headers, [
+    ['LG-CUP-350', '250,000', 1, 9, 'PL-RETAIL', 'THUNG', 'Ly thủy tinh, loại 1', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
+    ['LG-BAD-ROW', '', 1, '', 'PL-RETAIL']
+  ]));
+  assert.equal(prices.length, 1);
+  assert.equal(prices[0].unit_price, 250000);
+  assert.equal(prices[0].price_list_code, 'PL-RETAIL');
+  assert.equal(prices[0].unit_code, 'THUNG');
+  assert.equal(prices[0].valid_from, '2026-01-01T00:00:00Z');
+
+  const custs = api.parseBulkCustomers(toCsv(api.IMPORT_TEMPLATES.customers.headers, api.IMPORT_TEMPLATES.customers.rows));
+  assert.equal(custs.length, 2);
+  assert.equal(custs[0].ward, 'Phường Bến Nghé');
+  assert.equal(custs[0].notes, 'Giao giờ hành chính, thang máy hàng');
+
+  const rcv = api.parseBulkReceiptLines(toCsv(api.IMPORT_TEMPLATES.receipts.headers, api.IMPORT_TEMPLATES.receipts.rows));
+  assert.equal(rcv.length, 2);
+  assert.equal(rcv[1].quantity_expected, 10);
+  assert.equal(rcv[1].quantity_received, 9);
+  assert.equal(rcv[1].quantity_damaged, 1);
 });

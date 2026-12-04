@@ -222,6 +222,14 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   MN_DB.all('SalesAssignments').forEach(sa=>{
     if(sa.is_current===true) salesByCustomer[String(sa.customer_id)]=String(sa.sales_user_id);
   });
+  const addrById={};
+  const fallbackAddrByCustomer={};
+  MN_DB.all('CustomerAddresses').forEach(ad=>{
+    if(String(ad.status)!=='ACTIVE') return;
+    addrById[String(ad.address_id)]=ad;
+    const cid=String(ad.customer_id);
+    if(!fallbackAddrByCustomer[cid] || ad.is_default===true) fallbackAddrByCustomer[cid]=ad;
+  });
 
   const rows=MN_DB.all('Customers').filter(row=>{
     if(!includeInactive && String(row.status)!=='ACTIVE') return false;
@@ -236,10 +244,11 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
     ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query));
   }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
-  const limit=Math.min(100,Math.max(1,Math.floor(Number(filters.limit)||25)));
+  const limit=Math.min(500,Math.max(1,Math.floor(Number(filters.limit)||25)));
   return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>{
     const cid=String(row.customer_id);
     const linked=row.user_id?usersById[String(row.user_id)]:null;
+    const defAddr=(row.default_address_id && addrById[String(row.default_address_id)]) || fallbackAddrByCustomer[cid] || null;
     return {
       customerId:cid,customerCode:row.customer_code,
       customerName:row.customer_name,
@@ -252,6 +261,10 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
       tierCode:row.tier_code||'',
       totalEligiblePurchase:Number(row.total_eligible_purchase||0),
       defaultAddressId:row.default_address_id||'',
+      province:defAddr?String(defAddr.province||''):'',
+      district:defAddr?String(defAddr.district||''):'',
+      ward:defAddr?String(defAddr.ward||''):'',
+      addressLine:defAddr?String(defAddr.address_line||''):'',
       status:row.status,
       salesUserId:salesByCustomer[cid]||'',
       salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''

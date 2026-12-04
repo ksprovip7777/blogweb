@@ -1127,4 +1127,17 @@ test('Atomic bulk upserts (Categories, Products+Prices, Prices), CRM bulk import
   assert.equal(crmBulk.created, 2);
   assert.equal(crmBulk.skippedCount, 1);
   assert.equal(gas.stats.flushCalls, 1);
+
+  const bulkSearch = gas.post({
+    action: 'mnCrmSearchCustomers',
+    sessionToken: admin,
+    filters: { query: 'Bến Thành', limit: 250 }
+  });
+  assert.equal(bulkSearch.success, true);
+  assert.equal(bulkSearch.limit, 250);
+  const btCust = bulkSearch.items.find(c => c.customerName === 'Khách sạn Bến Thành');
+  assert.ok(btCust, 'Expected bulk customer in mnCrmSearchCustomers');
+  assert.equal(btCust.province, 'TP.HCM');
+  assert.equal(btCust.district, 'Quận 1');
+  assert.equal(btCust.addressLine, '71 Lê Lợi');
 });

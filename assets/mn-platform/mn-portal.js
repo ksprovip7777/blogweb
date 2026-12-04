@@ -452,6 +452,8 @@
   let mnDriverGpsWatchId = null;
   let mnDriverGpsLastSentAt = 0;
   const POS_STORAGE_KEY = 'mn_staff_pos_tabs_v1';
+  const FRESH_TTL_MS = 60000;
+  const STALE_TTL_MS = 300000;
 
   const state = {
     view: 'customer',
@@ -488,6 +490,18 @@
     mediaWorkspace: null,
     staffUsersCache: [],
     crmCustomersCache: [],
+    staffOrdersCache: null,
+    overviewOrdersCache: null,
+    driverShipmentsCache: null,
+    custCatalogCache: null,
+    custPromosCache: null,
+    custOrdersCache: null,
+    custPointsCache: null,
+    custAddressesCache: null,
+    cacheAt: {},
+    inflight: {},
+    staffPrefetched: false,
+    customerPrefetched: false,
     staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', cat: 'products', sys: 'staff' },
     posTabs: [],
     activePosTabId: '',
@@ -859,6 +873,8 @@
     host().addEventListener('submit', onSubmit);
     host().addEventListener('input', onInput);
     host().addEventListener('change', onChange);
+    host().addEventListener('pointerenter', onTabIntent, true);
+    host().addEventListener('focusin', onTabIntent, true);
     host().addEventListener('dragover', e => {
       const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
       if (dz) { e.preventDefault(); dz.classList.add('is-dragover'); }
@@ -972,7 +988,11 @@
           '<h2>' + esc(t('hello')) + esc(u.fullName || t('guest')) + '</h2>' +
           '<p>' + esc(u.phone || '') + (u.email ? ' · ' + esc(u.email) : '') + '</p>' +
         '</div>' +
-        '<button type="button" class="mn-btn mn-outline" data-action="logout-customer">' + esc(t('logout')) + '</button>' +
+        '<div class="mn-sync-bar">' +
+          '<span id="mn-sync-pill" class="mn-sync-pill" hidden></span>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="force-refresh-tab" title="Tải dữ liệu mới nhất từ máy chủ">↻ Làm mới</button>' +
+          '<button type="button" class="mn-btn mn-outline" data-action="logout-customer">' + esc(t('logout')) + '</button>' +
+        '</div>' +
       '</section>' +
       '<nav class="mn-subtabs" aria-label="Menu khách hàng">' +
         '<button type="button" data-customer="catalog">' + esc(t('tabCatalog')) + '</button>' +
@@ -1015,7 +1035,11 @@
           '<h2>' + esc(u.fullName || 'Nhân viên') + '</h2>' +
           '<p>' + esc(u.phone || '') + ' · ' + esc(roleText) + '</p>' +
         '</div>' +
-        '<button type="button" class="mn-btn mn-outline" data-action="logout-staff">Đăng xuất</button>' +
+        '<div class="mn-sync-bar">' +
+          '<span id="mn-sync-pill" class="mn-sync-pill" hidden></span>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="force-refresh-tab" title="Đồng bộ dữ liệu mới nhất">↻ Làm mới</button>' +
+          '<button type="button" class="mn-btn mn-outline" data-action="logout-staff">Đăng xuất</button>' +
+        '</div>' +
       '</section>' +
       '<nav class="mn-subtabs" aria-label="Menu nội bộ">' + nav + '</nav>' +
       '<section id="mn-staff-panel" class="mn-panel">Đang tải…</section>'
@@ -1037,22 +1061,62 @@
 
   // ==================== CUSTOMER PORTAL ====================
 
-  async function loadCustomer(tab) {
+  async function loadCustomer(tab, opts = {}) {
     closeModal();
+    const seq = ++state.customerLoadSeq;
+    const force = !!(opts && opts.forceRefresh);
     state.activeCustomerTab = tab;
     const p = $('#mn-customer-panel');
     if (!p) return;
-    if (tab === 'catalog') {
-      p.innerHTML = '<div class="mn-skeleton-grid"><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div></div>';
-    } else {
-      p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
-    }
     document.querySelectorAll('[data-customer]').forEach(x => x.classList.toggle('active', x.dataset.customer === tab));
 
-    try {
+    const tabKeyMap = {
+      catalog: 'custCatalogCache',
+      promotions: 'custPromosCache',
+      orders: 'custOrdersCache',
+      points: 'custPointsCache',
+      addresses: 'custAddressesCache',
+      checkout: 'custAddressesCache'
+    };
+    const cacheKey = tabKeyMap[tab] || '';
+    const hasWarmCache = !force && (!cacheKey || Boolean(state.cacheAt[cacheKey]));
+
+    if (!hasWarmCache) {
       if (tab === 'catalog') {
-        const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
-        state.products = r.items || [];
+        p.innerHTML = '<div class="mn-skeleton-grid"><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div></div>';
+      } else {
+        p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+      }
+    }
+
+    const fetchForCustTab = async isForce => {
+      if (tab === 'catalog') {
+        return coalescedFetch('custCatalogCache', isForce, async () => {
+          const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
+          state.products = r.items || [];
+          return r;
+        });
+      }
+      if (tab === 'promotions') {
+        return coalescedFetch('custPromosCache', isForce, () => mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } }));
+      }
+      if (tab === 'orders') {
+        return coalescedFetch('custOrdersCache', isForce, () => listMyOrders({ limit: 50, offset: 0 }));
+      }
+      if (tab === 'points') {
+        return coalescedFetch('custPointsCache', isForce, () => mnBackend2Request('mnFinanceGetLoyaltyBalance', {}));
+      }
+      if (tab === 'addresses' || tab === 'checkout') {
+        return coalescedFetch('custAddressesCache', isForce, () => listCustomerAddresses());
+      }
+      return null;
+    };
+
+    try {
+      const r = await fetchForCustTab(force);
+      if (seq !== state.customerLoadSeq) return;
+      if (tab === 'catalog') {
+        state.products = (r && r.items) || [];
         state.catalogVisible = 24;
         const quickCats = [
           { label: t('quickAll'), q: '' },
@@ -1088,8 +1152,7 @@
           '<div id="mn-loadmore-wrap" class="mn-loadmore-wrap" hidden><button id="mn-loadmore-btn" type="button" class="mn-btn mn-outline" data-action="catalog-loadmore">' + esc(t('loadMore')) + '</button></div>';
         renderCatalogGridOnly();
       } else if (tab === 'promotions') {
-        const r = await mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } });
-        const a = r.items || [];
+        const a = (r && r.items) || [];
         p.innerHTML = '<h3>' + esc(t('promoHeading')) + '</h3>' + (a.length
           ? '<div class="mn-promo-grid">' + a.map(x =>
               '<article class="mn-address"><span class="mn-pill">' + esc(t('promoActive')) + '</span><h4>' + esc(x.campaignName) + '</h4>' +
@@ -1113,8 +1176,7 @@
             '<button type="button" class="mn-btn mn-primary mn-mt-sm" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>'
           : '<p class="mn-empty">' + esc(t('cartEmpty')) + '</p>');
       } else if (tab === 'checkout') {
-        const ar = await listCustomerAddresses();
-        const addresses = ar.items || [];
+        const addresses = (r && r.items) || [];
         if (!addresses.length) {
           p.innerHTML =
             '<p class="mn-empty">Bạn cần thêm địa chỉ giao hàng trước khi đặt hàng.</p>' +
@@ -1153,8 +1215,7 @@
           '</form>' +
           (!types.length ? '<p class="mn-error mn-mt-sm">Chưa có quy tắc phí giao cho địa chỉ này. Vui lòng liên hệ cửa hàng.</p>' : '');
       } else if (tab === 'orders') {
-        const r = await listMyOrders({ limit: 50, offset: 0 });
-        const a = r.items || [];
+        const a = (r && r.items) || [];
         p.innerHTML = '<h3>' + esc(t('ordersHeading')) + ' (' + Number(r.total || 0) + ')</h3>' + (a.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + '</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th></tr></thead><tbody>' +
             a.map(x =>
@@ -1166,11 +1227,10 @@
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">' + esc(t('ordersEmpty')) + '</p>');
       } else if (tab === 'points') {
-        const r = await mnBackend2Request('mnFinanceGetLoyaltyBalance', {});
-        const txs = r.transactions || [];
-        const rewards = r.rewards || [];
-        const redemptions = r.redemptions || [];
-        const bal = Number(r.balance || 0);
+        const txs = (r && r.transactions) || [];
+        const rewards = (r && r.rewards) || [];
+        const redemptions = (r && r.redemptions) || [];
+        const bal = Number((r && r.balance) || 0);
         p.innerHTML =
           '<h3>Điểm tích lũy &amp; Đổi quà</h3>' +
           '<div class="mn-address"><span class="mn-kicker">SỐ DƯ HIỆN TẠI</span>' +
@@ -1200,8 +1260,7 @@
               ).join('') + '</tbody></table></div>'
             : '<p class="mn-muted">Chưa có biến động điểm nào.</p>');
       } else if (tab === 'addresses') {
-        const r = await listCustomerAddresses();
-        const a = r.items || [];
+        const a = (r && r.items) || [];
         state.customerAddressesCache = a;
         p.innerHTML =
           '<h3>Địa chỉ giao hàng (' + a.length + ')</h3>' +
@@ -1246,8 +1305,21 @@
             '<button class="mn-btn mn-primary" type="submit">Cập nhật hồ sơ</button>' +
           '</form>';
       }
+      if (cacheKey && hasWarmCache && !cacheFresh(cacheKey)) {
+        setSyncPill('↻ Đồng bộ nền…', true);
+        fetchForCustTab(true).then(() => {
+          setSyncPill('✓ Đã đồng bộ', false);
+          if (seq === state.customerLoadSeq && state.activeCustomerTab === tab && !userBusyTyping()) {
+            loadCustomer(tab, { silentUpdate: true });
+          }
+        }).catch(() => setSyncPill('', false));
+      } else {
+        setSyncPill('', false);
+      }
+      scheduleCustomerPrefetch();
     } catch (err) {
-      if (!handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
+      setSyncPill('', false);
+      if (seq === state.customerLoadSeq && !handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
     }
   }
 
@@ -1375,8 +1447,9 @@
     state.checkoutKey = '';
     saveCart();
     refreshCartBadge();
+    invalidateCustomerCaches(['custOrdersCache', 'custPointsCache']);
     note('Đã tạo đơn ' + result.orderCode + '. Đơn đang chờ cửa hàng xác nhận.');
-    await loadCustomer('orders');
+    await loadCustomer('orders', { forceRefresh: true });
   }
 
   // ==================== STAFF PORTAL ====================
@@ -1424,20 +1497,97 @@
     return '<span class="mn-stock-pill' + cls + '">Tồn: ' + avail + '</span>';
   }
 
+  function cacheFresh(key, ttlMs = FRESH_TTL_MS) {
+    const ts = state.cacheAt && state.cacheAt[key];
+    return Boolean(ts && (Date.now() - ts) < ttlMs);
+  }
+
   function invalidateStaffCaches(keys) {
-    (keys || []).forEach(k => { state[k] = null; });
-    if ((keys || []).includes('invWorkspace')) state.warehousesCache = [];
+    (keys || []).forEach(k => {
+      state[k] = k === 'staffUsersCache' || k === 'crmCustomersCache' || k === 'warehousesCache' ? [] : null;
+      if (state.cacheAt) delete state.cacheAt[k];
+    });
+    if ((keys || []).includes('invWorkspace')) {
+      state.warehousesCache = [];
+      if (state.cacheAt) delete state.cacheAt.warehousesCache;
+    }
+  }
+
+  function invalidateCustomerCaches(keys) {
+    (keys || []).forEach(k => {
+      state[k] = null;
+      if (state.cacheAt) delete state.cacheAt[k];
+    });
+  }
+
+  function resetAllPortalCaches() {
+    invalidateStaffCaches([
+      'warehousesCache', 'catalogWorkspace', 'invWorkspace', 'delResources',
+      'finWorkspace', 'promoWorkspace', 'mediaWorkspace', 'staffUsersCache',
+      'crmCustomersCache', 'staffOrdersCache', 'overviewOrdersCache', 'driverShipmentsCache'
+    ]);
+    invalidateCustomerCaches(['custCatalogCache', 'custPromosCache', 'custOrdersCache', 'custPointsCache', 'custAddressesCache']);
+    state.inflight = {};
+    state.staffPrefetched = false;
+    state.customerPrefetched = false;
+  }
+
+  function setSyncPill(text, isSyncing) {
+    const pill = $('#mn-sync-pill');
+    if (!pill) return;
+    if (!text) { pill.hidden = true; return; }
+    pill.textContent = text;
+    pill.classList.toggle('is-syncing', !!isSyncing);
+    pill.hidden = false;
+  }
+
+  function userBusyTyping() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return false;
+    return Boolean(host() && host().contains(el));
+  }
+
+  async function coalescedFetch(key, forceRefresh, fetcher) {
+    if (!forceRefresh && state.cacheAt[key] && state[key] != null && cacheFresh(key, STALE_TTL_MS)) {
+      return state[key];
+    }
+    if (!forceRefresh && state.inflight[key]) return state.inflight[key];
+    const p = Promise.resolve().then(fetcher).then(res => {
+      state[key] = res;
+      state.cacheAt[key] = Date.now();
+      delete state.inflight[key];
+      return res;
+    }, err => {
+      delete state.inflight[key];
+      throw err;
+    });
+    state.inflight[key] = p;
+    return p;
+  }
+
+  async function runPrefetchQueue(tasks, concurrency = 3) {
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, async () => {
+      while (idx < tasks.length) {
+        const fn = tasks[idx++];
+        try { await fn(); } catch (_) {}
+      }
+    });
+    await Promise.allSettled(workers);
   }
 
   async function ensureWarehouses(forceRefresh) {
-    if (!forceRefresh && Array.isArray(state.warehousesCache) && state.warehousesCache.length) return state.warehousesCache;
-    try {
-      const r = await mnBackend2StaffRequest('mnInventoryListWarehouses');
-      state.warehousesCache = r.items || [];
-    } catch (_) {
-      state.warehousesCache = [];
-    }
-    return state.warehousesCache;
+    if (!forceRefresh && state.cacheAt.warehousesCache && Array.isArray(state.warehousesCache)) return state.warehousesCache;
+    return coalescedFetch('warehousesCache', forceRefresh, async () => {
+      try {
+        const r = await mnBackend2StaffRequest('mnInventoryListWarehouses');
+        return r.items || [];
+      } catch (_) {
+        return [];
+      }
+    });
   }
 
   function isLegacyGasErr(err) {
@@ -1447,153 +1597,263 @@
 
   function legacyWarnBannerHtml() {
     return state.gasOutdatedWarning
-      ? '<div class="mn-warn-banner" role="alert"><strong>⚠️ Máy chủ GAS đang chạy bản bundle cũ:</strong> một số API mới (Workspace/Báo giá POS 117 routes hoặc quyền ADMIN CRM) chưa có trên bản deploy hiện tại. Vui lòng dán <code>gas/MN_PPTANSAIGON_TEST_BUNDLE.gs</code> vào Google Apps Script và bấm <strong>Deploy → New version</strong>.</div>'
+      ? '<div class="mn-warn-banner" role="alert"><strong>⚠️ Máy chủ GAS đang chạy bản bundle cũ:</strong> một số API mới (Workspace/Báo giá POS 123 routes hoặc quyền ADMIN CRM) chưa có trên bản deploy hiện tại. Vui lòng dán <code>gas/MN_PPTANSAIGON_TEST_BUNDLE.gs</code> vào Google Apps Script và bấm <strong>Deploy → New version</strong>.</div>'
       : '';
   }
 
   async function ensureCatalogWorkspace(forceRefresh) {
-    if (!forceRefresh && state.catalogWorkspace) return state.catalogWorkspace;
-    try {
-      const r = await mnBackend2StaffRequest('mnCatalogGetAdminWorkspace');
-      state.catalogWorkspace = r;
-      state.products = (r.products || []).filter(p => String(p.status) === 'ACTIVE');
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const pRes = await mnBackend2StaffRequest('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } }).catch(() => ({ items: [] }));
-      const prods = pRes.items || [];
-      const catMap = {};
-      prods.forEach(pr => {
-        if (pr.categoryId && !catMap[pr.categoryId]) {
-          catMap[pr.categoryId] = { categoryId: pr.categoryId, categoryName: pr.categoryName || pr.categoryId, status: 'ACTIVE' };
-        }
-      });
-      const r = {
-        products: prods,
-        categories: Object.values(catMap),
-        units: [],
-        priceLists: [],
-        priceListItems: [],
-        _legacyFallback: true
-      };
-      state.catalogWorkspace = r;
-      state.products = r.products;
-      return r;
-    }
+    return coalescedFetch('catalogWorkspace', forceRefresh, async () => {
+      try {
+        const r = await mnBackend2StaffRequest('mnCatalogGetAdminWorkspace');
+        state.products = (r.products || []).filter(p => String(p.status) === 'ACTIVE');
+        return r;
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        const pRes = await mnBackend2StaffRequest('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } }).catch(() => ({ items: [] }));
+        const prods = pRes.items || [];
+        const catMap = {};
+        prods.forEach(pr => {
+          if (pr.categoryId && !catMap[pr.categoryId]) {
+            catMap[pr.categoryId] = { categoryId: pr.categoryId, categoryName: pr.categoryName || pr.categoryId, status: 'ACTIVE' };
+          }
+        });
+        const r = {
+          products: prods,
+          categories: Object.values(catMap),
+          units: [],
+          priceLists: [],
+          priceListItems: [],
+          _legacyFallback: true
+        };
+        state.products = r.products;
+        return r;
+      }
+    });
   }
 
   async function ensureInvWorkspace(forceRefresh) {
-    if (!forceRefresh && state.invWorkspace) return state.invWorkspace;
-    try {
-      const r = await mnBackend2StaffRequest('mnInventoryGetStaffWorkspace');
-      state.invWorkspace = r;
-      state.warehousesCache = (r.warehouses || []).filter(w => String(w.status) === 'ACTIVE');
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const whRes = await mnBackend2StaffRequest('mnInventoryListWarehouses', {}).catch(() => ({ items: [] }));
-      const r = { warehouses: whRes.items || [], balances: [], productTotals: {}, receipts: [], adjustments: [], _legacyFallback: true };
-      state.invWorkspace = r;
-      state.warehousesCache = (r.warehouses || []).filter(w => String(w.status || 'ACTIVE') === 'ACTIVE');
-      return r;
-    }
+    return coalescedFetch('invWorkspace', forceRefresh, async () => {
+      try {
+        const r = await mnBackend2StaffRequest('mnInventoryGetStaffWorkspace');
+        state.warehousesCache = (r.warehouses || []).filter(w => String(w.status) === 'ACTIVE');
+        state.cacheAt.warehousesCache = Date.now();
+        return r;
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        const whRes = await mnBackend2StaffRequest('mnInventoryListWarehouses', {}).catch(() => ({ items: [] }));
+        const r = { warehouses: whRes.items || [], balances: [], productTotals: {}, receipts: [], adjustments: [], _legacyFallback: true };
+        state.warehousesCache = (r.warehouses || []).filter(w => String(w.status || 'ACTIVE') === 'ACTIVE');
+        state.cacheAt.warehousesCache = Date.now();
+        return r;
+      }
+    });
   }
 
   async function ensureCrmCustomers(forceRefresh) {
-    if (!forceRefresh && Array.isArray(state.crmCustomersCache) && state.crmCustomersCache.length) return state.crmCustomersCache;
-    try {
-      const r = await mnBackend2StaffRequest('mnCrmSearchCustomers', { filters: { query: '', limit: 100, offset: 0, includeInactive: staffHasRole('ADMIN') } });
-      state.crmCustomersCache = r.items || [];
+    if (!forceRefresh && state.cacheAt.crmCustomersCache && Array.isArray(state.crmCustomersCache) && cacheFresh('crmCustomersCache', STALE_TTL_MS)) {
       return state.crmCustomersCache;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      state.crmCustomersCache = [];
-      return [];
     }
+    return coalescedFetch('crmCustomersCache', forceRefresh, async () => {
+      try {
+        const r = await mnBackend2StaffRequest('mnCrmSearchCustomers', { filters: { query: '', limit: 500, offset: 0, includeInactive: staffHasRole('ADMIN') } });
+        return r.items || [];
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        return [];
+      }
+    });
   }
 
   async function ensureDelResources(forceRefresh) {
-    if (!forceRefresh && state.delResources) return state.delResources;
-    try {
-      const r = await mnBackend2StaffRequest('mnDeliveryListStaffResources');
-      state.delResources = r;
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const sRes = await mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }));
-      const r = { vehicles: [], drivers: [], shipments: sRes.items || [], _legacyFallback: true };
-      state.delResources = r;
-      return r;
-    }
+    return coalescedFetch('delResources', forceRefresh, async () => {
+      try {
+        return await mnBackend2StaffRequest('mnDeliveryListStaffResources');
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        const sRes = await mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }));
+        return { vehicles: [], drivers: [], shipments: sRes.items || [], _legacyFallback: true };
+      }
+    });
+  }
+
+  async function ensureDriverShipments(forceRefresh) {
+    return coalescedFetch('driverShipmentsCache', forceRefresh, () => mnBackend2StaffRequest('mnDeliveryListMyShipments'));
   }
 
   async function ensureFinWorkspace(forceRefresh) {
-    if (!forceRefresh && state.finWorkspace) return state.finWorkspace;
-    try {
-      const r = await mnBackend2StaffRequest('mnFinanceGetStaffWorkspace');
-      state.finWorkspace = r;
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const r = { receipts: [], allocations: [], openOrders: [], vatRequests: [], eInvoices: [], supplierSummaries: [], supplierEntries: [], rewards: [], _legacyFallback: true };
-      state.finWorkspace = r;
-      return r;
-    }
+    return coalescedFetch('finWorkspace', forceRefresh, async () => {
+      try {
+        return await mnBackend2StaffRequest('mnFinanceGetStaffWorkspace');
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        return { receipts: [], allocations: [], openOrders: [], vatRequests: [], eInvoices: [], supplierSummaries: [], supplierEntries: [], rewards: [], _legacyFallback: true };
+      }
+    });
   }
 
   async function ensurePromoWorkspace(forceRefresh) {
-    if (!forceRefresh && state.promoWorkspace) return state.promoWorkspace;
-    try {
-      const r = await mnBackend2StaffRequest('mnPromotionGetAdminWorkspace');
-      state.promoWorkspace = r;
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const r = { notices: [], campaigns: [], windows: [], rules: [], benefits: [], _legacyFallback: true };
-      state.promoWorkspace = r;
-      return r;
-    }
+    return coalescedFetch('promoWorkspace', forceRefresh, async () => {
+      try {
+        return await mnBackend2StaffRequest('mnPromotionGetAdminWorkspace');
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        return { notices: [], campaigns: [], windows: [], rules: [], benefits: [], _legacyFallback: true };
+      }
+    });
   }
 
   async function ensureMediaWorkspace(forceRefresh) {
-    if (!forceRefresh && state.mediaWorkspace) return state.mediaWorkspace;
-    try {
-      const r = await mnBackend2StaffRequest('mnMediaList', {
-        filters: {
-          scope: state.mediaScopeFilter || '',
-          unlinkedOnly: !!state.mediaUnlinkedOnly,
-          limit: 120
-        }
-      });
-      state.mediaWorkspace = r;
-      return r;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const r = { config: { rootFolderName: 'LotusGlass_Media', folders: {} }, stats: {}, missingImageProducts: [], missingImageCategories: [], items: [], _legacyFallback: true };
-      state.mediaWorkspace = r;
-      return r;
-    }
+    return coalescedFetch('mediaWorkspace', forceRefresh, async () => {
+      try {
+        return await mnBackend2StaffRequest('mnMediaList', {
+          filters: {
+            scope: state.mediaScopeFilter || '',
+            unlinkedOnly: !!state.mediaUnlinkedOnly,
+            limit: 120
+          }
+        });
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        return { config: { rootFolderName: 'LotusGlass_Media', folders: {} }, stats: {}, missingImageProducts: [], missingImageCategories: [], items: [], _legacyFallback: true };
+      }
+    });
   }
 
   async function ensureStaffUsers(forceRefresh) {
-    if (!forceRefresh && Array.isArray(state.staffUsersCache) && state.staffUsersCache.length) return state.staffUsersCache;
-    try {
-      const r = await mnBackend2StaffRequest('mnAuthListStaff', { filters: {} });
-      state.staffUsersCache = r.items || [];
+    if (!forceRefresh && state.cacheAt.staffUsersCache && Array.isArray(state.staffUsersCache) && cacheFresh('staffUsersCache', STALE_TTL_MS)) {
       return state.staffUsersCache;
-    } catch (err) {
-      if (!isLegacyGasErr(err)) throw err;
-      state.gasOutdatedWarning = true;
-      const u = state.staff && state.staff.user;
-      state.staffUsersCache = u ? [{ userId: u.userId || '', fullName: u.fullName || '', phone: u.phone || '', email: u.email || '', userType: u.userType || 'ADMIN', status: 'ACTIVE', roleCodes: staffRoles() }] : [];
-      return state.staffUsersCache;
+    }
+    return coalescedFetch('staffUsersCache', forceRefresh, async () => {
+      try {
+        const r = await mnBackend2StaffRequest('mnAuthListStaff', { filters: {} });
+        return r.items || [];
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        const u = state.staff && state.staff.user;
+        return u ? [{ userId: u.userId || '', fullName: u.fullName || '', phone: u.phone || '', email: u.email || '', userType: u.userType || 'ADMIN', status: 'ACTIVE', roleCodes: staffRoles() }] : [];
+      }
+    });
+  }
+
+  async function ensureOverviewOrders(forceRefresh) {
+    return coalescedFetch('overviewOrdersCache', forceRefresh, () => mnBackend2StaffRequest('mnOrderList', { filters: { limit: 100, offset: 0 } }));
+  }
+
+  async function ensureStaffDefaultOrders(forceRefresh) {
+    return coalescedFetch('staffOrdersCache', forceRefresh, () => mnBackend2StaffRequest('mnOrderList', { filters: { limit: 80, offset: 0 } }));
+  }
+
+  function scheduleStaffPrefetch() {
+    if (state.staffPrefetched || !state.staff) return;
+    state.staffPrefetched = true;
+    const tasks = [];
+    const isAdmin = staffHasRole('ADMIN');
+    const isSales = staffHasRole('SALES');
+    const isWh = staffHasRole('WAREHOUSE_DISPATCH');
+    const isDriver = staffHasRole('DRIVER');
+    const isAcc = staffHasRole('ACCOUNTANT');
+
+    if (isAdmin || isSales || isWh) tasks.push(() => ensureStaffDefaultOrders());
+    if (isAdmin || isSales || isWh) tasks.push(() => ensureCatalogWorkspace());
+    if (isAdmin || isWh || isSales) tasks.push(() => ensureInvWorkspace());
+    if (isAdmin || isSales || isAcc) tasks.push(() => ensureCrmCustomers());
+    if (isAdmin || isWh) tasks.push(() => ensureDelResources());
+    else if (isDriver) tasks.push(() => ensureDriverShipments());
+    if (isAdmin || isAcc) tasks.push(() => ensureFinWorkspace());
+    if (isAdmin) {
+      tasks.push(() => ensureStaffUsers());
+      tasks.push(() => ensurePromoWorkspace());
+      tasks.push(() => ensureMediaWorkspace());
+    }
+    const runner = () => runPrefetchQueue(tasks, 3);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runner, { timeout: 900 });
+    } else {
+      setTimeout(runner, 160);
+    }
+  }
+
+  function scheduleCustomerPrefetch() {
+    if (state.customerPrefetched || !state.customer) return;
+    state.customerPrefetched = true;
+    const tasks = [
+      () => coalescedFetch('custCatalogCache', false, async () => {
+        const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
+        state.products = r.items || [];
+        return r;
+      }),
+      () => coalescedFetch('custPromosCache', false, () => mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } })),
+      () => coalescedFetch('custAddressesCache', false, () => listCustomerAddresses()),
+      () => coalescedFetch('custOrdersCache', false, () => listMyOrders({ limit: 50, offset: 0 })),
+      () => coalescedFetch('custPointsCache', false, () => mnBackend2Request('mnFinanceGetLoyaltyBalance', {}))
+    ];
+    const runner = () => runPrefetchQueue(tasks, 2);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runner, { timeout: 900 });
+    } else {
+      setTimeout(runner, 180);
+    }
+  }
+
+  function prefetchStaffTab(tab) {
+    if (!state.staff || !tab) return;
+    if (tab === 'overview') {
+      if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) ensureOverviewOrders().catch(() => {});
+      if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) ensureInvWorkspace().catch(() => {});
+      if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT')) ensureFinWorkspace().catch(() => {});
+    } else if (tab === 'orders') {
+      ensureStaffDefaultOrders().catch(() => {});
+    } else if (tab === 'create-order') {
+      ensureCatalogWorkspace().catch(() => {});
+      ensureInvWorkspace().catch(() => {});
+      ensureCrmCustomers().catch(() => {});
+    } else if (tab === 'inventory') {
+      ensureInvWorkspace().catch(() => {});
+      ensureCatalogWorkspace().catch(() => {});
+    } else if (tab === 'shipments') {
+      if (staffHasRole('DRIVER') && !(staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH'))) ensureDriverShipments().catch(() => {});
+      else ensureDelResources().catch(() => {});
+    } else if (tab === 'finance') {
+      ensureFinWorkspace().catch(() => {});
+      ensureCrmCustomers().catch(() => {});
+    } else if (tab === 'catalog-admin') {
+      ensureCatalogWorkspace().catch(() => {});
+      ensurePromoWorkspace().catch(() => {});
+      ensureMediaWorkspace().catch(() => {});
+    } else if (tab === 'users') {
+      ensureStaffUsers().catch(() => {});
+      ensureCrmCustomers().catch(() => {});
+    }
+  }
+
+  function onTabIntent(e) {
+    const tEl = e.target && e.target.closest && e.target.closest('[data-staff], [data-customer], [data-action="staff-subtab"]');
+    if (!tEl) return;
+    if (tEl.dataset.staff && state.staff) {
+      prefetchStaffTab(tEl.dataset.staff);
+      return;
+    }
+    if (tEl.dataset.customer && state.customer) {
+      const ct = tEl.dataset.customer;
+      if (ct === 'catalog') coalescedFetch('custCatalogCache', false, () => mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } })).catch(() => {});
+      else if (ct === 'promotions') coalescedFetch('custPromosCache', false, () => mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } })).catch(() => {});
+      else if (ct === 'orders') coalescedFetch('custOrdersCache', false, () => listMyOrders({ limit: 50, offset: 0 })).catch(() => {});
+      else if (ct === 'points') coalescedFetch('custPointsCache', false, () => mnBackend2Request('mnFinanceGetLoyaltyBalance', {})).catch(() => {});
+      else if (ct === 'addresses' || ct === 'checkout') coalescedFetch('custAddressesCache', false, () => listCustomerAddresses()).catch(() => {});
+      return;
+    }
+    if (tEl.dataset.action === 'staff-subtab' && state.staff) {
+      const sub = tEl.dataset.subtab;
+      if (sub === 'media') ensureMediaWorkspace().catch(() => {});
+      else if (sub === 'promotions') ensurePromoWorkspace().catch(() => {});
     }
   }
 
@@ -1686,6 +1946,127 @@
     return { from: '', to: '' };
   }
 
+  const IMPORT_TEMPLATES = {
+    categories: {
+      filename: 'mau-nhap-danh-muc.csv',
+      headers: ['category_code', 'category_name', 'parent_code', 'description', 'image_url', 'sort_order', 'status'],
+      rows: [
+        ['CTG-001', 'Đồ Uống', 'NULL', 'Bộ sưu tập ly thủy tinh gia dụng Lotus Glass', 'https://drive.google.com/file/d/1DriveFileIdMau0001/view', 1, 'ACTIVE'],
+        ['CTG-002', 'Cốc Giải Khát', 'CTG-001', 'Cốc thủy tinh thấp & cao cho nước, trà đá', '', 1, 'ACTIVE']
+      ]
+    },
+    units: {
+      filename: 'mau-nhap-don-vi-tinh.csv',
+      headers: ['unit_code', 'unit_name', 'description', 'status'],
+      rows: [
+        ['CAI', 'Cái', 'Đơn vị bán lẻ từng chiếc', 'ACTIVE'],
+        ['THUNG', 'Thùng', 'Đơn vị đóng thùng tiêu chuẩn', 'ACTIVE']
+      ]
+    },
+    products: {
+      filename: 'mau-nhap-san-pham-full.csv',
+      headers: ['sku', 'product_name', 'category_code', 'unit_code', 'unit_price', 'weight_gram', 'volume_ml', 'carton_quantity', 'main_image_url', 'brand', 'material', 'barcode', 'length_mm', 'width_mm', 'height_mm', 'carton_weight_kg', 'description', 'is_featured', 'status'],
+      rows: [
+        ['LG-CUP-350', 'Ly thủy tinh Lotus 350ml', 'CTG-002', 'THUNG', 250000, 220, 350, 24, 'https://drive.google.com/file/d/1DriveFileIdMau0002/view', 'Lotus Glass', 'Thủy tinh', '893600000001', 78, 78, 120, 6.2, 'Ly cường lực trong suốt, an toàn máy rửa chén', 'TRUE', 'ACTIVE'],
+        ['LG-JUG-1200', 'Bình nước thủy tinh Lotus 1.2L', 'CTG-001', 'CAI', 145000, 580, 1200, 12, '1DriveFileIdMau0003', 'Lotus Glass', 'Thủy tinh chịu nhiệt', '893600000002', 110, 110, 235, 7.8, 'Bình có nắp inox kín hơi', 'FALSE', 'ACTIVE']
+      ]
+    },
+    prices: {
+      filename: 'mau-nhap-bang-gia-bac-thang.csv',
+      headers: ['sku', 'unit_price', 'min_quantity', 'max_quantity', 'price_list_code', 'unit_code', 'product_name', 'valid_from', 'valid_to', 'status'],
+      rows: [
+        ['LG-CUP-350', 250000, 1, 9, 'PL-RETAIL', 'THUNG', 'Ly thủy tinh Lotus 350ml', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
+        ['LG-CUP-350', 230000, 10, '', 'PL-RETAIL', 'THUNG', 'Ly thủy tinh Lotus 350ml', '2026-01-01T00:00:00Z', '', 'ACTIVE']
+      ]
+    },
+    customers: {
+      filename: 'mau-nhap-khach-hang.csv',
+      headers: ['customer_name', 'phone', 'customer_type', 'province', 'district', 'address_line', 'tax_code', 'company_name', 'email', 'notes', 'customer_code', 'ward'],
+      rows: [
+        ['Nhà hàng Á Đông', '0901234567', 'HORECA', 'TP.HCM', 'Quận 1', '88 Nguyễn Huệ', '0301234567', 'Công ty TNHH Ẩm thực Á Đông', 'ketoan@adong.vn', 'Giao giờ hành chính, thang máy hàng', '', 'Phường Bến Nghé'],
+        ['Cửa hàng Gia Dụng Minh Tâm', '0912345678', 'WHOLESALE', 'TP.HCM', 'Quận 6', '136 Bãi Sậy', '', '', '', 'Khách sỉ lâu năm', '', 'Phường 1']
+      ]
+    },
+    receipts: {
+      filename: 'mau-nhap-kho-sku.csv',
+      headers: ['sku', 'quantity_expected', 'quantity_received', 'quantity_damaged', 'quantity_rejected', 'notes'],
+      rows: [
+        ['LG-CUP-350', 20, 20, 0, 0, 'Đủ kiện nguyên seal'],
+        ['LG-JUG-1200', 10, 9, 1, 0, 'Vỡ 1 bình khi vận chuyển']
+      ]
+    },
+    media: {
+      filename: 'mau-gan-link-anh-drive.csv',
+      headers: ['source_url', 'sku_or_category_code', 'role'],
+      rows: [
+        ['https://drive.google.com/file/d/1DriveFileIdMau0002/view', 'LG-CUP-350', 'MAIN'],
+        ['1DriveFileIdMau0003', 'LG-CUP-350', 'GALLERY']
+      ]
+    },
+    pos_items: {
+      filename: 'mau-don-pos-sku.csv',
+      headers: ['sku', 'quantity'],
+      rows: [
+        ['LG-CUP-350', 12],
+        ['LG-JUG-1200', 6]
+      ]
+    }
+  };
+
+  function ioTemplateBarHtml(tplKey, textareaId) {
+    return '<div class="mn-io-toolbar mn-span-2">' +
+      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="download-import-template" data-tpl="' + esc(tplKey) + '">📥 Tải file mẫu (.csv)</button>' +
+      '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📂 Nạp tệp CSV / TSV từ máy<input type="file" accept=".csv,.tsv,.txt" class="mn-bulk-file-load" data-target-textarea="' + esc(textareaId) + '" style="display:none;"></label>' +
+    '</div>';
+  }
+
+  /** RFC-4180 CSV + TSV/semicolon/pipe parser safe for quoted commas & multiline descriptions. */
+  function parseSpreadsheetMatrix(raw) {
+    const text = String(raw || '').replace(/^\uFEFF/, '');
+    if (!text.trim()) return [];
+    const firstLine = (text.split(/\r?\n/).find(l => l.trim()) || '');
+    let delim = '\t';
+    if (!firstLine.includes('\t')) {
+      if (firstLine.includes(',')) delim = ',';
+      else if (firstLine.includes(';')) delim = ';';
+      else if (firstLine.includes('|')) delim = '|';
+    }
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          cell += ch;
+        }
+        continue;
+      }
+      if (ch === '"' && cell.trim() === '') {
+        cell = '';
+        inQuotes = true;
+      } else if (ch === delim) {
+        row.push(cell.trim());
+        cell = '';
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell.trim());
+        if (row.some(v => v !== '')) rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+    row.push(cell.trim());
+    if (row.some(v => v !== '')) rows.push(row);
+    return rows;
+  }
+
   function exportCsvFile(filename, headers, rows) {
     const cell = v => {
       const s = String(v == null ? '' : v);
@@ -1706,14 +2087,15 @@
 
   function parseBulkPairs(raw, priceMode) {
     const out = [];
-    String(raw || '').split(/\r?\n/).forEach(line => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      let parts = trimmed.split(/\t|;|\||,/).map(s => s.trim()).filter(Boolean);
-      if (parts.length < 2) parts = trimmed.split(/\s+/).filter(Boolean);
+    parseSpreadsheetMatrix(raw).forEach(cols => {
+      let parts = cols.filter(Boolean);
+      if (parts.length < 2) {
+        parts = String(cols[0] || '').trim().split(/\s+/).filter(Boolean);
+      }
       if (parts.length < 2) return;
       const code = String(parts[0] || '').trim().toUpperCase();
-      let numStr = String(parts[parts.length - 1] || '').replace(/[^\d.,-]/g, '');
+      if (!code || ['SKU', 'MÃ HÀNG'].includes(code)) return;
+      let numStr = String(parts[1] || parts[parts.length - 1] || '').replace(/[^\d.,-]/g, '');
       if (priceMode) {
         numStr = numStr.replace(/[.,]/g, '');
       } else if (numStr.includes(',') && !numStr.includes('.')) {
@@ -1764,34 +2146,99 @@
     tab.customer_note = o.customer_note || '';
     savePosTabs();
     closeModal();
-    await loadStaff('create-order');
+    await loadStaff('create-order', { keepCache: true });
     note('Đã nhân bản đơn ' + o.order_code + ' sang tab POS mới.');
   }
 
+  function staffTabCacheKeys(tab) {
+    const subCat = state.staffSubTabs.cat || 'products';
+    const isDriverOnly = staffHasRole('DRIVER') && !(staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH'));
+    if (tab === 'overview') {
+      const keys = [];
+      if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) keys.push('overviewOrdersCache', 'invWorkspace');
+      if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT')) keys.push('finWorkspace');
+      return keys;
+    }
+    if (tab === 'orders') {
+      const noFilter = !state.staffOrderFilter && !state.staffOrderSearch && !state.staffOrderFromDate && !state.staffOrderToDate;
+      return noFilter ? ['staffOrdersCache'] : [];
+    }
+    if (tab === 'create-order') return ['catalogWorkspace', 'invWorkspace', 'crmCustomersCache'];
+    if (tab === 'inventory') return ['invWorkspace', 'catalogWorkspace'];
+    if (tab === 'shipments') return [isDriverOnly ? 'driverShipmentsCache' : 'delResources'];
+    if (tab === 'finance') return ['finWorkspace', 'crmCustomersCache'];
+    if (tab === 'catalog-admin') {
+      const keys = ['catalogWorkspace'];
+      if (subCat === 'promotions') keys.push('promoWorkspace');
+      if (subCat === 'media') keys.push('mediaWorkspace');
+      return keys;
+    }
+    if (tab === 'users') return ['staffUsersCache', 'crmCustomersCache'];
+    return [];
+  }
+
+  async function renderStaffTabBody(tab, p, seq, forceFetch) {
+    if (tab === 'overview') await renderStaffOverviewTab(p, seq, !forceFetch);
+    else if (tab === 'orders') await renderStaffOrdersTab(p, seq, forceFetch);
+    else if (tab === 'create-order') await renderStaffPosTab(p, seq, !forceFetch);
+    else if (tab === 'inventory') await renderStaffInventoryTab(p, seq, !forceFetch);
+    else if (tab === 'shipments') await renderStaffShipmentsTab(p, seq, !forceFetch);
+    else if (tab === 'finance') await renderStaffFinanceTab(p, seq, !forceFetch);
+    else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p, seq, !forceFetch);
+    else if (tab === 'users') await renderStaffAdminTab(p, seq, !forceFetch);
+  }
+
   async function loadStaff(tab, opts = {}) {
-    closeModal();
+    if (!opts || !opts.preserveModal) closeModal();
+    const force = !!(opts && opts.forceRefresh);
     const keepCache = !!(opts && opts.keepCache);
     const seq = ++state.staffLoadSeq;
     state.activeStaffTab = tab;
-    if (!keepCache) state.gasOutdatedWarning = false;
+    if (force) state.gasOutdatedWarning = false;
     const p = $('#mn-staff-panel');
     if (!p) return;
-    if (!keepCache) p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+
+    const reqKeys = staffTabCacheKeys(tab);
+    const allCached = !force && reqKeys.length > 0 && reqKeys.every(k => Boolean(state.cacheAt[k]));
+    const anyStale = reqKeys.some(k => !cacheFresh(k, FRESH_TTL_MS));
     document.querySelectorAll('[data-staff]').forEach(x => x.classList.toggle('active', x.dataset.staff === tab));
 
+    if (!allCached && !keepCache) {
+      p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+    }
+
     try {
-      if (tab === 'overview') await renderStaffOverviewTab(p, seq, keepCache);
-      else if (tab === 'orders') await renderStaffOrdersTab(p, seq);
-      else if (tab === 'create-order') await renderStaffPosTab(p, seq, keepCache);
-      else if (tab === 'inventory') await renderStaffInventoryTab(p, seq, keepCache);
-      else if (tab === 'shipments') await renderStaffShipmentsTab(p, seq, keepCache);
-      else if (tab === 'finance') await renderStaffFinanceTab(p, seq, keepCache);
-      else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p, seq, keepCache);
-      else if (tab === 'users') await renderStaffAdminTab(p, seq, keepCache);
+      await renderStaffTabBody(tab, p, seq, force);
       if (seq === state.staffLoadSeq && state.gasOutdatedWarning && !p.querySelector('.mn-warn-banner')) {
         p.insertAdjacentHTML('afterbegin', legacyWarnBannerHtml());
       }
+      if (seq === state.staffLoadSeq && allCached && anyStale && !opts.silentRevalidate) {
+        setSyncPill('↻ Đồng bộ nền…', true);
+        Promise.allSettled(reqKeys.map(k => {
+          if (k === 'catalogWorkspace') return ensureCatalogWorkspace(true);
+          if (k === 'invWorkspace') return ensureInvWorkspace(true);
+          if (k === 'crmCustomersCache') return ensureCrmCustomers(true);
+          if (k === 'delResources') return ensureDelResources(true);
+          if (k === 'driverShipmentsCache') return ensureDriverShipments(true);
+          if (k === 'finWorkspace') return ensureFinWorkspace(true);
+          if (k === 'promoWorkspace') return ensurePromoWorkspace(true);
+          if (k === 'mediaWorkspace') return ensureMediaWorkspace(true);
+          if (k === 'staffUsersCache') return ensureStaffUsers(true);
+          if (k === 'overviewOrdersCache') return ensureOverviewOrders(true);
+          if (k === 'staffOrdersCache') return ensureStaffDefaultOrders(true);
+          return Promise.resolve();
+        })).then(async () => {
+          setSyncPill('✓ Đã đồng bộ', false);
+          if (seq === state.staffLoadSeq && state.activeStaffTab === tab && !userBusyTyping()) {
+            await renderStaffTabBody(tab, p, seq, false);
+          }
+        }).catch(() => setSyncPill('', false));
+      } else {
+        setSyncPill('', false);
+      }
+      scheduleStaffPrefetch();
     } catch (err) {
+      setSyncPill('', false);
       if (seq === state.staffLoadSeq && !handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
     }
   }
@@ -1805,7 +2252,7 @@
     const todayStr = localIsoDate(new Date());
 
     const [ordRes, invRes, finRes] = await Promise.allSettled([
-      canOrders ? mnBackend2StaffRequest('mnOrderList', { filters: { limit: 100, offset: 0 } }) : Promise.resolve({ items: [] }),
+      canOrders ? ensureOverviewOrders(!keepCache) : Promise.resolve({ items: [] }),
       canInv ? ensureInvWorkspace(!keepCache) : Promise.resolve(null),
       canFin ? ensureFinWorkspace(!keepCache) : Promise.resolve(null)
     ]);
@@ -1877,15 +2324,18 @@
 
   // ==================== STAFF TAB 1: ORDERS ====================
 
-  async function renderStaffOrdersTab(p, seq = state.staffLoadSeq) {
+  async function renderStaffOrdersTab(p, seq = state.staffLoadSeq, forceFetch = false) {
     const filters = { limit: 80, offset: 0 };
     if (state.staffOrderFilter) filters.fulfillment_status = state.staffOrderFilter;
     if (state.staffOrderSearch) filters.search = state.staffOrderSearch;
     if (state.staffOrderFromDate) filters.from_date = state.staffOrderFromDate;
     if (state.staffOrderToDate) filters.to_date = state.staffOrderToDate;
-    const r = await mnBackend2StaffRequest('mnOrderList', { filters });
+    const isDefaultQuery = !filters.fulfillment_status && !filters.search && !filters.from_date && !filters.to_date;
+    const r = isDefaultQuery
+      ? await ensureStaffDefaultOrders(forceFetch)
+      : await mnBackend2StaffRequest('mnOrderList', { filters });
     if (seq !== state.staffLoadSeq) return;
-    const a = r.items || [];
+    const a = (r && r.items) || [];
     state.lastOrdersList = a;
     const validIds = new Set(a.map(x => String(x.sales_order_id)));
     state.selectedOrderIds = (state.selectedOrderIds || []).filter(id => validIds.has(String(id)));
@@ -2501,7 +2951,7 @@
       await mnBackend2StaffRequest('mnOrderConfirm', { orderId: created.orderId, reason: 'Xác nhận ngay từ màn hình POS' });
       finalMsg = 'Đã tạo & xác nhận đơn ' + created.orderCode + '!';
     }
-    invalidateStaffCaches(['invWorkspace', 'finWorkspace']);
+    invalidateStaffCaches(['invWorkspace', 'finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
     const closedId = tab.id;
     state.posTabs = state.posTabs.filter(t => t.id !== closedId);
     if (!state.posTabs.length) state.posTabs.push(defaultPosDraft(1));
@@ -2661,7 +3111,7 @@
             '<label>SL thực nhận<input name="quantity_received" type="number" min="0" step="0.001" value="10"></label>' +
             '<label>SL vỡ / hỏng<input name="quantity_damaged" type="number" min="0" step="0.001" value="0"></label>' +
             '<label>SL từ chối<input name="quantity_rejected" type="number" min="0" step="0.001" value="0"></label>' +
-            '<label class="mn-span-2">Hoặc dán nhiều dòng Excel (<code>SKU &lt;Tab&gt; SL dự kiến &lt;Tab&gt; SL thực nhận &lt;Tab&gt; SL hỏng &lt;Tab&gt; SL từ chối</code>)<textarea id="mn-inv-bulk-lines" name="raw_lines" class="mn-bulk-textarea" placeholder="LG-CUP-350\t20\t20\t0\t0\nLG-JUG-02\t10\t9\t1\t0"></textarea><div id="mn-inv-bulk-preview"></div></label>' +
+            '<label class="mn-span-2">Hoặc dán nhiều dòng Excel (<code>SKU &lt;Tab&gt; SL dự kiến &lt;Tab&gt; SL thực nhận &lt;Tab&gt; SL hỏng &lt;Tab&gt; SL từ chối</code>)' + ioTemplateBarHtml('receipts', 'mn-inv-bulk-lines') + '<textarea id="mn-inv-bulk-lines" name="raw_lines" class="mn-bulk-textarea" placeholder="LG-CUP-350\t20\t20\t0\t0\nLG-JUG-02\t10\t9\t1\t0"></textarea><div id="mn-inv-bulk-preview"></div></label>' +
             '<label>Ghi chú nhập kho<input name="notes" placeholder="Lý do nếu nhận vượt dự kiến…"></label>' +
             '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="confirm_now" value="1"> ✓ Xác nhận cộng tồn kho ngay</label>' +
             '<button class="mn-btn mn-primary mn-span-2" type="submit"' + (!activeWhs.length || !products.length ? ' disabled' : '') + '>Lưu phiếu nhập kho</button>' +
@@ -2677,7 +3127,9 @@
             '<button class="mn-btn mn-primary" type="submit"' + (!receipts.some(r => r.receiptStatus === 'DRAFT') ? ' disabled' : '') + '>Xác nhận nhập kho</button>' +
           '</form>' +
         '</div>' +
-        '<h4 class="mn-mt">Danh sách phiếu nhập kho (' + receipts.length + ')</h4>' +
+        '<div class="mn-panel-title mn-mt"><h4>Danh sách phiếu nhập kho (' + receipts.length + ')</h4>' +
+          (receipts.length ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="inv-export-receipts-csv">📥 Xuất CSV phiếu nhập</button>' : '') +
+        '</div>' +
         (receipts.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Kho</th><th>Nguồn</th><th>Số dòng / Thực nhận</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             receipts.map(rc =>
@@ -2692,7 +3144,9 @@
           : '<p class="mn-empty">Chưa có phiếu nhập nào.</p>');
     } else if (sub === 'movements' && canManage) {
       bodyHtml =
-        '<h4>Nhật ký biến động tồn kho (StockMovements · ' + movements.length + ' gần nhất)</h4>' +
+        '<div class="mn-panel-title"><h4>Nhật ký biến động tồn kho (StockMovements · ' + movements.length + ' gần nhất)</h4>' +
+          (movements.length ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="inv-export-movements-csv">📥 Xuất CSV nhật ký</button>' : '') +
+        '</div>' +
         (movements.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>Thời gian</th><th>Kho</th><th>SKU · Sản phẩm</th><th>Loại</th><th>Biến động</th><th>Trước → Sau</th><th>Tham chiếu · Người TH</th></tr></thead><tbody>' +
             movements.map(m =>
@@ -2767,7 +3221,7 @@
     const isDriver = staffHasRole('DRIVER');
     const canOps = staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH');
     if (isDriver && !canOps) {
-      const r = await mnBackend2StaffRequest('mnDeliveryListMyShipments');
+      const r = await ensureDriverShipments(!keepCache);
       if (seq !== state.staffLoadSeq) return;
       const a = r.items || [];
       p.innerHTML =
@@ -2794,7 +3248,7 @@
     }
 
     const sub = state.staffSubTabs.ship || 'trips';
-    const [res] = await Promise.all([ensureDelResources(!keepCache), mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }))]);
+    const res = await ensureDelResources(!keepCache);
     if (seq !== state.staffLoadSeq) return;
     const shipments = res.shipments || [];
     const vehicles = res.vehicles || [];
@@ -3019,17 +3473,19 @@
       stopGpsWatcherLocal();
       try { await mnBackend2StaffRequest('mnDeliveryStopGpsShare', { shipmentId }); } catch (_) {}
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    invalidateStaffCaches(['driverShipmentsCache', 'delResources']);
     note('Đã bật chia sẻ vị trí GPS.');
     if (state.currentShipmentId === shipmentId) await mnLoadShipmentTracking(shipmentId);
-    else await loadStaff('shipments');
+    else await loadStaff('shipments', { forceRefresh: true });
   }
 
   async function mnStopDriverGps(shipmentId) {
     stopGpsWatcherLocal();
     await mnBackend2StaffRequest('mnDeliveryStopGpsShare', { shipmentId });
+    invalidateStaffCaches(['driverShipmentsCache', 'delResources']);
     note('Đã tắt chia sẻ vị trí GPS.');
     if (state.currentShipmentId === shipmentId) await mnLoadShipmentTracking(shipmentId);
-    else await loadStaff('shipments');
+    else await loadStaff('shipments', { forceRefresh: true });
   }
 
   // ==================== STAFF TAB 5: FINANCE & VAT ====================
@@ -3194,8 +3650,8 @@
     const sub = state.staffSubTabs.cat || 'products';
     const [ws, promo, mediaWs] = await Promise.all([
       ensureCatalogWorkspace(!keepCache),
-      sub === 'promotions' ? ensurePromoWorkspace(!keepCache || !state.promoWorkspace) : Promise.resolve(state.promoWorkspace),
-      sub === 'media' ? ensureMediaWorkspace(!keepCache || !state.mediaWorkspace) : Promise.resolve(state.mediaWorkspace)
+      sub === 'promotions' ? ensurePromoWorkspace(!keepCache) : Promise.resolve(state.promoWorkspace),
+      sub === 'media' ? ensureMediaWorkspace(!keepCache) : Promise.resolve(state.mediaWorkspace)
     ]);
     if (seq !== state.staffLoadSeq) return;
     const cats = ws.categories || [], units = ws.units || [], prods = ws.products || [], pls = ws.priceLists || [], plItems = ws.priceListItems || [], taxes = ws.taxRules || [], fees = ws.deliveryFeeRules || [], zm = ws.zoneMap || [];
@@ -3260,6 +3716,7 @@
             '<div class="mn-panel-title"><h4>Danh mục (' + cats.length + ')</h4>' +
               '<div class="mn-row-actions">' +
                 '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-bulk-category-modal">📥 Nhập hàng loạt (Excel)</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-export-categories-csv">📥 Xuất CSV</button>' +
                 '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-category-modal">+ Thêm danh mục</button>' +
               '</div>' +
             '</div>' +
@@ -3277,7 +3734,13 @@
             }).join('') + '</tbody></table></div>' +
           '</div>' +
           '<div>' +
-            '<div class="mn-panel-title"><h4>Đơn vị tính (' + units.length + ')</h4><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-unit-modal">+ Thêm đơn vị</button></div>' +
+            '<div class="mn-panel-title"><h4>Đơn vị tính (' + units.length + ')</h4>' +
+              '<div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-bulk-unit-modal">📥 Nhập ĐVT (Excel)</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-export-units-csv">📥 Xuất CSV</button>' +
+                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-unit-modal">+ Thêm đơn vị</button>' +
+              '</div>' +
+            '</div>' +
             '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             units.map(u => {
               const nextSt = u.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
@@ -3444,7 +3907,8 @@
           '</div>' +
           '<form class="mn-form-grid" data-form="media-batch-link">' +
             '<h4 class="mn-span-2">Đăng ký nhanh Link / File ID Google Drive có sẵn</h4>' +
-            '<label class="mn-span-2">Dán danh sách (<code>Link_Drive_Hoặc_ID [&lt;Tab&gt; SKU_Hoặc_MãDM &lt;Tab&gt; MAIN|GALLERY]</code>)<textarea name="raw" class="mn-bulk-textarea" required placeholder="https://drive.google.com/file/d/1ABC.../view\tLG-CUP-350\tMAIN"></textarea></label>' +
+            ioTemplateBarHtml('media', 'mn-media-link-text') +
+            '<label class="mn-span-2">Dán danh sách (<code>Link_Drive_Hoặc_ID [&lt;Tab&gt; SKU_Hoặc_MãDM &lt;Tab&gt; MAIN|GALLERY]</code>)<textarea id="mn-media-link-text" name="raw" class="mn-bulk-textarea" required placeholder="https://drive.google.com/file/d/1ABC.../view\tLG-CUP-350\tMAIN"></textarea></label>' +
             '<label>Thư mục<select name="scope"><option value="products">products</option><option value="categories">categories</option><option value="promotions">promotions</option></select></label>' +
             '<button class="mn-btn mn-primary" type="submit">Đăng ký &amp; Chuẩn hóa CDN</button>' +
           '</form>' +
@@ -3763,61 +4227,96 @@
   }
 
   function splitSpreadsheetLine(line) {
-    if (line.includes('\t')) return line.split('\t').map(s => s.trim());
-    if (line.includes(';')) return line.split(';').map(s => s.trim());
-    if (line.includes('|')) return line.split('|').map(s => s.trim());
-    return line.split(',').map(s => s.trim());
+    const m = parseSpreadsheetMatrix(line);
+    return m[0] || [];
+  }
+
+  function parseSpreadsheetNumber(v) {
+    if (v === '' || v == null) return undefined;
+    const raw = String(v).trim();
+    if (!raw) return undefined;
+    const cleaned = raw.replace(/[.,\s](?=\d{3}(?:\D|$))/g, '').replace(/[^0-9.-]/g, '');
+    if (!cleaned) return undefined;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : undefined;
   }
 
   function parseBulkCategories(raw) {
     const rows = [];
-    String(raw || '').split(/\r?\n/).forEach(line => {
-      if (!line.trim()) return;
-      const cols = splitSpreadsheetLine(line);
-      const code = (cols[0] || '').toUpperCase();
-      const name = cols[1] || '';
+    parseSpreadsheetMatrix(raw).forEach(cols => {
+      const code = String(cols[0] || '').trim().toUpperCase();
+      const name = String(cols[1] || '').trim();
       if (!code || !name) return;
-      if (code === 'MÃ DANH MỤC' || code === 'CATEGORY_CODE' || name.toUpperCase() === 'TÊN DANH MỤC') return;
-      const parentRaw = (cols[2] || '').trim();
+      if (['MÃ DANH MỤC', 'CATEGORY_CODE', 'CODE'].includes(code) || ['TÊN DANH MỤC', 'CATEGORY_NAME'].includes(name.toUpperCase())) return;
+      const parentRaw = String(cols[2] || '').trim();
       const parentCode = (!parentRaw || ['NULL', 'NONE', '-', '—'].includes(parentRaw.toUpperCase())) ? '' : parentRaw.toUpperCase();
       const description = cols[3] || '';
       let imageUrl = '', sortOrder = 0;
-      const c4 = cols[4] || '', c5 = cols[5] || '';
+      const c4 = String(cols[4] || '').trim(), c5 = String(cols[5] || '').trim(), c6 = String(cols[6] || '').trim().toUpperCase();
       if (/^https?:\/\//i.test(c4) || extractDriveId(c4)) imageUrl = fastImageUrl(c4, 1200) || c4;
       else if (/^-?\d+$/.test(c4)) sortOrder = Number(c4);
       if (/^-?\d+$/.test(c5)) sortOrder = Number(c5);
       else if (!imageUrl && (/^https?:\/\//i.test(c5) || extractDriveId(c5))) imageUrl = fastImageUrl(c5, 1200) || c5;
-      rows.push({ code, name, parentCode, description, imageUrl, sortOrder });
+      let status = '';
+      if (['ACTIVE', 'TRUE', '1'].includes(c6)) status = 'ACTIVE';
+      else if (['INACTIVE', 'FALSE', '0'].includes(c6)) status = 'INACTIVE';
+      rows.push({ code, name, parentCode, description, imageUrl, sortOrder, status });
+    });
+    return rows;
+  }
+
+  function parseBulkUnits(raw) {
+    const rows = [];
+    parseSpreadsheetMatrix(raw).forEach(cols => {
+      const code = String(cols[0] || '').trim().toUpperCase();
+      const name = String(cols[1] || '').trim();
+      if (!code || !name) return;
+      if (['UNIT_CODE', 'MÃ ĐƠN VỊ', 'MÃ ĐVT', 'CODE'].includes(code) || ['UNIT_NAME', 'TÊN ĐƠN VỊ'].includes(name.toUpperCase())) return;
+      rows.push({
+        unit_code: code,
+        unit_name: name,
+        description: String(cols[2] || '').trim()
+      });
     });
     return rows;
   }
 
   function parseBulkProducts(raw) {
     const rows = [];
-    String(raw || '').split(/\r?\n/).forEach(line => {
-      if (!line.trim()) return;
-      const c = splitSpreadsheetLine(line);
-      const sku = (c[0] || '').toUpperCase();
-      const product_name = c[1] || '';
-      if (!sku || !product_name || ['SKU', 'MÃ HÀNG'].includes(sku)) return;
-      const numOrUndef = v => {
-        if (v === '' || v == null) return undefined;
-        const n = Number(String(v).replace(/[.,\s](?=\d{3}(?:\D|$))/g, '').replace(/[^0-9.-]/g, ''));
-        return Number.isFinite(n) ? n : undefined;
-      };
+    parseSpreadsheetMatrix(raw).forEach(c => {
+      const sku = String(c[0] || '').trim().toUpperCase();
+      const product_name = String(c[1] || '').trim();
+      if (!sku || !product_name || ['SKU', 'MÃ HÀNG', 'MÃ SP'].includes(sku) || ['PRODUCT_NAME', 'TÊN SẢN PHẨM'].includes(product_name.toUpperCase())) return;
       const row = {
         sku,
         product_name,
-        category_code: (c[2] || '').toUpperCase(),
-        unit_code: (c[3] || '').toUpperCase()
+        category_code: String(c[2] || '').trim().toUpperCase(),
+        unit_code: String(c[3] || '').trim().toUpperCase()
       };
-      if (c[4]) row.unit_price = Math.round(numOrUndef(c[4]) || 0);
-      if (c[5]) row.weight_gram = numOrUndef(c[5]);
-      if (c[6]) row.volume_ml = numOrUndef(c[6]);
-      if (c[7]) row.carton_quantity = numOrUndef(c[7]);
+      const pVal = parseSpreadsheetNumber(c[4]);
+      if (pVal !== undefined) row.unit_price = Math.round(pVal);
+      const wg = parseSpreadsheetNumber(c[5]);
+      if (wg !== undefined) row.weight_gram = wg;
+      const vm = parseSpreadsheetNumber(c[6]);
+      if (vm !== undefined) row.volume_ml = vm;
+      const cq = parseSpreadsheetNumber(c[7]);
+      if (cq !== undefined) row.carton_quantity = cq;
       if (c[8]) row.main_image_url = fastImageUrl(c[8], 1200) || c[8];
       if (c[9]) row.brand = c[9];
       if (c[10]) row.material = c[10];
+      if (c[11]) row.barcode = c[11];
+      const lm = parseSpreadsheetNumber(c[12]);
+      if (lm !== undefined) row.length_mm = lm;
+      const wm = parseSpreadsheetNumber(c[13]);
+      if (wm !== undefined) row.width_mm = wm;
+      const hm = parseSpreadsheetNumber(c[14]);
+      if (hm !== undefined) row.height_mm = hm;
+      const cwk = parseSpreadsheetNumber(c[15]);
+      if (cwk !== undefined) row.carton_weight_kg = cwk;
+      if (c[16]) row.description = c[16];
+      if (c[17] !== '' && c[17] != null) {
+        row.is_featured = ['TRUE', '1', 'YES', 'CÓ'].includes(String(c[17]).trim().toUpperCase());
+      }
       rows.push(row);
     });
     return rows;
@@ -3825,39 +4324,68 @@
 
   function parseBulkPrices(raw) {
     const rows = [];
-    String(raw || '').split(/\r?\n/).forEach(line => {
-      const clean = line.trim();
-      if (!clean) return;
-      const c = splitSpreadsheetLine(clean);
-      const sku = (c[0] || '').toUpperCase();
-      if (!sku || ['SKU', 'MÃ HÀNG'].includes(sku) || c.length < 2) return;
-      const unit_price = Math.round(Number(String(c[1] || '').replace(/[.,\s](?=\d{3}(?:\D|$))/g, '').replace(/[^0-9.-]/g, '')));
-      if (!Number.isFinite(unit_price) || unit_price < 0) return;
-      const min_quantity = c[2] ? Math.max(1, Number(c[2])) : 1;
-      const max_quantity = c[3] ? Number(c[3]) : '';
-      rows.push({ sku, unit_price, min_quantity, max_quantity });
+    parseSpreadsheetMatrix(raw).forEach(c => {
+      const sku = String(c[0] || '').trim().toUpperCase();
+      if (!sku || ['SKU', 'MÃ HÀNG', 'MÃ SP'].includes(sku) || c.length < 2) return;
+      const rawPrice = String(c[1] || '').trim();
+      if (!rawPrice) return;
+      const parsedPrice = parseSpreadsheetNumber(rawPrice);
+      if (parsedPrice === undefined || parsedPrice < 0) return;
+      const unit_price = Math.round(parsedPrice);
+      const minRaw = parseSpreadsheetNumber(c[2]);
+      const min_quantity = minRaw !== undefined ? Math.max(1, minRaw) : 1;
+      const maxRaw = parseSpreadsheetNumber(c[3]);
+      const max_quantity = maxRaw !== undefined ? maxRaw : '';
+      const row = { sku, unit_price, min_quantity, max_quantity };
+      if (c[4]) row.price_list_code = String(c[4]).trim().toUpperCase();
+      if (c[5]) row.unit_code = String(c[5]).trim().toUpperCase();
+      if (c[7]) row.valid_from = String(c[7]).trim();
+      if (c[8]) row.valid_to = String(c[8]).trim();
+      rows.push(row);
     });
     return rows;
   }
 
   function parseBulkCustomers(raw) {
     const rows = [];
-    String(raw || '').split(/\r?\n/).forEach(line => {
-      if (!line.trim()) return;
-      const c = splitSpreadsheetLine(line);
-      const customer_name = c[0] || '';
+    parseSpreadsheetMatrix(raw).forEach(c => {
+      const customer_name = String(c[0] || '').trim();
       if (!customer_name || ['TÊN KHÁCH HÀNG', 'CUSTOMER_NAME'].includes(customer_name.toUpperCase())) return;
       rows.push({
         customer_name,
-        phone: (c[1] || '').trim(),
-        customer_type: (c[2] || '').trim().toUpperCase(),
-        province: (c[3] || '').trim(),
-        district: (c[4] || '').trim(),
-        address_line: (c[5] || '').trim(),
-        tax_code: (c[6] || '').trim(),
-        company_name: (c[7] || '').trim(),
-        email: (c[8] || '').trim(),
-        notes: (c[9] || '').trim()
+        phone: String(c[1] || '').trim(),
+        customer_type: String(c[2] || '').trim().toUpperCase(),
+        province: String(c[3] || '').trim(),
+        district: String(c[4] || '').trim(),
+        address_line: String(c[5] || '').trim(),
+        tax_code: String(c[6] || '').trim(),
+        company_name: String(c[7] || '').trim(),
+        email: String(c[8] || '').trim(),
+        notes: String(c[9] || '').trim(),
+        customer_code: String(c[10] || '').trim().toUpperCase(),
+        ward: String(c[11] || '').trim()
+      });
+    });
+    return rows;
+  }
+
+  function parseBulkReceiptLines(raw) {
+    const rows = [];
+    parseSpreadsheetMatrix(raw).forEach(c => {
+      const sku = String(c[0] || '').trim().toUpperCase();
+      if (!sku || ['SKU', 'MÃ HÀNG', 'MÃ SP'].includes(sku)) return;
+      const exp = parseSpreadsheetNumber(c[1]) || 0;
+      const recParsed = parseSpreadsheetNumber(c[2]);
+      const rec = recParsed !== undefined ? recParsed : exp;
+      const dmg = parseSpreadsheetNumber(c[3]) || 0;
+      const rej = parseSpreadsheetNumber(c[4]) || 0;
+      rows.push({
+        sku,
+        quantity_expected: exp,
+        quantity_received: rec,
+        quantity_damaged: dmg,
+        quantity_rejected: rej,
+        notes: String(c[5] || '').trim()
       });
     });
     return rows;
@@ -3865,11 +4393,24 @@
 
   function openCatalogBulkCategoryModal() {
     openModal('📥 Nhập / Cập nhật Danh mục hàng loạt (1-Click Atomic)',
-      '<p class="mn-muted">Dán trực tiếp từ Excel/Sheets: <code>Mã DM | Tên DM | DM cha (NULL) | Mô tả | Link Ảnh hoặc Drive ID | Thứ tự</code>. Tự động xử lý cây cha-con trong 1 giao dịch duy nhất.</p>' +
+      '<p class="mn-muted">Dán trực tiếp từ Excel/CSV (chuẩn round-trip 7 cột): <code>Mã DM | Tên DM | DM cha (NULL) | Mô tả | Link Ảnh/ID Drive | Thứ tự | Trạng thái</code>.</p>' +
       '<form class="mn-form-grid" data-form="catalog-bulk-category-apply">' +
-        '<textarea id="mn-cat-bulk-cat-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="CTG-001\tĐồ Uống\tNULL\tMô tả...\t\t1"></textarea>' +
+        ioTemplateBarHtml('categories', 'mn-cat-bulk-cat-text') +
+        '<textarea id="mn-cat-bulk-cat-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="CTG-001\tĐồ Uống\tNULL\tMô tả...\t\t1\tACTIVE"></textarea>' +
         '<div id="mn-cat-bulk-cat-preview" class="mn-span-2"></div>' +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">Nhập / Cập nhật 1 lần lên máy chủ</button>' +
+      '</form>'
+    );
+  }
+
+  function openCatalogBulkUnitModal() {
+    openModal('📥 Nhập / Cập nhật Đơn vị tính hàng loạt',
+      '<p class="mn-muted">Dán trực tiếp từ Excel/CSV: <code>Mã ĐVT | Tên ĐVT | Mô tả</code>.</p>' +
+      '<form class="mn-form-grid" data-form="catalog-bulk-unit-apply">' +
+        ioTemplateBarHtml('units', 'mn-cat-bulk-unit-text') +
+        '<textarea id="mn-cat-bulk-unit-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="THUNG\tThùng\tĐơn vị đóng thùng tiêu chuẩn"></textarea>' +
+        '<div id="mn-cat-bulk-unit-preview" class="mn-span-2"></div>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">Nhập / Cập nhật ĐVT hàng loạt</button>' +
       '</form>'
     );
   }
@@ -3879,12 +4420,13 @@
     const cats = (ws.categories || []).filter(c => c.status === 'ACTIVE');
     const units = (ws.units || []).filter(u => u.status === 'ACTIVE');
     const pls = (ws.priceLists || []).filter(l => l.status === 'ACTIVE');
-    openModal('📥 Nhập / Cập nhật Hàng hóa + Giá + Ảnh Drive (Excel)',
-      '<p class="mn-muted">Cột Excel: <code>SKU | Tên SP | Mã DM | Mã ĐVT | Giá bán | Nặng(g) | Dung tích(ml) | SP/thùng | Link/ID Ảnh Drive | Thương hiệu | Chất liệu</code>. Có thể bỏ trống Mã DM/ĐVT để dùng giá trị mặc định bên dưới.</p>' +
+    openModal('📥 Nhập / Cập nhật Hàng hóa + Giá + Ảnh Drive (Excel / CSV)',
+      '<p class="mn-muted">Chuẩn 18+ cột (tương thích 100% file Xuất CSV): <code>SKU | Tên SP | Mã DM | Mã ĐVT | Giá | g | ml | SP/thùng | Ảnh Drive | Hãng | Chất liệu | Barcode | D | R | C | Kg/thùng | Mô tả | Nổi bật</code>. Bỏ trống DM/ĐVT để dùng mặc định.</p>' +
       '<form class="mn-form-grid" data-form="catalog-bulk-product-apply">' +
         '<label>Danh mục mặc định<select name="default_category_id"><option value="">Theo mã DM từng dòng</option>' + optHtml(cats, 'categoryId', c => c.categoryCode + ' · ' + c.categoryName) + '</select></label>' +
         '<label>ĐVT mặc định<select name="default_unit_id"><option value="">Theo mã ĐVT từng dòng</option>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName) + '</select></label>' +
         '<label class="mn-span-2">Bảng giá gắn đơn giá inline<select name="default_price_list_id"><option value="">Không gán giá</option>' + optHtml(pls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, pls[0] && pls[0].priceListId) + '</select></label>' +
+        ioTemplateBarHtml('products', 'mn-cat-bulk-prod-text') +
         '<textarea id="mn-cat-bulk-prod-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="LG-CUP-350\tLy Lotus 350ml\tCTG-003\tBOX\t250000\t2000\t350\t24\t1ABC_DriveID\tLotus Glass\tThủy tinh"></textarea>' +
         '<div id="mn-cat-bulk-prod-preview" class="mn-span-2"></div>' +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">Xử lý toàn bộ trong 1 lần</button>' +
@@ -3894,10 +4436,11 @@
 
   function openCrmBulkModal() {
     openModal('📥 Nhập Khách hàng + Địa chỉ + Sales hàng loạt',
-      '<p class="mn-muted">Dán từ Excel: <code>Tên KH | SĐT | Nhóm (RETAIL/WHOLESALE/AGENT/HORECA) | Tỉnh/TP | Quận/Huyện | Địa chỉ | MST | Công ty | Email | Ghi chú</code>.</p>' +
+      '<p class="mn-muted">Chuẩn 12 cột: <code>Tên KH | SĐT | Nhóm | Tỉnh/TP | Quận/Huyện | Địa chỉ | MST | Công ty | Email | Ghi chú | Mã KH | Phường/Xã</code>.</p>' +
       '<form class="mn-form-grid" data-form="crm-bulk-apply">' +
         '<label>Nhóm KH mặc định<select name="default_customer_type"><option value="RETAIL">RETAIL</option><option value="WHOLESALE">WHOLESALE</option><option value="AGENT">AGENT</option><option value="HORECA">HORECA</option><option value="COLLABORATOR">COLLABORATOR</option></select></label>' +
         '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="skipDuplicates" value="1" checked> Tự bỏ qua KH trùng SĐT/MST</label>' +
+        ioTemplateBarHtml('customers', 'mn-crm-bulk-text') +
         '<textarea id="mn-crm-bulk-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="Nhà hàng Á Đông\t0901234567\tHORECA\tTP.HCM\tQuận 1\t88 Nguyễn Huệ\t0301234567"></textarea>' +
         '<div id="mn-crm-bulk-preview" class="mn-span-2"></div>' +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">Tạo khách hàng hàng loạt</button>' +
@@ -3921,8 +4464,9 @@
 
   function openPosPasteExcelModal() {
     openModal('📥 Dán nhanh mã SKU + Số lượng từ Excel',
-      '<p class="mn-muted">Sao chép 2 cột từ Excel hoặc Zalo (VD: <code>LG-CUP-350\t12</code>, ngăn cách bằng Tab, dấu phẩy hoặc dấu cách).</p>' +
+      '<p class="mn-muted">Sao chép 2 cột từ Excel/CSV (VD: <code>LG-CUP-350\t12</code>, ngăn cách bằng Tab, dấu phẩy hoặc dấu cách).</p>' +
       '<form class="mn-form-grid" data-form="pos-paste-excel">' +
+        ioTemplateBarHtml('pos_items', 'mn-pos-excel-text') +
         '<textarea id="mn-pos-excel-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="LG-CUP-350\t12\nLG-JUG-02\t6"></textarea>' +
         '<div id="mn-pos-excel-preview" class="mn-span-2 mn-muted" style="font-size:12.5px;"></div>' +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">Nạp các dòng khớp vào giỏ POS</button>' +
@@ -3962,7 +4506,7 @@
     state.priceBatchListId = selPl;
     openModal('📥 Công cụ Cập nhật & Nhập giá bậc thang (1-Click Atomic)',
       '<form class="mn-form-grid" data-form="catalog-bulk-price-apply">' +
-        '<label class="mn-span-2">Chọn Bảng giá cần cập nhật<select id="mn-bulk-pl-select" name="priceListId" required>' +
+        '<label class="mn-span-2">Chọn Bảng giá mặc định (khi dòng CSV không ghi Mã bảng giá)<select id="mn-bulk-pl-select" name="priceListId" required>' +
           optHtml(actPls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, selPl) +
         '</select></label>' +
         '<div class="mn-span-2 mn-chip-bar">' +
@@ -3970,7 +4514,8 @@
           '<button type="button" class="mn-chip-sm" data-action="cat-batch-pct" data-dir="1">+X% toàn bảng</button>' +
           '<button type="button" class="mn-chip-sm" data-action="cat-batch-round">Làm tròn 1.000đ</button>' +
         '</div>' +
-        '<label class="mn-span-2">Dán bảng giá Excel (<code>SKU | Đơn giá [| SL Từ | SL Đến]</code>)<textarea id="mn-cat-bulk-text" name="raw" class="mn-bulk-textarea" required placeholder="LG-CUP-350\t245000\t1\t9\nLG-CUP-350\t230000\t10"></textarea></label>' +
+        ioTemplateBarHtml('prices', 'mn-cat-bulk-text') +
+        '<label class="mn-span-2">Dán bảng giá Excel/CSV (<code>SKU | Đơn giá [| SL Từ | SL Đến | Mã BG | Mã ĐVT | Tên SP | Từ ngày | Đến ngày]</code>)<textarea id="mn-cat-bulk-text" name="raw" class="mn-bulk-textarea" required placeholder="LG-CUP-350\t245000\t1\t9\nLG-CUP-350\t230000\t10"></textarea></label>' +
         '<label class="mn-span-2">Lý do cập nhật giá (bắt buộc)<input name="reason" required value="Điều chỉnh giá hàng loạt từ Excel/Pricing Studio"></label>' +
         '<div id="mn-cat-bulk-preview" class="mn-span-2"></div>' +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">Áp dụng 1 lần lên máy chủ</button>' +
@@ -4089,9 +4634,9 @@
     if (act === 'checkout-start') { loadCustomer('checkout'); return; }
     if (act === 'checkout-place') { await task(a, mnCheckoutPlace); return; }
     if (act === 'customer-order-detail') { await task(a, () => mnLoadCustomerOrderDetail(a.dataset.id)); return; }
-    if (act === 'logout-customer') { await task(a, async () => { await logoutCustomer(); state.customer = null; render(); note('Đã đăng xuất.'); }); return; }
-    if (act === 'logout-staff') { await task(a, async () => { stopGpsWatcherLocal(); await logoutStaff(); state.staff = null; render(); note('Đã đăng xuất.'); }); return; }
-    if (act === 'default-address') { await task(a, async () => { await setDefaultCustomerAddress(a.dataset.id); await loadCustomer('addresses'); note('Đã cập nhật địa chỉ mặc định.'); }); return; }
+    if (act === 'logout-customer') { await task(a, async () => { await logoutCustomer(); resetAllPortalCaches(); state.customer = null; render(); note('Đã đăng xuất.'); }); return; }
+    if (act === 'logout-staff') { await task(a, async () => { stopGpsWatcherLocal(); await logoutStaff(); resetAllPortalCaches(); state.staff = null; render(); note('Đã đăng xuất.'); }); return; }
+    if (act === 'default-address') { await task(a, async () => { await setDefaultCustomerAddress(a.dataset.id); invalidateCustomerCaches(['custAddressesCache']); await loadCustomer('addresses', { forceRefresh: true }); note('Đã cập nhật địa chỉ mặc định.'); }); return; }
     if (act === 'cust-edit-addr-modal') {
       const addr = (state.customerAddressesCache || []).find(x => String(x.address_id) === String(a.dataset.id));
       if (addr) openCustomerAddressModal('', addr, true);
@@ -4101,9 +4646,24 @@
       if (!window.confirm('Xác nhận đổi điểm lấy quà tặng này?')) return;
       await task(a, async () => {
         const res = await mnBackend2Request('mnFinanceRedeemReward', { input: { idempotency_key: genKey('RDM'), reward_id: a.dataset.id } });
+        invalidateCustomerCaches(['custPointsCache']);
         note('Đã đổi quà thành công! Số dư còn: ' + Number(res.balanceAfter != null ? res.balanceAfter : res.balance || 0) + ' điểm.');
-        await loadCustomer('points');
+        await loadCustomer('points', { forceRefresh: true });
       });
+      return;
+    }
+
+    if (act === 'force-refresh-tab') {
+      await task(a, async () => {
+        if (state.view === 'staff' && state.staff) await loadStaff(state.activeStaffTab, { forceRefresh: true });
+        else if (state.customer) await loadCustomer(state.activeCustomerTab, { forceRefresh: true });
+        note('Đã đồng bộ dữ liệu mới nhất.');
+      });
+      return;
+    }
+    if (act === 'download-import-template') {
+      const tpl = IMPORT_TEMPLATES[a.dataset.tpl];
+      if (tpl) exportCsvFile(tpl.filename, tpl.headers, tpl.rows);
       return;
     }
 
@@ -4128,8 +4688,9 @@
     if (act === 'overview-quick-confirm') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderConfirm', { orderId: a.dataset.id, reason: 'Duyệt nhanh từ Tổng quan' });
+        invalidateStaffCaches(['overviewOrdersCache', 'staffOrdersCache', 'invWorkspace']);
         note('Đã xác nhận đơn hàng.');
-        await loadStaff('overview');
+        await loadStaff('overview', { forceRefresh: true });
       });
       return;
     }
@@ -4190,8 +4751,9 @@
           ok += 1;
         }
         state.selectedOrderIds = [];
+        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã xác nhận thành công ' + ok + ' đơn hàng.');
-        await loadStaff('orders');
+        await loadStaff('orders', { forceRefresh: true });
       });
       return;
     }
@@ -4222,9 +4784,10 @@
     if (act === 'staff-order-confirm' || act === 'staff-order-confirm-list') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderConfirm', { orderId: a.dataset.id, reason: 'Xác nhận đơn từ cổng nội bộ' });
+        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã xác nhận đơn hàng.');
         if (act === 'staff-order-confirm') await mnLoadStaffOrderDetail(a.dataset.id);
-        else await loadStaff('orders');
+        else await loadStaff('orders', { forceRefresh: true });
       });
       return;
     }
@@ -4233,9 +4796,10 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderCancel', { orderId: a.dataset.id, reason: reason.trim() });
+        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã hủy đơn hàng.');
         if (act === 'staff-order-cancel') await mnLoadStaffOrderDetail(a.dataset.id);
-        else await loadStaff('orders');
+        else await loadStaff('orders', { forceRefresh: true });
       });
       return;
     }
@@ -4244,6 +4808,7 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnInventoryReleaseOrderReservations', { orderId: a.dataset.id, reason: reason.trim() });
+        invalidateStaffCaches(['invWorkspace']);
         note('Đã giải phóng giữ chỗ tồn kho.');
         await mnLoadStaffOrderDetail(a.dataset.id);
       });
@@ -4389,6 +4954,18 @@
         (state.invWorkspace.balances || []).map(b => [b.warehouseCode, b.sku, b.productName, Number(b.onHand), Number(b.reserved), Number(b.available)]));
       return;
     }
+    if (act === 'inv-export-receipts-csv' && state.invWorkspace) {
+      exportCsvFile('phieu-nhap-kho-' + localIsoDate() + '.csv',
+        ['Ma_Phieu', 'Kho', 'Nguon', 'So_Dong', 'Tong_Thuc_Nhan', 'Trang_Thai', 'Ngay_Tao', 'Ngay_Nhap'],
+        (state.invWorkspace.receipts || []).map(rc => [rc.receiptCode, rc.warehouseCode, rc.sourceType, Number(rc.itemCount || 0), Number(rc.totalReceived || 0), rc.receiptStatus, shortDate(rc.createdAt), shortDate(rc.receivedAt)]));
+      return;
+    }
+    if (act === 'inv-export-movements-csv' && state.invWorkspace) {
+      exportCsvFile('nhat-ky-kho-' + localIsoDate() + '.csv',
+        ['Thoi_Gian', 'Kho', 'SKU', 'San_Pham', 'Loai', 'Bien_Dong', 'Truoc', 'Sau', 'Tham_Chieu', 'Nguoi_TH', 'Ly_Do'],
+        (state.invWorkspace.movements || []).map(m => [shortDate(m.movementAt), m.warehouseCode, m.sku, m.productName, m.movementType, Number(m.quantityChange), Number(m.quantityBefore), Number(m.quantityAfter), m.referenceType, m.performedByName || '', m.reason || '']));
+      return;
+    }
     if (act === 'fin-export-receipts-csv' && state.finWorkspace) {
       exportCsvFile('phieu-thu-' + localIsoDate() + '.csv',
         ['Ma_Phieu', 'Khach_Hang', 'Phuong_Thuc', 'So_Tien', 'Con_Chua_PB', 'Trang_Thai', 'Ngay_Thu', 'Ma_GD'],
@@ -4401,20 +4978,61 @@
         (state.finWorkspace.vatRequests || []).map(v => [v.requestCode, v.orderCode, v.taxName, v.taxCode, v.taxEmail, Number(v.invoiceAmount), v.requestStatus, v.eInvoice ? v.eInvoice.invoiceNumber : '']));
       return;
     }
+    if (act === 'cat-export-categories-csv' && state.catalogWorkspace) {
+      const ws = state.catalogWorkspace;
+      const catById = {};
+      (ws.categories || []).forEach(c => { catById[c.categoryId] = c; });
+      exportCsvFile('danh-muc-' + localIsoDate() + '.csv',
+        IMPORT_TEMPLATES.categories.headers,
+        (ws.categories || []).map(c => [
+          c.categoryCode || '', c.categoryName || '',
+          (c.parentCategoryId && catById[c.parentCategoryId] && catById[c.parentCategoryId].categoryCode) || 'NULL',
+          c.description || '', c.imageUrl || '', Number(c.sortOrder || 0), c.status || 'ACTIVE'
+        ]));
+      return;
+    }
+    if (act === 'cat-export-units-csv' && state.catalogWorkspace) {
+      exportCsvFile('don-vi-tinh-' + localIsoDate() + '.csv',
+        IMPORT_TEMPLATES.units.headers,
+        (state.catalogWorkspace.units || []).map(u => [u.unitCode || '', u.unitName || '', u.description || '', u.status || 'ACTIVE']));
+      return;
+    }
     if (act === 'cat-export-products-csv' && state.catalogWorkspace) {
+      const ws = state.catalogWorkspace;
+      const catById = {}, unitById = {};
+      (ws.categories || []).forEach(c => { catById[c.categoryId] = c; });
+      (ws.units || []).forEach(u => { unitById[u.unitId] = u; });
       exportCsvFile('san-pham-' + localIsoDate() + '.csv',
-        ['SKU', 'Ten_San_Pham', 'Thuong_Hieu', 'Trong_Luong_g', 'Dung_Tich_ml', 'Gia_Tham_Khao', 'Trang_Thai'],
-        (state.catalogWorkspace.products || []).map(x => [x.sku, x.productName, x.brand, x.weightGram, x.volumeMl, x.refPrice != null ? x.refPrice : '', x.status]));
+        IMPORT_TEMPLATES.products.headers,
+        (ws.products || []).map(x => [
+          x.sku || '', x.productName || '',
+          (catById[x.categoryId] && catById[x.categoryId].categoryCode) || '',
+          (unitById[x.unitId] && unitById[x.unitId].unitCode) || '',
+          x.refPrice != null ? x.refPrice : '', x.weightGram != null ? x.weightGram : '',
+          x.volumeMl != null ? x.volumeMl : '', x.cartonQuantity != null ? x.cartonQuantity : '',
+          x.mainImageUrl || '', x.brand || '', x.material || '', x.barcode || '',
+          x.lengthMm != null ? x.lengthMm : '', x.widthMm != null ? x.widthMm : '',
+          x.heightMm != null ? x.heightMm : '', x.cartonWeightKg != null ? x.cartonWeightKg : '',
+          x.description || '', x.isFeatured ? 'TRUE' : 'FALSE', x.status || 'ACTIVE'
+        ]));
       return;
     }
     if (act === 'cat-export-pricing-csv' && state.catalogWorkspace) {
       const ws = state.catalogWorkspace;
-      const plById = {}, prById = {};
+      const plById = {}, prById = {}, unById = {};
       (ws.priceLists || []).forEach(l => { plById[l.priceListId] = l; });
       (ws.products || []).forEach(p => { prById[p.productId] = p; });
+      (ws.units || []).forEach(u => { unById[u.unitId] = u; });
       exportCsvFile('bang-gia-' + localIsoDate() + '.csv',
-        ['Bang_Gia', 'SKU', 'Ten_San_Pham', 'SL_Tu', 'Don_Gia', 'Trang_Thai'],
-        (ws.priceListItems || []).map(it => [(plById[it.priceListId] && plById[it.priceListId].priceListCode) || '', (prById[it.productId] && prById[it.productId].sku) || '', (prById[it.productId] && prById[it.productId].productName) || '', it.minQuantity || 1, Number(it.unitPrice), it.status]));
+        IMPORT_TEMPLATES.prices.headers,
+        (ws.priceListItems || []).map(it => [
+          (prById[it.productId] && prById[it.productId].sku) || '',
+          Number(it.unitPrice), it.minQuantity || 1, it.maxQuantity != null ? it.maxQuantity : '',
+          (plById[it.priceListId] && plById[it.priceListId].priceListCode) || '',
+          (unById[it.unitId] && unById[it.unitId].unitCode) || '',
+          (prById[it.productId] && prById[it.productId].productName) || '',
+          it.validFrom || '', it.validTo || '', it.status || 'ACTIVE'
+        ]));
       return;
     }
     if (act === 'cat-bulk-price-modal') { openCatalogBulkPriceModal(); return; }
@@ -4447,8 +5065,13 @@
     }
     if (act === 'crm-export-csv') {
       exportCsvFile('khach-hang-' + localIsoDate() + '.csv',
-        ['Ma_KH', 'Ten_Khach_Hang', 'Nhom', 'SDT', 'Email', 'MST', 'Trang_Thai'],
-        (state.crmCustomersCache || []).map(c => [c.customerCode, c.customerName, c.customerType, c.phone, c.email, c.taxCode, c.status]));
+        IMPORT_TEMPLATES.customers.headers.concat(['tier_code', 'status']),
+        (state.crmCustomersCache || []).map(c => [
+          c.customerName || '', c.phone || '', c.customerType || '', c.province || '',
+          c.district || '', c.addressLine || '', c.taxCode || '', c.companyName || '',
+          c.email || '', c.notes || '', c.customerCode || '', c.ward || '',
+          c.tierCode || '', c.status || ''
+        ]));
       return;
     }
     if (act === 'pos-add-addr-modal') {
@@ -4532,7 +5155,7 @@
         await mnBackend2StaffRequest('mnCrmUpdateCustomer', { customerId: a.dataset.id, changes: { status: a.dataset.next }, reason: reason.trim() });
         invalidateStaffCaches(['crmCustomersCache']);
         note('Đã đổi trạng thái khách hàng.');
-        await loadStaff('users');
+        await loadStaff('users', { forceRefresh: true });
       });
       return;
     }
@@ -4543,8 +5166,9 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         const res = await mnBackend2StaffRequest('mnInventoryConfirmStockReceipt', { receiptId: a.dataset.id, reason: reason.trim() });
+        invalidateStaffCaches(['invWorkspace']);
         note('Đã xác nhận nhập kho ' + res.acceptedQuantity + ' đơn vị.');
-        await loadStaff('inventory');
+        await loadStaff('inventory', { forceRefresh: true });
       });
       return;
     }
@@ -4553,8 +5177,9 @@
       if (!noteText || !noteText.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnInventoryReviewStockAdjustment', { adjustmentRequestId: a.dataset.id, decision: a.dataset.decision, reviewNote: noteText.trim() });
+        invalidateStaffCaches(['invWorkspace']);
         note('Đã lưu quyết định điều chỉnh tồn.');
-        await loadStaff('inventory');
+        await loadStaff('inventory', { forceRefresh: true });
       });
       return;
     }
@@ -4579,8 +5204,9 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnInventorySetWarehouseStatus', { warehouseId: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
+        invalidateStaffCaches(['invWorkspace']);
         note('Đã cập nhật trạng thái kho.');
-        await loadStaff('inventory');
+        await loadStaff('inventory', { forceRefresh: true });
       });
       return;
     }
@@ -4591,22 +5217,33 @@
     if (act === 'shipment-dispatch') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnDeliveryDispatchShipment', { shipmentId: a.dataset.id });
+        invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache', 'invWorkspace']);
         note('Đã xuất kho và khởi hành chuyến giao.');
         if (state.currentShipmentId === a.dataset.id && $('#mn-staff-panel h3') && $('#mn-staff-panel h3').textContent.includes('Chuyến giao')) await mnLoadShipmentTracking(a.dataset.id);
-        else await loadStaff('shipments');
+        else await loadStaff('shipments', { forceRefresh: true });
       });
       return;
     }
     if (act === 'shipment-cancel') {
       const reason = window.prompt('Nhập lý do hủy chuyến giao:');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnDeliveryCancelShipment', { shipmentId: a.dataset.id, reason: reason.trim() }); note('Đã hủy chuyến.'); await loadStaff('shipments'); });
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnDeliveryCancelShipment', { shipmentId: a.dataset.id, reason: reason.trim() });
+        invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache']);
+        note('Đã hủy chuyến.');
+        await loadStaff('shipments', { forceRefresh: true });
+      });
       return;
     }
     if (act === 'shipment-close') {
       const reason = window.prompt('Ghi chú đóng chuyến giao:', 'Hoàn tất đối soát chuyến giao');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnDeliveryCloseShipment', { shipmentId: a.dataset.id, reason: reason.trim() }); note('Đã đóng chuyến giao.'); await mnLoadShipmentTracking(a.dataset.id); });
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnDeliveryCloseShipment', { shipmentId: a.dataset.id, reason: reason.trim() });
+        invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache']);
+        note('Đã đóng chuyến giao.');
+        await mnLoadShipmentTracking(a.dataset.id);
+      });
       return;
     }
     if (act === 'shipment-reassign-modal') {
@@ -4640,7 +5277,12 @@
     if (act === 'veh-toggle-status') {
       const reason = window.prompt('Lý do đổi trạng thái xe:', 'Cập nhật tình trạng phương tiện');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnDeliverySetVehicleStatus', { vehicleId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); note('Đã đổi trạng thái xe.'); await loadStaff('shipments'); });
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnDeliverySetVehicleStatus', { vehicleId: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
+        invalidateStaffCaches(['delResources']);
+        note('Đã đổi trạng thái xe.');
+        await loadStaff('shipments', { forceRefresh: true });
+      });
       return;
     }
     if (act === 'gps-start') { await task(a, () => mnStartDriverGps(a.dataset.id)); return; }
@@ -4664,7 +5306,7 @@
     if (act === 'fin-confirm-receipt-row') {
       const reason = window.prompt('Lý do / đối chiếu sao kê xác nhận phiếu thu:', 'Khớp sao kê ngân hàng');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceConfirmReceipt', { receiptId: a.dataset.id, reason: reason.trim() }); note('Đã xác nhận tiền đã về.'); await loadStaff('finance'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceConfirmReceipt', { receiptId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); note('Đã xác nhận tiền đã về.'); await loadStaff('finance', { forceRefresh: true }); });
       return;
     }
     if (act === 'fin-allocate-modal') {
@@ -4687,13 +5329,13 @@
     if (act === 'fin-reverse-alloc-row') {
       const reason = window.prompt('Lý do đảo phân bổ thanh toán (bắt buộc):');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); note('Đã đảo phân bổ.'); await loadStaff('finance'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); note('Đã đảo phân bổ.'); await loadStaff('finance', { forceRefresh: true }); });
       return;
     }
     if (act === 'fin-vat-row') {
       const noteText = a.dataset.decision === 'REJECT' ? window.prompt('Nhập lý do từ chối yêu cầu VAT (bắt buộc):') : 'Đã kiểm tra thông tin xuất hóa đơn';
       if (a.dataset.decision === 'REJECT' && (!noteText || !noteText.trim())) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReviewVatRequest', { requestId: a.dataset.id, decision: a.dataset.decision, note: (noteText || '').trim() }); note('Đã lưu quyết định VAT.'); await loadStaff('finance'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReviewVatRequest', { requestId: a.dataset.id, decision: a.dataset.decision, note: (noteText || '').trim() }); invalidateStaffCaches(['finWorkspace']); note('Đã lưu quyết định VAT.'); await loadStaff('finance', { forceRefresh: true }); });
       return;
     }
     if (act === 'fin-einvoice-modal') {
@@ -4722,7 +5364,7 @@
     if (act === 'fin-reverse-supplier') {
       const reason = window.prompt('Lý do đảo bút toán NCC (bắt buộc):');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseSupplierLedgerEntry', { entryId: a.dataset.id, reason: reason.trim() }); note('Đã đảo bút toán NCC.'); await loadStaff('finance'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseSupplierLedgerEntry', { entryId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace']); note('Đã đảo bút toán NCC.'); await loadStaff('finance', { forceRefresh: true }); });
       return;
     }
 
@@ -4731,6 +5373,7 @@
     if (act === 'cat-bulk-product-modal') { openCatalogBulkProductModal(); return; }
     if (act === 'cat-category-modal') { openCatalogCategoryModal(a.dataset.id || ''); return; }
     if (act === 'cat-bulk-category-modal') { openCatalogBulkCategoryModal(); return; }
+    if (act === 'cat-bulk-unit-modal') { openCatalogBulkUnitModal(); return; }
     if (act === 'cat-unit-modal') { openCatalogUnitModal(a.dataset.id || ''); return; }
     if (act === 'media-scope') {
       state.mediaScopeFilter = a.dataset.scope || '';
@@ -4819,20 +5462,20 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnCatalogSetStatus', { table: a.dataset.table, id: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
-        invalidateStaffCaches(['catalogWorkspace']);
+        invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
         note('Đã cập nhật trạng thái.');
-        await loadStaff('catalog-admin');
+        await loadStaff('catalog-admin', { forceRefresh: true });
       });
       return;
     }
     if (act === 'promo-review-notice') {
       const n = window.prompt('Ghi chú duyệt thông báo:', 'Đã đối chiếu văn bản gốc');
       if (n === null) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewNotice', { noticeId: a.dataset.id, decision: a.dataset.decision, note: n }); note('Đã lưu duyệt thông báo.'); await loadStaff('catalog-admin'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewNotice', { noticeId: a.dataset.id, decision: a.dataset.decision, note: n }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã lưu duyệt thông báo.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
       return;
     }
     if (act === 'promo-approve-camp') {
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionApproveCampaign', { campaignId: a.dataset.id }); note('Đã duyệt chiến dịch.'); await loadStaff('catalog-admin'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionApproveCampaign', { campaignId: a.dataset.id }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã duyệt chiến dịch.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
       return;
     }
     if (act === 'promo-window-modal') {
@@ -4909,13 +5552,13 @@
       return;
     }
     if (act === 'promo-review-rule') {
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewRule', { ruleId: a.dataset.id, decision: a.dataset.decision }); note('Đã xác nhận quy tắc.'); await loadStaff('catalog-admin'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewRule', { ruleId: a.dataset.id, decision: a.dataset.decision }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã xác nhận quy tắc.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
       return;
     }
     if (act === 'promo-camp-status') {
       const reason = window.prompt('Lý do đổi trạng thái chiến dịch (' + a.dataset.next + '):', 'Điều hành khuyến mãi');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionSetCampaignStatus', { campaignId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); note('Đã cập nhật trạng thái chiến dịch.'); await loadStaff('catalog-admin'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionSetCampaignStatus', { campaignId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã cập nhật trạng thái chiến dịch.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
       return;
     }
 
@@ -4964,7 +5607,7 @@
     if (act === 'sys-staff-status') {
       const reason = window.prompt('Lý do đổi trạng thái tài khoản (' + a.dataset.next + '):', 'Quản trị truy cập nhân sự');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnAuthSetStaffStatus', { userId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); note('Đã đổi trạng thái tài khoản.'); await loadStaff('users'); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnAuthSetStaffStatus', { userId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); invalidateStaffCaches(['staffUsersCache']); note('Đã đổi trạng thái tài khoản.'); await loadStaff('users', { forceRefresh: true }); });
       return;
     }
   }
@@ -4984,6 +5627,7 @@
       await task(b, async () => {
         if (ft === 'customer-login') {
           const res = await loginCustomer(d.phone, d.password);
+          resetAllPortalCaches();
           state.customer = { success: true, authenticated: true, user: res.user };
           render();
           note('Đăng nhập thành công.');
@@ -4991,11 +5635,13 @@
           const idemKey = f.dataset.idemKey || (f.dataset.idemKey = genKey('REG'));
           const res = await registerCustomer({ ...d, idempotency_key: idemKey });
           delete f.dataset.idemKey;
+          resetAllPortalCaches();
           state.customer = { success: true, authenticated: true, user: res.user };
           render();
           note('Đăng ký thành công.');
         } else if (ft === 'staff-login') {
           const res = await loginStaff(d.phone, d.password);
+          resetAllPortalCaches();
           state.staff = { success: true, authenticated: true, user: res.user };
           state.view = 'staff';
           state.activeStaffTab = defaultStaffTab();
@@ -5012,7 +5658,8 @@
           const truckChk = f.querySelector('[name="truck_access"]');
           await addCustomerAddress({ ...d, truck_access: !!(truckChk && truckChk.checked), idempotency_key: genKey('ADDR') });
           f.reset();
-          await loadCustomer(returnCheckout ? 'checkout' : 'addresses');
+          invalidateCustomerCaches(['custAddressesCache']);
+          await loadCustomer(returnCheckout ? 'checkout' : 'addresses', { forceRefresh: true });
           note('Đã lưu địa chỉ.');
         } else if (ft === 'customer-edit-address') {
           const truckChk = f.querySelector('[name="truck_access"]');
@@ -5027,17 +5674,20 @@
             },
             reason: d.reason
           });
+          invalidateCustomerCaches(['custAddressesCache']);
           closeModal();
           note('Đã cập nhật địa chỉ.');
-          await loadCustomer('addresses');
+          await loadCustomer('addresses', { forceRefresh: true });
         } else if (ft === 'checkout-quote') {
           await mnCheckoutQuote(d, $('#mn-customer-panel'));
         } else if (ft === 'customer-vat-request') {
           const res = await mnBackend2Request('mnFinanceCreateVatRequest', { input: d });
+          invalidateCustomerCaches(['custOrdersCache']);
           note('Đã gửi yêu cầu VAT (' + (res.id || res.vatRequestId || '') + ').');
           await mnLoadCustomerOrderDetail(d.sales_order_id);
         } else if (ft === 'staff-vat-request') {
           const res = await mnBackend2StaffRequest('mnFinanceCreateVatRequest', { input: d });
+          invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
           note('Đã tạo yêu cầu VAT (' + (res.id || res.vatRequestId || '') + ').');
           await mnLoadStaffOrderDetail(d.sales_order_id);
         } else if (ft === 'crm-create-customer') {
@@ -5059,7 +5709,7 @@
             await posBindCustomer(activePosTab(), newCust);
             renderPosCustArea();
           } else if (state.activeStaffTab === 'users') {
-            await loadStaff('users');
+            await loadStaff('users', { forceRefresh: true });
           }
         } else if (ft === 'crm-edit-customer') {
           await mnBackend2StaffRequest('mnCrmUpdateCustomer', {
@@ -5076,14 +5726,14 @@
             const updated = fresh.find(c => c.customerId === d.customerId);
             if (updated && tab.customer && tab.customer.customerId === d.customerId) { tab.customer = updated; savePosTabs(); renderPosCustArea(); }
           } else {
-            await loadStaff(state.activeStaffTab);
+            await loadStaff(state.activeStaffTab, { forceRefresh: true });
           }
         } else if (ft === 'crm-assign-sales') {
           await mnBackend2StaffRequest('mnCrmAssignSalesOwner', { customerId: d.customerId.trim(), salesUserId: d.salesUserId.trim(), reason: d.reason.trim() });
           invalidateStaffCaches(['crmCustomersCache']);
           closeModal();
           note('Đã gán Sales phụ trách khách hàng.');
-          if (state.activeStaffTab === 'users') await loadStaff('users');
+          if (state.activeStaffTab === 'users') await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'staff-add-customer-address') {
           const truckChk = f.querySelector('[name="truck_access"]');
           await mnBackend2StaffRequest('mnCrmAddCustomerAddress', { input: { ...d, truck_access: !!(truckChk && truckChk.checked), idempotency_key: genKey('ADDR') } });
@@ -5132,19 +5782,14 @@
           if (bulkRaw) {
             const skuMap = {};
             state.products.forEach(x => { skuMap[String(x.sku || '').trim().toUpperCase()] = x; });
-            bulkRaw.split(/\r?\n/).forEach(line => {
-              if (!line.trim()) return;
-              const c = splitSpreadsheetLine(line);
-              const sku = (c[0] || '').toUpperCase();
-              if (!sku || ['SKU', 'MÃ HÀNG'].includes(sku)) return;
-              const prod = skuMap[sku];
-              if (!prod) throw new Error('Không tìm thấy SKU trong hệ thống: ' + sku);
-              const exp = Number(c[1] || 0), rec = Number(c[2] != null && c[2] !== '' ? c[2] : exp);
-              const dmg = Number(c[3] || 0), rej = Number(c[4] || 0);
+            parseBulkReceiptLines(bulkRaw).forEach(row => {
+              const prod = skuMap[row.sku];
+              if (!prod) throw new Error('Không tìm thấy SKU trong hệ thống: ' + row.sku);
               receiptItems.push({
                 product_id: prod.productId, unit_id: prod.unitId,
-                quantity_expected: exp, quantity_received: rec, quantity_damaged: dmg, quantity_rejected: rej,
-                notes: c[5] || d.notes || ''
+                quantity_expected: row.quantity_expected, quantity_received: row.quantity_received,
+                quantity_damaged: row.quantity_damaged, quantity_rejected: row.quantity_rejected,
+                notes: row.notes || d.notes || ''
               });
             });
             if (!receiptItems.length) throw new Error('Không đọc được dòng SKU nhập kho hợp lệ.');
@@ -5165,17 +5810,19 @@
             note('Đã tạo phiếu nhập ' + res.receiptCode + ' (' + receiptItems.length + ' dòng).');
           }
           invalidateStaffCaches(['invWorkspace']);
-          await loadStaff('inventory');
+          await loadStaff('inventory', { forceRefresh: true });
         } else if (ft === 'inventory-confirm-receipt') {
           const res = await mnBackend2StaffRequest('mnInventoryConfirmStockReceipt', { receiptId: d.receiptId.trim(), reason: d.reason || 'Xác nhận nhập kho' });
+          invalidateStaffCaches(['invWorkspace']);
           note('Đã xác nhận nhập kho ' + res.acceptedQuantity + ' đơn vị.');
-          await loadStaff('inventory');
+          await loadStaff('inventory', { forceRefresh: true });
         } else if (ft === 'inventory-request-adjustment') {
           const prod = state.products.find(x => x.productId === d.product_id);
           if (!prod) throw new Error('Không tìm thấy sản phẩm.');
           await mnBackend2StaffRequest('mnInventoryRequestStockAdjustment', { input: { idempotency_key: genKey('ADJ'), warehouse_id: d.warehouse_id, product_id: prod.productId, unit_id: prod.unitId, quantity_change: Number(d.quantity_change), reason: d.reason } });
+          invalidateStaffCaches(['invWorkspace']);
           note('Đã gửi yêu cầu điều chỉnh tồn.');
-          await loadStaff('inventory');
+          await loadStaff('inventory', { forceRefresh: true });
         } else if (ft === 'shipment-plan') {
           const checked = Array.from(f.querySelectorAll('.mn-plan-chk:checked'));
           if (!checked.length) throw new Error('Vui lòng chọn ít nhất 1 dòng đơn hàng để xếp xe.');
@@ -5186,15 +5833,18 @@
             return { order_item_id: chk.value, quantity_loaded: qty };
           });
           const result = await mnBackend2StaffRequest('mnDeliveryPlanShipment', { input: { warehouse_id: d.warehouse_id, vehicle_id: d.vehicle_id, driver_user_id: d.driver_user_id, planned_departure_at: d.planned_departure_at || '', planned_return_at: d.planned_return_at || '', idempotency_key: genKey('PLAN'), items: planItems } });
+          invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache']);
           note('Đã lập chuyến ' + result.shipmentCode + ' (' + planItems.length + ' dòng).');
           await mnLoadShipmentTracking(result.shipmentId);
         } else if (ft === 'shipment-reassign') {
           await mnBackend2StaffRequest('mnDeliveryAssignDriver', { shipmentId: d.shipmentId, driverUserId: d.driverUserId, vehicleId: d.vehicleId, reason: d.reason });
+          invalidateStaffCaches(['delResources', 'driverShipmentsCache']);
           closeModal();
           note('Đã cập nhật tài xế và phương tiện.');
-          await loadStaff('shipments');
+          await loadStaff('shipments', { forceRefresh: true });
         } else if (ft === 'delivery-outcome') {
           await mnBackend2StaffRequest('mnDeliveryUpdateItem', { shipmentItemId: d.shipment_item_id, input: { quantity_delivered: Number(d.quantity_delivered), quantity_failed: Number(d.quantity_failed), quantity_returned: Number(d.quantity_returned), notes: d.notes || '' } });
+          invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache', 'invWorkspace']);
           note('Đã cập nhật kết quả giao.');
           if (state.currentShipmentId) await mnLoadShipmentTracking(state.currentShipmentId);
         } else if (ft === 'delivery-add-proof') {
@@ -5205,6 +5855,7 @@
             fileId = (up && up.file && up.file.file_id) || fileId;
           }
           await mnBackend2StaffRequest('mnDeliveryAddProof', { input: { idempotency_key: genKey('PRF'), shipment_item_id: d.shipment_item_id, proof_type: d.proof_type, file_id: fileId, customer_confirmed_by: d.customer_confirmed_by || '', latitude: d.latitude === '' ? '' : Number(d.latitude), longitude: d.longitude === '' ? '' : Number(d.longitude), note: d.note || '' } });
+          invalidateStaffCaches(['delResources', 'driverShipmentsCache']);
           note('Đã ghi nhận bằng chứng.');
           if (state.currentShipmentId) await mnLoadShipmentTracking(state.currentShipmentId);
         } else if (ft === 'finance-customer-ledger-pick') {
@@ -5212,23 +5863,27 @@
         } else if (ft === 'finance-create-receipt') {
           const res = await mnBackend2StaffRequest('mnFinanceCreateReceipt', { input: { idempotency_key: genKey('RCT'), customer_id: d.customer_id.trim(), amount: Number(d.amount), payment_method: d.payment_method, transaction_reference: d.transaction_reference || '', notes: d.notes || '' } });
           state.lastFinanceReceiptId = res.id || res.receiptId || '';
+          invalidateStaffCaches(['finWorkspace']);
           closeModal();
           note('Đã tạo phiếu thu.');
-          await loadStaff('finance');
+          await loadStaff('finance', { forceRefresh: true });
         } else if (ft === 'finance-allocate-receipt') {
           const res = await mnBackend2StaffRequest('mnFinanceAllocateReceipt', { input: { idempotency_key: genKey('RCA'), receipt_id: d.receipt_id.trim(), sales_order_id: d.sales_order_id.trim(), allocated_amount: Number(d.allocated_amount) } });
+          invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
           closeModal();
           note('Đã phân bổ ' + money(res.amount) + ' · Trạng thái đơn: ' + res.paymentStatus + '.');
-          await loadStaff('finance');
+          await loadStaff('finance', { forceRefresh: true });
         } else if (ft === 'finance-supplier-post') {
           await mnBackend2StaffRequest('mnFinancePostSupplierLedgerEntry', { input: { idempotency_key: genKey('SUP'), counterparty_code: d.counterparty_code.trim(), entry_type: d.entry_type, amount: Number(d.amount), reference_code: d.reference_code || '', reason: d.reason.trim() } });
+          invalidateStaffCaches(['finWorkspace']);
           note('Đã ghi bút toán NCC.');
-          await loadStaff('finance');
+          await loadStaff('finance', { forceRefresh: true });
         } else if (ft === 'finance-record-einvoice') {
           await mnBackend2StaffRequest('mnFinanceRecordEInvoice', { input: { vat_request_id: d.vat_request_id.trim(), provider_code: d.provider_code.trim(), invoice_number: d.invoice_number.trim(), invoice_series: d.invoice_series.trim(), invoice_status: d.invoice_status, invoice_url: d.invoice_url || '', issued_at: new Date().toISOString() } });
+          invalidateStaffCaches(['finWorkspace']);
           closeModal();
           note('Đã cập nhật hóa đơn điện tử.');
-          await loadStaff('finance');
+          await loadStaff('finance', { forceRefresh: true });
         } else if (ft === 'finance-loyalty-lookup') {
           const res = await mnBackend2StaffRequest('mnFinanceGetLoyaltyBalance', { customerId: d.customer_id.trim() });
           const tgt = $('#mn-finance-loyalty-result');
@@ -5245,6 +5900,7 @@
           }
         } else if (ft === 'finance-adjust-loyalty') {
           await mnBackend2StaffRequest('mnFinanceAdjustLoyalty', { input: { idempotency_key: genKey('LOY'), customer_id: d.customer_id.trim(), points_change: Number(d.points_change), reason: d.reason.trim() } });
+          invalidateCustomerCaches(['custPointsCache']);
           f.reset();
           note('Đã điều chỉnh điểm loyalty.');
         } else if (ft === 'catalog-create-category') {
@@ -5257,10 +5913,10 @@
               image_url: imgNorm
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã tạo danh mục.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-edit-category') {
           const imgNorm = fastImageUrl(d.image_url || '', 1200) || String(d.image_url || '').trim();
           await mnBackend2StaffRequest('mnCatalogUpdateCategory', {
@@ -5273,10 +5929,10 @@
             },
             reason: d.reason
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã cập nhật danh mục.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-bulk-category-apply') {
           const rows = parseBulkCategories(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng danh mục hợp lệ.');
@@ -5290,26 +5946,41 @@
                 parent_code: r.parentCode,
                 description: r.description,
                 image_url: r.imageUrl,
-                sort_order: r.sortOrder
+                sort_order: r.sortOrder,
+                ...(r.status ? { status: r.status } : {})
               }))
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
           note('Hoàn tất nhập danh mục (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + '.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-unit') {
           await mnBackend2StaffRequest('mnCatalogCreateUnit', { input: d });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã tạo đơn vị.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-edit-unit') {
           await mnBackend2StaffRequest('mnCatalogUpdateUnit', { unitId: d.unitId, changes: { unit_name: d.unit_name, description: d.description }, reason: d.reason });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã cập nhật đơn vị.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'catalog-bulk-unit-apply') {
+          const rows = parseBulkUnits(d.raw);
+          if (!rows.length) throw new Error('Không đọc được dòng đơn vị tính hợp lệ.');
+          const res = await mnBackend2StaffRequest('mnCatalogBulkUpsert', {
+            input: {
+              entity_type: 'UNITS',
+              reason: 'Nhập / cập nhật đơn vị tính hàng loạt',
+              rows: rows
+            }
+          });
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
+          closeModal();
+          note('Hoàn tất nhập ĐVT (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + '.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-product' || ft === 'catalog-edit-product') {
           const isEdit = ft === 'catalog-edit-product';
           const numOrBlank = v => (v === '' || v == null ? '' : Number(v));
@@ -5349,14 +6020,14 @@
             await mnBackend2StaffRequest('mnCatalogCreateProduct', { input: { sku: d.sku, ...payload } });
             note('Đã tạo sản phẩm.');
           }
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-pricelist') {
           await mnBackend2StaffRequest('mnCatalogCreatePriceList', { input: { ...d, valid_to: d.valid_to || '', priority: Number(d.priority || 0) } });
           invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo bảng giá.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-pricelist-item') {
           await mnBackend2StaffRequest('mnCatalogCreatePriceListItem', {
             input: {
@@ -5367,9 +6038,9 @@
               valid_from: d.valid_from || '', valid_to: d.valid_to || ''
             }
           });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           note('Đã lưu đơn giá mới.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-edit-pricelist-item') {
           await mnBackend2StaffRequest('mnCatalogUpdatePriceListItem', {
             priceItemId: d.priceItemId,
@@ -5381,10 +6052,10 @@
             },
             reason: d.reason
           });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã cập nhật đơn giá.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-tax-rule') {
           if (!d.customer_type && !d.product_id) throw new Error('Phải chọn ít nhất Nhóm khách hoặc Sản phẩm áp dụng VAT.');
           const inclChk = f.querySelector('[name="tax_included"]');
@@ -5397,7 +6068,7 @@
           });
           invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo quy tắc VAT.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-set-zone-map') {
           const existing = ((state.catalogWorkspace && state.catalogWorkspace.zoneMap) || []).map(r => ({
             province: String(r.province || '').trim(),
@@ -5419,7 +6090,7 @@
           await mnBackend2StaffRequest('mnCatalogSetDeliveryZoneMap', { rules: existing });
           invalidateStaffCaches(['catalogWorkspace']);
           note('Đã lưu bản đồ vùng (' + existing.length + ' tuyến).');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-fee-rule') {
           await mnBackend2StaffRequest('mnCatalogCreateDeliveryFeeRule', {
             input: {
@@ -5433,14 +6104,15 @@
           });
           invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo quy tắc phí giao.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-create-notice') {
           const cs = String(d.source_checksum || '').trim() || '0'.repeat(64);
           await mnBackend2StaffRequest('mnPromotionCreateNotice', {
             input: { ...d, source_checksum: cs, source_format: d.source_format || 'TEXT' }
           });
+          invalidateStaffCaches(['promoWorkspace']);
           note('Đã tạo thông báo nguồn khuyến mãi.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'pos-paste-excel') {
           const pairs = parseBulkPairs(d.raw, false);
           if (!pairs.length) throw new Error('Không đọc được dòng SKU + Số lượng hợp lệ.');
@@ -5475,10 +6147,10 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Hoàn tất (1 giao dịch): Cập nhật ' + (res.updated || 0) + ' · Tạo mới ' + (res.created || 0) + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' SKU chưa tồn tại' : '') + '.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-bulk-product-apply') {
           const rows = parseBulkProducts(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng sản phẩm hợp lệ.');
@@ -5492,10 +6164,10 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
           note('Hoàn tất (1 giao dịch): Tạo ' + (res.created || 0) + ' SP · Sửa ' + (res.updated || 0) + ' SP · Gắn ' + (res.linkedPrices || 0) + ' giá' + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' dòng lỗi DM/ĐVT' : '') + '.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'crm-bulk-apply') {
           const rows = parseBulkCustomers(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng khách hàng hợp lệ.');
@@ -5510,28 +6182,31 @@
           invalidateStaffCaches(['crmCustomersCache']);
           closeModal();
           note('Đã tạo ' + (res.created || 0) + ' khách hàng trong 1 giao dịch' + (res.skippedCount ? ' (bỏ qua ' + res.skippedCount + ' trùng)' : '') + '.');
-          await loadStaff('users');
+          await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'media-configure-folder') {
           await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
             input: { mode: 'CONFIGURE_FOLDER', root_folder_id: (d.root_folder_id || '').trim() }
           });
           invalidateStaffCaches(['mediaWorkspace']);
           note('Đã cấu hình & đồng bộ cây thư mục Google Drive Media.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'media-batch-link') {
-          const lines = String(d.raw || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-          if (!lines.length) throw new Error('Chưa nhập liên kết hoặc File ID Drive.');
+          const matrix = parseSpreadsheetMatrix(d.raw).filter(c => {
+            const first = String(c[0] || '').trim();
+            return first && !['SOURCE_URL', 'LINK_DRIVE_HOẶC_ID', 'URL'].includes(first.toUpperCase());
+          });
+          if (!matrix.length) throw new Error('Chưa nhập liên kết hoặc File ID Drive.');
           const ws = state.catalogWorkspace || {};
           const prodsBySku = {}, catsByCode = {};
           (ws.products || []).forEach(x => { prodsBySku[String(x.sku || '').toUpperCase()] = x; });
           (ws.categories || []).forEach(c => { catsByCode[String(c.categoryCode || '').toUpperCase()] = c; });
           let saved = 0, boundCount = 0;
-          for (const line of lines) {
-            const c = splitSpreadsheetLine(line);
+          for (const c of matrix) {
             const src = c[0];
             if (!src) continue;
-            const code = (c[1] || '').toUpperCase();
-            const role = ['GALLERY', 'MAIN'].includes((c[2] || '').toUpperCase()) ? (c[2] || '').toUpperCase() : 'MAIN';
+            const code = String(c[1] || '').trim().toUpperCase();
+            const rawRole = String(c[2] || '').trim().toUpperCase();
+            const role = ['GALLERY', 'MAIN'].includes(rawRole) ? rawRole : 'MAIN';
             let bindType = '', bindId = '';
             if (prodsBySku[code]) { bindType = 'PRODUCT'; bindId = prodsBySku[code].productId; }
             else if (catsByCode[code]) { bindType = 'CATEGORY'; bindId = catsByCode[code].categoryId; }
@@ -5549,20 +6224,22 @@
             saved++;
             if (bindId) boundCount++;
           }
-          invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace']);
+          invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
           f.reset();
           note('Đã đăng ký ' + saved + ' liên kết Drive (gắn ' + boundCount + ' SP/DM).');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-create-campaign') {
           await mnBackend2StaffRequest('mnPromotionCreateCampaign', { input: { ...d, campaign_priority: Number(d.campaign_priority || 0) } });
+          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           note('Đã tạo chiến dịch khuyến mãi.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-create-window') {
           const hardChk = f.querySelector('[name="is_hard_deadline"]');
           await mnBackend2StaffRequest('mnPromotionCreateWindow', { input: { ...d, is_hard_deadline: !!(hardChk && hardChk.checked) } });
+          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm khung thời gian.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-create-rule') {
           let conds, calc;
           try { conds = JSON.parse(d.conditions_json); calc = JSON.parse(d.calculation_json); } catch (_) { throw new Error('Điều kiện và Công thức phải là JSON hợp lệ.'); }
@@ -5574,9 +6251,10 @@
               conditions_json: conds, calculation_json: calc
             }
           });
+          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm quy tắc.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-create-benefit') {
           await mnBackend2StaffRequest('mnPromotionCreateBenefit', {
             input: {
@@ -5590,9 +6268,10 @@
               is_confirmed: true
             }
           });
+          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm quyền lợi.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'promo-record-evaluation') {
           let evJson = String(d.evidence_json || '').trim();
           if (evJson) { try { JSON.parse(evJson); } catch (_) { throw new Error('Bằng chứng đối soát phải là JSON hợp lệ.'); } }
@@ -5604,9 +6283,10 @@
               evidence_json: evJson, review_notes: d.review_notes || ''
             }
           });
+          invalidateStaffCaches(['promoWorkspace']);
           closeModal();
           note('Đã ghi nhận kết quả đối soát khuyến mãi.');
-          await loadStaff('catalog-admin');
+          await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'staff-create') {
           const idemKey = f.dataset.idemKey || (f.dataset.idemKey = genKey('STF'));
           await createStaffUser({ ...d, roleCodes: [d.roleCode], idempotency_key: idemKey });
@@ -5614,35 +6294,36 @@
           invalidateStaffCaches(['staffUsersCache']);
           closeModal();
           note('Đã tạo tài khoản nhân viên.');
-          await loadStaff('users');
+          await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'staff-edit') {
           await mnBackend2StaffRequest('mnAuthUpdateStaff', { userId: d.userId, changes: { full_name: d.full_name, phone: d.phone, email: d.email }, reason: d.reason });
           invalidateStaffCaches(['staffUsersCache']);
           closeModal();
           note('Đã cập nhật nhân viên.');
-          await loadStaff('users');
+          await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'staff-role-change') {
           if (d.mode === 'revoke') { await revokeStaffRole(d.userId.trim(), d.roleCode, d.reason.trim()); note('Đã thu hồi vai trò.'); }
           else { await assignStaffRole(d.userId.trim(), d.roleCode, d.reason.trim()); note('Đã gán vai trò.'); }
           invalidateStaffCaches(['staffUsersCache']);
           closeModal();
-          await loadStaff('users');
+          await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'warehouse-create') {
           await mnBackend2StaffRequest('mnInventoryCreateWarehouse', { input: d });
           invalidateStaffCaches(['invWorkspace']);
           closeModal();
           note('Đã tạo kho hàng.');
-          await loadStaff('inventory');
+          await loadStaff('inventory', { forceRefresh: true });
         } else if (ft === 'vehicle-create') {
           await mnBackend2StaffRequest('mnDeliveryCreateVehicle', { input: { vehicle_code: d.vehicle_code, license_plate: d.license_plate, vehicle_type: d.vehicle_type, payload_capacity_kg: Number(d.payload_capacity_kg), volume_capacity_m3: d.volume_capacity_m3 === '' ? '' : Number(d.volume_capacity_m3) } });
+          invalidateStaffCaches(['delResources']);
           closeModal();
           note('Đã tạo phương tiện.');
-          await loadStaff('shipments');
+          await loadStaff('shipments', { forceRefresh: true });
         } else if (ft === 'snapshot-start') {
           const res = await mnBackend2StaffRequest('mnSnapshotStartTableExport', { input: { table_name: d.table_name.trim(), period: d.period, idempotency_key: genKey('SNP') } });
           state.lastSnapshotId = res.snapshotId || '';
           note('Đã khởi tạo Snapshot ' + state.lastSnapshotId + '.');
-          await loadStaff('users');
+          await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'snapshot-continue') {
           const res = await mnBackend2StaffRequest('mnSnapshotContinueTableExport', { snapshotId: d.snapshotId.trim() });
           note(res.completed ? 'Snapshot hoàn tất! Đã xuất ' + res.exportedRows + ' dòng.' : 'Đang xuất tiếp… đã quét ' + res.scannedRows + ' dòng.');
@@ -5686,6 +6367,15 @@
             rows.slice(0, 5).map(r => esc(r.code + ' · ' + r.name)).join(', ') + (rows.length > 5 ? '…' : '') + '</p>'
           : '';
       }
+    } else if (e.target.id === 'mn-cat-bulk-unit-text') {
+      const rows = parseBulkUnits(e.target.value);
+      const pv = $('#mn-cat-bulk-unit-preview');
+      if (pv) {
+        pv.innerHTML = rows.length
+          ? '<p class="mn-muted" style="font-size:12px;">Nhận diện <strong>' + rows.length + '</strong> đơn vị tính: ' +
+            rows.slice(0, 6).map(r => esc(r.unit_code + ' · ' + r.unit_name)).join(', ') + (rows.length > 6 ? '…' : '') + '</p>'
+          : '';
+      }
     } else if (e.target.id === 'mn-cat-bulk-text') {
       const pairs = parseBulkPrices(e.target.value);
       const pv = $('#mn-cat-bulk-preview');
@@ -5714,9 +6404,14 @@
           : '';
       }
     } else if (e.target.id === 'mn-inv-bulk-lines') {
-      const lines = String(e.target.value || '').split(/\r?\n/).filter(l => l.trim());
+      const lines = parseBulkReceiptLines(e.target.value);
       const pv = $('#mn-inv-bulk-preview');
-      if (pv) pv.innerHTML = lines.length ? '<small class="mn-muted">Đã nhận ' + lines.length + ' dòng nhập kho</small>' : '';
+      if (pv) {
+        pv.innerHTML = lines.length
+          ? '<small class="mn-muted">Nhận diện <strong>' + lines.length + '</strong> dòng nhập kho: ' +
+            lines.slice(0, 5).map(x => esc(x.sku + ' (NH:' + x.quantity_received + ')')).join(', ') + (lines.length > 5 ? '…' : '') + '</small>'
+          : '';
+      }
     } else if (e.target.id === 'mn-pos-excel-text') {
       const pairs = parseBulkPairs(e.target.value, false);
       const pv = $('#mn-pos-excel-preview');
@@ -5809,6 +6504,22 @@
       })().catch(err => note(err.message, true));
       return;
     }
+    if (e.target.classList && e.target.classList.contains('mn-bulk-file-load') && e.target.files && e.target.files[0]) {
+      const el = e.target;
+      const file = el.files[0];
+      const taId = el.dataset.targetTextarea;
+      (async () => {
+        const text = await file.text();
+        const ta = taId && document.getElementById(taId);
+        if (ta) {
+          ta.value = String(text || '').replace(/^\uFEFF/, '');
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          note('Đã nạp tệp "' + file.name + '" vào bảng nhập.');
+        }
+        el.value = '';
+      })().catch(err => note((err && err.message) || 'Không đọc được tệp đã chọn.', true));
+      return;
+    }
     if (e.target.id === 'mn-media-file-input' && e.target.files && e.target.files.length) {
       const files = Array.from(e.target.files);
       const scope = ($('#mn-media-upload-scope') && $('#mn-media-upload-scope').value) || 'products';
@@ -5824,8 +6535,9 @@
           });
           okCount++;
         }
+        invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
         note('Đã tải & nén WebP ' + okCount + ' ảnh lên Google Drive.');
-        await loadStaff('catalog-admin');
+        await loadStaff('catalog-admin', { forceRefresh: true });
       })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
       return;
     }
