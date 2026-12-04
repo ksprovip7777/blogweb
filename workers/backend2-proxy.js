@@ -14,11 +14,38 @@ const DEFAULT_UPSTREAM_TIMEOUT_MS = 25000;
 const MIN_UPSTREAM_TIMEOUT_MS = 5000;
 const MAX_UPSTREAM_TIMEOUT_MS = 30000;
 
+function normalizeOrigin(value) {
+  const cleaned = String(value || '').trim().replace(/^['"]+|['"]+$/g, '');
+  if (!cleaned || cleaned === '*') return '';
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin.toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
+
 function allowedOrigins(env) {
-  return String((env && env.ALLOWED_ORIGINS) || '')
-    .split(',')
-    .map(value => value.trim())
-    .filter(Boolean);
+  const raw = [
+    env && env.ALLOWED_ORIGINS,
+    env && env.ALLOWED_ORIGIN
+  ].filter(Boolean).join(',');
+  return Array.from(new Set(
+    raw
+      .split(/[,;\s]+/)
+      .map(normalizeOrigin)
+      .filter(Boolean)
+  ));
+}
+
+function isOriginAllowed(origin, allowed) {
+  const normalized = normalizeOrigin(origin);
+  return !!normalized && allowed.includes(normalized);
+}
+
+function resolveUpstreamUrl(env) {
+  return String((env && (env.BACKEND2_GAS_URL || env.GAS_WEBAPP_URL)) || '').trim();
 }
 
 function resolveTimeoutMs(env) {
@@ -42,7 +69,7 @@ function baseHeaders(request, env, requestId) {
   const headers = new Headers({
     'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Request-Id',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Request-Id, Accept',
     'Access-Control-Expose-Headers': 'X-Request-Id',
     'Access-Control-Max-Age': '600',
     'Cache-Control': 'no-store',
@@ -51,7 +78,7 @@ function baseHeaders(request, env, requestId) {
     'X-Frame-Options': 'DENY',
     'X-Request-Id': requestId
   });
-  if (origin && allowed.includes(origin)) {
+  if (isOriginAllowed(origin, allowed)) {
     headers.set('Access-Control-Allow-Origin', origin);
   }
   return headers;
@@ -122,17 +149,37 @@ export default {
     const allowed = allowedOrigins(env);
 
     if (request.method === 'OPTIONS') {
-      if (!origin || !allowed.includes(origin)) {
-        return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED', requestId }, 403, headers);
+      if (!isOriginAllowed(origin, allowed)) {
+        return jsonResponse({
+          success: false,
+          code: 'ORIGIN_NOT_ALLOWED',
+          error: 'ORIGIN_NOT_ALLOWED',
+          receivedOrigin: origin || null,
+          configuredOriginCount: allowed.length,
+          hint: allowed.length
+            ? 'Thêm chính xác origin nhận được vào biến môi trường ALLOWED_ORIGINS của Cloudflare Worker.'
+            : 'Biến môi trường ALLOWED_ORIGINS trên Cloudflare Worker đang trống hoặc chưa cấu hình.',
+          requestId
+        }, 403, headers);
       }
       return new Response(null, { status: 204, headers });
     }
 
-    if (origin && !allowed.includes(origin)) {
-      return jsonResponse({ success: false, error: 'ORIGIN_NOT_ALLOWED', requestId }, 403, headers);
+    if (origin && !isOriginAllowed(origin, allowed)) {
+      return jsonResponse({
+        success: false,
+        code: 'ORIGIN_NOT_ALLOWED',
+        error: 'ORIGIN_NOT_ALLOWED',
+        receivedOrigin: origin,
+        configuredOriginCount: allowed.length,
+        hint: allowed.length
+          ? 'Thêm chính xác origin nhận được vào biến môi trường ALLOWED_ORIGINS của Cloudflare Worker.'
+          : 'Biến môi trường ALLOWED_ORIGINS trên Cloudflare Worker đang trống hoặc chưa cấu hình.',
+        requestId
+      }, 403, headers);
     }
 
-    const upstream = String((env && env.BACKEND2_GAS_URL) || '').trim();
+    const upstream = resolveUpstreamUrl(env);
     if (!upstream || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\/?$/.test(upstream)) {
       return jsonResponse(
         { success: false, error: 'BACKEND2_TEST_UPSTREAM_NOT_CONFIGURED', requestId },

@@ -20,7 +20,7 @@ const ENV = {
 test('Cloudflare Worker enforces CORS allowlist, methods, JSON object & action validation, and security headers', async () => {
   const worker = await loadWorker();
 
-  // Disallowed OPTIONS origin -> 403
+  // Disallowed OPTIONS origin -> 403 with diagnostic payload (no wildcard)
   const badOpt = await worker.fetch(new Request('https://worker.test/', {
     method: 'OPTIONS',
     headers: { Origin: 'https://evil.example' }
@@ -29,6 +29,28 @@ test('Cloudflare Worker enforces CORS allowlist, methods, JSON object & action v
   assert.equal(badOpt.headers.get('Access-Control-Allow-Origin'), null);
   assert.equal(badOpt.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.ok(badOpt.headers.get('X-Request-Id'));
+  const badOptJson = await badOpt.json();
+  assert.equal(badOptJson.error, 'ORIGIN_NOT_ALLOWED');
+  assert.equal(badOptJson.receivedOrigin, 'https://evil.example');
+  assert.equal(badOptJson.configuredOriginCount, 2);
+
+  // Normalized ALLOWED_ORIGINS: trailing slashes, full paths, uppercase, quotes, newline/semicolon, wildcard ignored
+  const messyEnv = {
+    GAS_WEBAPP_URL: ENV.BACKEND2_GAS_URL,
+    ALLOWED_ORIGINS: '"HTTPS://Customer-Test.blogspot.com/" ; https://staff-test.blogspot.com/p/portal.html\n*'
+  };
+  const normOpt = await worker.fetch(new Request('https://worker.test/', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://customer-test.blogspot.com' }
+  }), messyEnv);
+  assert.equal(normOpt.status, 204);
+  assert.equal(normOpt.headers.get('Access-Control-Allow-Origin'), 'https://customer-test.blogspot.com');
+
+  const wildcardBlocked = await worker.fetch(new Request('https://worker.test/', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://random-other.blogspot.com' }
+  }), messyEnv);
+  assert.equal(wildcardBlocked.status, 403);
 
   // Allowed OPTIONS origin -> 204
   const okOpt = await worker.fetch(new Request('https://worker.test/', {
