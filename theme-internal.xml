@@ -20,7 +20,7 @@
   <link crossorigin="anonymous" href="https://cdn.jsdelivr.net" rel="preconnect" />
   <link href="https://cdn.jsdelivr.net" rel="dns-prefetch" />
 
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@9321ff8e1192906ed03701ccbe2e0aaf3f31fbca/assets/mn-platform/mn-portal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@a8231e6e70bed986e96fb33d3533b958432e740e/assets/mn-platform/mn-portal.css" />
 
   <!-- Blogger Theme Designer Skin: Tùy biến màu sắc & giao diện Nội bộ không cần code -->
   <b:skin><![CDATA[
@@ -442,7 +442,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   })();
   //]]>
   </script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@9321ff8e1192906ed03701ccbe2e0aaf3f31fbca/api.js"></script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@9321ff8e1192906ed03701ccbe2e0aaf3f31fbca/assets/mn-platform/mn-portal.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@a8231e6e70bed986e96fb33d3533b958432e740e/api.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@a8231e6e70bed986e96fb33d3533b958432e740e/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>
