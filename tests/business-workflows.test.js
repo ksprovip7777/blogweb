@@ -534,4 +534,105 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.equal(customerFeed.items.length, 1);
   assert.equal(customerFeed.items[0].campaignCode, 'DEC-2026-PROMO');
   assert.equal(customerFeed.items[0].admin_notes, undefined);
+
+  // 9. VAT request -> Accountant approval -> E-Invoice metadata recording
+  const vatReq = gas.post({
+    action: 'mnFinanceCreateVatRequest',
+    sessionToken: customer.sessionToken,
+    input: {
+      sales_order_id: draft.orderId,
+      tax_name: 'Công Ty TNHH Thủy Tinh Minh Anh',
+      tax_code: '0312345678',
+      tax_address: '136 Bãi Sậy, Q6, TP.HCM',
+      tax_email: 'ketoan@minhanh.local'
+    }
+  });
+  assert.equal(vatReq.success, true);
+
+  const vatApprove = gas.post({
+    action: 'mnFinanceReviewVatRequest',
+    sessionToken: accountant.token,
+    requestId: vatReq.id,
+    decision: 'APPROVE',
+    note: 'Đủ thông tin pháp lý'
+  });
+  assert.equal(vatApprove.success, true);
+
+  const einv = gas.post({
+    action: 'mnFinanceRecordEInvoice',
+    sessionToken: accountant.token,
+    input: {
+      vat_request_id: vatReq.id,
+      provider_code: 'MISA',
+      invoice_number: '00001234',
+      invoice_series: '1C26TLL',
+      invoice_status: 'ISSUED',
+      issued_at: new Date().toISOString()
+    }
+  });
+  assert.equal(einv.success, true);
+
+  // 10. Two-person stock adjustment governance (Warehouse requests -> Admin independently approves)
+  const adjReq = gas.post({
+    action: 'mnInventoryRequestStockAdjustment',
+    sessionToken: warehouse.token,
+    input: {
+      idempotency_key: 'ADJ-FLOW-0001',
+      warehouse_id: wh.id,
+      product_id: prod.id,
+      unit_id: unit.id,
+      quantity_change: 2,
+      reason: 'Kiểm kê cuối kỳ thừa 2 thùng'
+    }
+  });
+  assert.equal(adjReq.success, true);
+  const adjId = adjReq.adjustmentRequestId || adjReq.id;
+
+  // Requester cannot self-approve
+  const selfApprove = gas.post({
+    action: 'mnInventoryReviewStockAdjustment',
+    sessionToken: warehouse.token,
+    adjustmentRequestId: adjId,
+    decision: 'APPROVE',
+    reviewNote: 'Tự duyệt phải bị chặn'
+  });
+  assert.equal(selfApprove.success, false);
+
+  const adminApproveAdj = gas.post({
+    action: 'mnInventoryReviewStockAdjustment',
+    sessionToken: admin,
+    adjustmentRequestId: adjId,
+    decision: 'APPROVE',
+    reviewNote: 'Admin xác nhận biên bản kiểm kê'
+  });
+  assert.equal(adminApproveAdj.success, true);
+
+  // 11. Cancel a confirmed order and verify deterministic CustomerLedger debit reversal
+  const order2 = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: {
+      idempotency_key: 'ORDER-CANCEL-0002',
+      address_id: addr.addressId,
+      delivery_type: 'STANDARD',
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 1 }]
+    }
+  });
+  assert.equal(order2.success, true);
+  assert.equal(gas.post({
+    action: 'mnOrderConfirm',
+    sessionToken: admin,
+    orderId: order2.orderId,
+    reason: 'Xác nhận đơn test hủy'
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnOrderCancel',
+    sessionToken: admin,
+    orderId: order2.orderId,
+    reason: 'Khách đổi nhu cầu trước khi xuất kho'
+  }).success, true);
+  assert.equal(
+    gas.post({ action: 'mnFinanceGetCustomerLedger', sessionToken: accountant.token, customerId: customer.user.customerId }).balance,
+    0
+  );
 });

@@ -8,6 +8,7 @@ on:
       - "gas/db/**/*.gs"
       - "gas/MN_PPTANSAIGON_TEST_RUNNERS.gs"
       - "api.js"
+      - "assets/js/api.js"
       - "assets/mn-platform/**/*.js"
       - "assets/mn-platform/**/*.css"
       - "workers/**/*.js"
@@ -18,6 +19,8 @@ on:
       - "theme-internal.xml"
       - "scripts/build_gas_bundle.py"
       - "scripts/validate_backend2_contract.py"
+      - "tests/**/*.js"
+      - "package.json"
       - ".github/workflows/build-gas-bundle.yml"
   workflow_dispatch:
 
@@ -43,6 +46,11 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Generate bundle
         run: python scripts/build_gas_bundle.py
 
@@ -52,7 +60,12 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import subprocess
-          files = sorted(Path('gas/db').rglob('*.gs')) + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js')] + sorted(Path('assets/mn-platform').rglob('*.js')) + sorted(Path('workers').rglob('*.js'))
+          files = (
+              sorted(Path('gas/db').rglob('*.gs'))
+              + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js'), Path('assets/js/api.js')]
+              + sorted(Path('assets/mn-platform').rglob('*.js'))
+              + sorted(Path('workers').rglob('*.js'))
+          )
           for path in files:
               command = ['node', '--input-type=module', '--check'] if 'workers/' in path.as_posix() else ['node', '--check']
               result = subprocess.run(command, input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
@@ -75,6 +88,9 @@ jobs:
       - name: Validate API and bundle contract
         run: python scripts/validate_backend2_contract.py
 
+      - name: Run automated test suite
+        run: npm test
+
       - name: Commit generated bundle
         run: |
           if git diff --quiet -- gas/MN_PPTANSAIGON_TEST_BUNDLE.gs; then
@@ -84,5 +100,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add gas/MN_PPTANSAIGON_TEST_BUNDLE.gs
-          git commit -m "build: regenerate Backend 2 TEST bundle"
+          git commit -m "build: tạo lại bundle TEST Backend 2"
           git push

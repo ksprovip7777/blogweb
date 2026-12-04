@@ -124,6 +124,27 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   const portalJs = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.js'), 'utf8');
   assert.doesNotThrow(() => new vm.Script(portalJs, { filename: 'mn-portal.js' }));
 
+  // Ensure all critical P0 operational links are wired into the portal UI
+  const requiredOpsActions = [
+    'mnOrderConfirm',
+    'mnOrderCancel',
+    'mnInventoryCreateStockReceipt',
+    'mnInventoryConfirmStockReceipt',
+    'mnInventoryAllocateOrder',
+    'mnDeliveryDispatchShipment',
+    'mnDeliveryCloseShipment',
+    'mnDeliveryAddProof',
+    'mnFinanceCreateReceipt',
+    'mnFinanceConfirmReceipt',
+    'mnFinanceAllocateReceipt',
+    'mnFinanceReviewVatRequest',
+    'mnFinanceRecordEInvoice',
+    'mnAuthUpdateProfile'
+  ];
+  for (const act of requiredOpsActions) {
+    assert.ok(portalJs.includes(act), 'Missing P0 operational action in mn-portal.js: ' + act);
+  }
+
   const customerTheme = fs.readFileSync(path.join(ROOT, 'theme-customer.xml'), 'utf8');
   const staffTheme = fs.readFileSync(path.join(ROOT, 'theme-internal.xml'), 'utf8');
 
