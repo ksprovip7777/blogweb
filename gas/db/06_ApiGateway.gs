@@ -131,7 +131,13 @@ const MN_API = Object.freeze({
     mnPromotionGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
-    mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
+    mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'},
+    mnCatalogBulkUpsert:{method:'POST',handler:'BUSINESS'},
+    mnCrmBulkCreateCustomers:{method:'POST',handler:'BUSINESS'},
+    mnMediaList:{method:'POST',handler:'BUSINESS'},
+    mnMediaSaveDriveAsset:{method:'POST',handler:'BUSINESS'},
+    mnMediaBindToEntity:{method:'POST',handler:'BUSINESS'},
+    mnMediaExportManifest:{method:'POST',handler:'BUSINESS'}
   })
 });
 
@@ -451,6 +457,18 @@ function mnApiBusinessDispatch_(body) {
       return mnSnapshotContinueTableExport_(body.snapshotId,principal);
     case 'mnSnapshotGetStatus':
       return mnSnapshotGetStatus_(body.snapshotId,principal);
+    case 'mnCatalogBulkUpsert':
+      return mnCatalogBulkUpsert_(input,principal);
+    case 'mnCrmBulkCreateCustomers':
+      return mnCrmBulkCreateCustomers_(input,principal);
+    case 'mnMediaList':
+      return mnMediaList_(body.filters,principal);
+    case 'mnMediaSaveDriveAsset':
+      return mnMediaSaveDriveAsset_(input,principal);
+    case 'mnMediaBindToEntity':
+      return mnMediaBindToEntity_(input,principal);
+    case 'mnMediaExportManifest':
+      return mnMediaExportManifest_(body.filters,principal);
     default:
       throw new Error('API action không được hỗ trợ.');
   }

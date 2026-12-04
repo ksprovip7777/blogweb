@@ -194,6 +194,51 @@ export default {
     if (request.method === 'GET') {
       const reqParams = new URL(request.url).searchParams;
       const action = reqParams.get('action') || 'health';
+      if (action === 'media') {
+        const mediaId = String(reqParams.get('id') || '').trim();
+        if (!/^[A-Za-z0-9_-]{15,80}$/.test(mediaId)) {
+          return jsonResponse({ success: false, error: 'INVALID_MEDIA_ID', requestId }, 400, headers);
+        }
+        const rawW = Number(reqParams.get('w') || 800);
+        const width = Math.max(80, Math.min(2000, Math.floor(Number.isFinite(rawW) && rawW > 0 ? rawW : 800)));
+        const mediaHeaders = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Request-Id': requestId
+        };
+        const candidates = [
+          `https://lh3.googleusercontent.com/d/${mediaId}=w${width}-rw`,
+          `https://drive.google.com/thumbnail?id=${mediaId}&sz=w${width}`
+        ];
+        for (const upstreamImgUrl of candidates) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
+          try {
+            const imgRes = await fetch(upstreamImgUrl, {
+              method: 'GET',
+              redirect: 'follow',
+              headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+              signal: controller.signal
+            });
+            clearTimeout(timer);
+            const cType = String(imgRes.headers.get('content-type') || '');
+            if (imgRes.ok && cType.toLowerCase().startsWith('image/')) {
+              return new Response(imgRes.body, {
+                status: 200,
+                headers: {
+                  ...mediaHeaders,
+                  'Content-Type': cType,
+                  'Cache-Control': 'public, max-age=604800, stale-while-revalidate=86400'
+                }
+              });
+            }
+          } catch (_) {
+            clearTimeout(timer);
+          }
+        }
+        return jsonResponse({ success: false, error: 'MEDIA_UPSTREAM_UNAVAILABLE', requestId }, 502, headers);
+      }
       if (action !== 'health' && action !== 'storefront') {
         return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED', requestId }, 405, headers);
       }

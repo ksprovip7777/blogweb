@@ -161,6 +161,35 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
     }), ENV);
     assert.equal(timeoutRes.status, 504);
     assert.equal((await timeoutRes.json()).error, 'BACKEND2_UPSTREAM_TIMEOUT');
+
+    // 4. Edge-cached Google Drive Media Proxy (GET ?action=media&id=...&w=...)
+    const badMedia = await worker.fetch(new Request('https://worker.test/?action=media&id=bad', {
+      method: 'GET',
+      headers: { Origin: 'https://customer-test.blogspot.com' }
+    }), ENV);
+    assert.equal(badMedia.status, 400);
+    assert.equal((await badMedia.json()).error, 'INVALID_MEDIA_ID');
+
+    let mediaAttemptUrls = [];
+    global.fetch = async (url) => {
+      mediaAttemptUrls.push(String(url));
+      if (mediaAttemptUrls.length === 1) {
+        return new Response('not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+      }
+      return new Response(new Uint8Array([82, 73, 70, 70]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/webp' }
+      });
+    };
+    const okMedia = await worker.fetch(new Request('https://worker.test/?action=media&id=1DriveFileIdValid12345&w=480', {
+      method: 'GET',
+      headers: { Origin: 'https://customer-test.blogspot.com' }
+    }), ENV);
+    assert.equal(okMedia.status, 200);
+    assert.equal(okMedia.headers.get('Content-Type'), 'image/webp');
+    assert.match(okMedia.headers.get('Cache-Control'), /public,\s*max-age=604800/);
+    assert.match(mediaAttemptUrls[0], /lh3\.googleusercontent\.com\/d\/1DriveFileIdValid12345=w480-rw/);
+    assert.match(mediaAttemptUrls[1], /drive\.google\.com\/thumbnail\?id=1DriveFileIdValid12345&sz=w480/);
   } finally {
     global.fetch = originalFetch;
   }

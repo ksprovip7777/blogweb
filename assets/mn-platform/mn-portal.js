@@ -286,6 +286,104 @@
     return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : (PORTAL_I18N.vi[key] || key);
   }
 
+  function extractDriveId(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[A-Za-z0-9_-]{25,64}$/.test(s)) return s;
+    const m = s.match(/\/file\/d\/([A-Za-z0-9_-]{15,80})/) ||
+      s.match(/\/d\/([A-Za-z0-9_-]{15,80})/) ||
+      s.match(/[?&]id=([A-Za-z0-9_-]{15,80})/);
+    return m ? m[1] : '';
+  }
+
+  function fastImageUrl(raw, width = 800) {
+    const s = String(raw || '').trim();
+    const w = Math.max(80, Math.min(1600, Math.floor(Number(width) || 800)));
+    const did = extractDriveId(s);
+    if (did) return 'https://lh3.googleusercontent.com/d/' + did + '=w' + w + '-rw';
+    if (!/^https?:\/\//i.test(s)) return '';
+    if (/^https:\/\/lh3\.googleusercontent\.com\/d\/[A-Za-z0-9_-]+=/i.test(s)) {
+      return s.replace(/=w\d+[^"'&\s]*/i, '=w' + w + '-rw');
+    }
+    return s;
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ''));
+      fr.onerror = () => reject(new Error('Không đọc được tệp ảnh từ thiết bị.'));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function compressImageToWebp(file, maxPx = 1000) {
+    const dataUrl = await readFileAsDataUrl(file);
+    const rawMime = String(file.type || 'image/jpeg').toLowerCase();
+    const rawB64 = dataUrl.replace(/^data:[^;]+;base64,/, '');
+    if (typeof Image === 'undefined' || typeof document === 'undefined' || rawMime === 'image/svg+xml' || rawMime === 'image/gif') {
+      return { base64: rawB64, mimeType: rawMime === 'image/png' || rawMime === 'image/webp' || rawMime === 'image/gif' ? rawMime : 'image/jpeg' };
+    }
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = dataUrl;
+      });
+      const iw = img.naturalWidth || img.width || maxPx;
+      const ih = img.naturalHeight || img.height || maxPx;
+      const ratio = Math.min(1, maxPx / Math.max(iw, ih, 1));
+      const w = Math.max(1, Math.round(iw * ratio));
+      const h = Math.max(1, Math.round(ih * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return { base64: rawB64, mimeType: rawMime };
+      ctx.drawImage(img, 0, 0, w, h);
+      const outWebp = canvas.toDataURL('image/webp', 0.84);
+      if (outWebp.startsWith('data:image/webp;base64,')) {
+        return { base64: outWebp.slice('data:image/webp;base64,'.length), mimeType: 'image/webp' };
+      }
+      const outJpg = canvas.toDataURL('image/jpeg', 0.86);
+      return { base64: outJpg.replace(/^data:[^;]+;base64,/, ''), mimeType: 'image/jpeg' };
+    } catch (_) {
+      return { base64: rawB64, mimeType: ['image/webp', 'image/png', 'image/jpeg', 'image/avif'].includes(rawMime) ? rawMime : 'image/jpeg' };
+    }
+  }
+
+  async function uploadDriveMediaAsset(file, opts = {}) {
+    if (!file) throw new Error('Vui lòng chọn tệp ảnh.');
+    const prepared = await compressImageToWebp(file, opts.maxPx || 1000);
+    const b64 = prepared.base64;
+    const chunkSize = 42000;
+    const totalChunks = Math.max(1, Math.ceil(b64.length / chunkSize));
+    const uploadId = genKey('MED').slice(0, 20);
+    let lastRes = null;
+    for (let i = 0; i < totalChunks; i++) {
+      const slice = b64.slice(i * chunkSize, (i + 1) * chunkSize);
+      lastRes = await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
+        input: {
+          mode: 'UPLOAD',
+          scope: opts.scope || 'products',
+          sub_key: opts.subKey || '',
+          file_name: (file.name || ('img-' + uploadId)).replace(/\.[^.]+$/, ''),
+          mime_type: prepared.mimeType,
+          upload_id: uploadId,
+          chunk_index: i,
+          total_chunks: totalChunks,
+          base64_data: slice,
+          bind_entity_type: opts.bindEntityType || '',
+          bind_entity_id: opts.bindEntityId || '',
+          bind_role: opts.bindRole || 'MAIN'
+        }
+      });
+    }
+    invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace']);
+    return lastRes;
+  }
+
   const $ = (selector, root = document) => root.querySelector(selector);
   const host = () => document.getElementById(ROOT_ID);
   const hostPortalAttr = () => String((host() && host().dataset.portalMode) || 'customer').toLowerCase();
@@ -387,6 +485,7 @@
     delResources: null,
     finWorkspace: null,
     promoWorkspace: null,
+    mediaWorkspace: null,
     staffUsersCache: [],
     crmCustomersCache: [],
     staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', cat: 'products', sys: 'staff' },
@@ -414,7 +513,9 @@
     selectedOrderIds: [],
     lastOrdersList: [],
     posTemplates: null,
-    adminFilters: { inv: '', prod: '', price: '', staff: '', crm: '' },
+    adminFilters: { inv: '', prod: '', price: '', staff: '', crm: '', media: '' },
+    mediaScopeFilter: '',
+    mediaUnlinkedOnly: false,
     priceBatchListId: ''
   };
 
@@ -485,10 +586,10 @@
     }
 
     grid.innerHTML = list.slice(0, shown).map(({ x, idx }) => {
-      const img = safeImageUrl(x.mainImageUrl);
+      const img = fastImageUrl(x.mainImageUrl, 360) || safeImageUrl(x.mainImageUrl);
       const specs = [x.brand, x.material].filter(Boolean).map(s => '<span class="mn-spec-tag">' + esc(s) + '</span>').join('');
       return '<article class="mn-product"><div class="mn-product-image">' +
-        (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
+        (img ? '<img loading="lazy" decoding="async" width="240" height="240" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
         '</div><div class="mn-product-body">' +
           '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span></div>' +
           '<h4>' + esc(x.productName) + '</h4>' +
@@ -758,6 +859,34 @@
     host().addEventListener('submit', onSubmit);
     host().addEventListener('input', onInput);
     host().addEventListener('change', onChange);
+    host().addEventListener('dragover', e => {
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
+      if (dz) { e.preventDefault(); dz.classList.add('is-dragover'); }
+    });
+    host().addEventListener('dragleave', e => {
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
+      if (dz) dz.classList.remove('is-dragover');
+    });
+    host().addEventListener('drop', e => {
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
+      if (!dz) return;
+      e.preventDefault();
+      dz.classList.remove('is-dragover');
+      const inp = $('#mn-media-file-input');
+      if (inp && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        const scope = ($('#mn-media-upload-scope') && $('#mn-media-upload-scope').value) || 'products';
+        const prodId = ($('#mn-media-upload-prod') && $('#mn-media-upload-prod').value) || '';
+        const files = Array.from(e.dataTransfer.files).filter(f => String(f.type || '').startsWith('image/'));
+        if (!files.length) { note('Chỉ hỗ trợ kéo thả tệp ảnh.', true); return; }
+        (async () => {
+          for (const f of files) {
+            await uploadDriveMediaAsset(f, { scope, bindEntityType: prodId ? 'PRODUCT' : '', bindEntityId: prodId, bindRole: 'MAIN' });
+          }
+          note('Đã tải & nén WebP ' + files.length + ' ảnh lên Drive.');
+          await loadStaff('catalog-admin');
+        })().catch(err => note((err && err.message) || 'Lỗi kéo thả ảnh Drive', true));
+      }
+    });
     document.addEventListener('keydown', onKeyDown);
   }
 
@@ -1428,6 +1557,27 @@
       state.gasOutdatedWarning = true;
       const r = { notices: [], campaigns: [], windows: [], rules: [], benefits: [], _legacyFallback: true };
       state.promoWorkspace = r;
+      return r;
+    }
+  }
+
+  async function ensureMediaWorkspace(forceRefresh) {
+    if (!forceRefresh && state.mediaWorkspace) return state.mediaWorkspace;
+    try {
+      const r = await mnBackend2StaffRequest('mnMediaList', {
+        filters: {
+          scope: state.mediaScopeFilter || '',
+          unlinkedOnly: !!state.mediaUnlinkedOnly,
+          limit: 120
+        }
+      });
+      state.mediaWorkspace = r;
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const r = { config: { rootFolderName: 'LotusGlass_Media', folders: {} }, stats: {}, missingImageProducts: [], missingImageCategories: [], items: [], _legacyFallback: true };
+      state.mediaWorkspace = r;
       return r;
     }
   }
@@ -2502,17 +2652,19 @@
       bodyHtml =
         '<div class="mn-panel-grid">' +
           '<form class="mn-form-grid" data-form="inventory-create-receipt">' +
-            '<h4 class="mn-span-2">Tạo phiếu nhập kho (DRAFT)</h4>' +
+            '<h4 class="mn-span-2">Tạo phiếu nhập kho nhanh (1 dòng hoặc dán nhiều dòng Excel)</h4>' +
             '<label>Kho nhập<select name="warehouse_id" required>' + optHtml(activeWhs, 'warehouseId', w => w.warehouseCode + ' · ' + w.warehouseName) + '</select></label>' +
             '<label>Nguồn nhập<select name="source_type"><option value="PURCHASE">PURCHASE (Mua hàng)</option><option value="RETURN">RETURN (Hàng trả)</option></select></label>' +
-            '<label>Sản phẩm<select name="product_id" required>' + optHtml(products, 'productId', x => x.sku + ' · ' + x.productName) + '</select></label>' +
+            '<label>Sản phẩm (nhập lẻ 1 dòng)<select name="product_id">' + optHtml(products, 'productId', x => x.sku + ' · ' + x.productName) + '</select></label>' +
             '<label>Đơn vị tính<select name="unit_id"><option value="">Theo sản phẩm</option>' + optHtml(actUnits, 'unitId', u => u.unitCode + ' · ' + u.unitName) + '</select></label>' +
-            '<label>SL dự kiến<input name="quantity_expected" type="number" min="0" step="0.001" value="10" required></label>' +
-            '<label>SL thực nhận<input name="quantity_received" type="number" min="0" step="0.001" value="10" required></label>' +
+            '<label>SL dự kiến<input name="quantity_expected" type="number" min="0" step="0.001" value="10"></label>' +
+            '<label>SL thực nhận<input name="quantity_received" type="number" min="0" step="0.001" value="10"></label>' +
             '<label>SL vỡ / hỏng<input name="quantity_damaged" type="number" min="0" step="0.001" value="0"></label>' +
             '<label>SL từ chối<input name="quantity_rejected" type="number" min="0" step="0.001" value="0"></label>' +
-            '<label class="mn-span-2">Ghi chú nhập kho<input name="notes" placeholder="Lý do nếu nhận vượt dự kiến…"></label>' +
-            '<button class="mn-btn mn-primary mn-span-2" type="submit"' + (!activeWhs.length || !products.length ? ' disabled' : '') + '>Tạo phiếu nhập</button>' +
+            '<label class="mn-span-2">Hoặc dán nhiều dòng Excel (<code>SKU &lt;Tab&gt; SL dự kiến &lt;Tab&gt; SL thực nhận &lt;Tab&gt; SL hỏng &lt;Tab&gt; SL từ chối</code>)<textarea id="mn-inv-bulk-lines" name="raw_lines" class="mn-bulk-textarea" placeholder="LG-CUP-350\t20\t20\t0\t0\nLG-JUG-02\t10\t9\t1\t0"></textarea><div id="mn-inv-bulk-preview"></div></label>' +
+            '<label>Ghi chú nhập kho<input name="notes" placeholder="Lý do nếu nhận vượt dự kiến…"></label>' +
+            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="confirm_now" value="1"> ✓ Xác nhận cộng tồn kho ngay</label>' +
+            '<button class="mn-btn mn-primary mn-span-2" type="submit"' + (!activeWhs.length || !products.length ? ' disabled' : '') + '>Lưu phiếu nhập kho</button>' +
           '</form>' +
           '<form class="mn-form-grid" data-form="inventory-confirm-receipt">' +
             '<h4 class="mn-span-2">Xác nhận phiếu nhập bằng ID / Chọn từ bảng bên dưới</h4>' +
@@ -2806,11 +2958,13 @@
                 '<label>Ghi chú<input name="notes" value="' + esc(x.notes || '') + '"></label>' +
                 '<button class="mn-btn mn-outline" type="submit">Lưu kết quả giao</button>' +
               '</form>' +
-              '<details class="mn-register-box"><summary>Ghi nhận bằng chứng giao hàng</summary>' +
+              '<details class="mn-register-box"><summary>Ghi nhận bằng chứng giao hàng (Ảnh Drive / Chữ ký / Tiền mặt / GPS)</summary>' +
                 '<form class="mn-form-grid" data-form="delivery-add-proof">' +
                   '<input type="hidden" name="shipment_item_id" value="' + esc(x.shipment_item_id) + '">' +
-                  '<label>Loại bằng chứng<select name="proof_type"><option value="CASH_CONFIRMATION">CASH_CONFIRMATION</option><option value="CREDIT_ACKNOWLEDGEMENT">CREDIT_ACKNOWLEDGEMENT</option><option value="GPS">GPS</option></select></label>' +
+                  '<label>Loại bằng chứng<select name="proof_type"><option value="PHOTO">PHOTO (Ảnh giao hàng Drive)</option><option value="CASH_CONFIRMATION">CASH_CONFIRMATION</option><option value="CREDIT_ACKNOWLEDGEMENT">CREDIT_ACKNOWLEDGEMENT</option><option value="SIGNATURE">SIGNATURE (Ảnh chữ ký)</option><option value="GPS">GPS</option></select></label>' +
+                  '<label>Tải ảnh chụp (nếu PHOTO/SIGNATURE)<input type="file" name="proof_file" accept="image/*" capture="environment"></label>' +
                   '<label>Người nhận ký xác nhận<input name="customer_confirmed_by"></label>' +
+                  '<label>Hoặc File ID có sẵn (Files)<input name="file_id" placeholder="Tự động điền khi tải ảnh"></label>' +
                   '<label>Latitude (nếu GPS)<input name="latitude" type="number" step="any"></label>' +
                   '<label>Longitude (nếu GPS)<input name="longitude" type="number" step="any"></label>' +
                   '<label class="mn-span-2">Ghi chú bằng chứng<input name="note"></label>' +
@@ -3038,9 +3192,10 @@
 
   async function renderStaffCatalogAdminTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.cat || 'products';
-    const [ws, promo] = await Promise.all([
+    const [ws, promo, mediaWs] = await Promise.all([
       ensureCatalogWorkspace(!keepCache),
-      sub === 'promotions' ? ensurePromoWorkspace(!keepCache || !state.promoWorkspace) : Promise.resolve(state.promoWorkspace)
+      sub === 'promotions' ? ensurePromoWorkspace(!keepCache || !state.promoWorkspace) : Promise.resolve(state.promoWorkspace),
+      sub === 'media' ? ensureMediaWorkspace(!keepCache || !state.mediaWorkspace) : Promise.resolve(state.mediaWorkspace)
     ]);
     if (seq !== state.staffLoadSeq) return;
     const cats = ws.categories || [], units = ws.units || [], prods = ws.products || [], pls = ws.priceLists || [], plItems = ws.priceListItems || [], taxes = ws.taxRules || [], fees = ws.deliveryFeeRules || [], zm = ws.zoneMap || [];
@@ -3057,21 +3212,26 @@
         '<div class="mn-panel-title"><h4>Sản phẩm (' + fProds.length + ' / ' + prods.length + ')</h4>' +
           '<div class="mn-row-actions">' +
             '<input id="mn-cat-prod-search" class="mn-inline-search" type="search" value="' + esc(pq) + '" placeholder="Tìm SKU, tên sản phẩm…">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-bulk-product-modal">📥 Nhập SP + Giá + Ảnh (Excel)</button>' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="cat" data-subtab="media">🖼 Thư viện Drive</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-export-products-csv">📥 Xuất CSV</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-prod-modal">+ Thêm sản phẩm</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>SKU · Mã vạch</th><th>Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số &amp; Quy cách thùng</th><th>Giá tham khảo</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Ảnh · SKU · Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số · Thùng</th><th>Giá bán lẻ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fProds.map(pr => {
           const nextSt = pr.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
           const dims = (pr.lengthMm || pr.widthMm || pr.heightMm) ? [pr.lengthMm || '?', pr.widthMm || '?', pr.heightMm || '?'].join('×') + 'mm' : '';
           const carton = pr.cartonQuantity ? pr.cartonQuantity + ' sp/thùng' + (pr.cartonWeightKg ? ' (' + pr.cartonWeightKg + 'kg)' : '') : '';
+          const thumb = fastImageUrl(pr.mainImageUrl, 120) || safeImageUrl(pr.mainImageUrl);
+          const thumbHtml = thumb
+            ? '<img class="mn-thumb-sm" loading="lazy" decoding="async" width="38" height="38" src="' + esc(thumb) + '" alt="' + esc(pr.sku) + '">'
+            : '<span class="mn-thumb-fallback">NO IMG</span>';
           return (
-            '<tr><td><strong>' + esc(pr.sku) + '</strong>' + (pr.barcode ? '<br><small>' + esc(pr.barcode) + '</small>' : '') + '</td>' +
-            '<td>' + esc(pr.productName) + (pr.isFeatured ? ' <span class="mn-pill">Nổi bật</span>' : '') + '</td>' +
-            '<td>' + esc((catById[pr.categoryId] && catById[pr.categoryId].categoryName) || '—') + ' · ' + esc((unitById[pr.unitId] && unitById[pr.unitId].unitName) || '—') + '</td>' +
-            '<td><small>' + [pr.weightGram ? pr.weightGram + 'g' : '', pr.volumeMl ? pr.volumeMl + 'ml' : '', dims, carton, pr.brand].filter(Boolean).join(' · ') + '</small></td>' +
-            '<td>' + (pr.refPrice != null ? '<strong>' + money(pr.refPrice) + '</strong>' : 'Chưa gán') + '</td>' +
+            '<tr><td><div class="mn-prod-cell">' + thumbHtml + '<div><strong>' + esc(pr.sku) + '</strong>' + (pr.barcode ? ' <small class="mn-muted">' + esc(pr.barcode) + '</small>' : '') + (pr.isFeatured ? ' <span class="mn-pill">Nổi bật</span>' : '') + '<br><span>' + esc(pr.productName) + '</span></div></div></td>' +
+            '<td>' + esc((catById[pr.categoryId] && catById[pr.categoryId].categoryName) || '—') + '<br><small>' + esc((unitById[pr.unitId] && unitById[pr.unitId].unitName) || '—') + '</small></td>' +
+            '<td><small>' + ([pr.weightGram ? pr.weightGram + 'g' : '', pr.volumeMl ? pr.volumeMl + 'ml' : '', dims, carton, pr.brand, pr.material].filter(Boolean).join(' · ') || '—') + '</small></td>' +
+            '<td>' + (pr.refPrice != null ? '<strong>' + money(pr.refPrice) + '</strong>' : '<small class="mn-muted">Chưa gán</small>') + '</td>' +
             '<td>' + statusBadge(pr.status) + '</td>' +
             '<td><div class="mn-row-actions">' +
               (pr.status === 'ACTIVE' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-prod-modal" data-id="' + esc(pr.productId) + '">Sửa</button>' : '') +
@@ -3161,6 +3321,12 @@
             '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu đơn giá</button>' +
           '</form>' +
         '</div>' +
+        '<h4 class="mn-mt">Bảng giá hiện có (' + pls.length + ')</h4>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã bảng giá</th><th>Tên bảng giá</th><th>Nhóm khách</th><th>Ưu tiên</th><th>Hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        pls.map(pl => {
+          const nextSt = pl.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+          return '<tr><td><strong>' + esc(pl.priceListCode) + '</strong></td><td>' + esc(pl.priceListName) + '</td><td>' + esc(pl.customerType || 'Tất cả') + '</td><td>' + Number(pl.priority || 0) + '</td><td><small>' + esc(shortDate(pl.validFrom)) + (pl.validTo ? ' → ' + esc(shortDate(pl.validTo)) : ' → Vô hạn') + '</small></td><td>' + statusBadge(pl.status) + '</td><td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="PriceLists" data-id="' + esc(pl.priceListId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>' +
         '<div class="mn-panel-title mn-mt"><h4>Bảng chi tiết đơn giá (' + fItems.length + ' / ' + plItems.length + ')</h4>' +
           '<div class="mn-row-actions">' +
             '<input id="mn-cat-price-search" class="mn-inline-search" type="search" value="' + esc(prq) + '" placeholder="Lọc bảng giá / SKU / SP…">' +
@@ -3168,12 +3334,13 @@
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-export-pricing-csv">📥 Xuất CSV</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Bảng giá</th><th>Sản phẩm</th><th>Khoảng SL</th><th>Đơn giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Bảng giá</th><th>Sản phẩm</th><th>Khoảng SL · Hiệu lực</th><th>Đơn giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fItems.map(it => {
           const pl = plById[it.priceListId] || {}, pr = prodById[it.productId] || {}, un = unitById[it.unitId] || {};
           const nextSt = it.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-          return '<tr><td><strong>' + esc(pl.priceListCode || '') + '</strong></td><td>' + esc(pr.sku + ' · ' + pr.productName) + ' (' + esc(un.unitName || '') + ')</td>' +
-            '<td>' + (it.minQuantity || 1) + (it.maxQuantity ? '–' + it.maxQuantity : '+') + '</td><td><strong>' + money(it.unitPrice) + '</strong></td><td>' + statusBadge(it.status) + '</td>' +
+          return '<tr><td><strong>' + esc(pl.priceListCode || '') + '</strong></td><td>' +
+            '<button type="button" class="mn-link" data-action="cat-prod-modal" data-id="' + esc(pr.productId || '') + '">' + esc((pr.sku || '') + ' · ' + (pr.productName || '')) + '</button> (' + esc(un.unitName || '') + ')</td>' +
+            '<td>' + (it.minQuantity || 1) + (it.maxQuantity ? '–' + it.maxQuantity : '+') + (it.validFrom || it.validTo ? '<br><small>' + esc(shortDate(it.validFrom)) + '–' + esc(shortDate(it.validTo)) + '</small>' : '') + '</td><td><strong>' + money(it.unitPrice) + '</strong></td><td>' + statusBadge(it.status) + '</td>' +
             '<td><div class="mn-row-actions">' +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-pli-edit-modal" data-id="' + esc(it.priceItemId) + '">Sửa giá</button>' +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="PriceListItems" data-id="' + esc(it.priceItemId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button>' +
@@ -3238,6 +3405,85 @@
           return '<tr><td>Phí giao</td><td>' + esc(f.ruleName) + '</td><td>' + esc(f.deliveryType + ' · ' + (f.zoneCode || 'Toàn quốc')) + ' · ' + money(f.baseFee) + (f.freeShippingThreshold !== '' ? ' · Free từ ' + money(f.freeShippingThreshold) : '') + '</td><td>' + statusBadge(f.status) + '</td>' +
             '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="DeliveryFeeRules" data-id="' + esc(f.feeRuleId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
         })).join('') + '</tbody></table></div>';
+    } else if (sub === 'media') {
+      const mw = mediaWs || { config: {}, stats: {}, missingImageProducts: [], missingImageCategories: [], items: [] };
+      const mCfg = mw.config || {};
+      const mItems = mw.items || [];
+      const missP = mw.missingImageProducts || [];
+      const missC = mw.missingImageCategories || [];
+      const mq = state.adminFilters.media || '';
+      const fMedia = mItems.filter(it => filterMatch([it.fileName, it.storageFileId, (it.boundEntities || []).map(b => b.code + ' ' + b.name).join(' ')].join(' '), mq));
+      const scopes = ['', 'products', 'categories', 'promotions', 'proofs'];
+      bodyHtml =
+        '<div class="mn-address">' +
+          '<div class="mn-panel-title"><h4>Kho Ảnh Google Drive · ' + esc(mCfg.rootFolderName || 'LotusGlass_Media') + '</h4>' +
+            '<div class="mn-row-actions">' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="media-auto-match">⚡ Tự khớp tên tệp ↔ SKU / DM</button>' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="media-export-manifest">📦 Xuất Manifest R2/S3 JSON</button>' +
+            '</div>' +
+          '</div>' +
+          '<p style="font-size:12px;margin:4px 0 8px;">Root Drive ID: <code>' + esc(mCfg.rootFolderId || 'Chưa cấu hình (sẽ tự tạo thư mục LotusGlass_Media)') + '</code> · CDN chuẩn: <code>lh3.googleusercontent.com/d/{id}=w{W}-rw</code> · Thiếu ảnh: <strong>' + missP.length + ' SP</strong>, <strong>' + missC.length + ' DM</strong></p>' +
+          (staffHasRole('ADMIN')
+            ? '<form class="mn-form-grid" data-form="media-configure-folder">' +
+                '<label>Root Folder ID (để trống = tự tạo LotusGlass_Media)<input name="root_folder_id" value="' + esc(mCfg.rootFolderId || '') + '" placeholder="Drive Folder ID…"></label>' +
+                '<button class="mn-btn mn-outline" type="submit">Khởi tạo / Gắn cây thư mục Drive</button>' +
+              '</form>'
+            : '') +
+        '</div>' +
+        '<div class="mn-panel-grid mn-mt-sm">' +
+          '<div class="mn-address">' +
+            '<h4>Tải ảnh trực tiếp lên Drive (tự nén WebP siêu nhẹ)</h4>' +
+            '<div class="mn-form-grid">' +
+              '<label>Thư mục<select id="mn-media-upload-scope"><option value="products">products (Sản phẩm)</option><option value="categories">categories (Danh mục)</option><option value="promotions">promotions (Khuyến mãi)</option></select></label>' +
+              '<label>Gắn vào SP (tùy chọn)<select id="mn-media-upload-prod"><option value="">-- Tự khớp theo tên tệp --</option>' + optHtml(prods.filter(x => x.status === 'ACTIVE'), 'productId', x => x.sku + ' · ' + x.productName) + '</select></label>' +
+            '</div>' +
+            '<label class="mn-dropzone mn-mt-sm" id="mn-media-dropzone" style="display:block;">' +
+              '<strong>📤 Chọn hoặc kéo thả nhiều ảnh WebP / JPG / PNG vào đây</strong><br><small>Ảnh tự nén ≤1000px WebP &amp; chia mảnh an toàn qua Worker</small>' +
+              '<input id="mn-media-file-input" type="file" accept="image/*" multiple style="display:none;">' +
+            '</label>' +
+          '</div>' +
+          '<form class="mn-form-grid" data-form="media-batch-link">' +
+            '<h4 class="mn-span-2">Đăng ký nhanh Link / File ID Google Drive có sẵn</h4>' +
+            '<label class="mn-span-2">Dán danh sách (<code>Link_Drive_Hoặc_ID [&lt;Tab&gt; SKU_Hoặc_MãDM &lt;Tab&gt; MAIN|GALLERY]</code>)<textarea name="raw" class="mn-bulk-textarea" required placeholder="https://drive.google.com/file/d/1ABC.../view\tLG-CUP-350\tMAIN"></textarea></label>' +
+            '<label>Thư mục<select name="scope"><option value="products">products</option><option value="categories">categories</option><option value="promotions">promotions</option></select></label>' +
+            '<button class="mn-btn mn-primary" type="submit">Đăng ký &amp; Chuẩn hóa CDN</button>' +
+          '</form>' +
+        '</div>' +
+        (missP.length || missC.length
+          ? '<details class="mn-register-box mn-mt-sm"><summary>⚠️ Danh sách thiếu ảnh (' + missP.length + ' SP · ' + missC.length + ' DM)</summary>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">' +
+                missP.slice(0, 30).map(mp => '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-prod-modal" data-id="' + esc(mp.productId) + '">' + esc(mp.sku + ' · ' + mp.productName) + '</button>').join('') +
+                missC.slice(0, 20).map(mc => '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-category-modal" data-id="' + esc(mc.categoryId) + '">DM: ' + esc(mc.categoryCode) + '</button>').join('') +
+              '</div></details>'
+          : '') +
+        '<div class="mn-panel-title mn-mt-sm">' +
+          '<h4>Tài sản Media (' + fMedia.length + ' / ' + mItems.length + ')</h4>' +
+          '<div class="mn-row-actions">' +
+            scopes.map(sc => '<button type="button" class="mn-chip-sm' + (state.mediaScopeFilter === sc ? ' active' : '') + '" data-action="media-scope" data-scope="' + esc(sc) + '">' + (sc || 'Tất cả') + '</button>').join('') +
+            '<button type="button" class="mn-chip-sm' + (state.mediaUnlinkedOnly ? ' active' : '') + '" data-action="media-unlinked-toggle">Chưa gắn SP</button>' +
+            '<input id="mn-cat-media-search" class="mn-inline-search" type="search" value="' + esc(mq) + '" placeholder="Tìm tên tệp, SKU, Drive ID…">' +
+          '</div>' +
+        '</div>' +
+        (fMedia.length
+          ? '<div class="mn-media-grid">' + fMedia.map(it => {
+              const binds = (it.boundEntities || []).map(b => '<span class="mn-sku-pill">' + esc(b.code + ' (' + b.role + ')') + '</span>').join(' ');
+              const pUrl = fastImageUrl(it.fileUrl || it.storageFileId, 320) || safeImageUrl(it.fileUrl);
+              return '<article class="mn-media-card">' +
+                '<img class="mn-media-preview" loading="lazy" decoding="async" src="' + esc(pUrl) + '" alt="' + esc(it.fileName) + '">' +
+                '<strong style="word-break:break-all;">' + esc(it.fileName) + '</strong>' +
+                '<small class="mn-muted">' + esc(it.storageProvider) + (it.fileSizeBytes ? ' · ' + Math.round(it.fileSizeBytes / 1024) + ' KB' : '') + '</small>' +
+                '<div>' + (binds || '<small class="mn-muted">Chưa gắn thực thể</small>') + '</div>' +
+                '<div class="mn-row-actions">' +
+                  '<select class="mn-media-bind-sel" style="max-width:110px;font-size:11px;min-height:28px;" data-file-id="' + esc(it.fileId) + '">' +
+                    '<option value="">Gắn vào SP…</option>' +
+                    prods.filter(x => x.status === 'ACTIVE').map(x => '<option value="PRODUCT:' + esc(x.productId) + '">' + esc(x.sku) + '</option>').join('') +
+                    cats.filter(c => c.status === 'ACTIVE').map(c => '<option value="CATEGORY:' + esc(c.categoryId) + '">DM: ' + esc(c.categoryCode) + '</option>').join('') +
+                  '</select>' +
+                  '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="media-quick-bind" data-id="' + esc(it.fileId) + '">Gắn</button>' +
+                '</div>' +
+              '</article>';
+            }).join('') + '</div>'
+          : '<p class="mn-empty">Chưa có tệp ảnh nào trong kho Media Drive.</p>');
     } else {
       const notices = (promo && promo.notices) || [], camps = (promo && promo.campaigns) || [], windows = (promo && promo.windows) || [], rules = (promo && promo.rules) || [], benefits = (promo && promo.benefits) || [], evals = (promo && promo.evaluations) || [];
       bodyHtml =
@@ -3327,6 +3573,7 @@
         { id: 'taxo', label: 'Danh mục & Đơn vị' },
         { id: 'pricing', label: 'Bảng giá & Đơn giá' },
         { id: 'rules', label: 'VAT & Phí giao' },
+        { id: 'media', label: '🖼 Ảnh Drive' },
         { id: 'promotions', label: 'Khuyến mãi' }
       ]) +
       bodyHtml;
@@ -3371,6 +3618,7 @@
         '<div class="mn-panel-title"><h4>Khách hàng CRM (' + fCrm.length + ' / ' + crmList.length + ')</h4>' +
           '<div class="mn-row-actions">' +
             '<input id="mn-sys-crm-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên, mã KH, SĐT, MST…">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-bulk-modal">📥 Nhập KH hàng loạt</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-export-csv">📥 Xuất CSV</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="crm-modal-new">+ Tạo khách hàng</button>' +
           '</div>' +
@@ -3460,9 +3708,14 @@
         '<label>Quy cách thùng (sp/thùng)<input name="carton_quantity" type="number" min="0" step="1" value="' + esc(pr && pr.cartonQuantity !== '' && pr.cartonQuantity != null ? pr.cartonQuantity : '') + '"></label>' +
         '<label>Trọng lượng thùng (kg)<input name="carton_weight_kg" type="number" min="0" step="0.01" value="' + esc(pr && pr.cartonWeightKg !== '' && pr.cartonWeightKg != null ? pr.cartonWeightKg : '') + '"></label>' +
         '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="is_featured" value="1"' + (pr && pr.isFeatured ? ' checked' : '') + '> Sản phẩm nổi bật</label>' +
-        '<label class="mn-span-2">Ảnh đại diện (HTTPS URL)<input name="main_image_url" type="url" value="' + esc(pr ? (pr.mainImageUrl || '') : '') + '"></label>' +
+        '<div class="mn-span-2"><label>Ảnh đại diện (URL / Google Drive ID)<input id="mn-prod-main-img" name="main_image_url" value="' + esc(pr ? (pr.mainImageUrl || '') : '') + '" placeholder="Link Google Drive hoặc URL ảnh…"></label>' +
+          '<div class="mn-inline-upload">' +
+            (pr && pr.mainImageUrl ? '<img id="mn-prod-main-prev" class="mn-thumb-sm" src="' + esc(fastImageUrl(pr.mainImageUrl, 160) || safeImageUrl(pr.mainImageUrl)) + '" alt="preview">' : '<img id="mn-prod-main-prev" class="mn-thumb-sm" hidden alt="preview">') +
+            '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📤 Tải ảnh chính lên Drive<input type="file" accept="image/*" class="mn-inline-drive-upload" data-target-input="mn-prod-main-img" data-preview="mn-prod-main-prev" data-scope="products" data-subkey="' + esc(pr ? pr.sku : 'new') + '" data-bind-type="' + (isEdit ? 'PRODUCT' : '') + '" data-bind-id="' + esc(isEdit ? pr.productId : '') + '" data-bind-role="MAIN" style="display:none;"></label>' +
+          '</div></div>' +
         '<label class="mn-span-2">Mô tả sản phẩm<textarea name="description" rows="2">' + esc(pr ? (pr.description || '') : '') + '</textarea></label>' +
-        '<label class="mn-span-2">Thư viện ảnh (JSON array URL hoặc mỗi dòng 1 URL)<textarea name="gallery_json" rows="2">' + esc(pr ? (pr.galleryJson || '') : '') + '</textarea></label>' +
+        '<div class="mn-span-2"><label>Thư viện ảnh (JSON array hoặc mỗi dòng 1 URL/Drive ID)<textarea id="mn-prod-gallery-input" name="gallery_json" rows="2">' + esc(pr ? (pr.galleryJson || '') : '') + '</textarea></label>' +
+          '<div class="mn-inline-upload"><label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">🖼 + Tải thêm ảnh thư viện lên Drive<input type="file" accept="image/*" multiple class="mn-inline-drive-upload" data-append-textarea="mn-prod-gallery-input" data-scope="products" data-subkey="' + esc(pr ? pr.sku : 'gallery') + '" data-bind-type="' + (isEdit ? 'PRODUCT' : '') + '" data-bind-id="' + esc(isEdit ? pr.productId : '') + '" data-bind-role="GALLERY" style="display:none;"></label></div></div>' +
         '<label class="mn-span-2">Thông số mở rộng / Đa ngôn ngữ (JSON)<textarea name="specifications_json" rows="2" placeholder=\'{"i18n":{"en":{"productName":"..."}}}\'>' + esc(pr ? (pr.specificationsJson || '') : '') + '</textarea></label>' +
         (isEdit ? '<label class="mn-span-2">Lý do sửa sản phẩm<input name="reason" required value="Cập nhật thông tin sản phẩm"></label>' : '') +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">' + (isEdit ? 'Lưu thay đổi' : 'Tạo sản phẩm') + '</button>' +
@@ -3497,7 +3750,11 @@
           optHtml(parentChoices, 'categoryId', x => x.categoryCode + ' · ' + x.categoryName, c ? (c.parentCategoryId || '') : '') +
         '</select></label>' +
         '<label>Thứ tự hiển thị<input name="sort_order" type="number" step="1" value="' + Number(c ? (c.sortOrder || 0) : 0) + '"></label>' +
-        '<label class="mn-span-2">Hình ảnh danh mục (HTTPS URL)<input name="image_url" type="url" value="' + esc(c ? (c.imageUrl || '') : '') + '"></label>' +
+        '<div class="mn-span-2"><label>Hình ảnh danh mục (URL / Google Drive ID)<input id="mn-cat-main-img" name="image_url" value="' + esc(c ? (c.imageUrl || '') : '') + '"></label>' +
+          '<div class="mn-inline-upload">' +
+            (c && c.imageUrl ? '<img id="mn-cat-main-prev" class="mn-thumb-sm" src="' + esc(fastImageUrl(c.imageUrl, 160) || safeImageUrl(c.imageUrl)) + '" alt="preview">' : '<img id="mn-cat-main-prev" class="mn-thumb-sm" hidden alt="preview">') +
+            '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📤 Tải ảnh danh mục lên Drive<input type="file" accept="image/*" class="mn-inline-drive-upload" data-target-input="mn-cat-main-img" data-preview="mn-cat-main-prev" data-scope="categories" data-subkey="' + esc(c ? c.categoryCode : 'cat') + '" data-bind-type="' + (isEdit ? 'CATEGORY' : '') + '" data-bind-id="' + esc(isEdit ? c.categoryId : '') + '" data-bind-role="MAIN" style="display:none;"></label>' +
+          '</div></div>' +
         '<label class="mn-span-2">Mô tả<textarea name="description" rows="2">' + esc(c ? (c.description || '') : '') + '</textarea></label>' +
         (isEdit ? '<label class="mn-span-2">Lý do sửa<input name="reason" required value="Cập nhật danh mục"></label>' : '') +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">' + (isEdit ? 'Lưu danh mục' : 'Tạo danh mục') + '</button>' +
@@ -3505,16 +3762,18 @@
     );
   }
 
+  function splitSpreadsheetLine(line) {
+    if (line.includes('\t')) return line.split('\t').map(s => s.trim());
+    if (line.includes(';')) return line.split(';').map(s => s.trim());
+    if (line.includes('|')) return line.split('|').map(s => s.trim());
+    return line.split(',').map(s => s.trim());
+  }
+
   function parseBulkCategories(raw) {
     const rows = [];
     String(raw || '').split(/\r?\n/).forEach(line => {
       if (!line.trim()) return;
-      let cols;
-      if (line.includes('\t')) cols = line.split('\t');
-      else if (line.includes(';')) cols = line.split(';');
-      else if (line.includes('|')) cols = line.split('|');
-      else cols = line.split(',');
-      cols = cols.map(s => String(s || '').trim());
+      const cols = splitSpreadsheetLine(line);
       const code = (cols[0] || '').toUpperCase();
       const name = cols[1] || '';
       if (!code || !name) return;
@@ -3524,22 +3783,124 @@
       const description = cols[3] || '';
       let imageUrl = '', sortOrder = 0;
       const c4 = cols[4] || '', c5 = cols[5] || '';
-      if (/^https?:\/\//i.test(c4)) imageUrl = c4;
+      if (/^https?:\/\//i.test(c4) || extractDriveId(c4)) imageUrl = fastImageUrl(c4, 1200) || c4;
       else if (/^-?\d+$/.test(c4)) sortOrder = Number(c4);
       if (/^-?\d+$/.test(c5)) sortOrder = Number(c5);
-      else if (!imageUrl && /^https?:\/\//i.test(c5)) imageUrl = c5;
+      else if (!imageUrl && (/^https?:\/\//i.test(c5) || extractDriveId(c5))) imageUrl = fastImageUrl(c5, 1200) || c5;
       rows.push({ code, name, parentCode, description, imageUrl, sortOrder });
     });
     return rows;
   }
 
+  function parseBulkProducts(raw) {
+    const rows = [];
+    String(raw || '').split(/\r?\n/).forEach(line => {
+      if (!line.trim()) return;
+      const c = splitSpreadsheetLine(line);
+      const sku = (c[0] || '').toUpperCase();
+      const product_name = c[1] || '';
+      if (!sku || !product_name || ['SKU', 'MÃ HÀNG'].includes(sku)) return;
+      const numOrUndef = v => {
+        if (v === '' || v == null) return undefined;
+        const n = Number(String(v).replace(/[.,\s](?=\d{3}(?:\D|$))/g, '').replace(/[^0-9.-]/g, ''));
+        return Number.isFinite(n) ? n : undefined;
+      };
+      const row = {
+        sku,
+        product_name,
+        category_code: (c[2] || '').toUpperCase(),
+        unit_code: (c[3] || '').toUpperCase()
+      };
+      if (c[4]) row.unit_price = Math.round(numOrUndef(c[4]) || 0);
+      if (c[5]) row.weight_gram = numOrUndef(c[5]);
+      if (c[6]) row.volume_ml = numOrUndef(c[6]);
+      if (c[7]) row.carton_quantity = numOrUndef(c[7]);
+      if (c[8]) row.main_image_url = fastImageUrl(c[8], 1200) || c[8];
+      if (c[9]) row.brand = c[9];
+      if (c[10]) row.material = c[10];
+      rows.push(row);
+    });
+    return rows;
+  }
+
+  function parseBulkPrices(raw) {
+    const rows = [];
+    String(raw || '').split(/\r?\n/).forEach(line => {
+      const clean = line.trim();
+      if (!clean) return;
+      const c = splitSpreadsheetLine(clean);
+      const sku = (c[0] || '').toUpperCase();
+      if (!sku || ['SKU', 'MÃ HÀNG'].includes(sku) || c.length < 2) return;
+      const unit_price = Math.round(Number(String(c[1] || '').replace(/[.,\s](?=\d{3}(?:\D|$))/g, '').replace(/[^0-9.-]/g, '')));
+      if (!Number.isFinite(unit_price) || unit_price < 0) return;
+      const min_quantity = c[2] ? Math.max(1, Number(c[2])) : 1;
+      const max_quantity = c[3] ? Number(c[3]) : '';
+      rows.push({ sku, unit_price, min_quantity, max_quantity });
+    });
+    return rows;
+  }
+
+  function parseBulkCustomers(raw) {
+    const rows = [];
+    String(raw || '').split(/\r?\n/).forEach(line => {
+      if (!line.trim()) return;
+      const c = splitSpreadsheetLine(line);
+      const customer_name = c[0] || '';
+      if (!customer_name || ['TÊN KHÁCH HÀNG', 'CUSTOMER_NAME'].includes(customer_name.toUpperCase())) return;
+      rows.push({
+        customer_name,
+        phone: (c[1] || '').trim(),
+        customer_type: (c[2] || '').trim().toUpperCase(),
+        province: (c[3] || '').trim(),
+        district: (c[4] || '').trim(),
+        address_line: (c[5] || '').trim(),
+        tax_code: (c[6] || '').trim(),
+        company_name: (c[7] || '').trim(),
+        email: (c[8] || '').trim(),
+        notes: (c[9] || '').trim()
+      });
+    });
+    return rows;
+  }
+
   function openCatalogBulkCategoryModal() {
-    openModal('📥 Nhập / Cập nhật Danh mục hàng loạt (Excel / TSV)',
-      '<p class="mn-muted">Dán trực tiếp từ Excel/Google Sheets theo thứ tự cột: <code>Mã danh mục | Tên danh mục | Danh mục cha (NULL nếu gốc) | Mô tả | Ảnh URL | Thứ tự</code> (chấp nhận bảng 9 cột có Trạng thái, Ngày tạo ở cuối). Hệ thống tự tạo danh mục cha trước rồi gắn danh mục con.</p>' +
+    openModal('📥 Nhập / Cập nhật Danh mục hàng loạt (1-Click Atomic)',
+      '<p class="mn-muted">Dán trực tiếp từ Excel/Sheets: <code>Mã DM | Tên DM | DM cha (NULL) | Mô tả | Link Ảnh hoặc Drive ID | Thứ tự</code>. Tự động xử lý cây cha-con trong 1 giao dịch duy nhất.</p>' +
       '<form class="mn-form-grid" data-form="catalog-bulk-category-apply">' +
         '<textarea id="mn-cat-bulk-cat-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="CTG-001\tĐồ Uống\tNULL\tMô tả...\t\t1"></textarea>' +
         '<div id="mn-cat-bulk-cat-preview" class="mn-span-2"></div>' +
-        '<button class="mn-btn mn-primary mn-span-2" type="submit">Nhập / Cập nhật lên máy chủ</button>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">Nhập / Cập nhật 1 lần lên máy chủ</button>' +
+      '</form>'
+    );
+  }
+
+  function openCatalogBulkProductModal() {
+    const ws = state.catalogWorkspace || {};
+    const cats = (ws.categories || []).filter(c => c.status === 'ACTIVE');
+    const units = (ws.units || []).filter(u => u.status === 'ACTIVE');
+    const pls = (ws.priceLists || []).filter(l => l.status === 'ACTIVE');
+    openModal('📥 Nhập / Cập nhật Hàng hóa + Giá + Ảnh Drive (Excel)',
+      '<p class="mn-muted">Cột Excel: <code>SKU | Tên SP | Mã DM | Mã ĐVT | Giá bán | Nặng(g) | Dung tích(ml) | SP/thùng | Link/ID Ảnh Drive | Thương hiệu | Chất liệu</code>. Có thể bỏ trống Mã DM/ĐVT để dùng giá trị mặc định bên dưới.</p>' +
+      '<form class="mn-form-grid" data-form="catalog-bulk-product-apply">' +
+        '<label>Danh mục mặc định<select name="default_category_id"><option value="">Theo mã DM từng dòng</option>' + optHtml(cats, 'categoryId', c => c.categoryCode + ' · ' + c.categoryName) + '</select></label>' +
+        '<label>ĐVT mặc định<select name="default_unit_id"><option value="">Theo mã ĐVT từng dòng</option>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName) + '</select></label>' +
+        '<label class="mn-span-2">Bảng giá gắn đơn giá inline<select name="default_price_list_id"><option value="">Không gán giá</option>' + optHtml(pls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, pls[0] && pls[0].priceListId) + '</select></label>' +
+        '<textarea id="mn-cat-bulk-prod-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="LG-CUP-350\tLy Lotus 350ml\tCTG-003\tBOX\t250000\t2000\t350\t24\t1ABC_DriveID\tLotus Glass\tThủy tinh"></textarea>' +
+        '<div id="mn-cat-bulk-prod-preview" class="mn-span-2"></div>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">Xử lý toàn bộ trong 1 lần</button>' +
+      '</form>'
+    );
+  }
+
+  function openCrmBulkModal() {
+    openModal('📥 Nhập Khách hàng + Địa chỉ + Sales hàng loạt',
+      '<p class="mn-muted">Dán từ Excel: <code>Tên KH | SĐT | Nhóm (RETAIL/WHOLESALE/AGENT/HORECA) | Tỉnh/TP | Quận/Huyện | Địa chỉ | MST | Công ty | Email | Ghi chú</code>.</p>' +
+      '<form class="mn-form-grid" data-form="crm-bulk-apply">' +
+        '<label>Nhóm KH mặc định<select name="default_customer_type"><option value="RETAIL">RETAIL</option><option value="WHOLESALE">WHOLESALE</option><option value="AGENT">AGENT</option><option value="HORECA">HORECA</option><option value="COLLABORATOR">COLLABORATOR</option></select></label>' +
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="skipDuplicates" value="1" checked> Tự bỏ qua KH trùng SĐT/MST</label>' +
+        '<textarea id="mn-crm-bulk-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="Nhà hàng Á Đông\t0901234567\tHORECA\tTP.HCM\tQuận 1\t88 Nguyễn Huệ\t0301234567"></textarea>' +
+        '<div id="mn-crm-bulk-preview" class="mn-span-2"></div>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">Tạo khách hàng hàng loạt</button>' +
       '</form>'
     );
   }
@@ -3599,7 +3960,7 @@
     const selPl = state.priceBatchListId || (actPls[0] && actPls[0].priceListId) || '';
     if (!actPls.length) { note('Chưa có bảng giá đang hoạt động.', true); return; }
     state.priceBatchListId = selPl;
-    openModal('📥 Công cụ Cập nhật & Nhập giá hàng loạt (KiotViet Pricing Studio)',
+    openModal('📥 Công cụ Cập nhật & Nhập giá bậc thang (1-Click Atomic)',
       '<form class="mn-form-grid" data-form="catalog-bulk-price-apply">' +
         '<label class="mn-span-2">Chọn Bảng giá cần cập nhật<select id="mn-bulk-pl-select" name="priceListId" required>' +
           optHtml(actPls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, selPl) +
@@ -3609,10 +3970,10 @@
           '<button type="button" class="mn-chip-sm" data-action="cat-batch-pct" data-dir="1">+X% toàn bảng</button>' +
           '<button type="button" class="mn-chip-sm" data-action="cat-batch-round">Làm tròn 1.000đ</button>' +
         '</div>' +
-        '<label class="mn-span-2">Hoặc dán bảng giá từ Excel (<code>SKU &lt;Tab&gt; Đơn giá mới</code>)<textarea id="mn-cat-bulk-text" name="raw" class="mn-bulk-textarea" required placeholder="LG-CUP-350\t245.000\nLG-JUG-02\t380000"></textarea></label>' +
+        '<label class="mn-span-2">Dán bảng giá Excel (<code>SKU | Đơn giá [| SL Từ | SL Đến]</code>)<textarea id="mn-cat-bulk-text" name="raw" class="mn-bulk-textarea" required placeholder="LG-CUP-350\t245000\t1\t9\nLG-CUP-350\t230000\t10"></textarea></label>' +
         '<label class="mn-span-2">Lý do cập nhật giá (bắt buộc)<input name="reason" required value="Điều chỉnh giá hàng loạt từ Excel/Pricing Studio"></label>' +
         '<div id="mn-cat-bulk-preview" class="mn-span-2"></div>' +
-        '<button class="mn-btn mn-primary mn-span-2" type="submit">Áp dụng cập nhật lên máy chủ</button>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">Áp dụng 1 lần lên máy chủ</button>' +
       '</form>'
     );
   }
@@ -4103,6 +4464,7 @@
     }
 
     // CRM Modals & Actions
+    if (act === 'crm-bulk-modal') { openCrmBulkModal(); return; }
     if (act === 'crm-modal-new') { openCustomerModal(null); return; }
     if (act === 'crm-modal-edit') {
       const cust = (state.crmCustomersCache || []).find(c => c.customerId === a.dataset.id);
@@ -4364,11 +4726,65 @@
       return;
     }
 
-    // Catalog & Promotion Actions
+    // Catalog, Media & Promotion Actions
     if (act === 'cat-prod-modal') { openCatalogProductModal(a.dataset.id || ''); return; }
+    if (act === 'cat-bulk-product-modal') { openCatalogBulkProductModal(); return; }
     if (act === 'cat-category-modal') { openCatalogCategoryModal(a.dataset.id || ''); return; }
     if (act === 'cat-bulk-category-modal') { openCatalogBulkCategoryModal(); return; }
     if (act === 'cat-unit-modal') { openCatalogUnitModal(a.dataset.id || ''); return; }
+    if (act === 'media-scope') {
+      state.mediaScopeFilter = a.dataset.scope || '';
+      invalidateStaffCaches(['mediaWorkspace']);
+      await loadStaff('catalog-admin', { keepCache: true });
+      return;
+    }
+    if (act === 'media-unlinked-toggle') {
+      state.mediaUnlinkedOnly = !state.mediaUnlinkedOnly;
+      invalidateStaffCaches(['mediaWorkspace']);
+      await loadStaff('catalog-admin', { keepCache: true });
+      return;
+    }
+    if (act === 'media-auto-match') {
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnMediaBindToEntity', { input: { autoMatchByFilename: true } });
+        invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace']);
+        note('Đã tự động khớp & gắn ' + (res.matchedCount || 0) + ' ảnh theo SKU / Mã danh mục.');
+        await loadStaff('catalog-admin');
+      });
+      return;
+    }
+    if (act === 'media-quick-bind') {
+      const card = a.closest('.mn-media-card');
+      const sel = card && card.querySelector('.mn-media-bind-sel');
+      const val = sel && sel.value;
+      if (!val || !val.includes(':')) { note('Chọn sản phẩm hoặc danh mục cần gắn trước.', true); return; }
+      const [entityType, entityId] = val.split(':');
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnMediaBindToEntity', {
+          input: { bindings: [{ file_id: a.dataset.id, entity_type: entityType, entity_id: entityId, role: 'MAIN' }] }
+        });
+        invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace']);
+        note('Đã gắn ảnh Drive vào dữ liệu.');
+        await loadStaff('catalog-admin');
+      });
+      return;
+    }
+    if (act === 'media-export-manifest') {
+      await task(a, async () => {
+        const mf = await mnBackend2StaffRequest('mnMediaExportManifest', { filters: {} });
+        const blob = new Blob([JSON.stringify(mf, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const dl = document.createElement('a');
+        dl.href = url;
+        dl.download = 'lotusglass-media-manifest-' + localIsoDate() + '.json';
+        document.body.appendChild(dl);
+        dl.click();
+        document.body.removeChild(dl);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        note('Đã xuất Media Manifest (' + (mf.totalAssets || 0) + ' tệp) sẵn sàng đồng bộ R2/S3/Sàn.');
+      });
+      return;
+    }
     if (act === 'cat-zone-remove') {
       const zm = ((state.catalogWorkspace && state.catalogWorkspace.zoneMap) || []).slice();
       if (zm.length <= 1) { note('Bản đồ vùng giao cần giữ ít nhất 1 quy tắc; hãy thêm quy tắc thay thế trước khi xóa dòng cuối.', true); return; }
@@ -4711,13 +5127,44 @@
             target.innerHTML = (r.warehouses || []).map(w => '<div class="mn-address"><strong>' + esc(w.warehouseCode + ' · ' + w.warehouseName) + ':</strong> Tồn ' + Number(w.onHand) + ' · Giữ chỗ ' + Number(w.reserved) + ' · Khả dụng ' + Number(w.available) + '</div>').join('') || '<p class="mn-muted">Chưa có tồn kho.</p>';
           }
         } else if (ft === 'inventory-create-receipt') {
-          const prod = state.products.find(x => x.productId === d.product_id);
-          if (!prod) throw new Error('Không tìm thấy sản phẩm.');
+          let receiptItems = [];
+          const bulkRaw = String(d.raw_lines || '').trim();
+          if (bulkRaw) {
+            const skuMap = {};
+            state.products.forEach(x => { skuMap[String(x.sku || '').trim().toUpperCase()] = x; });
+            bulkRaw.split(/\r?\n/).forEach(line => {
+              if (!line.trim()) return;
+              const c = splitSpreadsheetLine(line);
+              const sku = (c[0] || '').toUpperCase();
+              if (!sku || ['SKU', 'MÃ HÀNG'].includes(sku)) return;
+              const prod = skuMap[sku];
+              if (!prod) throw new Error('Không tìm thấy SKU trong hệ thống: ' + sku);
+              const exp = Number(c[1] || 0), rec = Number(c[2] != null && c[2] !== '' ? c[2] : exp);
+              const dmg = Number(c[3] || 0), rej = Number(c[4] || 0);
+              receiptItems.push({
+                product_id: prod.productId, unit_id: prod.unitId,
+                quantity_expected: exp, quantity_received: rec, quantity_damaged: dmg, quantity_rejected: rej,
+                notes: c[5] || d.notes || ''
+              });
+            });
+            if (!receiptItems.length) throw new Error('Không đọc được dòng SKU nhập kho hợp lệ.');
+          } else {
+            const prod = state.products.find(x => x.productId === d.product_id);
+            if (!prod) throw new Error('Không tìm thấy sản phẩm.');
+            receiptItems = [{ product_id: prod.productId, unit_id: d.unit_id || prod.unitId, quantity_expected: Number(d.quantity_expected), quantity_received: Number(d.quantity_received), quantity_damaged: Number(d.quantity_damaged || 0), quantity_rejected: Number(d.quantity_rejected || 0), notes: d.notes || '' }];
+          }
           const res = await mnBackend2StaffRequest('mnInventoryCreateStockReceipt', {
-            input: { idempotency_key: genKey('RCV'), warehouse_id: d.warehouse_id, source_type: d.source_type, notes: d.notes || '', items: [{ product_id: prod.productId, unit_id: d.unit_id || prod.unitId, quantity_expected: Number(d.quantity_expected), quantity_received: Number(d.quantity_received), quantity_damaged: Number(d.quantity_damaged || 0), quantity_rejected: Number(d.quantity_rejected || 0), notes: d.notes || '' }] }
+            input: { idempotency_key: genKey('RCV'), warehouse_id: d.warehouse_id, source_type: d.source_type, notes: d.notes || '', items: receiptItems }
           });
           state.lastReceiptId = res.receiptId;
-          note('Đã tạo phiếu nhập ' + res.receiptCode + '.');
+          const confirmChk = f.querySelector('[name="confirm_now"]');
+          if (confirmChk && confirmChk.checked) {
+            const cRes = await mnBackend2StaffRequest('mnInventoryConfirmStockReceipt', { receiptId: res.receiptId, reason: d.notes || 'Nhập & xác nhận tồn kho nhanh' });
+            note('Đã tạo & xác nhận phiếu nhập ' + res.receiptCode + ' (' + receiptItems.length + ' dòng · +' + cRes.acceptedQuantity + ').');
+          } else {
+            note('Đã tạo phiếu nhập ' + res.receiptCode + ' (' + receiptItems.length + ' dòng).');
+          }
+          invalidateStaffCaches(['invWorkspace']);
           await loadStaff('inventory');
         } else if (ft === 'inventory-confirm-receipt') {
           const res = await mnBackend2StaffRequest('mnInventoryConfirmStockReceipt', { receiptId: d.receiptId.trim(), reason: d.reason || 'Xác nhận nhập kho' });
@@ -4751,7 +5198,13 @@
           note('Đã cập nhật kết quả giao.');
           if (state.currentShipmentId) await mnLoadShipmentTracking(state.currentShipmentId);
         } else if (ft === 'delivery-add-proof') {
-          await mnBackend2StaffRequest('mnDeliveryAddProof', { input: { idempotency_key: genKey('PRF'), shipment_item_id: d.shipment_item_id, proof_type: d.proof_type, customer_confirmed_by: d.customer_confirmed_by || '', latitude: d.latitude === '' ? '' : Number(d.latitude), longitude: d.longitude === '' ? '' : Number(d.longitude), note: d.note || '' } });
+          let fileId = String(d.file_id || '').trim();
+          const proofFileEl = f.querySelector('[name="proof_file"]');
+          if (proofFileEl && proofFileEl.files && proofFileEl.files[0]) {
+            const up = await uploadDriveMediaAsset(proofFileEl.files[0], { scope: 'proofs', subKey: d.shipment_item_id });
+            fileId = (up && up.file && up.file.file_id) || fileId;
+          }
+          await mnBackend2StaffRequest('mnDeliveryAddProof', { input: { idempotency_key: genKey('PRF'), shipment_item_id: d.shipment_item_id, proof_type: d.proof_type, file_id: fileId, customer_confirmed_by: d.customer_confirmed_by || '', latitude: d.latitude === '' ? '' : Number(d.latitude), longitude: d.longitude === '' ? '' : Number(d.longitude), note: d.note || '' } });
           note('Đã ghi nhận bằng chứng.');
           if (state.currentShipmentId) await mnLoadShipmentTracking(state.currentShipmentId);
         } else if (ft === 'finance-customer-ledger-pick') {
@@ -4795,84 +5248,55 @@
           f.reset();
           note('Đã điều chỉnh điểm loyalty.');
         } else if (ft === 'catalog-create-category') {
+          const imgNorm = fastImageUrl(d.image_url || '', 1200) || String(d.image_url || '').trim();
           await mnBackend2StaffRequest('mnCatalogCreateCategory', {
             input: {
               category_code: d.category_code, category_name: d.category_name,
               parent_category_id: d.parent_category_id || '', description: d.description || '',
               sort_order: d.sort_order === '' ? 0 : Math.floor(Number(d.sort_order) || 0),
-              image_url: d.image_url || ''
+              image_url: imgNorm
             }
           });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
           closeModal();
           note('Đã tạo danh mục.');
           await loadStaff('catalog-admin');
         } else if (ft === 'catalog-edit-category') {
+          const imgNorm = fastImageUrl(d.image_url || '', 1200) || String(d.image_url || '').trim();
           await mnBackend2StaffRequest('mnCatalogUpdateCategory', {
             categoryId: d.categoryId,
             changes: {
               category_name: d.category_name, parent_category_id: d.parent_category_id || '',
               description: d.description || '',
               sort_order: d.sort_order === '' ? 0 : Math.floor(Number(d.sort_order) || 0),
-              image_url: d.image_url || ''
+              image_url: imgNorm
             },
             reason: d.reason
           });
-          invalidateStaffCaches(['catalogWorkspace']);
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
           closeModal();
           note('Đã cập nhật danh mục.');
           await loadStaff('catalog-admin');
         } else if (ft === 'catalog-bulk-category-apply') {
           const rows = parseBulkCategories(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng danh mục hợp lệ.');
-          const ws = state.catalogWorkspace || {};
-          const codeToId = {};
-          const byId = {};
-          (ws.categories || []).forEach(c => {
-            codeToId[String(c.categoryCode || '').trim().toUpperCase()] = c;
-            byId[String(c.categoryId)] = c;
-          });
-          const pending = rows.slice();
-          let created = 0, updated = 0, guard = 0;
-          while (pending.length && guard < 12) {
-            guard += 1;
-            let progressed = false;
-            for (let i = 0; i < pending.length;) {
-              const r = pending[i];
-              let parentId = '';
-              if (r.parentCode) {
-                const par = codeToId[r.parentCode] || byId[r.parentCode];
-                if (!par) { i += 1; continue; }
-                parentId = par.categoryId;
-              }
-              const ex = codeToId[r.code];
-              if (ex) {
-                await mnBackend2StaffRequest('mnCatalogUpdateCategory', {
-                  categoryId: ex.categoryId,
-                  changes: { category_name: r.name, parent_category_id: parentId, description: r.description, sort_order: r.sortOrder, image_url: r.imageUrl },
-                  reason: 'Nhập / cập nhật danh mục hàng loạt'
-                });
-                updated += 1;
-              } else {
-                const res = await mnBackend2StaffRequest('mnCatalogCreateCategory', {
-                  input: { category_code: r.code, category_name: r.name, parent_category_id: parentId, description: r.description, sort_order: r.sortOrder, image_url: r.imageUrl }
-                });
-                const newObj = { categoryId: res.id, categoryCode: r.code, categoryName: r.name };
-                codeToId[r.code] = newObj;
-                byId[String(res.id)] = newObj;
-                created += 1;
-              }
-              pending.splice(i, 1);
-              progressed = true;
+          const res = await mnBackend2StaffRequest('mnCatalogBulkUpsert', {
+            input: {
+              entity_type: 'CATEGORIES',
+              reason: 'Nhập / cập nhật danh mục hàng loạt',
+              rows: rows.map(r => ({
+                category_code: r.code,
+                category_name: r.name,
+                parent_code: r.parentCode,
+                description: r.description,
+                image_url: r.imageUrl,
+                sort_order: r.sortOrder
+              }))
             }
-            if (!progressed) break;
-          }
-          if (pending.length) {
-            throw new Error('Không tìm thấy danh mục cha cho: ' + pending.map(x => x.code + ' (cha: ' + x.parentCode + ')').slice(0, 4).join(', '));
-          }
-          invalidateStaffCaches(['catalogWorkspace']);
+          });
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
           closeModal();
-          note('Hoàn tất nhập danh mục: Tạo mới ' + created + ' · Cập nhật ' + updated + '.');
+          note('Hoàn tất nhập danh mục (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + '.');
           await loadStaff('catalog-admin');
         } else if (ft === 'catalog-create-unit') {
           await mnBackend2StaffRequest('mnCatalogCreateUnit', { input: d });
@@ -4897,13 +5321,17 @@
           let galJson = '';
           if (galRaw) {
             if (galRaw.startsWith('[') || galRaw.startsWith('{')) {
-              try { JSON.parse(galRaw); } catch (_) { throw new Error('Thư viện ảnh (JSON) không đúng cú pháp.'); }
-              galJson = galRaw;
+              let parsedG;
+              try { parsedG = JSON.parse(galRaw); } catch (_) { throw new Error('Thư viện ảnh (JSON) không đúng cú pháp.'); }
+              galJson = Array.isArray(parsedG)
+                ? JSON.stringify(parsedG.map(u => typeof u === 'string' ? (fastImageUrl(u, 1200) || u) : u))
+                : galRaw;
             } else {
-              galJson = JSON.stringify(galRaw.split(/\r?\n/).map(s => s.trim()).filter(Boolean));
+              galJson = JSON.stringify(galRaw.split(/\r?\n/).map(s => fastImageUrl(s.trim(), 1200) || s.trim()).filter(Boolean));
             }
           }
           const featuredChk = f.querySelector('[name="is_featured"]');
+          const mainNorm = fastImageUrl(d.main_image_url || '', 1200) || String(d.main_image_url || '').trim();
           const payload = {
             barcode: d.barcode || '', product_name: d.product_name, category_id: d.category_id, unit_id: d.unit_id,
             brand: d.brand || '', material: d.material || '',
@@ -4911,7 +5339,7 @@
             width_mm: numOrBlank(d.width_mm), height_mm: numOrBlank(d.height_mm),
             weight_gram: numOrBlank(d.weight_gram), carton_quantity: numOrBlank(d.carton_quantity),
             carton_weight_kg: numOrBlank(d.carton_weight_kg), description: d.description || '',
-            specifications_json: specsJson, main_image_url: d.main_image_url || '',
+            specifications_json: specsJson, main_image_url: mainNorm,
             gallery_json: galJson, is_featured: !!(featuredChk && featuredChk.checked)
           };
           if (isEdit) {
@@ -5037,32 +5465,93 @@
           openPosTemplatesModal();
           note('Đã lưu mẫu đơn mới.');
         } else if (ft === 'catalog-bulk-price-apply') {
-          const ws = state.catalogWorkspace || {};
-          const plId = d.priceListId;
-          const pairs = parseBulkPairs(d.raw, true);
-          if (!pairs.length) throw new Error('Không đọc được dòng SKU + Đơn giá hợp lệ.');
-          const prBySku = {};
-          (ws.products || []).filter(p => p.status === 'ACTIVE').forEach(p => { prBySku[String(p.sku || '').trim().toUpperCase()] = p; });
-          const existingByProd = {};
-          (ws.priceListItems || []).filter(it => String(it.priceListId) === String(plId)).forEach(it => {
-            if (!existingByProd[it.productId] || it.status === 'ACTIVE') existingByProd[it.productId] = it;
-          });
-          let updated = 0, created = 0, skipped = 0;
-          for (const row of pairs) {
-            const pr = prBySku[row.code];
-            if (!pr) { skipped += 1; continue; }
-            const ex = existingByProd[pr.productId];
-            if (ex) {
-              await mnBackend2StaffRequest('mnCatalogUpdatePriceListItem', { priceItemId: ex.priceItemId, changes: { unit_price: row.value }, reason: d.reason });
-              updated += 1;
-            } else {
-              await mnBackend2StaffRequest('mnCatalogCreatePriceListItem', { input: { price_list_id: plId, product_id: pr.productId, unit_id: pr.unitId, unit_price: row.value, min_quantity: 1 } });
-              created += 1;
+          const rows = parseBulkPrices(d.raw);
+          if (!rows.length) throw new Error('Không đọc được dòng SKU + Đơn giá hợp lệ.');
+          const res = await mnBackend2StaffRequest('mnCatalogBulkUpsert', {
+            input: {
+              entity_type: 'PRICES',
+              price_list_id: d.priceListId,
+              reason: d.reason,
+              rows: rows
             }
-          }
+          });
           invalidateStaffCaches(['catalogWorkspace']);
           closeModal();
-          note('Hoàn tất: Cập nhật ' + updated + ' · Tạo mới ' + created + (skipped ? ' · Bỏ qua ' + skipped + ' SKU không khớp' : '') + '.');
+          note('Hoàn tất (1 giao dịch): Cập nhật ' + (res.updated || 0) + ' · Tạo mới ' + (res.created || 0) + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' SKU chưa tồn tại' : '') + '.');
+          await loadStaff('catalog-admin');
+        } else if (ft === 'catalog-bulk-product-apply') {
+          const rows = parseBulkProducts(d.raw);
+          if (!rows.length) throw new Error('Không đọc được dòng sản phẩm hợp lệ.');
+          const res = await mnBackend2StaffRequest('mnCatalogBulkUpsert', {
+            input: {
+              entity_type: 'PRODUCTS',
+              default_category_id: d.default_category_id || '',
+              default_unit_id: d.default_unit_id || '',
+              default_price_list_id: d.default_price_list_id || '',
+              reason: 'Nhập sản phẩm hàng loạt từ Excel',
+              rows: rows
+            }
+          });
+          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace']);
+          closeModal();
+          note('Hoàn tất (1 giao dịch): Tạo ' + (res.created || 0) + ' SP · Sửa ' + (res.updated || 0) + ' SP · Gắn ' + (res.linkedPrices || 0) + ' giá' + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' dòng lỗi DM/ĐVT' : '') + '.');
+          await loadStaff('catalog-admin');
+        } else if (ft === 'crm-bulk-apply') {
+          const rows = parseBulkCustomers(d.raw);
+          if (!rows.length) throw new Error('Không đọc được dòng khách hàng hợp lệ.');
+          const skipChk = f.querySelector('[name="skipDuplicates"]');
+          const res = await mnBackend2StaffRequest('mnCrmBulkCreateCustomers', {
+            input: {
+              default_customer_type: d.default_customer_type || 'RETAIL',
+              skipDuplicates: !!(skipChk && skipChk.checked),
+              rows: rows
+            }
+          });
+          invalidateStaffCaches(['crmCustomersCache']);
+          closeModal();
+          note('Đã tạo ' + (res.created || 0) + ' khách hàng trong 1 giao dịch' + (res.skippedCount ? ' (bỏ qua ' + res.skippedCount + ' trùng)' : '') + '.');
+          await loadStaff('users');
+        } else if (ft === 'media-configure-folder') {
+          await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
+            input: { mode: 'CONFIGURE_FOLDER', root_folder_id: (d.root_folder_id || '').trim() }
+          });
+          invalidateStaffCaches(['mediaWorkspace']);
+          note('Đã cấu hình & đồng bộ cây thư mục Google Drive Media.');
+          await loadStaff('catalog-admin');
+        } else if (ft === 'media-batch-link') {
+          const lines = String(d.raw || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+          if (!lines.length) throw new Error('Chưa nhập liên kết hoặc File ID Drive.');
+          const ws = state.catalogWorkspace || {};
+          const prodsBySku = {}, catsByCode = {};
+          (ws.products || []).forEach(x => { prodsBySku[String(x.sku || '').toUpperCase()] = x; });
+          (ws.categories || []).forEach(c => { catsByCode[String(c.categoryCode || '').toUpperCase()] = c; });
+          let saved = 0, boundCount = 0;
+          for (const line of lines) {
+            const c = splitSpreadsheetLine(line);
+            const src = c[0];
+            if (!src) continue;
+            const code = (c[1] || '').toUpperCase();
+            const role = ['GALLERY', 'MAIN'].includes((c[2] || '').toUpperCase()) ? (c[2] || '').toUpperCase() : 'MAIN';
+            let bindType = '', bindId = '';
+            if (prodsBySku[code]) { bindType = 'PRODUCT'; bindId = prodsBySku[code].productId; }
+            else if (catsByCode[code]) { bindType = 'CATEGORY'; bindId = catsByCode[code].categoryId; }
+            await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
+              input: {
+                mode: 'LINK_DRIVE',
+                scope: d.scope || 'products',
+                source_url: src,
+                sub_key: code || 'linked',
+                bind_entity_type: bindType,
+                bind_entity_id: bindId,
+                bind_role: role
+              }
+            });
+            saved++;
+            if (bindId) boundCount++;
+          }
+          invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace']);
+          f.reset();
+          note('Đã đăng ký ' + saved + ' liên kết Drive (gắn ' + boundCount + ' SP/DM).');
           await loadStaff('catalog-admin');
         } else if (ft === 'promo-create-campaign') {
           await mnBackend2StaffRequest('mnPromotionCreateCampaign', { input: { ...d, campaign_priority: Number(d.campaign_priority || 0) } });
@@ -5198,14 +5687,36 @@
           : '';
       }
     } else if (e.target.id === 'mn-cat-bulk-text') {
-      const pairs = parseBulkPairs(e.target.value, true);
+      const pairs = parseBulkPrices(e.target.value);
       const pv = $('#mn-cat-bulk-preview');
       if (pv) {
         pv.innerHTML = pairs.length
           ? '<p class="mn-muted" style="font-size:12px;">Nhận diện <strong>' + pairs.length + '</strong> dòng giá hợp lệ: ' +
-            pairs.slice(0, 6).map(x => esc(x.code) + ' → ' + money(x.value)).join(', ') + (pairs.length > 6 ? '…' : '') + '</p>'
+            pairs.slice(0, 6).map(x => esc(x.sku) + ' (' + x.min_quantity + (x.max_quantity ? '–' + x.max_quantity : '+') + ') → ' + money(x.unit_price)).join(', ') + (pairs.length > 6 ? '…' : '') + '</p>'
           : '';
       }
+    } else if (e.target.id === 'mn-cat-bulk-prod-text') {
+      const rows = parseBulkProducts(e.target.value);
+      const pv = $('#mn-cat-bulk-prod-preview');
+      if (pv) {
+        pv.innerHTML = rows.length
+          ? '<p class="mn-muted" style="font-size:12px;">Nhận diện <strong>' + rows.length + '</strong> sản phẩm: ' +
+            rows.slice(0, 5).map(r => esc(r.sku + ' · ' + r.product_name)).join(', ') + (rows.length > 5 ? '…' : '') + '</p>'
+          : '';
+      }
+    } else if (e.target.id === 'mn-crm-bulk-text') {
+      const rows = parseBulkCustomers(e.target.value);
+      const pv = $('#mn-crm-bulk-preview');
+      if (pv) {
+        pv.innerHTML = rows.length
+          ? '<p class="mn-muted" style="font-size:12px;">Nhận diện <strong>' + rows.length + '</strong> khách hàng: ' +
+            rows.slice(0, 5).map(r => esc(r.customer_name + (r.phone ? ' (' + r.phone + ')' : ''))).join(', ') + (rows.length > 5 ? '…' : '') + '</p>'
+          : '';
+      }
+    } else if (e.target.id === 'mn-inv-bulk-lines') {
+      const lines = String(e.target.value || '').split(/\r?\n/).filter(l => l.trim());
+      const pv = $('#mn-inv-bulk-preview');
+      if (pv) pv.innerHTML = lines.length ? '<small class="mn-muted">Đã nhận ' + lines.length + ' dòng nhập kho</small>' : '';
     } else if (e.target.id === 'mn-pos-excel-text') {
       const pairs = parseBulkPairs(e.target.value, false);
       const pv = $('#mn-pos-excel-preview');
@@ -5214,6 +5725,12 @@
           ? 'Nhận diện <strong>' + pairs.length + '</strong> dòng: ' + pairs.slice(0, 6).map(x => esc(x.code) + ' ×' + x.value).join(', ') + (pairs.length > 6 ? '…' : '')
           : '';
       }
+    } else if (e.target.id === 'mn-cat-media-search') {
+      const val = e.target.value || '';
+      state.adminFilters.media = val;
+      document.querySelectorAll('#mn-staff-panel .mn-media-card').forEach(card => {
+        card.hidden = !filterMatch(card.textContent, val);
+      });
     } else if (['mn-inv-search', 'mn-cat-prod-search', 'mn-cat-price-search', 'mn-sys-staff-search', 'mn-sys-crm-search'].includes(e.target.id)) {
       const id = e.target.id;
       const keyMap = { 'mn-inv-search': 'inv', 'mn-cat-prod-search': 'prod', 'mn-cat-price-search': 'price', 'mn-sys-staff-search': 'staff', 'mn-sys-crm-search': 'crm' };
@@ -5290,6 +5807,66 @@
         s.innerHTML = (r.items || []).map(x => '<option value="' + esc(x.deliveryType) + '">' + esc(x.deliveryType) + '</option>').join('');
         s.disabled = !(r.items || []).length;
       })().catch(err => note(err.message, true));
+      return;
+    }
+    if (e.target.id === 'mn-media-file-input' && e.target.files && e.target.files.length) {
+      const files = Array.from(e.target.files);
+      const scope = ($('#mn-media-upload-scope') && $('#mn-media-upload-scope').value) || 'products';
+      const prodId = ($('#mn-media-upload-prod') && $('#mn-media-upload-prod').value) || '';
+      (async () => {
+        let okCount = 0;
+        for (const f of files) {
+          await uploadDriveMediaAsset(f, {
+            scope,
+            bindEntityType: prodId ? 'PRODUCT' : '',
+            bindEntityId: prodId,
+            bindRole: 'MAIN'
+          });
+          okCount++;
+        }
+        note('Đã tải & nén WebP ' + okCount + ' ảnh lên Google Drive.');
+        await loadStaff('catalog-admin');
+      })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-inline-drive-upload') && e.target.files && e.target.files.length) {
+      const el = e.target;
+      const files = Array.from(el.files);
+      (async () => {
+        for (const f of files) {
+          const res = await uploadDriveMediaAsset(f, {
+            scope: el.dataset.scope || 'products',
+            subKey: el.dataset.subkey || '',
+            bindEntityType: el.dataset.bindType || '',
+            bindEntityId: el.dataset.bindId || '',
+            bindRole: el.dataset.bindRole || 'MAIN'
+          });
+          const url = (res && res.cdnUrl) || '';
+          if (el.dataset.targetInput && url) {
+            const inp = document.getElementById(el.dataset.targetInput);
+            if (inp) inp.value = url;
+          }
+          if (el.dataset.preview && url) {
+            const img = document.getElementById(el.dataset.preview);
+            if (img) { img.src = fastImageUrl(url, 160) || url; img.hidden = false; }
+          }
+          if (el.dataset.appendTextarea && url) {
+            const ta = document.getElementById(el.dataset.appendTextarea);
+            if (ta) {
+              const cur = String(ta.value || '').trim();
+              if (cur.startsWith('[')) {
+                try {
+                  const arr = JSON.parse(cur);
+                  if (Array.isArray(arr)) { arr.push(url); ta.value = JSON.stringify(arr); }
+                } catch (_) { ta.value = cur + '\n' + url; }
+              } else {
+                ta.value = cur ? (cur + '\n' + url) : JSON.stringify([url]);
+              }
+            }
+          }
+        }
+        note('Đã tải ' + files.length + ' ảnh lên Drive & gắn link CDN!');
+      })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
       return;
     }
     if (e.target.classList.contains('mn-cart-qty')) {

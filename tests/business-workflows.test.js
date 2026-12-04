@@ -913,3 +913,218 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.equal(loy.success, true);
   assert.ok(Array.isArray(loy.transactions) && Array.isArray(loy.rewards) && Array.isArray(loy.redemptions));
 });
+
+test('Atomic bulk upserts (Categories, Products+Prices, Prices), CRM bulk import & Google Drive media manifest', () => {
+  const { gas, admin } = setupFullEnvironment();
+
+  // 1. Configure structured Google Drive Media folder tree
+  const mediaCfg = gas.post({
+    action: 'mnMediaSaveDriveAsset',
+    sessionToken: admin,
+    input: { mode: 'CONFIGURE_FOLDER' }
+  });
+  assert.equal(mediaCfg.success, true);
+  assert.ok(mediaCfg.config.rootFolderId);
+  assert.ok(mediaCfg.config.folders.products);
+  assert.ok(mediaCfg.config.folders.categories);
+
+  // 2. Bulk upsert hierarchical Categories in ONE atomic locked transaction
+  gas.stats.flushCalls = 0;
+  const bulkCats = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: admin,
+    input: {
+      entity_type: 'CATEGORIES',
+      reason: 'Nhập nhanh danh mục từ Excel',
+      rows: [
+        { category_code: 'CTG-BULK-1', category_name: 'Đồ Uống Bulk', parent_code: '', sort_order: 1, image_url: 'https://drive.google.com/file/d/1CatDriveImgId00000000000001/view?usp=sharing' },
+        { category_code: 'CTG-BULK-2', category_name: 'Ly Giải Khát Bulk', parent_code: 'CTG-BULK-1', sort_order: 1 }
+      ]
+    }
+  });
+  assert.equal(bulkCats.success, true);
+  assert.equal(bulkCats.created, 2);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  const bulkUnits = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: admin,
+    input: {
+      entity_type: 'UNITS',
+      rows: [{ unit_code: 'SET6', unit_name: 'Bộ 6 cái' }]
+    }
+  });
+  assert.equal(bulkUnits.success, true);
+  assert.equal(bulkUnits.created, 1);
+
+  const plBulk = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: {
+      price_list_code: 'PL-BULK-RETAIL',
+      price_list_name: 'Bảng giá lẻ Bulk',
+      customer_type: 'RETAIL',
+      valid_from: '2026-01-01T00:00:00Z',
+      priority: 20
+    }
+  });
+  assert.equal(plBulk.success, true);
+
+  // 3. Bulk upsert tightly linked Products + Inline Price + Normalized Drive URLs in 1 transaction
+  gas.stats.flushCalls = 0;
+  const bulkProds = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: admin,
+    input: {
+      entity_type: 'PRODUCTS',
+      default_price_list_id: plBulk.id,
+      reason: 'Nhập SP kèm giá và ảnh Drive',
+      rows: [
+        {
+          sku: 'LG-BULK-101',
+          product_name: 'Ly Bulk 300ml',
+          category_code: 'CTG-BULK-2',
+          unit_code: 'SET6',
+          unit_price: 185000,
+          min_quantity: 1,
+          max_quantity: 9,
+          carton_quantity: 12,
+          main_image_url: 'https://drive.google.com/open?id=1ProdMainImgId0000000000001'
+        },
+        {
+          sku: 'LG-BULK-102',
+          product_name: 'Bình Bulk 1200ml',
+          category_code: 'CTG-BULK-1',
+          unit_code: 'SET6',
+          unit_price: 320000,
+          carton_quantity: 6
+        }
+      ]
+    }
+  });
+  assert.equal(bulkProds.success, true);
+  assert.equal(bulkProds.created, 2);
+  assert.equal(bulkProds.linkedPrices, 2);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  // 4. Bulk upsert tiered pricing in 1 transaction (1 update + 1 new tier)
+  const bulkPrices = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: admin,
+    input: {
+      entity_type: 'PRICES',
+      price_list_id: plBulk.id,
+      reason: 'Cập nhật giá bậc thang Excel',
+      rows: [
+        { sku: 'LG-BULK-101', unit_price: 179000, min_quantity: 1, max_quantity: 9 },
+        { sku: 'LG-BULK-101', unit_price: 165000, min_quantity: 10 }
+      ]
+    }
+  });
+  assert.equal(bulkPrices.success, true);
+  assert.equal(bulkPrices.updated, 1);
+  assert.equal(bulkPrices.created, 1);
+
+  // 5. Chunked WebP Drive Upload + Auto-Match by SKU + Portable Manifest Export
+  const fakeImgB64 = Buffer.from('RIFF....WEBPVP8_DEMO_BYTES_1234567890').toString('base64');
+  const mid = Math.ceil(fakeImgB64.length / 2);
+  const up1 = gas.post({
+    action: 'mnMediaSaveDriveAsset',
+    sessionToken: admin,
+    input: {
+      mode: 'UPLOAD',
+      scope: 'products',
+      sub_key: 'lg-bulk-102',
+      file_name: 'LG-BULK-102.webp',
+      mime_type: 'image/webp',
+      upload_id: 'UPL-CHUNK-0001',
+      chunk_index: 0,
+      total_chunks: 2,
+      base64_data: fakeImgB64.slice(0, mid)
+    }
+  });
+  assert.equal(up1.success, true);
+  assert.equal(up1.staged, true);
+
+  const up2 = gas.post({
+    action: 'mnMediaSaveDriveAsset',
+    sessionToken: admin,
+    input: {
+      mode: 'UPLOAD',
+      scope: 'products',
+      sub_key: 'lg-bulk-102',
+      file_name: 'LG-BULK-102.webp',
+      mime_type: 'image/webp',
+      upload_id: 'UPL-CHUNK-0001',
+      chunk_index: 1,
+      total_chunks: 2,
+      base64_data: fakeImgB64.slice(mid)
+    }
+  });
+  assert.equal(up2.success, true);
+  assert.match(up2.cdnUrl, /^https:\/\/lh3\.googleusercontent\.com\/d\/.*=w1200$/);
+
+  const autoMatched = gas.post({
+    action: 'mnMediaBindToEntity',
+    sessionToken: admin,
+    input: { autoMatchByFilename: true }
+  });
+  assert.equal(autoMatched.success, true);
+  assert.ok(autoMatched.bindings.some(b => b.code === 'LG-BULK-102'));
+
+  const mediaList = gas.post({ action: 'mnMediaList', sessionToken: admin, filters: {} });
+  assert.equal(mediaList.success, true);
+  assert.ok(mediaList.items.some(it => it.fileName === 'products/lg-bulk-102/lg-bulk-102.webp'));
+
+  const manifest = gas.post({ action: 'mnMediaExportManifest', sessionToken: admin, filters: {} });
+  assert.equal(manifest.success, true);
+  assert.equal(manifest.storageProvider, 'GOOGLE_DRIVE');
+  assert.ok(manifest.totalAssets >= 1);
+
+  const sfCheck = gas.get({ action: 'storefront' });
+  assert.equal(sfCheck.success, true);
+  const sfProd1 = sfCheck.products.find(p => p.sku === 'LG-BULK-101');
+  const sfProd2 = sfCheck.products.find(p => p.sku === 'LG-BULK-102');
+  assert.equal(sfProd1.mainImageUrl, 'https://lh3.googleusercontent.com/d/1ProdMainImgId0000000000001=w1200');
+  assert.equal(sfProd2.mainImageUrl, up2.cdnUrl);
+
+  // 6. Atomic CRM Bulk Create Customers (Customers + Contacts + Addresses + SalesAssignments)
+  gas.stats.flushCalls = 0;
+  const crmBulk = gas.post({
+    action: 'mnCrmBulkCreateCustomers',
+    sessionToken: admin,
+    input: {
+      default_customer_type: 'HORECA',
+      skipDuplicates: true,
+      rows: [
+        {
+          customer_name: 'Khách sạn Bến Thành',
+          phone: '0911222333',
+          customer_type: 'HORECA',
+          province: 'TP.HCM',
+          district: 'Quận 1',
+          address_line: '71 Lê Lợi',
+          tax_code: '0309998887'
+        },
+        {
+          customer_name: 'Khách sạn Bến Thành Trùng SĐT',
+          phone: '0911222333',
+          province: 'TP.HCM',
+          address_line: '72 Lê Lợi'
+        },
+        {
+          customer_name: 'Đại lý Thủy Tinh Chợ Lớn',
+          phone: '0911222444',
+          customer_type: 'AGENT',
+          province: 'TP.HCM',
+          district: 'Quận 5',
+          address_line: '120 Trần Hưng Đạo'
+        }
+      ]
+    }
+  });
+  assert.equal(crmBulk.success, true);
+  assert.equal(crmBulk.created, 2);
+  assert.equal(crmBulk.skippedCount, 1);
+  assert.equal(gas.stats.flushCalls, 1);
+});

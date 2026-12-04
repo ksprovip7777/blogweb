@@ -85,6 +85,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
   <link crossorigin="anonymous" href="https://cdn.jsdelivr.net" rel="preconnect" />
   <link href="https://cdn.jsdelivr.net" rel="dns-prefetch" />
+  <link crossorigin="anonymous" href="https://lh3.googleusercontent.com" rel="preconnect" />
+  <link href="https://lh3.googleusercontent.com" rel="dns-prefetch" />
 
   <!-- Blogger Head Standard Metadata & Feeds -->
   <b:include data="blog" name="all-head-content" />
@@ -1873,9 +1875,28 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     function esc(s) {
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    function safeUrl(u) {
+    function extractDriveId(u) {
       var s = String(u || '').trim();
-      return /^https?:\/\//i.test(s) ? s : '';
+      if (!s) return '';
+      if (/^[A-Za-z0-9_-]{25,64}$/.test(s)) return s;
+      var m = s.match(/\/file\/d\/([A-Za-z0-9_-]{15,80})/) ||
+        s.match(/\/d\/([A-Za-z0-9_-]{15,80})/) ||
+        s.match(/[?&]id=([A-Za-z0-9_-]{15,80})/);
+      return m ? m[1] : '';
+    }
+    function fastImgUrl(u, width) {
+      var s = String(u || '').trim();
+      var w = Math.max(80, Math.min(1600, Math.floor(Number(width) || 600)));
+      var did = extractDriveId(s);
+      if (did) return 'https://lh3.googleusercontent.com/d/' + did + '=w' + w + '-rw';
+      if (!/^https?:\/\//i.test(s)) return '';
+      if (/^https:\/\/lh3\.googleusercontent\.com\/d\/[A-Za-z0-9_-]+=/i.test(s)) {
+        return s.replace(/=w\d+[^"'&\s]*/i, '=w' + w + '-rw');
+      }
+      return s;
+    }
+    function safeUrl(u, width) {
+      return fastImgUrl(u, width || 600);
     }
     function fmtVnd(n) {
       return Math.round(Number(n || 0)).toLocaleString('vi-VN') + 'đ';
@@ -2383,10 +2404,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           catBox.innerHTML = '<div class="mn-feed-empty">' + esc(d('emptyCats')) + '</div>';
         } else {
           catBox.innerHTML = cats.map(function(c, idx) {
-            var img = safeUrl(c.imageUrl);
+            var img = safeUrl(c.imageUrl, 240);
             var ico = CAT_ICONS[idx % CAT_ICONS.length];
             return '<button type="button" class="mn-catalogue-card" data-mn-act="filter-cat" data-mn-id="' + esc(c.categoryId) + '">' +
-              '<div class="mn-catalogue-visual">' + (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(c.categoryName) + '" />' : '<span>' + ico + '</span>') + '</div>' +
+              '<div class="mn-catalogue-visual">' + (img ? '<img loading="lazy" decoding="async" width="120" height="120" src="' + esc(img) + '" alt="' + esc(c.categoryName) + '" />' : '<span>' + ico + '</span>') + '</div>' +
               '<div class="mn-catalogue-info">' +
                 '<h3>' + esc(c.categoryName) + '</h3>' +
                 (c.description ? '<p>' + esc(c.description) + '</p>' : '') +

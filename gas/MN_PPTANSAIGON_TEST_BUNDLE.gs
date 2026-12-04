@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 1d99b71fcbdfa9642f128315b48680c4eb1ba6ce7a4e525d20fd64cb8c793a8c
+ * Source SHA-256: dd2d0d91bc6b544384a5ae87157ce492ec53b44a3ac098033eefbad39ce16b3f
  */
 
 
@@ -3482,7 +3482,13 @@ const MN_API = Object.freeze({
     mnPromotionGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
-    mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
+    mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'},
+    mnCatalogBulkUpsert:{method:'POST',handler:'BUSINESS'},
+    mnCrmBulkCreateCustomers:{method:'POST',handler:'BUSINESS'},
+    mnMediaList:{method:'POST',handler:'BUSINESS'},
+    mnMediaSaveDriveAsset:{method:'POST',handler:'BUSINESS'},
+    mnMediaBindToEntity:{method:'POST',handler:'BUSINESS'},
+    mnMediaExportManifest:{method:'POST',handler:'BUSINESS'}
   })
 });
 
@@ -3802,6 +3808,18 @@ function mnApiBusinessDispatch_(body) {
       return mnSnapshotContinueTableExport_(body.snapshotId,principal);
     case 'mnSnapshotGetStatus':
       return mnSnapshotGetStatus_(body.snapshotId,principal);
+    case 'mnCatalogBulkUpsert':
+      return mnCatalogBulkUpsert_(input,principal);
+    case 'mnCrmBulkCreateCustomers':
+      return mnCrmBulkCreateCustomers_(input,principal);
+    case 'mnMediaList':
+      return mnMediaList_(body.filters,principal);
+    case 'mnMediaSaveDriveAsset':
+      return mnMediaSaveDriveAsset_(input,principal);
+    case 'mnMediaBindToEntity':
+      return mnMediaBindToEntity_(input,principal);
+    case 'mnMediaExportManifest':
+      return mnMediaExportManifest_(body.filters,principal);
     default:
       throw new Error('API action không được hỗ trợ.');
   }
@@ -8428,6 +8446,175 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
   });
 }
 
+/**
+ * Atomic batch creation for tightly linked Customers + Contacts + Addresses + SalesAssignments
+ * in a single locked Google Sheets batch write pass.
+ */
+function mnCrmBulkCreateCustomers_(input, principal) {
+  mnAuthzRequirePermission_(principal, 'CUSTOMER.CREATE');
+  input = input || {};
+  const rows = Array.isArray(input.rows) ? input.rows : [];
+  mnAssert_(rows.length > 0 && rows.length <= 200, 'Danh sách nhập khách hàng phải từ 1 đến 200 dòng.');
+  const skipDuplicates = input.skipDuplicates !== false;
+  const defaultType = String(input.default_customer_type || 'RETAIL').trim().toUpperCase();
+  const isSalesOnly = principal.userType === 'STAFF' && mnAuthzHasRole_(principal, 'SALES') && !mnAuthzHasPermission_(principal, 'CUSTOMER.ASSIGN_SALES');
+  const defaultSalesUserId = isSalesOnly ? principal.userId : String(input.default_sales_user_id || '').trim();
+  const allowedTypes = ['AGENT', 'WHOLESALE', 'RETAIL', 'COLLABORATOR', 'HORECA', 'MEMBER'];
+
+  return MN_DB.withLock(() => {
+    const now = mnNow_();
+    const existingCustomers = MN_DB.all('Customers');
+    const existingContacts = MN_DB.all('CustomerContacts');
+    const seenPhones = new Set(existingContacts.map(c => mnKvNormalizePhone_(c.phone || '')).filter(Boolean));
+    const seenTax = new Set(existingCustomers.map(c => mnKvNormalizeCode_(c.tax_code || '')).filter(Boolean));
+    const seenCodes = new Set(existingCustomers.map(c => String(c.customer_code || '').trim().toUpperCase()).filter(Boolean));
+
+    const customers = [];
+    const contacts = [];
+    const addresses = [];
+    const assignments = [];
+    const defaultAddressUpdates = [];
+    const createdItems = [];
+    const skipped = [];
+
+    const validSalesIds = new Set(
+      MN_DB.all('Users').filter(u => String(u.status) === 'ACTIVE' && String(u.user_type) === 'STAFF').map(u => String(u.user_id))
+    );
+
+    rows.forEach((raw, idx) => {
+      const name = String(raw.customer_name || raw.name || '').trim();
+      const phone = String(raw.phone || (raw.contact && raw.contact.phone) || raw.recipient_phone || '').trim();
+      const cType = String(raw.customer_type || defaultType).trim().toUpperCase();
+      if (!name) {
+        skipped.push({ row: idx + 1, reason: 'Thiếu tên khách hàng' });
+        return;
+      }
+      mnAssert_(allowedTypes.includes(cType), 'Dòng ' + (idx + 1) + ': nhóm khách không hợp lệ (' + cType + ').');
+      const normPhone = mnKvNormalizePhone_(phone);
+      const normTax = mnKvNormalizeCode_(raw.tax_code || '');
+      if (skipDuplicates && ((normPhone && seenPhones.has(normPhone)) || (normTax && seenTax.has(normTax)))) {
+        skipped.push({ row: idx + 1, customerName: name, phone, reason: 'Trùng SĐT hoặc MST đã có' });
+        return;
+      }
+
+      const customerId = mnId_();
+      const customCode = String(raw.customer_code || '').trim().toUpperCase();
+      let code = customCode || ('CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') + '-' + customerId.slice(0, 8).toUpperCase());
+      mnAssert_(!seenCodes.has(code), 'Dòng ' + (idx + 1) + ': trùng mã khách hàng ' + code);
+      seenCodes.add(code);
+      if (normPhone) seenPhones.add(normPhone);
+      if (normTax) seenTax.add(normTax);
+
+      let addressId = '';
+      const addrLine = String(raw.address_line || (raw.address && raw.address.address_line) || '').trim();
+      const province = String(raw.province || (raw.address && raw.address.province) || '').trim();
+      if (addrLine && province) {
+        const recPhone = String(raw.recipient_phone || (raw.address && raw.address.recipient_phone) || phone).trim();
+        mnAssert_(!!recPhone, 'Dòng ' + (idx + 1) + ' (' + name + '): địa chỉ giao cần có SĐT nhận hàng.');
+        addressId = mnId_();
+        addresses.push({
+          address_id: addressId,
+          customer_id: customerId,
+          recipient_name: String(raw.recipient_name || name).trim(),
+          recipient_phone: recPhone,
+          province: province,
+          district: String(raw.district || ''),
+          ward: String(raw.ward || ''),
+          address_line: addrLine,
+          latitude: '',
+          longitude: '',
+          access_instructions: String(raw.access_instructions || ''),
+          truck_access: raw.truck_access === true || String(raw.truck_access).toUpperCase() === 'TRUE' ? true : '',
+          parking_notes: String(raw.parking_notes || ''),
+          delivery_time_note: String(raw.delivery_time_note || ''),
+          fragile_handling_note: String(raw.fragile_handling_note || ''),
+          is_default: true,
+          status: 'ACTIVE',
+          created_at: now,
+          created_by: principal.userId,
+          updated_at: now,
+          updated_by: principal.userId
+        });
+        defaultAddressUpdates.push({ id: customerId, changes: { default_address_id: addressId } });
+      }
+
+      customers.push({
+        customer_id: customerId,
+        customer_code: code,
+        customer_name: name,
+        customer_type: cType,
+        user_id: '',
+        tax_code: String(raw.tax_code || ''),
+        company_name: String(raw.company_name || ''),
+        default_address_id: '',
+        customer_source: principal.userType === 'STAFF' && !isSalesOnly ? 'IMPORT' : 'SALES',
+        tier_code: '',
+        tier_approved_at: '',
+        total_eligible_purchase: 0,
+        status: 'ACTIVE',
+        notes: String(raw.notes || ''),
+        created_at: now,
+        created_by: principal.userId,
+        updated_at: now,
+        updated_by: principal.userId
+      });
+
+      if (phone) {
+        contacts.push({
+          contact_id: mnId_(),
+          customer_id: customerId,
+          contact_name: String(raw.contact_name || name).trim(),
+          phone: phone,
+          email: String(raw.email || (raw.contact && raw.contact.email) || '').trim(),
+          contact_role: String(raw.contact_role || ''),
+          is_primary: true,
+          verified_at: '',
+          status: 'ACTIVE',
+          created_at: now,
+          created_by: principal.userId,
+          updated_at: now,
+          updated_by: principal.userId
+        });
+      }
+
+      const targetSales = isSalesOnly ? principal.userId : String(raw.sales_user_id || raw.salesUserId || defaultSalesUserId || '').trim();
+      if (targetSales) {
+        if (!isSalesOnly && targetSales !== principal.userId) {
+          mnAuthzRequirePermission_(principal, 'CUSTOMER.ASSIGN_SALES');
+        }
+        mnAssert_(validSalesIds.has(targetSales), 'Dòng ' + (idx + 1) + ': nhân viên Sales phụ trách không tồn tại hoặc đã khóa.');
+        assignments.push({
+          assignment_id: mnId_(),
+          customer_id: customerId,
+          sales_user_id: targetSales,
+          assigned_at: now,
+          assigned_by: principal.userId,
+          ended_at: '',
+          ended_by: '',
+          reason: 'Bulk customer import assignment',
+          is_current: true
+        });
+      }
+
+      createdItems.push({ customerId, customerCode: code, customerName: name, addressId });
+    });
+
+    if (customers.length) MN_DB.batchInsertUnlocked_('Customers', customers, principal.userId);
+    if (contacts.length) MN_DB.batchInsertUnlocked_('CustomerContacts', contacts, principal.userId);
+    if (addresses.length) MN_DB.batchInsertUnlocked_('CustomerAddresses', addresses, principal.userId);
+    if (assignments.length) MN_DB.batchInsertUnlocked_('SalesAssignments', assignments, principal.userId);
+    if (defaultAddressUpdates.length) MN_DB.batchUpdateUnlocked_('Customers', defaultAddressUpdates, principal.userId, 'Set default customer addresses');
+
+    return {
+      success: true,
+      created: createdItems.length,
+      skippedCount: skipped.length,
+      skipped: skipped,
+      items: createdItems
+    };
+  });
+}
+
 /* ================= SOURCE: gas/db/services/19_AuthorizationSeed.gs ================= */
 
 /**
@@ -8819,6 +9006,30 @@ function mnCatalogResolveDeliveryZone_(address) {
   return best.zone_code;
 }
 
+function mnCatalogNormalizeMediaUrl_(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return typeof mnMediaNormalizeUrl_ === 'function' ? mnMediaNormalizeUrl_(s) : s;
+}
+
+function mnCatalogNormalizeGalleryJson_(raw) {
+  const valid = mnCatalogJson_(raw, 'Thư viện ảnh');
+  if (!valid) return '';
+  try {
+    const arr = JSON.parse(valid);
+    if (Array.isArray(arr)) {
+      return JSON.stringify(arr.map(item => {
+        if (typeof item === 'string') return mnCatalogNormalizeMediaUrl_(item);
+        if (item && typeof item === 'object' && item.url) {
+          return Object.assign({}, item, { url: mnCatalogNormalizeMediaUrl_(item.url) });
+        }
+        return item;
+      }));
+    }
+  } catch (_) {}
+  return valid;
+}
+
 function mnCatalogCreateCategory_(input, principal) {
   mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
   input = input || {};
@@ -8832,7 +9043,7 @@ function mnCatalogCreateCategory_(input, principal) {
     category_id:mnId_(),category_code:code,category_name:name,
     parent_category_id:input.parent_category_id || '',
     description:String(input.description || ''),sort_order:Number.isInteger(Number(input.sort_order)) ? Number(input.sort_order) : 0,
-    image_url:String(input.image_url || ''),status:'ACTIVE',
+    image_url:mnCatalogNormalizeMediaUrl_(input.image_url || ''),status:'ACTIVE',
     created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
   }, principal.userId);
 }
@@ -8869,8 +9080,8 @@ function mnCatalogCreateProduct_(input, principal) {
     carton_weight_kg:input.carton_weight_kg === '' || input.carton_weight_kg == null ? '' : Number(input.carton_weight_kg),
     description:String(input.description || ''),
     specifications_json:mnCatalogJson_(input.specifications_json, 'Thông số sản phẩm'),
-    main_image_url:String(input.main_image_url || ''),
-    gallery_json:mnCatalogJson_(input.gallery_json, 'Thư viện ảnh'),
+    main_image_url:mnCatalogNormalizeMediaUrl_(input.main_image_url || ''),
+    gallery_json:mnCatalogNormalizeGalleryJson_(input.gallery_json),
     is_featured:input.is_featured === true,status:'ACTIVE',
     created_at:mnNow_(),created_by:principal.userId,updated_at:mnNow_(),updated_by:principal.userId
   };
@@ -9739,7 +9950,8 @@ function mnCatalogUpdateProduct_(productId, changes, reason, principal) {
     mnAssert_(Number.isFinite(patch[key]) && patch[key]>=0,key+' không hợp lệ.');
   });
   if (patch.specifications_json !== undefined) patch.specifications_json=mnCatalogJson_(patch.specifications_json,'Thông số sản phẩm');
-  if (patch.gallery_json !== undefined) patch.gallery_json=mnCatalogJson_(patch.gallery_json,'Thư viện ảnh');
+  if (patch.main_image_url !== undefined) patch.main_image_url=mnCatalogNormalizeMediaUrl_(patch.main_image_url);
+  if (patch.gallery_json !== undefined) patch.gallery_json=mnCatalogNormalizeGalleryJson_(patch.gallery_json);
   if (patch.is_featured !== undefined) mnAssert_(typeof patch.is_featured==='boolean','is_featured phải là TRUE/FALSE.');
   mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
   return MN_DB.update('Products',productId,patch,principal.userId,String(reason).trim());
@@ -10056,6 +10268,487 @@ function mnCatalogUpdatePriceListItem_(priceItemId, changes, reason, principal) 
   }
   mnAssert_(Object.keys(patch).length > 0, 'Không có trường nào cần cập nhật.');
   return MN_DB.update('PriceListItems', priceItemId, patch, principal.userId, String(reason).trim());
+}
+
+/**
+ * High-speed atomic bulk upsert for tightly linked catalog & pricing records:
+ *   entity_type: 'CATEGORIES' | 'UNITS' | 'PRODUCTS' | 'PRICES'
+ * Runs under a single MN_DB.withLock() using batchInsertUnlocked_ / batchUpdateUnlocked_
+ * and auto-normalizes Google Drive image links into responsive CDN URLs.
+ */
+function mnCatalogBulkUpsert_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  input = input || {};
+  const entityType = String(input.entity_type || '').trim().toUpperCase();
+  mnAssert_(['CATEGORIES', 'UNITS', 'PRODUCTS', 'PRICES'].includes(entityType),
+    'entity_type nhập hàng loạt phải là CATEGORIES, UNITS, PRODUCTS hoặc PRICES.');
+  if (entityType === 'PRICES') mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  else mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+
+  const rows = Array.isArray(input.rows) ? input.rows : [];
+  mnAssert_(rows.length > 0 && rows.length <= 300, 'Số dòng nhập hàng loạt phải từ 1 đến 300.');
+  const reason = String(input.reason || ('Bulk upsert ' + entityType)).trim();
+
+  return MN_DB.withLock(() => {
+    const now = mnNow_();
+    let created = 0, updated = 0, linkedPrices = 0;
+    const skipped = [];
+    const results = [];
+
+    if (entityType === 'CATEGORIES') {
+      const existingCats = MN_DB.all('Categories');
+      const byCode = {};
+      const byId = {};
+      existingCats.forEach(c => {
+        byCode[String(c.category_code || '').trim().toUpperCase()] = c;
+        byId[String(c.category_id)] = c;
+      });
+
+      const staged = [];
+      rows.forEach((raw, idx) => {
+        const code = String(raw.category_code || raw.code || '').trim().toUpperCase();
+        const name = String(raw.category_name || raw.name || '').trim();
+        if (!code || !name) {
+          skipped.push({ row: idx + 1, reason: 'Thiếu mã hoặc tên danh mục' });
+          return;
+        }
+        const ex = byCode[code];
+        const categoryId = ex ? ex.category_id : mnId_();
+        const sortOrder = (raw.sort_order !== '' && raw.sort_order != null && Number.isInteger(Number(raw.sort_order)))
+          ? Number(raw.sort_order)
+          : (ex ? Number(ex.sort_order || 0) : 0);
+        const parentRaw = String(raw.parent_category_id || raw.parent_code || '').trim();
+        const item = {
+          row: idx + 1, code, name, existing: ex || null, categoryId,
+          parentRaw: ['NULL', 'NONE', '-', '—'].includes(parentRaw.toUpperCase()) ? '' : parentRaw,
+          description: raw.description != null ? String(raw.description) : (ex ? String(ex.description || '') : ''),
+          image_url: raw.image_url !== undefined ? mnCatalogNormalizeMediaUrl_(raw.image_url) : (ex ? String(ex.image_url || '') : ''),
+          sort_order: sortOrder,
+          status: ['ACTIVE', 'INACTIVE'].includes(String(raw.status || '').toUpperCase()) ? String(raw.status).toUpperCase() : (ex ? ex.status : 'ACTIVE')
+        };
+        staged.push(item);
+      });
+
+      let pending = staged.slice();
+      let guard = 0;
+      while (pending.length && guard < 12) {
+        guard++;
+        const nextPending = [];
+        const waveInserts = [];
+        const waveUpdates = [];
+        const resolvedThisWave = [];
+
+        pending.forEach(item => {
+          let parentId = '';
+          if (item.parentRaw) {
+            const par = byId[item.parentRaw] || byCode[item.parentRaw.toUpperCase()];
+            if (!par) {
+              nextPending.push(item);
+              return;
+            }
+            mnAssert_(String(par.status) === 'ACTIVE',
+              'Dòng ' + item.row + ' (' + item.code + '): danh mục cha "' + item.parentRaw + '" không hoạt động.');
+            mnAssert_(String(par.category_id) !== String(item.categoryId),
+              'Danh mục ' + item.code + ' không thể chọn chính nó làm danh mục cha.');
+            parentId = par.category_id;
+          }
+          if (item.existing) {
+            waveUpdates.push({
+              id: item.existing.category_id,
+              changes: {
+                category_name: item.name,
+                parent_category_id: parentId,
+                description: item.description,
+                image_url: item.image_url,
+                sort_order: item.sort_order,
+                status: item.status
+              }
+            });
+            updated++;
+          } else {
+            const rec = {
+              category_id: item.categoryId,
+              category_code: item.code,
+              category_name: item.name,
+              parent_category_id: parentId,
+              description: item.description,
+              sort_order: item.sort_order,
+              image_url: item.image_url,
+              status: item.status,
+              created_at: now,
+              created_by: principal.userId,
+              updated_at: now,
+              updated_by: principal.userId
+            };
+            waveInserts.push(rec);
+            created++;
+          }
+          resolvedThisWave.push(item);
+          results.push({ categoryId: item.categoryId, categoryCode: item.code, action: item.existing ? 'UPDATED' : 'CREATED' });
+        });
+
+        mnAssert_(resolvedThisWave.length > 0,
+          'Không tìm thấy danh mục cha cho: ' + nextPending.map(x => x.code + ' (' + x.parentRaw + ')').slice(0, 4).join(', '));
+        if (waveInserts.length) MN_DB.batchInsertUnlocked_('Categories', waveInserts, principal.userId);
+        if (waveUpdates.length) MN_DB.batchUpdateUnlocked_('Categories', waveUpdates, principal.userId, reason);
+        resolvedThisWave.forEach(item => {
+          const obj = { category_id: item.categoryId, category_code: item.code, category_name: item.name, status: item.status };
+          byCode[item.code] = obj;
+          byId[String(item.categoryId)] = obj;
+        });
+        pending = nextPending;
+      }
+      mnAssert_(!pending.length, 'Cây danh mục quá sâu (>12 cấp) hoặc bị vòng lặp.');
+    } else if (entityType === 'UNITS') {
+      const byCode = {};
+      MN_DB.all('Units').forEach(u => { byCode[String(u.unit_code || '').trim().toUpperCase()] = u; });
+      const inserts = [];
+      const updates = [];
+      rows.forEach((raw, idx) => {
+        const code = String(raw.unit_code || raw.code || '').trim().toUpperCase();
+        const name = String(raw.unit_name || raw.name || '').trim();
+        if (!code || !name) {
+          skipped.push({ row: idx + 1, reason: 'Thiếu mã hoặc tên đơn vị' });
+          return;
+        }
+        const ex = byCode[code];
+        if (ex) {
+          updates.push({
+            id: ex.unit_id,
+            changes: {
+              unit_name: name,
+              description: raw.description != null ? String(raw.description) : String(ex.description || '')
+            }
+          });
+          updated++;
+          results.push({ unitId: ex.unit_id, unitCode: code, action: 'UPDATED' });
+        } else {
+          const unitId = mnId_();
+          const rowObj = {
+            unit_id: unitId,
+            unit_code: code,
+            unit_name: name,
+            description: String(raw.description || ''),
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          inserts.push(rowObj);
+          byCode[code] = rowObj;
+          created++;
+          results.push({ unitId: unitId, unitCode: code, action: 'CREATED' });
+        }
+      });
+      if (inserts.length) MN_DB.batchInsertUnlocked_('Units', inserts, principal.userId);
+      if (updates.length) MN_DB.batchUpdateUnlocked_('Units', updates, principal.userId, reason);
+    } else if (entityType === 'PRODUCTS') {
+      const cats = MN_DB.all('Categories').filter(mnCatalogActive_);
+      const units = MN_DB.all('Units').filter(mnCatalogActive_);
+      const pls = MN_DB.all('PriceLists').filter(mnCatalogActive_);
+      const catByKey = {};
+      cats.forEach(c => {
+        catByKey[String(c.category_id)] = c;
+        catByKey[String(c.category_code || '').trim().toUpperCase()] = c;
+      });
+      const unitByKey = {};
+      units.forEach(u => {
+        unitByKey[String(u.unit_id)] = u;
+        unitByKey[String(u.unit_code || '').trim().toUpperCase()] = u;
+      });
+      const plByKey = {};
+      pls.forEach(l => {
+        plByKey[String(l.price_list_id)] = l;
+        plByKey[String(l.price_list_code || '').trim().toUpperCase()] = l;
+      });
+      const prodBySku = {};
+      MN_DB.all('Products').forEach(p => { prodBySku[String(p.sku || '').trim().toUpperCase()] = p; });
+
+      const defCatKey = String(input.default_category_id || '').trim();
+      const defUnitKey = String(input.default_unit_id || '').trim();
+      const defPlKey = String(input.default_price_list_id || '').trim();
+      const hasInlinePrices = rows.some(r => r.unit_price !== undefined && r.unit_price !== '');
+      if (hasInlinePrices) mnCatalogRequire_(principal, 'PRICE.MANAGE');
+
+      const prodInserts = [];
+      const prodUpdates = [];
+      const priceRequests = [];
+
+      rows.forEach((raw, idx) => {
+        const sku = String(raw.sku || raw.code || '').trim().toUpperCase();
+        const name = String(raw.product_name || raw.name || '').trim();
+        if (!sku || !name) {
+          skipped.push({ row: idx + 1, reason: 'Thiếu SKU hoặc tên sản phẩm' });
+          return;
+        }
+        const ex = prodBySku[sku];
+        const catKey = String(raw.category_id || raw.category_code || defCatKey || '').trim();
+        const unitKey = String(raw.unit_id || raw.unit_code || defUnitKey || '').trim();
+        const cat = (catKey && (catByKey[catKey] || catByKey[catKey.toUpperCase()])) || (ex ? catByKey[String(ex.category_id)] : null);
+        const unit = (unitKey && (unitByKey[unitKey] || unitByKey[unitKey.toUpperCase()])) || (ex ? unitByKey[String(ex.unit_id)] : null);
+        if (!cat || !unit) {
+          skipped.push({ row: idx + 1, sku, reason: !cat ? ('Không tìm thấy danh mục "' + catKey + '"') : ('Không tìm thấy ĐVT "' + unitKey + '"') });
+          return;
+        }
+
+        const numField = (key, fallbackVal) => {
+          if (raw[key] === undefined) return fallbackVal;
+          if (raw[key] === '' || raw[key] == null) return '';
+          const n = Number(raw[key]);
+          mnAssert_(Number.isFinite(n) && n >= 0, 'Dòng ' + (idx + 1) + ' (' + sku + '): ' + key + ' không hợp lệ.');
+          return n;
+        };
+
+        const mainImg = raw.main_image_url !== undefined
+          ? mnCatalogNormalizeMediaUrl_(raw.main_image_url)
+          : (ex ? String(ex.main_image_url || '') : '');
+        const galJson = raw.gallery_json !== undefined
+          ? mnCatalogNormalizeGalleryJson_(raw.gallery_json)
+          : (ex ? String(ex.gallery_json || '') : '');
+        const specJson = raw.specifications_json !== undefined
+          ? mnCatalogJson_(raw.specifications_json, 'Thông số sản phẩm')
+          : (ex ? String(ex.specifications_json || '') : '');
+        const isFeatured = raw.is_featured !== undefined
+          ? (raw.is_featured === true || String(raw.is_featured).toUpperCase() === 'TRUE' || String(raw.is_featured) === '1')
+          : (ex ? ex.is_featured === true : false);
+
+        const productId = ex ? ex.product_id : mnId_();
+        if (ex) {
+          prodUpdates.push({
+            id: productId,
+            changes: {
+              product_name: name,
+              barcode: raw.barcode !== undefined ? String(raw.barcode || '') : String(ex.barcode || ''),
+              category_id: cat.category_id,
+              unit_id: unit.unit_id,
+              brand: raw.brand !== undefined ? String(raw.brand || '') : String(ex.brand || ''),
+              material: raw.material !== undefined ? String(raw.material || '') : String(ex.material || ''),
+              volume_ml: numField('volume_ml', ex.volume_ml),
+              length_mm: numField('length_mm', ex.length_mm),
+              width_mm: numField('width_mm', ex.width_mm),
+              height_mm: numField('height_mm', ex.height_mm),
+              weight_gram: numField('weight_gram', ex.weight_gram),
+              carton_quantity: numField('carton_quantity', ex.carton_quantity),
+              carton_weight_kg: numField('carton_weight_kg', ex.carton_weight_kg),
+              description: raw.description !== undefined ? String(raw.description || '') : String(ex.description || ''),
+              specifications_json: specJson,
+              main_image_url: mainImg,
+              gallery_json: galJson,
+              is_featured: isFeatured
+            }
+          });
+          updated++;
+        } else {
+          const rowObj = {
+            product_id: productId,
+            sku: sku,
+            barcode: String(raw.barcode || ''),
+            product_name: name,
+            category_id: cat.category_id,
+            unit_id: unit.unit_id,
+            brand: String(raw.brand || ''),
+            material: String(raw.material || ''),
+            volume_ml: numField('volume_ml', ''),
+            length_mm: numField('length_mm', ''),
+            width_mm: numField('width_mm', ''),
+            height_mm: numField('height_mm', ''),
+            weight_gram: numField('weight_gram', ''),
+            carton_quantity: numField('carton_quantity', ''),
+            carton_weight_kg: numField('carton_weight_kg', ''),
+            description: String(raw.description || ''),
+            specifications_json: specJson,
+            main_image_url: mainImg,
+            gallery_json: galJson,
+            is_featured: isFeatured,
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          prodInserts.push(rowObj);
+          prodBySku[sku] = rowObj;
+          created++;
+        }
+
+        if (raw.unit_price !== undefined && raw.unit_price !== '') {
+          const plKey = String(raw.price_list_id || raw.price_list_code || defPlKey || '').trim();
+          const pl = plByKey[plKey] || plByKey[plKey.toUpperCase()] || pls[0];
+          if (pl) {
+            const unitPrice = mnCatalogMoney_(raw.unit_price, 'Đơn giá dòng ' + (idx + 1), true);
+            priceRequests.push({
+              price_list_id: pl.price_list_id,
+              product_id: productId,
+              unit_id: unit.unit_id,
+              unit_price: unitPrice,
+              min_quantity: raw.min_quantity === '' || raw.min_quantity == null ? 1 : Number(raw.min_quantity),
+              max_quantity: raw.max_quantity === '' || raw.max_quantity == null ? '' : Number(raw.max_quantity)
+            });
+          }
+        }
+        results.push({ productId: productId, sku: sku, action: ex ? 'UPDATED' : 'CREATED' });
+      });
+
+      if (prodInserts.length) MN_DB.batchInsertUnlocked_('Products', prodInserts, principal.userId);
+      if (prodUpdates.length) MN_DB.batchUpdateUnlocked_('Products', prodUpdates, principal.userId, reason);
+
+      if (priceRequests.length) {
+        const allPlItems = MN_DB.all('PriceListItems');
+        const priceInserts = [];
+        const priceUpdates = [];
+        priceRequests.forEach(req => {
+          const match = allPlItems.find(it =>
+            String(it.price_list_id) === String(req.price_list_id) &&
+            String(it.product_id) === String(req.product_id) &&
+            String(it.unit_id) === String(req.unit_id) &&
+            String(it.status) === 'ACTIVE' &&
+            Number(it.min_quantity === '' ? 1 : it.min_quantity) === Number(req.min_quantity) &&
+            String(it.max_quantity == null ? '' : it.max_quantity) === String(req.max_quantity)
+          );
+          if (match) {
+            priceUpdates.push({ id: match.price_item_id, changes: { unit_price: req.unit_price } });
+          } else {
+            const pliId = mnId_();
+            const rowObj = {
+              price_item_id: pliId,
+              price_list_id: req.price_list_id,
+              product_id: req.product_id,
+              unit_id: req.unit_id,
+              unit_price: req.unit_price,
+              min_quantity: req.min_quantity,
+              max_quantity: req.max_quantity,
+              valid_from: '',
+              valid_to: '',
+              status: 'ACTIVE',
+              created_at: now,
+              created_by: principal.userId,
+              updated_at: now,
+              updated_by: principal.userId
+            };
+            priceInserts.push(rowObj);
+            allPlItems.push(rowObj);
+          }
+          linkedPrices++;
+        });
+        if (priceInserts.length) MN_DB.batchInsertUnlocked_('PriceListItems', priceInserts, principal.userId);
+        if (priceUpdates.length) MN_DB.batchUpdateUnlocked_('PriceListItems', priceUpdates, principal.userId, reason);
+      }
+    } else if (entityType === 'PRICES') {
+      const pls = MN_DB.all('PriceLists').filter(mnCatalogActive_);
+      const plByKey = {};
+      pls.forEach(l => {
+        plByKey[String(l.price_list_id)] = l;
+        plByKey[String(l.price_list_code || '').trim().toUpperCase()] = l;
+      });
+      const defPlKey = String(input.price_list_id || input.price_list_code || input.default_price_list_id || '').trim();
+      const prodByKey = {};
+      MN_DB.all('Products').filter(mnCatalogActive_).forEach(p => {
+        prodByKey[String(p.product_id)] = p;
+        prodByKey[String(p.sku || '').trim().toUpperCase()] = p;
+      });
+      const unitByKey = {};
+      MN_DB.all('Units').filter(mnCatalogActive_).forEach(u => {
+        unitByKey[String(u.unit_id)] = u;
+        unitByKey[String(u.unit_code || '').trim().toUpperCase()] = u;
+      });
+
+      const allPlItems = MN_DB.all('PriceListItems').slice();
+      const priceInserts = [];
+      const priceUpdates = [];
+
+      rows.forEach((raw, idx) => {
+        const plKey = String(raw.price_list_id || raw.price_list_code || defPlKey || '').trim();
+        const list = plByKey[plKey] || plByKey[plKey.toUpperCase()];
+        mnAssert_(list, 'Dòng ' + (idx + 1) + ': không tìm thấy bảng giá "' + plKey + '".');
+        const pKey = String(raw.product_id || raw.sku || raw.code || '').trim();
+        const prod = prodByKey[pKey] || prodByKey[pKey.toUpperCase()];
+        if (!prod) {
+          skipped.push({ row: idx + 1, sku: pKey, reason: 'Không tìm thấy sản phẩm' });
+          return;
+        }
+        const uKey = String(raw.unit_id || raw.unit_code || prod.unit_id || '').trim();
+        const unit = unitByKey[uKey] || unitByKey[uKey.toUpperCase()];
+        mnAssert_(unit, 'Dòng ' + (idx + 1) + ' (' + prod.sku + '): ĐVT không hợp lệ.');
+
+        const unitPrice = mnCatalogMoney_(raw.unit_price !== undefined ? raw.unit_price : raw.value, 'Đơn giá ' + prod.sku, true);
+        const minQty = raw.min_quantity === '' || raw.min_quantity == null ? 1 : Number(raw.min_quantity);
+        const maxQty = raw.max_quantity === '' || raw.max_quantity == null ? '' : Number(raw.max_quantity);
+        mnAssert_(Number.isFinite(minQty) && minQty >= 1, 'min_quantity không hợp lệ tại ' + prod.sku);
+        if (maxQty !== '') mnAssert_(Number.isFinite(maxQty) && maxQty >= minQty, 'max_quantity phải >= min_quantity tại ' + prod.sku);
+
+        const validFrom = String(raw.valid_from || '');
+        const validTo = String(raw.valid_to || '');
+        const existing = allPlItems.find(it =>
+          String(it.price_list_id) === String(list.price_list_id) &&
+          String(it.product_id) === String(prod.product_id) &&
+          String(it.unit_id) === String(unit.unit_id) &&
+          String(it.status) === 'ACTIVE' &&
+          Number(it.min_quantity === '' ? 1 : it.min_quantity) === minQty &&
+          String(it.max_quantity == null ? '' : it.max_quantity) === String(maxQty)
+        );
+        if (existing) {
+          priceUpdates.push({
+            id: existing.price_item_id,
+            changes: { unit_price: unitPrice, valid_from: validFrom || existing.valid_from || '', valid_to: validTo || existing.valid_to || '' }
+          });
+          updated++;
+          results.push({ priceItemId: existing.price_item_id, sku: prod.sku, action: 'UPDATED' });
+        } else {
+          const cand = {
+            price_list_id: list.price_list_id, product_id: prod.product_id, unit_id: unit.unit_id,
+            min_quantity: minQty, max_quantity: maxQty, valid_from: validFrom, valid_to: validTo
+          };
+          const conflicts = allPlItems.filter(row =>
+            String(row.price_list_id) === String(list.price_list_id) &&
+            String(row.product_id) === String(prod.product_id) &&
+            String(row.unit_id) === String(unit.unit_id) &&
+            String(row.status) === 'ACTIVE' &&
+            mnCatalogQuantityOverlap_(row, cand) &&
+            mnCatalogRangeOverlap_(row.valid_from || list.valid_from, row.valid_to || list.valid_to,
+              validFrom || list.valid_from, validTo || list.valid_to)
+          );
+          mnAssert_(!conflicts.length, 'Dòng ' + (idx + 1) + ' (' + prod.sku + '): khoảng SL/thời gian bị chồng lấn.');
+          const pliId = mnId_();
+          const rowObj = {
+            price_item_id: pliId,
+            price_list_id: list.price_list_id,
+            product_id: prod.product_id,
+            unit_id: unit.unit_id,
+            unit_price: unitPrice,
+            min_quantity: minQty,
+            max_quantity: maxQty,
+            valid_from: validFrom,
+            valid_to: validTo,
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          priceInserts.push(rowObj);
+          allPlItems.push(rowObj);
+          created++;
+          results.push({ priceItemId: pliId, sku: prod.sku, action: 'CREATED' });
+        }
+      });
+
+      if (priceInserts.length) MN_DB.batchInsertUnlocked_('PriceListItems', priceInserts, principal.userId);
+      if (priceUpdates.length) MN_DB.batchUpdateUnlocked_('PriceListItems', priceUpdates, principal.userId, reason);
+    }
+
+    mnCatalogInvalidateStorefrontCache_();
+    return {
+      success: true,
+      entityType: entityType,
+      created: created,
+      updated: updated,
+      linkedPrices: linkedPrices,
+      skippedCount: skipped.length,
+      skipped: skipped,
+      items: results
+    };
+  });
 }
 
 /* ================= SOURCE: gas/db/services/21_SalesOrderService.gs ================= */
@@ -15223,6 +15916,562 @@ function mnSnapshotGetStatus_(snapshotId,principal) {
     exportedRows:state.exportedRows,partCount:state.partCount,
     startedAt:state.startedAt,completedAt:state.completedAt,
     manifestFileId:state.manifestFileId};
+}
+
+/* ================= SOURCE: gas/db/services/29_MediaDriveService.gs ================= */
+
+/**
+ * MN_PPTANSAIGON - Standardized Google Drive Media Storage, Fast CDN URLs & Sync Manifest.
+ * Stores product, category, promotion and delivery proof assets in structured Google Drive
+ * folders backed by the canonical `Files` table (`storage_provider`, `storage_file_id`, `file_url`),
+ * while rewriting Google Drive URLs to fast responsive `lh3.googleusercontent.com/d/{id}=w{W}-rw`
+ * CDN endpoints ready for instant web loading and future R2/S3/marketplace sync.
+ */
+
+const MN_MEDIA_SETTING_KEY = 'MEDIA_DRIVE_CONFIG';
+const MN_MEDIA_ALLOWED_MIMES = Object.freeze([
+  'image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'
+]);
+const MN_MEDIA_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MN_MEDIA_CHUNK_CACHE_TTL_SEC = 600;
+
+function mnMediaExtractDriveId_(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^[A-Za-z0-9_-]{25,64}$/.test(s)) return s;
+  let m = s.match(/\/file\/d\/([A-Za-z0-9_-]{15,80})/);
+  if (m) return m[1];
+  m = s.match(/\/d\/([A-Za-z0-9_-]{15,80})/);
+  if (m) return m[1];
+  m = s.match(/[?&]id=([A-Za-z0-9_-]{15,80})/);
+  if (m) return m[1];
+  m = s.match(/^mn-media:\/\/drive\/([A-Za-z0-9_-]{15,80})/i);
+  if (m) return m[1];
+  return '';
+}
+
+function mnMediaCdnUrl_(rawOrId, width) {
+  const w = Math.max(80, Math.min(2000, Math.floor(Number(width) || 1200)));
+  const id = mnMediaExtractDriveId_(rawOrId);
+  if (id) return 'https://lh3.googleusercontent.com/d/' + id + '=w' + w + '-rw';
+  const s = String(rawOrId || '').trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+function mnMediaNormalizeUrl_(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const id = mnMediaExtractDriveId_(s);
+  return id ? ('https://lh3.googleusercontent.com/d/' + id + '=w1200') : s;
+}
+
+function mnMediaSlug_(raw, fallback) {
+  const base = String(raw || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return base || String(fallback || 'asset');
+}
+
+function mnMediaMimeExt_(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m === 'image/webp') return 'webp';
+  if (m === 'image/png') return 'png';
+  if (m === 'image/avif') return 'avif';
+  if (m === 'image/gif') return 'gif';
+  return 'jpg';
+}
+
+function mnMediaGetConfig_() {
+  const row = MN_DB.all('SystemSettings').find(r => r.setting_key === MN_MEDIA_SETTING_KEY);
+  let cfg = {};
+  if (row && row.setting_value) {
+    try { cfg = JSON.parse(row.setting_value); } catch (_) { cfg = {}; }
+  }
+  let propFolder = '';
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      propFolder = String(PropertiesService.getScriptProperties().getProperty('MN_MEDIA_FOLDER_ID') || '');
+    }
+  } catch (_) {}
+  return {
+    rootFolderId: String(cfg.rootFolderId || propFolder || ''),
+    rootFolderName: String(cfg.rootFolderName || 'LotusGlass_Media'),
+    folders: Object.assign({ products: '', categories: '', promotions: '', proofs: '', manifests: '' }, cfg.folders || {}),
+    cdnStrategy: 'GOOGLE_LH3_CDN',
+    workerMediaAction: 'media',
+    updatedAt: row ? String(row.updated_at || '') : ''
+  };
+}
+
+function mnMediaSaveConfigUnlocked_(cfg, actorId) {
+  const existing = MN_DB.all('SystemSettings').find(r => r.setting_key === MN_MEDIA_SETTING_KEY);
+  const serialized = JSON.stringify(cfg);
+  if (existing) {
+    return MN_DB.updateUnlocked_('SystemSettings', existing.setting_id, {
+      setting_value: serialized,
+      setting_group: 'MEDIA',
+      description: 'Cấu hình thư mục Google Drive và chuẩn CDN media đa nền tảng',
+      version: Number(existing.version || 0) + 1
+    }, actorId, 'Update Google Drive Media configuration').data;
+  }
+  return MN_DB.insertUnlocked_('SystemSettings', {
+    setting_id: mnId_(),
+    setting_key: MN_MEDIA_SETTING_KEY,
+    setting_value: serialized,
+    setting_group: 'MEDIA',
+    description: 'Cấu hình thư mục Google Drive và chuẩn CDN media đa nền tảng',
+    updated_by: actorId,
+    updated_at: mnNow_(),
+    version: 1
+  }, actorId).data;
+}
+
+function mnMediaGetOrCreateSubfolder_(parentFolder, name, isPublic) {
+  const cleanName = String(name || '').trim();
+  let sub = null;
+  if (typeof parentFolder.getFoldersByName === 'function') {
+    const it = parentFolder.getFoldersByName(cleanName);
+    if (it && it.hasNext()) sub = it.next();
+  }
+  if (!sub && typeof parentFolder.createFolder === 'function') {
+    sub = parentFolder.createFolder(cleanName);
+  }
+  if (sub && isPublic && typeof sub.setSharing === 'function' &&
+      typeof DriveApp !== 'undefined' && DriveApp.Access && DriveApp.Permission &&
+      DriveApp.Access.ANYONE_WITH_LINK && DriveApp.Permission.VIEW) {
+    try { sub.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+  }
+  return sub;
+}
+
+function mnMediaEnsureFolderTreeUnlocked_(requestedRootId, actorId) {
+  mnAssert_(typeof DriveApp !== 'undefined', 'Google DriveApp chưa khả dụng trong môi trường này.');
+  const cfg = mnMediaGetConfig_();
+  const rootId = String(requestedRootId || cfg.rootFolderId || '').trim();
+  let root = null;
+  if (rootId) {
+    root = DriveApp.getFolderById(rootId);
+    mnAssert_(root, 'Không tìm thấy thư mục Google Drive với ID=' + rootId);
+  } else if (typeof DriveApp.createFolder === 'function') {
+    if (typeof DriveApp.getFoldersByName === 'function') {
+      const it = DriveApp.getFoldersByName(cfg.rootFolderName);
+      if (it && it.hasNext()) root = it.next();
+    }
+    if (!root) root = DriveApp.createFolder(cfg.rootFolderName);
+  }
+  mnAssert_(root, 'Vui lòng cấp MN_MEDIA_FOLDER_ID hoặc quyền tạo thư mục Drive.');
+  const scopes = {
+    products: mnMediaGetOrCreateSubfolder_(root, 'products', true),
+    categories: mnMediaGetOrCreateSubfolder_(root, 'categories', true),
+    promotions: mnMediaGetOrCreateSubfolder_(root, 'promotions', true),
+    proofs: mnMediaGetOrCreateSubfolder_(root, 'proofs', false),
+    manifests: mnMediaGetOrCreateSubfolder_(root, 'manifests', false)
+  };
+  const nextCfg = {
+    rootFolderId: root.getId(),
+    rootFolderName: typeof root.getName === 'function' ? root.getName() : cfg.rootFolderName,
+    folders: {
+      products: scopes.products ? scopes.products.getId() : '',
+      categories: scopes.categories ? scopes.categories.getId() : '',
+      promotions: scopes.promotions ? scopes.promotions.getId() : '',
+      proofs: scopes.proofs ? scopes.proofs.getId() : '',
+      manifests: scopes.manifests ? scopes.manifests.getId() : ''
+    },
+    cdnStrategy: 'GOOGLE_LH3_CDN',
+    workerMediaAction: 'media'
+  };
+  mnMediaSaveConfigUnlocked_(nextCfg, actorId);
+  return { root, scopes, config: nextCfg };
+}
+
+function mnMediaSafeJsonObj_(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) return Object.assign({}, raw);
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function mnMediaBindSingleUnlocked_(fileRow, entityType, entityId, role, actorId, reason) {
+  const type = String(entityType || '').toUpperCase();
+  const bindRole = String(role || 'MAIN').toUpperCase();
+  const url = String(fileRow.file_url || mnMediaNormalizeUrl_(fileRow.storage_file_id));
+  if (type === 'PRODUCT') {
+    const p = MN_DB.byId('Products', entityId);
+    mnAssert_(p && String(p.status) === 'ACTIVE', 'Không tìm thấy sản phẩm đang hoạt động để gắn ảnh.');
+    const specs = mnMediaSafeJsonObj_(p.specifications_json);
+    const mediaList = Array.isArray(specs.media_assets) ? specs.media_assets.slice() : [];
+    const assetEntry = {
+      fileId: fileRow.file_id,
+      provider: fileRow.storage_provider,
+      storageFileId: fileRow.storage_file_id,
+      logicalKey: fileRow.file_name,
+      cdnUrl: url,
+      role: bindRole
+    };
+    const existIdx = mediaList.findIndex(m => String(m.fileId) === String(fileRow.file_id) ||
+      (bindRole === 'MAIN' && m.role === 'MAIN'));
+    if (existIdx >= 0) mediaList[existIdx] = assetEntry;
+    else mediaList.push(assetEntry);
+    specs.media_assets = mediaList.slice(0, 24);
+
+    let gallery = [];
+    try { gallery = JSON.parse(p.gallery_json || '[]'); } catch (_) { gallery = []; }
+    if (!Array.isArray(gallery)) gallery = [];
+
+    const patch = { specifications_json: JSON.stringify(specs) };
+    if (bindRole === 'MAIN') {
+      patch.main_image_url = url;
+    } else {
+      if (!gallery.includes(url)) gallery.push(url);
+      patch.gallery_json = JSON.stringify(gallery);
+    }
+    MN_DB.updateUnlocked_('Products', p.product_id, patch, actorId, reason || 'Bind Drive media asset');
+    return { entityType: 'PRODUCT', entityId: p.product_id, code: p.sku, url, role: bindRole };
+  }
+  if (type === 'CATEGORY') {
+    const c = MN_DB.byId('Categories', entityId);
+    mnAssert_(c && String(c.status) === 'ACTIVE', 'Không tìm thấy danh mục đang hoạt động để gắn ảnh.');
+    MN_DB.updateUnlocked_('Categories', c.category_id, { image_url: url }, actorId, reason || 'Bind category Drive image');
+    return { entityType: 'CATEGORY', entityId: c.category_id, code: c.category_code, url, role: 'MAIN' };
+  }
+  mnAssert_(false, 'entity_type gắn ảnh chỉ hỗ trợ PRODUCT hoặc CATEGORY.');
+}
+
+function mnMediaList_(filters, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.READ');
+  mnAssert_(['ADMIN', 'STAFF'].includes(principal.userType), 'Chỉ nhân viên nội bộ được xem thư viện ảnh.');
+  filters = filters || {};
+  const q = String(filters.query || '').trim().toLocaleLowerCase('vi');
+  const scopeFilter = String(filters.scope || '').trim().toLowerCase();
+  const unlinkedOnly = filters.unlinkedOnly === true;
+
+  const products = MN_DB.all('Products');
+  const categories = MN_DB.all('Categories');
+  const boundByUrlOrId = {};
+  const addBind = (urlOrId, ref) => {
+    const val = String(urlOrId || '').trim();
+    if (!val) return;
+    if (!boundByUrlOrId[val]) boundByUrlOrId[val] = [];
+    boundByUrlOrId[val].push(ref);
+    const did = mnMediaExtractDriveId_(val);
+    if (did) {
+      if (!boundByUrlOrId[did]) boundByUrlOrId[did] = [];
+      boundByUrlOrId[did].push(ref);
+    }
+  };
+
+  const missingImageProducts = [];
+  products.forEach(p => {
+    if (p.main_image_url) addBind(p.main_image_url, { entityType: 'PRODUCT', entityId: p.product_id, code: p.sku, name: p.product_name, role: 'MAIN' });
+    else if (String(p.status) === 'ACTIVE') {
+      missingImageProducts.push({ productId: p.product_id, sku: p.sku, productName: p.product_name });
+    }
+    if (p.gallery_json) {
+      try {
+        const g = JSON.parse(p.gallery_json);
+        if (Array.isArray(g)) g.forEach(u => addBind(u, { entityType: 'PRODUCT', entityId: p.product_id, code: p.sku, name: p.product_name, role: 'GALLERY' }));
+      } catch (_) {}
+    }
+  });
+
+  const missingImageCategories = [];
+  categories.forEach(c => {
+    if (c.image_url) addBind(c.image_url, { entityType: 'CATEGORY', entityId: c.category_id, code: c.category_code, name: c.category_name, role: 'MAIN' });
+    else if (String(c.status) === 'ACTIVE') {
+      missingImageCategories.push({ categoryId: c.category_id, categoryCode: c.category_code, categoryName: c.category_name });
+    }
+  });
+
+  const allFiles = MN_DB.all('Files').filter(f =>
+    String(f.mime_type || '').toLowerCase() !== 'application/json' || filters.includeAll === true
+  );
+  let totalBytes = 0;
+  const items = [];
+  allFiles.forEach(f => {
+    totalBytes += Number(f.file_size_bytes || 0);
+    const scope = String(f.file_name || '').split('/')[0] || 'general';
+    if (scopeFilter && scope !== scopeFilter) return;
+    const bindsMap = {};
+    (boundByUrlOrId[String(f.file_url || '')] || []).concat(boundByUrlOrId[String(f.storage_file_id || '')] || []).forEach(b => {
+      bindsMap[b.entityType + ':' + b.entityId + ':' + b.role] = b;
+    });
+    const boundEntities = Object.values(bindsMap);
+    if (unlinkedOnly && boundEntities.length > 0) return;
+    if (q && ![f.file_name, f.storage_file_id, boundEntities.map(b => b.code + ' ' + b.name).join(' ')]
+      .some(v => String(v || '').toLocaleLowerCase('vi').includes(q))) return;
+    items.push({
+      fileId: f.file_id,
+      fileName: f.file_name,
+      scope: scope,
+      mimeType: f.mime_type,
+      storageProvider: f.storage_provider,
+      storageFileId: f.storage_file_id,
+      fileUrl: f.file_url || mnMediaNormalizeUrl_(f.storage_file_id),
+      thumbUrl: mnMediaCdnUrl_(f.file_url || f.storage_file_id, 240),
+      fileSizeBytes: f.file_size_bytes === '' || f.file_size_bytes == null ? 0 : Number(f.file_size_bytes),
+      uploadedAt: f.uploaded_at || '',
+      boundEntities: boundEntities
+    });
+  });
+
+  items.sort((a, b) => Date.parse(b.uploadedAt || 0) - Date.parse(a.uploadedAt || 0));
+  const limit = Math.min(200, Math.max(1, Number(filters.limit) || 120));
+  return {
+    success: true,
+    config: mnMediaGetConfig_(),
+    stats: {
+      totalMedia: items.length,
+      totalBytes: totalBytes,
+      missingProductsCount: missingImageProducts.length,
+      missingCategoriesCount: missingImageCategories.length
+    },
+    missingImageProducts: missingImageProducts.slice(0, 60),
+    missingImageCategories: missingImageCategories.slice(0, 40),
+    items: items.slice(0, limit)
+  };
+}
+
+function mnMediaSaveDriveAsset_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  input = input || {};
+  const mode = String(input.mode || 'LINK_DRIVE').toUpperCase();
+  const scope = ['products', 'categories', 'promotions', 'proofs'].includes(String(input.scope || '').toLowerCase())
+    ? String(input.scope).toLowerCase()
+    : 'products';
+
+  if (mode === 'CONFIGURE_FOLDER') {
+    mnAuthzRequirePermission_(principal, 'SYSTEM_SETTING.MANAGE');
+    mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được cấu hình thư mục Drive Media.');
+    const provisioned = MN_DB.withLock(() => mnMediaEnsureFolderTreeUnlocked_(input.root_folder_id || '', principal.userId));
+    return { success: true, config: provisioned.config };
+  }
+
+  if (scope === 'proofs') {
+    if (!mnAuthzHasPermission_(principal, 'DELIVERY_PROOF.CREATE')) {
+      mnAuthzRequirePermission_(principal, 'PRODUCT.MANAGE');
+    }
+  } else {
+    mnAuthzRequirePermission_(principal, 'PRODUCT.MANAGE');
+  }
+
+  if (mode === 'UPLOAD') {
+    const mime = String(input.mime_type || 'image/webp').toLowerCase();
+    mnAssert_(MN_MEDIA_ALLOWED_MIMES.includes(mime), 'Định dạng ảnh chưa hỗ trợ; chỉ nhận WebP/JPG/PNG/AVIF/GIF.');
+    const chunkIndex = Number.isInteger(Number(input.chunk_index)) ? Number(input.chunk_index) : 0;
+    const totalChunks = Number.isInteger(Number(input.total_chunks)) ? Math.max(1, Number(input.total_chunks)) : 1;
+    const uploadId = String(input.upload_id || ('UPL-' + mnId_().slice(0, 16))).replace(/[^A-Za-z0-9_-]/g, '');
+    mnAssert_(uploadId.length >= 6, 'upload_id không hợp lệ.');
+    const b64Part = String(input.base64_data || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    mnAssert_(b64Part.length > 0, 'Dữ liệu ảnh base64 không được để trống.');
+
+    let fullBase64 = b64Part;
+    if (totalChunks > 1) {
+      mnAssert_(totalChunks <= 120, 'Ảnh vượt quá số mảnh tải lên cho phép.');
+      mnAssert_(typeof CacheService !== 'undefined' && CacheService.getScriptCache, 'CacheService chưa sẵn sàng cho tải lên phân mảnh.');
+      const cache = CacheService.getScriptCache();
+      const keyOf = idx => 'MN_MEDIA_CH_' + principal.userId + '_' + uploadId + '_' + idx;
+      cache.put(keyOf(chunkIndex), b64Part, MN_MEDIA_CHUNK_CACHE_TTL_SEC);
+      if (chunkIndex < totalChunks - 1) {
+        return { success: true, staged: true, uploadId, chunkIndex, totalChunks };
+      }
+      const parts = [];
+      for (let i = 0; i < totalChunks; i++) {
+        const piece = i === chunkIndex ? b64Part : cache.get(keyOf(i));
+        mnAssert_(!!piece, 'Thiếu mảnh dữ liệu ảnh thứ ' + (i + 1) + '; vui lòng tải lại.');
+        parts.push(piece);
+      }
+      fullBase64 = parts.join('');
+    }
+
+    const bytes = Utilities.base64Decode(fullBase64);
+    mnAssert_(bytes.length > 0 && bytes.length <= MN_MEDIA_MAX_UPLOAD_BYTES, 'Kích thước ảnh sau giải mã phải <= 5 MB.');
+
+    const subKey = mnMediaSlug_(input.sub_key || input.sku || '', scope === 'proofs' ? mnNow_().slice(0, 7) : 'general');
+    const rawName = String(input.file_name || (subKey + '.' + mnMediaMimeExt_(mime)));
+    const fileSlug = mnMediaSlug_(rawName.replace(/\.[^.]+$/, ''), subKey) + '.' + mnMediaMimeExt_(mime);
+    const logicalKey = scope + '/' + subKey + '/' + fileSlug;
+    const isPublic = scope !== 'proofs';
+
+    return MN_DB.withLock(() => {
+      const tree = mnMediaEnsureFolderTreeUnlocked_(input.root_folder_id || '', principal.userId);
+      let targetFolder = tree.scopes[scope] || tree.root;
+      if (subKey && subKey !== 'general') {
+        targetFolder = mnMediaGetOrCreateSubfolder_(targetFolder, subKey, isPublic) || targetFolder;
+      }
+      const blob = Utilities.newBlob(bytes, mime, fileSlug);
+      const driveFile = targetFolder.createFile(blob);
+      if (isPublic && typeof driveFile.setSharing === 'function' &&
+          DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK && DriveApp.Permission.VIEW) {
+        try { driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+      }
+      const driveId = String(driveFile.getId());
+      const cdnUrl = 'https://lh3.googleusercontent.com/d/' + driveId + '=w1200';
+      const fileRow = MN_DB.insertUnlocked_('Files', {
+        file_id: 'MED-' + mnOrderHash_({ driveId, logicalKey, ts: mnNow_() }).slice(0, 24).toUpperCase(),
+        file_name: logicalKey,
+        mime_type: mime,
+        storage_provider: 'GOOGLE_DRIVE',
+        storage_file_id: driveId,
+        file_url: cdnUrl,
+        file_size_bytes: bytes.length,
+        uploaded_by: principal.userId,
+        uploaded_at: mnNow_()
+      }, principal.userId).data;
+
+      let bound = null;
+      if (input.bind_entity_type && input.bind_entity_id) {
+        bound = mnMediaBindSingleUnlocked_(fileRow, input.bind_entity_type, input.bind_entity_id, input.bind_role || 'MAIN', principal.userId, 'Auto-bind uploaded Drive image');
+        mnCatalogInvalidateStorefrontCache_();
+      }
+      return {
+        success: true,
+        file: fileRow,
+        driveFileId: driveId,
+        cdnUrl: cdnUrl,
+        thumbUrl: mnMediaCdnUrl_(driveId, 360),
+        bound: bound
+      };
+    });
+  }
+
+  // LINK_DRIVE: register an existing Google Drive link/ID or external HTTPS image URL
+  const sourceUrl = mnCatalogText_(input.source_url || input.file_url || input.drive_id, 'liên kết hoặc Drive ID ảnh');
+  const driveId = mnMediaExtractDriveId_(sourceUrl);
+  const finalUrl = driveId ? ('https://lh3.googleusercontent.com/d/' + driveId + '=w1200') : sourceUrl;
+  mnAssert_(/^https?:\/\//i.test(finalUrl), 'Liên kết ảnh phải là URL HTTPS hợp lệ hoặc Google Drive File ID.');
+
+  let detectedName = String(input.file_name || '');
+  let detectedMime = String(input.mime_type || 'image/webp').toLowerCase();
+  let detectedBytes = Number(input.file_size_bytes || 0) || '';
+  if (driveId && typeof DriveApp !== 'undefined' && typeof DriveApp.getFileById === 'function') {
+    try {
+      const df = DriveApp.getFileById(driveId);
+      if (df) {
+        if (!detectedName && typeof df.getName === 'function') detectedName = df.getName();
+        if (typeof df.getMimeType === 'function' && df.getMimeType()) detectedMime = df.getMimeType();
+        if (typeof df.getSize === 'function' && Number.isInteger(df.getSize())) detectedBytes = df.getSize();
+        if (scope !== 'proofs' && input.make_public !== false && typeof df.setSharing === 'function' &&
+            DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK) {
+          df.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        }
+      }
+    } catch (_) {}
+  }
+
+  const subKey = mnMediaSlug_(input.sub_key || input.sku || '', 'linked');
+  const slugName = mnMediaSlug_(detectedName || (driveId || 'img'), 'img');
+  const ext = detectedMime.includes('png') ? 'png' : (detectedMime.includes('jpeg') ? 'jpg' : mnMediaMimeExt_(detectedMime));
+  const logicalKey = scope + '/' + subKey + '/' + (slugName.endsWith('.' + ext) ? slugName : (slugName + '.' + ext));
+
+  return MN_DB.withLock(() => {
+    const existing = MN_DB.all('Files').find(f =>
+      driveId ? String(f.storage_file_id) === driveId : String(f.file_url) === finalUrl
+    );
+    const fileRow = existing || MN_DB.insertUnlocked_('Files', {
+      file_id: 'MED-' + mnOrderHash_({ storage: driveId || finalUrl }).slice(0, 24).toUpperCase(),
+      file_name: logicalKey,
+      mime_type: detectedMime || 'image/jpeg',
+      storage_provider: driveId ? 'GOOGLE_DRIVE' : 'EXTERNAL_URL',
+      storage_file_id: driveId || finalUrl,
+      file_url: finalUrl,
+      file_size_bytes: detectedBytes,
+      uploaded_by: principal.userId,
+      uploaded_at: mnNow_()
+    }, principal.userId).data;
+
+    let bound = null;
+    if (input.bind_entity_type && input.bind_entity_id) {
+      bound = mnMediaBindSingleUnlocked_(fileRow, input.bind_entity_type, input.bind_entity_id, input.bind_role || 'MAIN', principal.userId, 'Bind Drive link asset');
+      mnCatalogInvalidateStorefrontCache_();
+    }
+    return {
+      success: true,
+      reused: !!existing,
+      file: fileRow,
+      driveFileId: driveId || '',
+      cdnUrl: finalUrl,
+      thumbUrl: mnMediaCdnUrl_(driveId || finalUrl, 360),
+      bound: bound
+    };
+  });
+}
+
+function mnMediaBindToEntity_(input, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+  input = input || {};
+  return MN_DB.withLock(() => {
+    const results = [];
+    if (input.autoMatchByFilename === true) {
+      const prodsByCode = {};
+      MN_DB.all('Products').filter(p => String(p.status) === 'ACTIVE').forEach(p => {
+        prodsByCode[String(p.sku || '').trim().toUpperCase()] = p;
+      });
+      const catsByCode = {};
+      MN_DB.all('Categories').filter(c => String(c.status) === 'ACTIVE').forEach(c => {
+        catsByCode[String(c.category_code || '').trim().toUpperCase()] = c;
+      });
+      MN_DB.all('Files').filter(f => String(f.mime_type || '').startsWith('image/')).forEach(f => {
+        const parts = String(f.file_name || '').split('/');
+        const base = (parts[parts.length - 1] || '').replace(/\.[^.]+$/, '').toUpperCase();
+        const sub = (parts.length > 1 ? parts[parts.length - 2] : '').toUpperCase();
+        const prod = prodsByCode[sub] || prodsByCode[base] ||
+          Object.keys(prodsByCode).map(k => prodsByCode[k]).find(p => base.indexOf(String(p.sku || '').toUpperCase()) === 0);
+        if (prod && !prod.main_image_url) {
+          results.push(mnMediaBindSingleUnlocked_(f, 'PRODUCT', prod.product_id, 'MAIN', principal.userId, 'Auto-match filename to SKU'));
+          return;
+        }
+        const cat = catsByCode[sub] || catsByCode[base];
+        if (cat && !cat.image_url) {
+          results.push(mnMediaBindSingleUnlocked_(f, 'CATEGORY', cat.category_id, 'MAIN', principal.userId, 'Auto-match filename to Category'));
+        }
+      });
+    } else {
+      const bindings = Array.isArray(input.bindings) ? input.bindings : [];
+      mnAssert_(bindings.length > 0 && bindings.length <= 200, 'Danh sách gắn ảnh phải từ 1 đến 200 mục.');
+      bindings.forEach(b => {
+        const f = MN_DB.byId('Files', mnCatalogText_(b.file_id, 'file_id'));
+        mnAssert_(f, 'Không tìm thấy tệp media ID=' + b.file_id);
+        results.push(mnMediaBindSingleUnlocked_(f, b.entity_type, b.entity_id, b.role || 'MAIN', principal.userId, b.reason || 'Bind Drive media'));
+      });
+    }
+    if (results.length) mnCatalogInvalidateStorefrontCache_();
+    return { success: true, matchedCount: results.length, bindings: results };
+  });
+}
+
+function mnMediaExportManifest_(filters, principal) {
+  const list = mnMediaList_(filters || {}, principal);
+  return {
+    success: true,
+    schemaVersion: '1.0',
+    appCode: MN.APP_CODE,
+    exportedAt: mnNow_(),
+    storageProvider: 'GOOGLE_DRIVE',
+    cdnTemplates: {
+      googleCdn: 'https://lh3.googleusercontent.com/d/{storageFileId}=w{width}-rw',
+      workerProxy: '?action=media&id={storageFileId}&w={width}'
+    },
+    folderConfig: list.config,
+    totalAssets: list.items.length,
+    assets: list.items.map(it => ({
+      fileId: it.fileId,
+      logicalKey: it.fileName,
+      scope: it.scope,
+      mimeType: it.mimeType,
+      bytes: it.fileSizeBytes,
+      storageProvider: it.storageProvider,
+      storageFileId: it.storageFileId,
+      cdnUrl: it.fileUrl,
+      uploadedAt: it.uploadedAt,
+      boundEntities: it.boundEntities
+    }))
+  };
 }
 
 /* ================= SOURCE: gas/MN_PPTANSAIGON_TEST_RUNNERS.gs ================= */

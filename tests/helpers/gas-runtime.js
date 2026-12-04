@@ -384,8 +384,67 @@ function createGasRuntime(options = {}) {
       };
     }
   }
+  const __mockFilesById = new Map();
+  const __origMockCreateFile = MockFolder.prototype.createFile;
+  MockFolder.prototype.createFile = function (nameOrBlob, content, mimeType) {
+    if (nameOrBlob && typeof nameOrBlob === 'object' && typeof nameOrBlob.getName === 'function') {
+      const fName = nameOrBlob.getName() || 'upload.bin';
+      const fMime = typeof nameOrBlob.getContentType === 'function' ? nameOrBlob.getContentType() : 'application/octet-stream';
+      const bytes = typeof nameOrBlob.getBytes === 'function' ? nameOrBlob.getBytes() : null;
+      const fBody = bytes ? Buffer.from(bytes.map(b => b & 255)) : String(nameOrBlob.getDataAsString ? nameOrBlob.getDataAsString() : '');
+      const f = __origMockCreateFile.call(this, fName, fBody.toString('latin1'), fMime);
+      f._bytesLen = Buffer.isBuffer(fBody) ? fBody.length : Buffer.byteLength(String(fBody));
+      if (f && typeof f.getId === 'function') __mockFilesById.set(f.getId(), f);
+      return f;
+    }
+    const f = __origMockCreateFile.call(this, nameOrBlob, content, mimeType);
+    if (f && typeof f.getId === 'function') __mockFilesById.set(f.getId(), f);
+    return f;
+  };
+  MockFolder.prototype.getName = function () { return this._name || this._id; };
+  MockFolder.prototype.getFoldersByName = function (name) {
+    this._subfolders = this._subfolders || [];
+    const hits = this._subfolders.filter(s => s.getName() === String(name));
+    let idx = 0;
+    return { hasNext: () => idx < hits.length, next: () => hits[idx++] };
+  };
+  MockFolder.prototype.createFolder = function (name) {
+    this._subfolders = this._subfolders || [];
+    const sid = 'fld_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    const sub = DriveApp._createFolder(sid, this._access || 'PRIVATE');
+    sub._name = String(name || 'sub');
+    this._subfolders.push(sub);
+    return sub;
+  };
+  MockFolder.prototype.setSharing = function (access, _perm) {
+    this._access = access;
+    return this;
+  };
+  MockFile.prototype.getMimeType = function () { return this._mimeType || 'application/octet-stream'; };
+  MockFile.prototype.setSharing = function (access, _perm) { this._access = access; return this; };
+  MockFile.prototype.getSize = function () {
+    return this._bytesLen != null ? this._bytesLen : Buffer.byteLength(String(this._content || ''));
+  };
+
+  const __namedRootFolders = [];
   const DriveApp = {
-    Access: { PRIVATE: 'PRIVATE', ANYONE: 'ANYONE' },
+    Access: { PRIVATE: 'PRIVATE', ANYONE: 'ANYONE', ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
+    Permission: { VIEW: 'VIEW', EDIT: 'EDIT', NONE: 'NONE' },
+    getFoldersByName(name) {
+      const hits = __namedRootFolders.filter(f => f.getName() === String(name));
+      let idx = 0;
+      return { hasNext: () => idx < hits.length, next: () => hits[idx++] };
+    },
+    createFolder(name) {
+      const fid = 'fld_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const fld = DriveApp._createFolder(fid, 'PRIVATE');
+      fld._name = String(name || 'Folder');
+      __namedRootFolders.push(fld);
+      return fld;
+    },
+    getFileById(id) {
+      return __mockFilesById.get(String(id)) || null;
+    },
     getFolderById(id) {
       const f = folders.get(String(id));
       if (!f) throw new Error('Folder not found: ' + id);
@@ -413,7 +472,22 @@ function createGasRuntime(options = {}) {
     getUuid() {
       return crypto.randomUUID();
     },
-    newBlob(data) {
+    base64Decode(s) {
+      return Array.from(Buffer.from(String(s || ''), 'base64'));
+    },
+    base64Encode(b) {
+      return Buffer.from(Array.isArray(b) ? b.map(v => v & 255) : (b || [])).toString('base64');
+    },
+    newBlob(data, mimeType, name) {
+      if (Array.isArray(data)) {
+        const buf = Buffer.from(data.map(v => v & 255));
+        return {
+          getBytes: () => data,
+          getContentType: () => mimeType || 'application/octet-stream',
+          getName: () => name || '',
+          getDataAsString: () => buf.toString('utf8')
+        };
+      }
       const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : unsignedBuffer(data);
       return {
         getBytes() { return signedBytes(buf); }

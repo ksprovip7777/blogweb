@@ -390,3 +390,172 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
   });
 }
 
+/**
+ * Atomic batch creation for tightly linked Customers + Contacts + Addresses + SalesAssignments
+ * in a single locked Google Sheets batch write pass.
+ */
+function mnCrmBulkCreateCustomers_(input, principal) {
+  mnAuthzRequirePermission_(principal, 'CUSTOMER.CREATE');
+  input = input || {};
+  const rows = Array.isArray(input.rows) ? input.rows : [];
+  mnAssert_(rows.length > 0 && rows.length <= 200, 'Danh sách nhập khách hàng phải từ 1 đến 200 dòng.');
+  const skipDuplicates = input.skipDuplicates !== false;
+  const defaultType = String(input.default_customer_type || 'RETAIL').trim().toUpperCase();
+  const isSalesOnly = principal.userType === 'STAFF' && mnAuthzHasRole_(principal, 'SALES') && !mnAuthzHasPermission_(principal, 'CUSTOMER.ASSIGN_SALES');
+  const defaultSalesUserId = isSalesOnly ? principal.userId : String(input.default_sales_user_id || '').trim();
+  const allowedTypes = ['AGENT', 'WHOLESALE', 'RETAIL', 'COLLABORATOR', 'HORECA', 'MEMBER'];
+
+  return MN_DB.withLock(() => {
+    const now = mnNow_();
+    const existingCustomers = MN_DB.all('Customers');
+    const existingContacts = MN_DB.all('CustomerContacts');
+    const seenPhones = new Set(existingContacts.map(c => mnKvNormalizePhone_(c.phone || '')).filter(Boolean));
+    const seenTax = new Set(existingCustomers.map(c => mnKvNormalizeCode_(c.tax_code || '')).filter(Boolean));
+    const seenCodes = new Set(existingCustomers.map(c => String(c.customer_code || '').trim().toUpperCase()).filter(Boolean));
+
+    const customers = [];
+    const contacts = [];
+    const addresses = [];
+    const assignments = [];
+    const defaultAddressUpdates = [];
+    const createdItems = [];
+    const skipped = [];
+
+    const validSalesIds = new Set(
+      MN_DB.all('Users').filter(u => String(u.status) === 'ACTIVE' && String(u.user_type) === 'STAFF').map(u => String(u.user_id))
+    );
+
+    rows.forEach((raw, idx) => {
+      const name = String(raw.customer_name || raw.name || '').trim();
+      const phone = String(raw.phone || (raw.contact && raw.contact.phone) || raw.recipient_phone || '').trim();
+      const cType = String(raw.customer_type || defaultType).trim().toUpperCase();
+      if (!name) {
+        skipped.push({ row: idx + 1, reason: 'Thiếu tên khách hàng' });
+        return;
+      }
+      mnAssert_(allowedTypes.includes(cType), 'Dòng ' + (idx + 1) + ': nhóm khách không hợp lệ (' + cType + ').');
+      const normPhone = mnKvNormalizePhone_(phone);
+      const normTax = mnKvNormalizeCode_(raw.tax_code || '');
+      if (skipDuplicates && ((normPhone && seenPhones.has(normPhone)) || (normTax && seenTax.has(normTax)))) {
+        skipped.push({ row: idx + 1, customerName: name, phone, reason: 'Trùng SĐT hoặc MST đã có' });
+        return;
+      }
+
+      const customerId = mnId_();
+      const customCode = String(raw.customer_code || '').trim().toUpperCase();
+      let code = customCode || ('CUS-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') + '-' + customerId.slice(0, 8).toUpperCase());
+      mnAssert_(!seenCodes.has(code), 'Dòng ' + (idx + 1) + ': trùng mã khách hàng ' + code);
+      seenCodes.add(code);
+      if (normPhone) seenPhones.add(normPhone);
+      if (normTax) seenTax.add(normTax);
+
+      let addressId = '';
+      const addrLine = String(raw.address_line || (raw.address && raw.address.address_line) || '').trim();
+      const province = String(raw.province || (raw.address && raw.address.province) || '').trim();
+      if (addrLine && province) {
+        const recPhone = String(raw.recipient_phone || (raw.address && raw.address.recipient_phone) || phone).trim();
+        mnAssert_(!!recPhone, 'Dòng ' + (idx + 1) + ' (' + name + '): địa chỉ giao cần có SĐT nhận hàng.');
+        addressId = mnId_();
+        addresses.push({
+          address_id: addressId,
+          customer_id: customerId,
+          recipient_name: String(raw.recipient_name || name).trim(),
+          recipient_phone: recPhone,
+          province: province,
+          district: String(raw.district || ''),
+          ward: String(raw.ward || ''),
+          address_line: addrLine,
+          latitude: '',
+          longitude: '',
+          access_instructions: String(raw.access_instructions || ''),
+          truck_access: raw.truck_access === true || String(raw.truck_access).toUpperCase() === 'TRUE' ? true : '',
+          parking_notes: String(raw.parking_notes || ''),
+          delivery_time_note: String(raw.delivery_time_note || ''),
+          fragile_handling_note: String(raw.fragile_handling_note || ''),
+          is_default: true,
+          status: 'ACTIVE',
+          created_at: now,
+          created_by: principal.userId,
+          updated_at: now,
+          updated_by: principal.userId
+        });
+        defaultAddressUpdates.push({ id: customerId, changes: { default_address_id: addressId } });
+      }
+
+      customers.push({
+        customer_id: customerId,
+        customer_code: code,
+        customer_name: name,
+        customer_type: cType,
+        user_id: '',
+        tax_code: String(raw.tax_code || ''),
+        company_name: String(raw.company_name || ''),
+        default_address_id: '',
+        customer_source: principal.userType === 'STAFF' && !isSalesOnly ? 'IMPORT' : 'SALES',
+        tier_code: '',
+        tier_approved_at: '',
+        total_eligible_purchase: 0,
+        status: 'ACTIVE',
+        notes: String(raw.notes || ''),
+        created_at: now,
+        created_by: principal.userId,
+        updated_at: now,
+        updated_by: principal.userId
+      });
+
+      if (phone) {
+        contacts.push({
+          contact_id: mnId_(),
+          customer_id: customerId,
+          contact_name: String(raw.contact_name || name).trim(),
+          phone: phone,
+          email: String(raw.email || (raw.contact && raw.contact.email) || '').trim(),
+          contact_role: String(raw.contact_role || ''),
+          is_primary: true,
+          verified_at: '',
+          status: 'ACTIVE',
+          created_at: now,
+          created_by: principal.userId,
+          updated_at: now,
+          updated_by: principal.userId
+        });
+      }
+
+      const targetSales = isSalesOnly ? principal.userId : String(raw.sales_user_id || raw.salesUserId || defaultSalesUserId || '').trim();
+      if (targetSales) {
+        if (!isSalesOnly && targetSales !== principal.userId) {
+          mnAuthzRequirePermission_(principal, 'CUSTOMER.ASSIGN_SALES');
+        }
+        mnAssert_(validSalesIds.has(targetSales), 'Dòng ' + (idx + 1) + ': nhân viên Sales phụ trách không tồn tại hoặc đã khóa.');
+        assignments.push({
+          assignment_id: mnId_(),
+          customer_id: customerId,
+          sales_user_id: targetSales,
+          assigned_at: now,
+          assigned_by: principal.userId,
+          ended_at: '',
+          ended_by: '',
+          reason: 'Bulk customer import assignment',
+          is_current: true
+        });
+      }
+
+      createdItems.push({ customerId, customerCode: code, customerName: name, addressId });
+    });
+
+    if (customers.length) MN_DB.batchInsertUnlocked_('Customers', customers, principal.userId);
+    if (contacts.length) MN_DB.batchInsertUnlocked_('CustomerContacts', contacts, principal.userId);
+    if (addresses.length) MN_DB.batchInsertUnlocked_('CustomerAddresses', addresses, principal.userId);
+    if (assignments.length) MN_DB.batchInsertUnlocked_('SalesAssignments', assignments, principal.userId);
+    if (defaultAddressUpdates.length) MN_DB.batchUpdateUnlocked_('Customers', defaultAddressUpdates, principal.userId, 'Set default customer addresses');
+
+    return {
+      success: true,
+      created: createdItems.length,
+      skippedCount: skipped.length,
+      skipped: skipped,
+      items: createdItems
+    };
+  });
+}
+

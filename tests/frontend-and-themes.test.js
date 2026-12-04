@@ -278,4 +278,20 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalJs, /name="max_quantity"/);
   assert.match(portalJs, /cat-zone-remove/);
   assert.match(portalJs, /fragile_handling_note/);
+
+  // Atomic bulk ops + Google Drive Media upload, normalizer & manifest guards
+  assert.match(portalJs, /mnCatalogBulkUpsert/);
+  assert.match(portalJs, /mnCrmBulkCreateCustomers/);
+  assert.match(portalJs, /mnMediaList/);
+  assert.match(portalJs, /mnMediaSaveDriveAsset/);
+  assert.match(portalJs, /mnMediaBindToEntity/);
+  assert.match(portalJs, /mnMediaExportManifest/);
+  assert.match(portalJs, /compressImageToWebp/);
+  assert.match(portalJs, /uploadDriveMediaAsset/);
+  assert.match(portalJs, /fastImageUrl/);
+  assert.match(portalCss, /\.mn-media-grid/);
+  assert.match(portalCss, /\.mn-dropzone/);
+  assert.match(customerTheme, /lh3\.googleusercontent\.com/);
+  assert.match(customerTheme, /function fastImgUrl/);
+  assert.match(customerTheme, /function extractDriveId/);
 });

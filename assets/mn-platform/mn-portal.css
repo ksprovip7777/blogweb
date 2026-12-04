@@ -1386,3 +1386,107 @@ html.mn-font-xl #mn-platform-root h2 { font-size: 28px; }
 }
 
 html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }
+
+/* Compact High-Speed ERP Tables & Google Drive Media Manager */
+.mn-shell-staff table {
+  font-size: 12.5px;
+}
+
+.mn-shell-staff th,
+.mn-shell-staff td {
+  padding: 7px 9px;
+  line-height: 1.35;
+  vertical-align: middle;
+}
+
+.mn-thumb-sm {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--mn-line);
+  background: #f1f5f9;
+  flex: 0 0 38px;
+}
+
+.mn-thumb-fallback {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 38px;
+}
+
+.mn-prod-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.mn-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.mn-media-card {
+  border: 1px solid var(--mn-line);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--mn-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.mn-media-preview {
+  width: 100%;
+  height: 120px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: #f1f5f9;
+  border: 1px solid var(--mn-line);
+}
+
+.mn-dropzone {
+  border: 2px dashed #94a3b8;
+  border-radius: 10px;
+  padding: 14px 12px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--mn-muted);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mn-dropzone.is-dragover,
+.mn-dropzone:hover {
+  border-color: var(--mn-primary);
+  background: #f0fdfa;
+  color: var(--mn-primary);
+}
+
+.mn-gallery-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.mn-inline-upload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
