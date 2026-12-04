@@ -70,7 +70,7 @@ def main() -> None:
     for path in all_sources:
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
         digest.update(b"\0")
 
     header = """/**
@@ -89,7 +89,7 @@ def main() -> None:
         content = path.read_text(encoding="utf-8").rstrip()
         parts.append(f"/* ================= SOURCE: {rel} ================= */\n\n{content}\n")
 
-    OUTPUT.write_text("\n".join(parts), encoding="utf-8")
+    OUTPUT.write_text("\n".join(parts), encoding="utf-8", newline="\n")
     print(f"Built {OUTPUT.relative_to(ROOT)} from {len(all_sources)} source files ({OUTPUT.stat().st_size} bytes)")
     print(f"Top-level functions: {len(seen_funcs)} (0 duplicates)")
     print(f"Source SHA-256: {digest.hexdigest()}")

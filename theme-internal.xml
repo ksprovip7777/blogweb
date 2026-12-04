@@ -9,7 +9,7 @@
   <b:skin><![CDATA[
     body{margin:0;background:#f4f7fa;color:#172b3a;font-family:Inter,system-ui,sans-serif}
   ]]></b:skin>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/assets/mn-platform/mn-portal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/assets/mn-platform/mn-portal.css" />
 </head>
 <body>
   <div id="mn-platform-root" data-portal-mode="staff"></div>
@@ -17,7 +17,7 @@
   <script>
     window.MN_BACKEND2_API_URL = 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
   </script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@c8e0f8889d87e837b29524832d70c5c33b47c673/api.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@0787b6ee282174619b1e332e4aed2c8f59ebf6f6/assets/mn-platform/mn-portal.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/api.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>

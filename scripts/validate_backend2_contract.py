@@ -96,7 +96,7 @@ def main() -> None:
     for path in sources:
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
         digest.update(b"\0")
     digest_match = re.search(r"Source SHA-256: ([0-9a-f]{64})", bundle_text)
 
