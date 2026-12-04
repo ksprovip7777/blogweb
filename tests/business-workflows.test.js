@@ -635,4 +635,43 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
     gas.post({ action: 'mnFinanceGetCustomerLedger', sessionToken: accountant.token, customerId: customer.user.customerId }).balance,
     0
   );
+
+  // 12. Public Storefront API returns live database Categories, Products (with RETAIL price & soldCount), and ACTIVE Promotions — cached & auto-invalidated
+  const sfGet = gas.get({ action: 'storefront' });
+  assert.equal(sfGet.success, true);
+  assert.equal(sfGet.stats.totalCategories, 1);
+  assert.equal(sfGet.stats.totalProducts, 1);
+  assert.equal(sfGet.stats.totalActivePromotions, 1);
+  assert.equal(sfGet.categories[0].categoryName, 'Ly thủy tinh');
+  assert.equal(sfGet.categories[0].productCount, 1);
+  assert.equal(sfGet.newProducts[0].sku, 'LG-CUP-350');
+  assert.equal(sfGet.newProducts[0].publicUnitPrice, 250000);
+  assert.equal(sfGet.bestSellers[0].soldCount, 4); // Only non-cancelled order counted!
+  assert.equal(sfGet.promotions[0].campaignCode, 'DEC-2026-PROMO');
+  assert.equal(sfGet.promotions[0].admin_notes, undefined); // Never leaks admin fields!
+
+  // Second storefront call hits ScriptCache with 0 sheet reads
+  gas.stats.sheetReads = 0;
+  const sfPostCached = gas.post({ action: 'mnPublicStorefront' });
+  assert.equal(sfPostCached.success, true);
+  assert.equal(gas.stats.sheetReads, 0);
+
+  // Creating a new Product automatically invalidates storefront cache immediately
+  const prod2 = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: {
+      sku: 'LG-JUG-02',
+      product_name: 'Bình thủy tinh 1.5L',
+      category_id: cat.id,
+      unit_id: unit.id,
+      brand: 'LotusGlass',
+      volume_ml: 1500,
+      is_featured: false
+    }
+  });
+  assert.equal(prod2.success, true);
+  const sfAfterCreate = gas.get({ action: 'storefront' });
+  assert.equal(sfAfterCreate.stats.totalProducts, 2);
+  assert.equal(sfAfterCreate.categories[0].productCount, 2);
 });

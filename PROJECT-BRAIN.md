@@ -115,6 +115,17 @@ Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô
   2. Tích hợp **trình giả lập kiểm tra `<SkinVariables>` của Blogger ngay trong `scripts/validate_backend2_contract.py`** → `npm run check` và GitHub Actions CI tự động bắt lỗi `InvalidVariableException` trước khi đẩy code, không bao giờ tái diễn.
   3. Nâng cấp kiến trúc No-Code mở rộng: tách `Blog1` thành các `<b:includable>` tái sử dụng (`mnBreadcrumb`, `mnPostCard`, `mnPostSchema`), bổ sung khe cắm mở rộng `mn-before-portal` & `mn-after-blog`, và thêm widget ẩn `HTML8`/`HTML3` (`mn-system-config`) cho phép đổi URL Worker ngay trong Blogger **Bố cục (Layout)** mà không cần sửa HTML/XML.
 
+### Bài học #11 — Hiển thị Đúng Dữ Liệu Thật Từ Database Trên Trang Chủ Công Khai (`mnPublicStorefront`) & Chuẩn Blogger Từ Kiểm Toán
+- **Yêu cầu cốt lõi:** Trang chủ phải phản ánh **chính xác 100% dữ liệu trong Database Backend 2** (`Categories`, `Products`, `Units`, bảng giá `RETAIL` công khai, tổng lượt bán từ `SalesOrderItems` không hủy, và `PromotionCampaigns` đang trong khung giờ `ACTIVE`) ngay cả khi khách chưa đăng nhập — tuyệt đối không cứng hóa dữ liệu mẫu hay tách rời Blogger Label khỏi kho dữ liệu thật.
+- **Giải pháp kiến trúc đã triển khai (`06_ApiGateway.gs`, `20_CatalogPricingService.gs`, `02_Database.gs`, `workers/backend2-proxy.js`, `api.js`, `theme-customer.xml`, `mn-portal.js`):**
+  1. Thêm route công khai chỉ-đọc **`mnPublicStorefront`** (hỗ trợ cả `GET ?action=storefront` — không cần preflight `OPTIONS` — lẫn `POST mnPublicStorefront`, tổng **105 routes: 5 auth + 1 public + 99 business/admin**).
+  2. **An toàn tuyệt đối:** Chỉ xuất DTO công khai (`Categories`, `Products`, giá niêm yết `RETAIL`, tổng `soldCount` tổng hợp, `PromotionCampaigns` đang hoạt động) — tuyệt đối không lộ PII, đơn hàng, giá sỉ/VIP riêng hay tồn kho nội bộ.
+  3. **Cache thông minh 3 phút (`CacheService`):** Lượt tải tiếp theo đạt **0 lượt đọc Google Sheets**, và `MN_DB._cacheUpsertRow_()` tự động hủy cache tức thì mỗi khi Admin tạo/sửa `Categories`, `Units`, `Products`, `PriceLists`, `PriceListItems`, `PromotionCampaigns`, `PromotionWindows`.
+  4. **Áp dụng kiến thức chuẩn Blogger từ kho kiểm toán (`E:\Project\Aloading\giaodienblog`):**
+     - Chuẩn hóa toàn bộ `<b:section id="...">` sang **chỉ gồm chữ cái và chữ số** (không dấu gạch ngang `-`) và tự động kiểm tra trong `validate_backend2_contract.py`.
+     - Áp dụng `noindex, follow` + canonical về trang chủ cho trang tìm kiếm/nhãn/lưu trữ để tránh loãng SEO; thêm `prefers-reduced-motion`, modal xem chi tiết thông số kỹ thuật sản phẩm dùng **100% delegated click (`data-mn-act`) không có inline `onclick`**, thời gian đọc ước tính và nút chia sẻ bài viết.
+     - Cho phép khách chưa đăng nhập bấm **`+ Giỏ hàng`** ngay trên thẻ sản phẩm hoặc Modal thông số (đồng bộ thẳng vào `mn-portal.js` qua `mn:external-cart-add`) trước khi đăng nhập SĐT để chốt đơn.
+
 ---
 
 ## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao

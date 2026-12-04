@@ -293,6 +293,10 @@ async function mnBackend2Health() {
     }
 }
 
+async function mnBackend2PublicStorefront() {
+    return mnBackend2Call('mnPublicStorefront', {});
+}
+
 // ====================== CUSTOMER API ======================
 const MN_CUSTOMER_SESSION_KEY = 'mn_customer_session_v1';
 const MN_STAFF_SESSION_KEY = 'mn_staff_session_v1';

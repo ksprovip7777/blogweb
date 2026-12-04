@@ -2220,12 +2220,36 @@
   });
 
   window.addEventListener('mn:open-cart', () => {
+    loadCart();
+    refreshCartBadge();
     const root = host();
     if (root) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (state.view === 'customer' && state.customer) {
       loadCustomer('cart');
     } else {
-      note('Cô/Chú vui lòng đăng nhập bằng số điện thoại để xem giỏ hàng và đặt mua.');
+      note('Giỏ hàng hiện có ' + cartCount() + ' sản phẩm. Cô/Chú vui lòng đăng nhập bằng số điện thoại bên dưới để xem báo giá và đặt hàng.');
+    }
+  });
+
+  window.addEventListener('mn:external-cart-add', ev => {
+    const item = ev && ev.detail;
+    if (!item || !item.productId) return;
+    loadCart();
+    const qty = Math.max(1, Math.min(999, Math.floor(Number(item.quantity) || 1)));
+    const old = state.cart.find(z => z.productId === item.productId);
+    if (old) old.quantity = Math.min(999, Number(old.quantity) + qty);
+    else state.cart.push({
+      productId: String(item.productId),
+      productName: String(item.productName || ''),
+      sku: String(item.sku || ''),
+      unitId: String(item.unitId || ''),
+      quantity: qty
+    });
+    saveCart();
+    refreshCartBadge();
+    note('Đã thêm "' + (item.productName || 'sản phẩm') + '" (SL: ' + qty + ') vào giỏ hàng.');
+    if (state.view === 'customer' && state.customer && state.activeCustomerTab === 'cart') {
+      loadCustomer('cart');
     }
   });
 })();

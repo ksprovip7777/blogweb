@@ -117,7 +117,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   <!-- 1. Thanh định danh Cổng Nội Bộ (Chỉnh tên/logo trong Blogger Bố cục) -->
   <header class="mn-internal-bar" role="banner">
     <div class="mn-wrap mn-internal-bar-inner">
-      <b:section class="mn-internal-header" id="mn-internal-header" maxwidgets="1" showaddelement="yes">
+      <b:section class="mn-internal-header" id="mnInternalHeader" maxwidgets="1" showaddelement="yes">
         <b:widget id="Header1" locked="false" title="Tiêu đề Cổng Nội Bộ" type="Header" version="2">
           <b:includable id="main">
             <p class="mn-internal-title"><data:title/></p>
@@ -130,7 +130,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
   <!-- 2. Bảng thông báo ca làm việc / chốt chuyến (Quản lý sửa trực tiếp trong Blogger Bố cục) -->
   <div class="mn-wrap mn-notice-zone">
-    <b:section class="mn-notice-section" id="mn-internal-notice" showaddelement="yes">
+    <b:section class="mn-notice-section" id="mnInternalNotice" showaddelement="yes">
       <b:widget id="HTML1" locked="false" title="Thông báo vận hành nội bộ (Ẩn/Sửa trong Bố cục)" type="HTML" version="2">
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[Cổng vận hành nội bộ MN_PPTANSAIGON (ADMIN · SALES · KHO/ĐIỀU PHỐI · TÀI XẾ · KẾ TOÁN). Chỉ sử dụng tài khoản nhân viên được cấp quyền.]]></b:widget-setting>
@@ -149,7 +149,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   <!-- 4. Footer Nội Bộ -->
   <footer class="mn-internal-footer" role="contentinfo">
     <div class="mn-wrap">
-      <b:section class="mn-internal-footer-sec" id="mn-internal-footer" showaddelement="yes">
+      <b:section class="mn-internal-footer-sec" id="mnInternalFooter" showaddelement="yes">
         <b:widget id="HTML2" locked="false" title="Chân trang nội bộ" type="HTML" version="2">
           <b:widget-settings>
             <b:widget-setting name="content"><![CDATA[MN_PPTANSAIGON Internal Operations Portal · Protected (noindex / nofollow)]]></b:widget-setting>
@@ -162,7 +162,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
   <!-- Widget Cấu hình No-Code cho Cổng Nội Bộ -->
   <div hidden="hidden">
-    <b:section class="mn-config-sec" id="mn-system-config" maxwidgets="1" showaddelement="yes">
+    <b:section class="mn-config-sec" id="mnSystemConfig" maxwidgets="1" showaddelement="yes">
       <b:widget id="HTML3" locked="false" title="Cấu hình URL Worker Nội Bộ (Sửa không cần code trong Bố cục)" type="HTML" version="2">
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[<span id="mn-layout-api-config" data-api-url=""></span>]]></b:widget-setting>

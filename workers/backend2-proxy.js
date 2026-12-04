@@ -193,10 +193,10 @@ export default {
 
     if (request.method === 'GET') {
       const action = new URL(request.url).searchParams.get('action') || 'health';
-      if (action !== 'health') {
+      if (action !== 'health' && action !== 'storefront') {
         return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED', requestId }, 405, headers);
       }
-      url.searchParams.set('action', 'health');
+      url.searchParams.set('action', action);
       return fetchUpstreamJson(
         url.toString(),
         { method: 'GET', redirect: 'follow', headers: { 'Accept': 'application/json' } },

@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: f64b34e2f2d63f8ac774eebd8148332c6176806c6635f3c77ae2801884f63d92
+ * Source SHA-256: 62755bfe78dd316b0b98ae892ae9decd053dc3e7e22e5668c69e3ca1e8d2f4a8
  */
 
 
@@ -500,6 +500,12 @@ const MN_DB = {
     if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
         typeof mnAuthzInvalidateCatalogCache_ === 'function') {
       mnAuthzInvalidateCatalogCache_();
+    }
+    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
+         table === 'PriceLists' || table === 'PriceListItems' ||
+         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
+        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
+      mnCatalogInvalidateStorefrontCache_();
     }
   },
 
@@ -2914,6 +2920,7 @@ const MN_API = Object.freeze({
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
     mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
+    mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
     mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
@@ -2987,16 +2994,38 @@ const MN_API = Object.freeze({
   })
 });
 
-/** Public, non-sensitive health endpoint. */
+/** Public, non-sensitive health and read-only storefront endpoints. */
 function doGet(e) {
   const action=String((e&&e.parameter&&e.parameter.action)||'health');
-  if(action!=='health') return mnApiJson_(mnApiFailure_(
+  if(action==='health') {
+    return mnApiJson_({
+      success:true,service:MN.APP_CODE,backend:'BACKEND_2',
+      apiVersion:MN_API.VERSION,status:'READY'
+    });
+  }
+  if(action==='storefront') {
+    const requestId=mnId_();
+    try {
+      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
+      mnRegisterAllSchemas();
+      const res=mnCatalogGetPublicStorefront_();
+      res.requestId=requestId;
+      return mnApiJson_(res);
+    } catch(error) {
+      const publicError=mnApiPublicError_(error);
+      return mnApiJson_(mnApiFailure_(publicError.code,publicError.message,requestId));
+    }
+  }
+  return mnApiJson_(mnApiFailure_(
     'ROUTE_NOT_FOUND','API route không tồn tại.',mnId_()
   ));
-  return mnApiJson_({
-    success:true,service:MN.APP_CODE,backend:'BACKEND_2',
-    apiVersion:MN_API.VERSION,status:'READY'
-  });
+}
+
+function mnApiPublicDispatch_(body) {
+  mnRegisterAllSchemas();
+  const action=String(body.action||'');
+  if(action==='mnPublicStorefront') return mnCatalogGetPublicStorefront_(body.filters||{});
+  throw mnFail_('ROUTE_NOT_FOUND','API action công khai không được hỗ trợ.');
 }
 
 /** Independent POST dispatcher for Backend 2. */
@@ -3022,6 +3051,7 @@ function doPost(e) {
       return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND','API action không được hỗ trợ.',requestId));
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
+    else if(route.handler==='PUBLIC') result=mnApiPublicDispatch_(body);
     else if(route.handler==='BUSINESS') result=mnApiBusinessDispatch_(body);
     else throw mnFail_('INTERNAL_ERROR','API handler chưa được triển khai.');
     if(result&&typeof result==='object') {
@@ -8135,6 +8165,214 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
   };
 }
 
+
+const MN_PUBLIC_STOREFRONT_CACHE_TTL_SEC = 180;
+
+function mnCatalogStorefrontCacheKey_() {
+  let dbId = 'DEFAULT';
+  try { dbId = typeof mnDbId_ === 'function' ? String(mnDbId_() || 'DEFAULT') : 'DEFAULT'; } catch (_) {}
+  return 'MN_PUBLIC_STOREFRONT_V1_' + dbId;
+}
+
+function mnCatalogInvalidateStorefrontCache_() {
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      CacheService.getScriptCache().remove(mnCatalogStorefrontCacheKey_());
+    }
+  } catch (_) {}
+}
+
+/**
+ * Public, read-only storefront feed built directly from live Backend 2 tables:
+ * Categories, Units, Products, public/RETAIL PriceLists/PriceListItems,
+ * aggregated SalesOrderItems sold counts (zero PII), and active PromotionCampaigns.
+ * Cached in ScriptCache for 3 minutes and auto-invalidated on any admin catalog/promo write.
+ */
+function mnCatalogGetPublicStorefront_(filters) {
+  filters = filters || {};
+  const cacheKey = mnCatalogStorefrontCacheKey_();
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      const cached = CacheService.getScriptCache().get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.success === true && Array.isArray(parsed.categories)) return parsed;
+      }
+    }
+  } catch (_) {}
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const activeCategories = MN_DB.all('Categories')
+    .filter(mnCatalogActive_)
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) ||
+      String(a.category_name || '').localeCompare(String(b.category_name || ''), 'vi'));
+
+  const categoryById = {};
+  activeCategories.forEach(c => { categoryById[String(c.category_id)] = c; });
+
+  const unitById = {};
+  MN_DB.all('Units').filter(mnCatalogActive_).forEach(u => { unitById[String(u.unit_id)] = u; });
+
+  // Public display prices: only ACTIVE effective PriceLists with blank or RETAIL customer_type
+  const publicPriceLists = MN_DB.all('PriceLists').filter(pl =>
+    mnCatalogActive_(pl) &&
+    (!pl.customer_type || String(pl.customer_type).trim().toUpperCase() === 'RETAIL') &&
+    mnCatalogEffective_(pl.valid_from, pl.valid_to, nowIso)
+  ).sort((a, b) =>
+    Number(String(b.customer_type || '').toUpperCase() === 'RETAIL') - Number(String(a.customer_type || '').toUpperCase() === 'RETAIL') ||
+    (Number(b.priority) || 0) - (Number(a.priority) || 0)
+  );
+  const publicPriceListPriority = {};
+  publicPriceLists.forEach((pl, idx) => { publicPriceListPriority[String(pl.price_list_id)] = idx; });
+
+  const publicPriceByProduct = {};
+  if (publicPriceLists.length) {
+    MN_DB.all('PriceListItems').forEach(item => {
+      if (!mnCatalogActive_(item)) return;
+      const listRank = publicPriceListPriority[String(item.price_list_id)];
+      if (listRank === undefined) return;
+      if (!mnCatalogEffective_(item.valid_from, item.valid_to, nowIso)) return;
+      const minQty = item.min_quantity === '' || item.min_quantity == null ? 1 : Number(item.min_quantity);
+      if (minQty > 1) return;
+      const price = Number(item.unit_price);
+      if (!Number.isFinite(price) || price <= 0) return;
+      const pid = String(item.product_id);
+      const prev = publicPriceByProduct[pid];
+      if (!prev || listRank < prev.rank || (listRank === prev.rank && price < prev.price)) {
+        publicPriceByProduct[pid] = { rank: listRank, price: price };
+      }
+    });
+  }
+
+  // Aggregated sold quantity per product across non-cancelled orders (no PII exposed)
+  const validOrderIds = new Set();
+  MN_DB.all('SalesOrders').forEach(o => {
+    if (String(o.fulfillment_status || '').toUpperCase() !== 'CANCELLED') {
+      validOrderIds.add(String(o.sales_order_id));
+    }
+  });
+  const soldByProduct = {};
+  if (validOrderIds.size > 0) {
+    MN_DB.all('SalesOrderItems').forEach(line => {
+      if (!validOrderIds.has(String(line.sales_order_id))) return;
+      const pid = String(line.product_id);
+      const qty = Number(line.quantity_ordered) || 0;
+      if (qty > 0) soldByProduct[pid] = (soldByProduct[pid] || 0) + qty;
+    });
+  }
+
+  const productCountByCat = {};
+  const activeProducts = MN_DB.all('Products')
+    .filter(p => mnCatalogActive_(p) && !!categoryById[String(p.category_id)] && !!unitById[String(p.unit_id)])
+    .map(row => {
+      const cat = categoryById[String(row.category_id)];
+      const unit = unitById[String(row.unit_id)];
+      const cid = String(row.category_id);
+      productCountByCat[cid] = (productCountByCat[cid] || 0) + 1;
+      const priceEntry = publicPriceByProduct[String(row.product_id)];
+      return {
+        productId: String(row.product_id),
+        sku: String(row.sku || ''),
+        productName: String(row.product_name || ''),
+        categoryId: cid,
+        categoryCode: cat ? String(cat.category_code || '') : '',
+        categoryName: cat ? String(cat.category_name || '') : '',
+        unitId: String(row.unit_id),
+        unitName: unit ? String(unit.unit_name || '') : '',
+        brand: String(row.brand || ''),
+        material: String(row.material || ''),
+        volumeMl: row.volume_ml === '' || row.volume_ml == null ? null : Number(row.volume_ml),
+        lengthMm: row.length_mm === '' || row.length_mm == null ? null : Number(row.length_mm),
+        widthMm: row.width_mm === '' || row.width_mm == null ? null : Number(row.width_mm),
+        heightMm: row.height_mm === '' || row.height_mm == null ? null : Number(row.height_mm),
+        weightGram: row.weight_gram === '' || row.weight_gram == null ? null : Number(row.weight_gram),
+        cartonQuantity: row.carton_quantity === '' || row.carton_quantity == null ? null : Number(row.carton_quantity),
+        cartonWeightKg: row.carton_weight_kg === '' || row.carton_weight_kg == null ? null : Number(row.carton_weight_kg),
+        description: String(row.description || ''),
+        mainImageUrl: String(row.main_image_url || ''),
+        isFeatured: row.is_featured === true,
+        publicUnitPrice: priceEntry ? priceEntry.price : null,
+        soldCount: soldByProduct[String(row.product_id)] || 0,
+        createdAt: String(row.created_at || '')
+      };
+    });
+
+  const categories = activeCategories.map(c => ({
+    categoryId: String(c.category_id),
+    categoryCode: String(c.category_code || ''),
+    categoryName: String(c.category_name || ''),
+    parentCategoryId: String(c.parent_category_id || ''),
+    description: String(c.description || ''),
+    imageUrl: String(c.image_url || ''),
+    sortOrder: Number(c.sort_order) || 0,
+    productCount: productCountByCat[String(c.category_id)] || 0
+  }));
+
+  const newProducts = activeProducts.slice().sort((a, b) =>
+    (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) ||
+    a.productName.localeCompare(b.productName, 'vi')
+  ).slice(0, 8);
+
+  const bestSellers = activeProducts.slice().sort((a, b) =>
+    (b.soldCount - a.soldCount) ||
+    (Number(b.isFeatured) - Number(a.isFeatured)) ||
+    (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
+  ).slice(0, 8);
+
+  // Active promotional campaigns currently within an active time window
+  const activeWindows = MN_DB.all('PromotionWindows').filter(w =>
+    String(w.window_status) === 'ACTIVE' &&
+    Number.isFinite(Date.parse(w.starts_at)) &&
+    Number.isFinite(Date.parse(w.ends_at)) &&
+    Date.parse(w.starts_at) <= now && now <= Date.parse(w.ends_at)
+  );
+  const activeCampaignIds = new Set(activeWindows.map(w => String(w.campaign_id)));
+  const promotions = MN_DB.all('PromotionCampaigns').filter(c =>
+    String(c.campaign_status) === 'ACTIVE' && activeCampaignIds.has(String(c.campaign_id))
+  ).sort((a, b) =>
+    (Number(b.campaign_priority) || 0) - (Number(a.campaign_priority) || 0) ||
+    String(a.campaign_name || '').localeCompare(String(b.campaign_name || ''), 'vi')
+  ).slice(0, 12).map(c => {
+    const wins = activeWindows.filter(w => String(w.campaign_id) === String(c.campaign_id))
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    return {
+      campaignId: String(c.campaign_id),
+      campaignCode: String(c.campaign_code || ''),
+      campaignName: String(c.campaign_name || ''),
+      campaignType: String(c.campaign_type || ''),
+      description: String(c.campaign_description || ''),
+      startsAt: wins[0] ? String(wins[0].starts_at || '') : '',
+      endsAt: wins.length ? String(wins[wins.length - 1].ends_at || '') : ''
+    };
+  });
+
+  const payload = {
+    success: true,
+    generatedAt: new Date(now).toISOString(),
+    stats: {
+      totalCategories: categories.length,
+      totalProducts: activeProducts.length,
+      totalActivePromotions: promotions.length
+    },
+    categories: categories,
+    newProducts: newProducts,
+    bestSellers: bestSellers,
+    promotions: promotions,
+    products: activeProducts.slice(0, 100)
+  };
+
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      const serialized = JSON.stringify(payload);
+      if (serialized.length < 95000) {
+        CacheService.getScriptCache().put(cacheKey, serialized, MN_PUBLIC_STOREFRONT_CACHE_TTL_SEC);
+      }
+    }
+  } catch (_) {}
+
+  return payload;
+}
 
 /** Read-only product catalogue query for authenticated callers. */
 function mnCatalogListProducts_(filters, principal) {

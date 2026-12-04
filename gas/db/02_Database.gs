@@ -313,6 +313,12 @@ const MN_DB = {
         typeof mnAuthzInvalidateCatalogCache_ === 'function') {
       mnAuthzInvalidateCatalogCache_();
     }
+    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
+         table === 'PriceLists' || table === 'PriceListItems' ||
+         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
+        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
+      mnCatalogInvalidateStorefrontCache_();
+    }
   },
 
   insertUnlocked_(table, input, actorId, requestKey) {

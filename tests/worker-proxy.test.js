@@ -111,6 +111,13 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
     assert.equal(healthRes.status, 200);
     assert.equal((await healthRes.json()).status, 'READY');
 
+    // 1b. Public storefront GET route is also allowlisted
+    const sfRes = await worker.fetch(new Request('https://worker.test/?action=storefront', {
+      method: 'GET',
+      headers: { Origin: 'https://customer-test.blogspot.com' }
+    }), ENV);
+    assert.equal(sfRes.status, 200);
+
     // 2. Upstream returns HTML login/error page -> 502 BACKEND2_UPSTREAM_INVALID_RESPONSE
     global.fetch = async () => new Response('<html><body>Google Sign In</body></html>', {
       status: 200,

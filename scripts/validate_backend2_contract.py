@@ -62,12 +62,13 @@ def main() -> None:
     bundle_text = BUNDLE.read_text(encoding="utf-8")
 
     routes = re.findall(
-        r"^\s{4}(mn[A-Za-z0-9_]+):\{method:'POST',handler:'(AUTH|BUSINESS)'\}",
+        r"^\s{4}(mn[A-Za-z0-9_]+):\{method:'POST',handler:'(AUTH|PUBLIC|BUSINESS)'\}",
         gateway_text,
         re.M,
     )
     route_names = {name for name, _ in routes}
     auth_routes = {name for name, kind in routes if kind == "AUTH"}
+    public_routes = {name for name, kind in routes if kind == "PUBLIC"}
     business_routes = {name for name, kind in routes if kind == "BUSINESS"}
     switch_cases = set(re.findall(r"case '(mn[A-Za-z0-9_]+)':", gateway_text))
 
@@ -101,9 +102,9 @@ def main() -> None:
     digest_match = re.search(r"Source SHA-256: ([0-9a-f]{64})", bundle_text)
 
     errors: list[str] = []
-    if len(routes) != 104 or len(auth_routes) != 5 or len(business_routes) != 99:
+    if len(routes) != 105 or len(auth_routes) != 5 or len(public_routes) != 1 or len(business_routes) != 99:
         errors.append(
-            f"Unexpected Gateway routes: total={len(routes)}, auth={len(auth_routes)}, business={len(business_routes)}"
+            f"Unexpected Gateway routes: total={len(routes)}, auth={len(auth_routes)}, public={len(public_routes)}, business={len(business_routes)}"
         )
     if business_routes != switch_cases:
         errors.append(
@@ -148,6 +149,14 @@ def main() -> None:
         if expected_mode and f"data-portal-mode='{expected_mode}'" not in theme_text and f'data-portal-mode="{expected_mode}"' not in theme_text:
             errors.append(f"{theme_name} is missing data-portal-mode='{expected_mode}'")
 
+        # Enforce official Blogger alphanumeric section IDs on modern portal themes
+        if expected_mode:
+            root_el = ET.fromstring(theme_text)
+            for sec_el in root_el.findall(".//{http://www.google.com/2005/gml/b}section"):
+                sec_id = sec_el.attrib.get("id", "")
+                if not re.match(r"^[A-Za-z][A-Za-z0-9]*$", sec_id):
+                    errors.append(f"{theme_name} <b:section id='{sec_id}'> must be alphanumeric per official Blogger spec")
+
         # Mirror Google Blogger's server-side SkinVariables XML compiler (prevents InvalidVariableException)
         skin_match = re.search(r"<b:skin><!\[CDATA\[(.*?)\]\]></b:skin>", theme_text, re.S)
         if skin_match:
@@ -181,7 +190,7 @@ def main() -> None:
             print("ERROR:", error)
         raise SystemExit(1)
 
-    print(f"Backend 2 contract OK: {len(routes)} routes ({len(auth_routes)} auth + {len(business_routes)} business/admin)")
+    print(f"Backend 2 contract OK: {len(routes)} routes ({len(auth_routes)} auth + {len(public_routes)} public + {len(business_routes)} business/admin)")
     print(f"Blogger Backend 2 helper actions: {len(client_actions)}; all are allowlisted")
     print(f"Bundle manifest OK: {len(markers)} source files; {len(defined_fns)} functions (0 duplicates); Backend 1 excluded; SHA-256 verified")
     print(f"Blogger XML themes OK: {', '.join(name for name, _ in THEMES)}")

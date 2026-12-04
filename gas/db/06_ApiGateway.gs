@@ -49,6 +49,7 @@ const MN_API = Object.freeze({
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
     mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
+    mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
     mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
@@ -122,16 +123,38 @@ const MN_API = Object.freeze({
   })
 });
 
-/** Public, non-sensitive health endpoint. */
+/** Public, non-sensitive health and read-only storefront endpoints. */
 function doGet(e) {
   const action=String((e&&e.parameter&&e.parameter.action)||'health');
-  if(action!=='health') return mnApiJson_(mnApiFailure_(
+  if(action==='health') {
+    return mnApiJson_({
+      success:true,service:MN.APP_CODE,backend:'BACKEND_2',
+      apiVersion:MN_API.VERSION,status:'READY'
+    });
+  }
+  if(action==='storefront') {
+    const requestId=mnId_();
+    try {
+      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
+      mnRegisterAllSchemas();
+      const res=mnCatalogGetPublicStorefront_();
+      res.requestId=requestId;
+      return mnApiJson_(res);
+    } catch(error) {
+      const publicError=mnApiPublicError_(error);
+      return mnApiJson_(mnApiFailure_(publicError.code,publicError.message,requestId));
+    }
+  }
+  return mnApiJson_(mnApiFailure_(
     'ROUTE_NOT_FOUND','API route không tồn tại.',mnId_()
   ));
-  return mnApiJson_({
-    success:true,service:MN.APP_CODE,backend:'BACKEND_2',
-    apiVersion:MN_API.VERSION,status:'READY'
-  });
+}
+
+function mnApiPublicDispatch_(body) {
+  mnRegisterAllSchemas();
+  const action=String(body.action||'');
+  if(action==='mnPublicStorefront') return mnCatalogGetPublicStorefront_(body.filters||{});
+  throw mnFail_('ROUTE_NOT_FOUND','API action công khai không được hỗ trợ.');
 }
 
 /** Independent POST dispatcher for Backend 2. */
@@ -157,6 +180,7 @@ function doPost(e) {
       return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND','API action không được hỗ trợ.',requestId));
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
+    else if(route.handler==='PUBLIC') result=mnApiPublicDispatch_(body);
     else if(route.handler==='BUSINESS') result=mnApiBusinessDispatch_(body);
     else throw mnFail_('INTERNAL_ERROR','API handler chưa được triển khai.');
     if(result&&typeof result==='object') {

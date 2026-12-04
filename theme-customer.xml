@@ -29,14 +29,15 @@
   <b:if cond="data:blog.metaDescription">
     <meta expr:content="data:blog.metaDescription" name="description" />
   <b:else/>
-    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Danh mục Đồ uống, Đồ dùng bàn ăn, Đồ chứa trang trí, Bộ sản phẩm, Sản phẩm mới, Bán chạy, Khuyến mãi và Tin tức. Giao nhanh, đổi mới 100% bể vỡ, hỗ trợ xuất VAT." name="description" />
+    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Danh mục Catalogue, Sản phẩm mới, Sản phẩm bán chạy, Khuyến mãi đồng bộ trực tiếp từ hệ thống dữ liệu và Tin tức. Đổi mới 100% bể vỡ, hỗ trợ xuất VAT điện tử." name="description" />
   </b:if>
 
-  <!-- Canonical & Robots chuẩn Google Search + AI Search (GEO/AEO) -->
-  <link expr:href="data:blog.canonicalUrl" rel="canonical" />
-  <b:if cond="data:view.isSearch or data:view.isArchive or data:view.isError">
+  <!-- Canonical & Robots chuẩn Google Search + AI Search (tránh trùng lặp index ở trang tìm kiếm/nhãn/lưu trữ) -->
+  <b:if cond="data:view.isSearch or data:view.isArchive or data:view.isLabelSearch or data:view.isError">
+    <link expr:href="data:blog.homepageUrl" rel="canonical" />
     <meta content="noindex, follow" name="robots" />
   <b:else/>
+    <link expr:href="data:blog.canonicalUrl" rel="canonical" />
     <meta content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" name="robots" />
     <meta content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" name="googlebot" />
   </b:if>
@@ -45,7 +46,7 @@
   <meta expr:content="data:blog.title" property="og:site_name" />
   <meta content="vi_VN" property="og:locale" />
   <meta expr:content="data:blog.canonicalUrl" property="og:url" />
-  <b:if cond="data:view.isSingleItem">
+  <b:if cond="data:view.isPost">
     <meta content="article" property="og:type" />
     <meta expr:content="data:blog.pageName" property="og:title" />
   <b:else/>
@@ -55,7 +56,7 @@
   <b:if cond="data:blog.metaDescription">
     <meta expr:content="data:blog.metaDescription" property="og:description" />
   <b:else/>
-    <meta content="Thủy tinh gia dụng Lotus Glass chính hãng từ Việt Tiệp (công nghệ Czech). Đặt mua sỉ và lẻ dễ dàng, đổi mới 100% nếu bể vỡ khi giao, xuất hóa đơn VAT điện tử." property="og:description" />
+    <meta content="Thủy tinh gia dụng Lotus Glass chính hãng từ Việt Tiệp (công nghệ Czech). Đồng bộ dữ liệu sản phẩm trực tiếp, đổi mới 100% nếu bể vỡ khi giao, xuất hóa đơn VAT điện tử." property="og:description" />
   </b:if>
   <b:if cond="data:blog.postImageUrl">
     <meta expr:content="data:blog.postImageUrl" property="og:image" />
@@ -141,10 +142,10 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Thủy tinh Lotus Glass gồm những nhóm sản phẩm nào?",
+            "name": "Sản phẩm trên website Lotus Glass có đồng bộ trực tiếp với kho hàng không?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Lotus Glass (Thủy tinh Pha lê Việt Tiệp, công nghệ Cộng hòa Czech từ năm 2008) chia thành 4 nhóm chính: Đồ uống (cốc, ly trà cà phê, cốc bia, ly rượu), Đồ dùng bàn ăn (chén, tô, đĩa), Đồ chứa và trang trí (bình nước, bình ngâm, hũ hộp thực phẩm, lọ hoa pha lê) và Bộ sản phẩm quà tặng."
+              "text": "Có. Toàn bộ danh mục Catalogue, Sản phẩm mới, Sản phẩm bán chạy, thông số dung tích/quy cách thùng và chương trình Khuyến mãi đều được đồng bộ trực tiếp từ hệ thống dữ liệu Backend 2 MN_PPTANSAIGON."
             }
           },
           {
@@ -152,7 +153,7 @@
             "name": "Người lớn tuổi không quen gõ điện thoại thì mua hàng Lotus Glass như thế nào cho dễ?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cô/Chú có thể bấm nút Cỡ chữ Lớn hoặc Rất lớn ở đầu trang, chạm vào các ô danh mục hình to, bấm nút Micro để nói tên sản phẩm cần tìm, hoặc bấm nút Gọi ngay 0981 500 400 / Zalo để nhân viên hỗ trợ lên đơn."
+              "text": "Cô/Chú bấm nút Cỡ chữ Lớn hoặc Rất lớn ở đầu trang, chạm vào các ô danh mục hình to, bấm nút Micro để nói tên sản phẩm cần tìm, dùng nút trừ/cộng để chọn số lượng hoặc gọi ngay 0981 500 400 / Zalo để nhân viên hỗ trợ lên đơn."
             }
           },
           {
@@ -160,7 +161,7 @@
             "name": "Mua hàng thủy tinh giao đi xa có sợ bể vỡ và có xuất hóa đơn VAT không?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Mọi đơn hàng đều được bọc chống sốc nhiều lớp, miễn phí vận chuyển đơn từ 500.000đ theo chính sách, cam kết đổi mới 100% nếu bể vỡ khi vận chuyển và hỗ trợ xuất hóa đơn VAT điện tử đầy đủ."
+              "text": "Mọi đơn hàng đều được bọc chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi vận chuyển và hỗ trợ xuất hóa đơn VAT điện tử đầy đủ."
             }
           }
         ]
@@ -234,6 +235,9 @@ body {
 @media (min-width: 820px) {
   body { padding-bottom: 0; }
 }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
 a { color: $(brand.primary); text-decoration: none; }
 a:hover { color: $(brand.primaryHover); text-decoration: underline; }
 button, input, select, textarea { font-family: inherit; }
@@ -246,7 +250,7 @@ button, input, select, textarea { font-family: inherit; }
 
 .mn-wrap { max-width: $(container.width); margin: 0 auto; padding: 0 16px; }
 
-/* 1. Top Utility Bar kiểu lotusglass.blogspot.com (#e2f3f0 thanh lịch) + Chỉnh cỡ chữ 1 chạm */
+/* 1. Top Utility Bar + Chỉnh cỡ chữ 1 chạm */
 .mn-topbar {
   background: $(topbar.background);
   color: $(topbar.color);
@@ -286,7 +290,7 @@ button, input, select, textarea { font-family: inherit; }
   color: #ffffff;
 }
 
-/* 2. Sticky Header: Logo Lotus Glass + Tìm kiếm giọng nói + Tài khoản + Giỏ hàng */
+/* 2. Sticky Header */
 .mn-site-header {
   background: rgba(255, 255, 255, 0.97);
   backdrop-filter: blur(10px);
@@ -304,37 +308,11 @@ button, input, select, textarea { font-family: inherit; }
   flex-wrap: wrap;
   padding: 12px 0 10px;
 }
-.mn-brand-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  text-decoration: none;
-  color: inherit;
-}
+.mn-brand-link { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
 .mn-brand-link:hover { text-decoration: none; }
-.mn-brand-logo {
-  height: 50px;
-  width: auto;
-  max-width: 190px;
-  object-fit: contain;
-  display: block;
-}
-.mn-brand-title {
-  margin: 0;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: $(text.color);
-  line-height: 1.15;
-}
-.mn-brand-desc {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: $(brand.accent);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
+.mn-brand-logo { height: 50px; width: auto; max-width: 190px; object-fit: contain; display: block; }
+.mn-brand-title { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: $(text.color); line-height: 1.15; }
+.mn-brand-desc { margin: 2px 0 0; font-size: 11.5px; font-weight: 700; color: $(brand.accent); text-transform: uppercase; letter-spacing: 0.04em; }
 
 .mn-header-search {
   flex: 1 1 300px;
@@ -347,583 +325,205 @@ button, input, select, textarea { font-family: inherit; }
   border-radius: 999px;
   padding: 4px 6px 4px 14px;
 }
-.mn-header-search:focus-within {
-  background: #ffffff;
-  border-color: $(brand.primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
-}
-.mn-header-search input {
-  flex: 1 1 auto;
-  min-width: 90px;
-  border: 0;
-  background: transparent;
-  padding: 8px 4px;
-  font-size: 15px;
-  color: $(text.color);
-  outline: none;
-}
-.mn-search-clear {
-  border: 0;
-  background: transparent;
-  color: $(text.muted);
-  font-size: 16px;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  cursor: pointer;
-  display: none;
-}
+.mn-header-search:focus-within { background: #ffffff; border-color: $(brand.primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14); }
+.mn-header-search input { flex: 1 1 auto; min-width: 90px; border: 0; background: transparent; padding: 8px 4px; font-size: 15px; color: $(text.color); outline: none; }
+.mn-search-clear { border: 0; background: transparent; color: $(text.muted); font-size: 16px; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; display: none; }
 .mn-header-voice,
-.mn-header-submit {
-  min-height: 40px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 0;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.mn-header-voice {
-  background: $(pill.background);
-  color: $(brand.primary);
-  border: 1px solid #99f6e4;
-}
-.mn-header-submit {
-  background: $(brand.primary);
-  color: #ffffff;
-}
+.mn-header-submit { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 0; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.mn-header-voice { background: $(pill.background); color: $(brand.primary); border: 1px solid #99f6e4; }
+.mn-header-submit { background: $(brand.primary); color: #ffffff; }
 .mn-header-submit:hover { background: $(brand.primaryHover); }
 
-.mn-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
+.mn-header-actions { display: inline-flex; align-items: center; gap: 8px; }
 .mn-header-account-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 1.5px solid $(border.color);
-  background: #ffffff;
-  color: $(text.color);
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
+  border-radius: 999px; border: 1.5px solid $(border.color); background: #ffffff; color: $(text.color);
+  font-size: 14px; font-weight: 700; text-decoration: none;
 }
 .mn-header-account-btn:hover { border-color: $(brand.primary); color: $(brand.primary); text-decoration: none; }
 .mn-header-cart-btn {
-  background: $(text.color);
-  color: #ffffff;
-  border: 0;
-  min-height: 44px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 800;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  background: $(text.color); color: #ffffff; border: 0; min-height: 44px; padding: 8px 16px;
+  border-radius: 999px; font-size: 14px; font-weight: 800; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
 }
 .mn-header-cart-badge {
-  background: $(brand.accent);
-  color: #ffffff;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  background: $(brand.accent); color: #ffffff; min-width: 24px; height: 24px; padding: 0 7px;
+  border-radius: 999px; font-size: 12.5px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center;
 }
 
-/* Main Navigation Bar kiểu lotusglass.blogspot.com */
-.mn-header-nav-bar {
-  border-top: 1px solid $(border.color);
-  padding: 6px 0;
-}
-.mn-nav-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.mn-nav-list a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 15px;
-  font-weight: 700;
-  color: $(text.color);
-}
-.mn-nav-list a:hover,
-.mn-nav-list .selected a {
-  background: $(pill.background);
-  color: $(brand.primary);
-  text-decoration: none;
-}
+.mn-header-nav-bar { border-top: 1px solid $(border.color); padding: 6px 0; }
+.mn-nav-list { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
+.mn-nav-list a { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 700; color: $(text.color); }
+.mn-nav-list a:hover, .mn-nav-list .selected a { background: $(pill.background); color: $(brand.primary); text-decoration: none; }
 
-/* 3. Hero Slider Banner (Thuần JS/CSS nhẹ, không dùng jQuery/Owl) */
-.mn-slider-section {
-  background: $(section.alt);
-  padding: 18px 0 10px;
-}
-.mn-slider {
-  position: relative;
-  border-radius: 18px;
-  overflow: hidden;
-  box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.2);
-}
-.mn-slide {
-  display: none;
-  min-height: 260px;
-  padding: 36px 40px;
-  color: #ffffff;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  flex-wrap: wrap;
-}
+/* 3. Hero Slider Banner */
+.mn-slider-section { background: $(section.alt); padding: 18px 0 10px; }
+.mn-slider { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.2); }
+.mn-slide { display: none; min-height: 260px; padding: 36px 40px; color: #ffffff; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .mn-slide.is-active { display: flex; }
 .mn-slide-1 { background: linear-gradient(125deg, #0f172a 0%, $(brand.primary) 62%, #14b8a6 100%); }
 .mn-slide-2 { background: linear-gradient(125deg, #1e293b 0%, #9a3412 58%, $(brand.accent) 100%); }
 .mn-slide-3 { background: linear-gradient(125deg, #064e3b 0%, #0f766e 60%, #0ea5e9 100%); }
-.mn-slide-tag {
-  display: inline-block;
-  background: rgba(255,255,255,0.18);
-  border: 1px solid rgba(255,255,255,0.32);
-  padding: 5px 14px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 700;
-  margin-bottom: 10px;
-}
-.mn-slide h1,
-.mn-slide h2 {
-  margin: 0 0 8px;
-  font-size: clamp(23px, 3.2vw, 34px);
-  font-weight: 800;
-  line-height: 1.2;
-}
-.mn-slide p {
-  margin: 0 0 18px;
-  font-size: 15.5px;
-  max-width: 620px;
-  color: rgba(255,255,255,0.92);
-}
-.mn-slide-cta {
-  display: inline-flex;
-  align-items: center;
-  min-height: 46px;
-  padding: 10px 22px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: $(text.color);
-  font-weight: 800;
-  font-size: 15px;
-}
+.mn-slide-tag { display: inline-block; background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.32); padding: 5px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; margin-bottom: 10px; }
+.mn-slide h1, .mn-slide h2 { margin: 0 0 8px; font-size: clamp(23px, 3.2vw, 34px); font-weight: 800; line-height: 1.2; }
+.mn-slide p { margin: 0 0 18px; font-size: 15.5px; max-width: 620px; color: rgba(255,255,255,0.92); }
+.mn-slide-cta { display: inline-flex; align-items: center; min-height: 46px; padding: 10px 22px; border-radius: 999px; background: #ffffff; color: $(text.color); font-weight: 800; font-size: 15px; }
 .mn-slide-cta:hover { background: $(brand.accent); color: #ffffff; text-decoration: none; }
-.mn-slide-badges {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.mn-slide-stat {
-  background: rgba(255,255,255,0.14);
-  border: 1px solid rgba(255,255,255,0.26);
-  border-radius: 12px;
-  padding: 12px 16px;
-  min-width: 122px;
-}
+.mn-slide-badges { display: flex; gap: 10px; flex-wrap: wrap; }
+.mn-slide-stat { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.26); border-radius: 12px; padding: 12px 16px; min-width: 122px; }
 .mn-slide-stat strong { display: block; font-size: 18px; }
 .mn-slide-stat span { font-size: 12px; opacity: 0.92; }
-
-.mn-slider-controls {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
-}
-.mn-slider-dots {
-  display: inline-flex;
-  gap: 8px;
-  margin: 0 auto;
-  pointer-events: auto;
-}
-.mn-slider-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  border: 2px solid #ffffff;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-}
+.mn-slider-controls { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.mn-slider-dots { display: inline-flex; gap: 8px; margin: 0 auto; pointer-events: auto; }
+.mn-slider-dot { width: 12px; height: 12px; border-radius: 999px; border: 2px solid #ffffff; background: transparent; cursor: pointer; padding: 0; }
 .mn-slider-dot.is-active { width: 28px; background: #ffffff; }
-.mn-slider-arrow {
-  pointer-events: auto;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255,255,255,0.65);
-  background: rgba(15, 23, 42, 0.45);
-  color: #ffffff;
-  font-size: 18px;
-  font-weight: 800;
-  cursor: pointer;
-}
+.mn-slider-arrow { pointer-events: auto; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); background: rgba(15, 23, 42, 0.45); color: #ffffff; font-size: 18px; font-weight: 800; cursor: pointer; }
 .mn-slider-arrow:hover { background: rgba(15, 23, 42, 0.8); }
 
-/* 4. Kiểu tiêu đề khu vực căn giữa chuẩn lotusglass.blogspot.com */
-.mn-home-section {
-  padding: 36px 0;
-}
-.mn-home-section.is-alt {
-  background: $(section.alt);
-  border-top: 1px solid $(border.color);
-  border-bottom: 1px solid $(border.color);
-}
-.mn-heading-center {
-  text-align: center;
-  margin-bottom: 24px;
-}
-.mn-heading-center h2 {
-  margin: 0 0 6px;
-  font-size: clamp(23px, 3vw, 29px);
-  font-weight: 800;
-  color: $(text.color);
-}
-.mn-heading-center p {
-  margin: 0;
-  font-size: 15px;
-  color: $(text.muted);
-}
-.mn-heading-line {
-  width: 60px;
-  height: 4px;
-  border-radius: 999px;
-  background: $(brand.accent);
-  margin: 10px auto 0;
-}
+/* 4. Kiểu tiêu đề khu vực căn giữa */
+.mn-home-section { padding: 36px 0; }
+.mn-home-section.is-alt { background: $(section.alt); border-top: 1px solid $(border.color); border-bottom: 1px solid $(border.color); }
+.mn-heading-center { text-align: center; margin-bottom: 24px; }
+.mn-heading-center h2 { margin: 0 0 6px; font-size: clamp(23px, 3vw, 29px); font-weight: 800; color: $(text.color); }
+.mn-heading-center p { margin: 0; font-size: 15px; color: $(text.muted); }
+.mn-heading-line { width: 60px; height: 4px; border-radius: 999px; background: $(brand.accent); margin: 10px auto 0; }
 
-/* KHU 1: DANH MỤC CATALOGUE (4 nhóm lớn đồng đều 4:3 + 8 nút chạm nhanh không cần gõ) */
-.mn-catalogue-4grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
+/* KHU 1: DANH MỤC CATALOGUE TỪ DATABASE THẬT */
+.mn-catalogue-4grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 960px) { .mn-catalogue-4grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mn-catalogue-card {
-  background: $(surface.background);
-  border: 1.5px solid $(border.color);
-  border-radius: $(card.radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  text-align: center;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-  color: $(text.color);
+  background: $(surface.background); border: 1.5px solid $(border.color); border-radius: $(card.radius);
+  overflow: hidden; display: flex; flex-direction: column; text-align: center; cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; color: $(text.color); padding: 0; width: 100%;
 }
-.mn-catalogue-card:hover {
-  transform: translateY(-4px);
-  border-color: $(brand.primary);
+.mn-catalogue-card:hover, .mn-catalogue-card.is-selected {
+  transform: translateY(-3px); border-color: $(brand.primary);
   box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.14);
-  text-decoration: none;
 }
 .mn-catalogue-visual {
-  aspect-ratio: 4 / 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 18px;
-  font-size: 46px;
-  background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 100%);
+  aspect-ratio: 4 / 3; width: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 44px; background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 100%); overflow: hidden;
 }
-.mn-catalogue-card.c2 .mn-catalogue-visual { background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); }
-.mn-catalogue-card.c3 .mn-catalogue-visual { background: linear-gradient(135deg, #ecfeff 0%, #cffafe 100%); }
-.mn-catalogue-card.c4 .mn-catalogue-visual { background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%); }
-.mn-catalogue-info {
-  padding: 14px 12px 16px;
-}
-.mn-catalogue-info h3 {
-  margin: 0 0 4px;
-  font-size: 17px;
-  font-weight: 800;
-  color: $(text.color);
-}
-.mn-catalogue-info p {
-  margin: 0;
-  font-size: 13.5px;
-  color: $(text.muted);
-}
+.mn-catalogue-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mn-catalogue-info { padding: 14px 12px 16px; }
+.mn-catalogue-info h3 { margin: 0 0 4px; font-size: 17px; font-weight: 800; color: $(text.color); }
+.mn-catalogue-info p { margin: 0 0 6px; font-size: 13.5px; color: $(text.muted); }
+.mn-cat-count-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: $(pill.background); color: $(brand.primary); font-size: 12.5px; font-weight: 800; }
 
-.mn-quick-cat-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 18px;
-}
-.mn-quick-cat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 1.5px solid $(border.color);
-  background: $(surface.background);
-  color: $(text.color);
-  font-weight: 700;
-  font-size: 14.5px;
-}
-.mn-quick-cat-pill:hover {
-  border-color: $(brand.primary);
-  background: $(pill.background);
-  color: $(brand.primary);
-  text-decoration: none;
-}
+.mn-cat-filter-panel { margin-top: 22px; background: $(section.alt); border: 1.5px solid $(border.color); border-radius: $(card.radius); padding: 18px; }
+.mn-cat-filter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.mn-cat-filter-head h3 { margin: 0; font-size: 18px; font-weight: 800; }
 
-/* KHU 2, 3, 4: Lưới Sản Phẩm Mới · Bán Chạy · Đang Khuyến Mãi (4 cột Desktop / 2 cột Mobile) */
-.mn-feed-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
+/* KHU 2, 3, 4: Lưới Sản Phẩm & Khuyến Mãi ĐỒNG BỘ DATABASE THẬT */
+.mn-feed-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1040px) { .mn-feed-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .mn-feed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 @media (max-width: 420px) { .mn-feed-grid { grid-template-columns: 1fr; } }
 
 .mn-shop-card {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius);
+  overflow: hidden; display: flex; flex-direction: column;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
-.mn-shop-card:hover {
-  transform: translateY(-3px);
-  border-color: $(brand.primary);
-  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12);
-}
-.mn-shop-media {
-  position: relative;
-  display: block;
-  aspect-ratio: 1 / 1;
-  background: $(section.alt);
-  overflow: hidden;
-}
-.mn-shop-media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.25s ease;
-}
+.mn-shop-card:hover { transform: translateY(-3px); border-color: $(brand.primary); box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12); }
+.mn-shop-media { position: relative; display: block; aspect-ratio: 1 / 1; background: $(section.alt); overflow: hidden; cursor: pointer; border: 0; padding: 0; width: 100%; }
+.mn-shop-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s ease; }
 .mn-shop-card:hover .mn-shop-media img { transform: scale(1.04); }
-.mn-badge-tag {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 800;
-  color: #ffffff;
-  z-index: 2;
-}
+.mn-badge-tag { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 800; color: #ffffff; z-index: 2; }
 .mn-badge-new { background: #2563eb; }
 .mn-badge-best { background: $(brand.accent); }
 .mn-badge-sale { background: $(sale.color); }
+.mn-sku-badge { position: absolute; bottom: 8px; right: 8px; background: rgba(15, 23, 42, 0.8); color: #ffffff; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
 
-.mn-shop-body {
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-}
-.mn-shop-title {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.38;
-  color: $(text.color);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.mn-shop-title a { color: inherit; }
-.mn-shop-snippet {
-  margin: 0 0 12px;
-  font-size: 13.5px;
-  color: $(text.muted);
-  flex: 1 1 auto;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.mn-shop-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: auto;
-}
+.mn-shop-body { padding: 14px; display: flex; flex-direction: column; flex: 1 1 auto; }
+.mn-shop-cat { font-size: 11.5px; font-weight: 800; color: $(brand.primary); text-transform: uppercase; margin-bottom: 4px; }
+.mn-shop-title { margin: 0 0 6px; font-size: 16px; font-weight: 800; line-height: 1.38; color: $(text.color); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mn-shop-specs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.mn-shop-spec { font-size: 12px; background: $(pill.background); border: 1px solid #ccfbf1; color: $(brand.primary); padding: 2px 8px; border-radius: 6px; font-weight: 700; }
+.mn-shop-price { margin-top: auto; margin-bottom: 10px; font-size: 17px; font-weight: 800; color: $(brand.accent); }
+.mn-shop-price small { font-size: 12.5px; color: $(text.muted); font-weight: 600; }
+.mn-shop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mn-card-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 42px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: 700;
-  border: 1.5px solid $(brand.primary);
-  background: $(pill.background);
-  color: $(brand.primary);
-  text-align: center;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 10px;
+  border-radius: 9px; font-size: 13.5px; font-weight: 700; border: 1.5px solid $(brand.primary);
+  background: $(pill.background); color: $(brand.primary); text-align: center; cursor: pointer;
 }
 .mn-card-btn:hover { background: $(brand.primary); color: #ffffff; text-decoration: none; }
-.mn-card-btn.is-buy {
-  background: $(brand.accent);
-  border-color: $(brand.accent);
-  color: #ffffff;
-}
+.mn-card-btn.is-buy { background: $(brand.accent); border-color: $(brand.accent); color: #ffffff; }
 .mn-card-btn.is-buy:hover { opacity: 0.92; }
 
-.mn-section-more {
-  text-align: center;
-  margin-top: 22px;
+.mn-promo-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.mn-promo-card {
+  background: $(surface.background); border: 1.5px solid #fecaca; border-radius: $(card.radius); padding: 20px;
+  display: flex; flex-direction: column; gap: 8px;
 }
+.mn-promo-pill { display: inline-block; align-self: flex-start; background: $(sale.color); color: #ffffff; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
+.mn-promo-card h3 { margin: 0; font-size: 18px; font-weight: 800; color: $(text.color); }
+.mn-promo-card p { margin: 0; font-size: 14.5px; color: $(text.muted); }
+.mn-promo-dates { font-size: 13px; font-weight: 700; color: $(brand.primary); margin-top: auto; }
+
+.mn-section-more { text-align: center; margin-top: 22px; }
 .mn-feed-empty {
-  grid-column: 1 / -1;
-  background: $(surface.background);
-  border: 1.5px dashed $(border.color);
-  border-radius: $(card.radius);
-  padding: 24px;
-  text-align: center;
-  color: $(text.muted);
-  font-size: 15px;
+  grid-column: 1 / -1; background: $(surface.background); border: 1.5px dashed $(border.color);
+  border-radius: $(card.radius); padding: 24px; text-align: center; color: $(text.muted); font-size: 15px;
 }
 
-/* KHU 5: TIN TỨC (3 cột ngang chuẩn lotusglass.blogspot.com) + Trang Bài Viết / Trang Tĩnh */
-.mn-news-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+/* Modal Xem Chi Tiết Thông Số Sản Phẩm Từ Database (Accessible + Zero Inline Onclick) */
+.mn-modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(3px);
+  z-index: 200; display: none; align-items: center; justify-content: center; padding: 16px;
 }
+.mn-modal-backdrop.is-open { display: flex; }
+.mn-modal-box {
+  background: #ffffff; border-radius: 18px; width: 100%; max-width: 760px; max-height: 90vh;
+  overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 44px rgba(15, 23, 42, 0.25);
+}
+.mn-modal-head { padding: 16px 20px; border-bottom: 1px solid $(border.color); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mn-modal-head h3 { margin: 0; font-size: 18px; font-weight: 800; color: $(text.color); }
+.mn-modal-close { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #f1f5f9; font-size: 18px; font-weight: 800; cursor: pointer; }
+.mn-modal-close:hover { background: #e2e8f0; }
+.mn-modal-body { padding: 20px; overflow-y: auto; display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+@media (max-width: 680px) { .mn-modal-body { grid-template-columns: 1fr; } }
+.mn-modal-img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; border: 1px solid $(border.color); background: $(section.alt); }
+.mn-modal-specs-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
+.mn-modal-specs-table th, .mn-modal-specs-table td { border-bottom: 1px solid $(border.color); padding: 7px 4px; text-align: left; }
+.mn-modal-specs-table th { color: $(text.muted); width: 44%; font-weight: 600; }
+.mn-modal-qty-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; }
+.mn-modal-qty-ctrl { display: inline-flex; align-items: center; gap: 8px; }
+.mn-modal-qty-btn { width: 46px; height: 46px; border-radius: 10px; border: 1.5px solid $(border.color); background: #f8fafc; font-size: 22px; font-weight: 800; cursor: pointer; }
+.mn-modal-qty-input { width: 68px; height: 46px; text-align: center; font-size: 17px; font-weight: 800; border: 1.5px solid $(border.color); border-radius: 10px; }
+
+/* KHU 5: TIN TỨC (3 cột ngang) + Chi tiết Bài viết + Chia sẻ + Trang tĩnh */
+.mn-news-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 @media (max-width: 900px) { .mn-news-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .mn-news-grid { grid-template-columns: 1fr; } }
-
-.mn-news-card {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-.mn-news-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.12);
-}
-.mn-news-thumb-wrap {
-  display: block;
-  aspect-ratio: 3 / 2;
-  background: $(section.alt);
-  overflow: hidden;
-}
-.mn-news-thumb {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.mn-news-body {
-  padding: 16px 18px 18px;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-}
+.mn-news-card { background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius); overflow: hidden; display: flex; flex-direction: column; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.mn-news-card:hover { transform: translateY(-3px); box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.12); }
+.mn-news-thumb-wrap { display: block; aspect-ratio: 3 / 2; background: $(section.alt); overflow: hidden; }
+.mn-news-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mn-news-body { padding: 16px 18px 18px; display: flex; flex-direction: column; flex: 1 1 auto; }
 .mn-label-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.mn-label-pill {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: $(pill.background);
-  color: $(brand.primary);
-  font-size: 12px;
-  font-weight: 700;
-  border: 1px solid #ccfbf1;
-}
+.mn-label-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: $(pill.background); color: $(brand.primary); font-size: 12px; font-weight: 700; border: 1px solid #ccfbf1; }
 .mn-post-title { margin: 0 0 8px; font-size: 17.5px; line-height: 1.4; color: $(text.color); font-weight: 800; }
 .mn-post-title a { color: inherit; }
 .mn-post-meta { font-size: 13px; color: $(text.muted); margin-bottom: 8px; display: flex; gap: 12px; flex-wrap: wrap; }
 .mn-post-excerpt { margin: 0 0 14px; color: $(text.muted); font-size: 14.5px; flex: 1 1 auto; }
-.mn-read-more {
-  font-weight: 800;
-  font-size: 14.5px;
-  color: $(brand.primary);
-  border-bottom: 2px solid $(brand.primary);
-  align-self: flex-start;
-  padding-bottom: 2px;
-}
+.mn-read-more { font-weight: 800; font-size: 14.5px; color: $(brand.primary); border-bottom: 2px solid $(brand.primary); align-self: flex-start; padding-bottom: 2px; }
 
+.mn-share-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid $(border.color); }
 .mn-btn-big {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 46px;
-  padding: 10px 22px;
-  border-radius: 999px;
-  font-size: 15px;
-  font-weight: 700;
-  border: 1.5px solid $(brand.primary);
-  background: $(brand.primary);
-  color: #ffffff;
-  text-decoration: none;
-  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 10px 22px;
+  border-radius: 999px; font-size: 15px; font-weight: 700; border: 1.5px solid $(brand.primary);
+  background: $(brand.primary); color: #ffffff; text-decoration: none; cursor: pointer;
 }
 .mn-btn-big:hover { background: $(brand.primaryHover); color: #ffffff; text-decoration: none; }
 .mn-btn-big.is-outline { background: #ffffff; color: $(brand.primary); }
 .mn-btn-big.is-outline:hover { background: $(brand.primary); color: #ffffff; }
 .mn-btn-big.is-accent { background: $(brand.accent); border-color: $(brand.accent); color: #ffffff; }
 
-.mn-article-full,
-.mn-page-full,
-.mn-error-box {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: 16px;
-  padding: 26px;
-  box-shadow: 0 6px 24px -6px rgba(15, 23, 42, 0.06);
-}
-.mn-article-full .mn-post-title,
-.mn-page-full .mn-post-title { font-size: clamp(24px, 3.2vw, 34px); margin-bottom: 12px; }
+.mn-article-full, .mn-page-full, .mn-error-box { background: $(surface.background); border: 1px solid $(border.color); border-radius: 16px; padding: 26px; box-shadow: 0 6px 24px -6px rgba(15, 23, 42, 0.06); }
+.mn-article-full .mn-post-title, .mn-page-full .mn-post-title { font-size: clamp(24px, 3.2vw, 34px); margin-bottom: 12px; }
 .mn-article-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 20px; }
 .mn-post-body { font-size: 1em; line-height: 1.8; overflow-wrap: anywhere; }
 .mn-post-body img { max-width: 100%; height: auto; border-radius: 12px; margin: 12px auto; display: block; }
@@ -932,147 +532,50 @@ button, input, select, textarea { font-family: inherit; }
 .mn-breadcrumb { font-size: 14px; color: $(text.muted); margin-bottom: 12px; }
 .mn-pager { display: flex; justify-content: space-between; margin-top: 22px; gap: 12px; flex-wrap: wrap; }
 
-/* Khe cắm No-Code */
+/* Khe cắm No-Code & FAQ */
 .mn-slot-zone { padding: 8px 0; }
-.mn-slot-zone .widget {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  padding: 16px;
-  margin-bottom: 12px;
-}
+.mn-slot-zone .widget { background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius); padding: 16px; margin-bottom: 12px; }
 .mn-slot-zone img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
-
-/* Khu FAQ & AI SEO / GEO */
-.mn-ai-card {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  padding: 24px;
-}
+.mn-ai-card { background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius); padding: 24px; }
 .mn-ai-summary { color: $(text.muted); font-size: 15px; margin: 8px 0 14px; }
 .mn-faq-list { display: grid; gap: 10px; }
-.mn-faq-list details {
-  border: 1.5px solid $(border.color);
-  border-radius: 12px;
-  padding: 14px 16px;
-  background: $(section.alt);
-}
+.mn-faq-list details { border: 1.5px solid $(border.color); border-radius: 12px; padding: 14px 16px; background: $(section.alt); }
 .mn-faq-list summary { font-weight: 700; font-size: 16px; cursor: pointer; color: $(text.color); }
 .mn-faq-list p { margin: 10px 0 0; font-size: 15px; color: $(text.muted); }
 
-/* Footer tối 4 cột chuẩn lotusglass.blogspot.com */
-.mn-site-footer {
-  background: #232323;
-  color: #d1d5db;
-  padding: 40px 0 24px;
-}
-.mn-footer-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px;
-}
+/* Footer tối 4 cột */
+.mn-site-footer { background: #232323; color: #d1d5db; padding: 40px 0 24px; }
+.mn-footer-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 @media (max-width: 960px) { .mn-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .mn-footer-grid { grid-template-columns: 1fr; } }
-.mn-site-footer h2,
-.mn-site-footer h3 { font-size: 16px; margin: 0 0 12px; color: #ffffff; text-transform: uppercase; letter-spacing: 0.03em; }
-.mn-site-footer p,
-.mn-site-footer li { font-size: 14.5px; color: #cbd5e1; line-height: 1.65; }
+.mn-site-footer h2, .mn-site-footer h3 { font-size: 16px; margin: 0 0 12px; color: #ffffff; text-transform: uppercase; letter-spacing: 0.03em; }
+.mn-site-footer p, .mn-site-footer li { font-size: 14.5px; color: #cbd5e1; line-height: 1.65; }
 .mn-site-footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .mn-site-footer a { color: #99f6e4; }
-.mn-footer-logo {
-  height: 42px;
-  background: #ffffff;
-  padding: 4px 10px;
-  border-radius: 8px;
-  margin-bottom: 12px;
-  display: inline-block;
-}
-.mn-footer-bottom {
-  margin-top: 26px;
-  padding-top: 16px;
-  border-top: 1px solid #374151;
-  font-size: 13px;
-  color: #9ca3af;
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.mn-footer-logo { height: 42px; background: #ffffff; padding: 4px 10px; border-radius: 8px; margin-bottom: 12px; display: inline-block; }
+.mn-footer-bottom { margin-top: 26px; padding-top: 16px; border-top: 1px solid #374151; font-size: 13px; color: #9ca3af; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 
-/* Nút liên hệ nổi bên phải trên Desktop (Không dùng jQuery/Bootstrap modal) */
-.mn-float-contact {
-  position: fixed;
-  right: 16px;
-  bottom: 24px;
-  z-index: 55;
-  display: none;
-  flex-direction: column;
-  gap: 10px;
-}
-@media (min-width: 820px) {
-  .mn-float-contact { display: flex; }
-}
-.mn-float-btn {
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  color: #ffffff;
-  text-decoration: none;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
-  transition: transform 0.15s ease;
-}
+/* Nút nổi Desktop & Thanh đáy Mobile */
+.mn-float-contact { position: fixed; right: 16px; bottom: 24px; z-index: 55; display: none; flex-direction: column; gap: 10px; }
+@media (min-width: 820px) { .mn-float-contact { display: flex; } }
+.mn-float-btn { width: 50px; height: 50px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; color: #ffffff; text-decoration: none; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25); }
 .mn-float-btn:hover { transform: scale(1.08); color: #ffffff; text-decoration: none; }
 .mn-float-btn.is-call { background: $(call.background); }
 .mn-float-btn.is-zalo { background: $(zalo.background); }
 .mn-float-btn.is-top { background: $(brand.primary); }
 
-/* Thanh đáy điện thoại cho khách lớn tuổi */
-.mn-mobile-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 60;
-  background: $(surface.background);
-  border-top: 2px solid $(border.color);
-  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
-}
+.mn-mobile-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: $(surface.background); border-top: 2px solid $(border.color); box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12); }
 .mn-mobile-bar-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
-.mn-mobile-bar a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 62px;
-  padding: 6px 4px;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: $(text.color);
-  text-decoration: none;
-}
+.mn-mobile-bar a { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 62px; padding: 6px 4px; font-size: 12.5px; font-weight: 800; color: $(text.color); text-decoration: none; }
 .mn-mobile-bar a.is-call { background: $(call.background); color: #ffffff; }
 .mn-mobile-bar a.is-zalo { background: $(zalo.background); color: #ffffff; }
 .mn-mobile-bar .ico { font-size: 20px; line-height: 1.1; }
-@media (min-width: 820px) {
-  .mn-mobile-bar { display: none; }
-}
+@media (min-width: 820px) { .mn-mobile-bar { display: none; } }
 
-.mn-noscript-box {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  padding: 20px;
-  margin: 16px auto;
-  max-width: $(container.width);
-}
+.mn-noscript-box { background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius); padding: 20px; margin: 16px auto; max-width: $(container.width); }
 ]]></b:skin>
 
-  <!-- Giao diện quản trị Bố cục (Layout Admin) trực quan trong Blogger -->
+  <!-- Giao diện quản trị Bố cục (Layout Admin) -->
   <b:template-skin><![CDATA[
 body#layout { background: #f1f5f9; font-family: system-ui, sans-serif; }
 body#layout .mn-header-main,
@@ -1085,10 +588,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 <body>
   <a class="mn-skip-link" href="#mn-main-content">Chuyển tới nội dung chính</a>
 
-  <!-- 1. Top Utility Bar kiểu lotusglass.blogspot.com + Chỉnh cỡ chữ 1 chạm -->
+  <!-- 1. Top Utility Bar + Chỉnh cỡ chữ 1 chạm -->
   <div class="mn-topbar" role="region" aria-label="Thông tin liên hệ và chỉnh cỡ chữ">
     <div class="mn-wrap mn-topbar-inner">
-      <b:section class="mn-topbar-section" id="mn-top-bar" maxwidgets="1" showaddelement="yes">
+      <b:section class="mn-topbar-section" id="mnTopBar" maxwidgets="1" showaddelement="yes">
         <b:widget id="HTML1" locked="false" title="Thanh liên hệ và khuyến mãi trên cùng (Sửa trong Bố cục)" type="HTML" version="2">
           <b:widget-settings>
             <b:widget-setting name="content"><![CDATA[Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a> &nbsp;|&nbsp; Hotline: <a href="tel:0981500400">0981 500 400</a> &nbsp;|&nbsp; 🚚 Miễn phí vận chuyển đơn từ 500.000đ]]></b:widget-setting>
@@ -1106,11 +609,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </div>
   </div>
 
-  <!-- 2. Main Header: Logo Lotus Glass + Tìm kiếm giọng nói + Tài khoản + Giỏ hàng + Menu 6 mục -->
+  <!-- 2. Main Header -->
   <header class="mn-site-header" role="banner">
     <div class="mn-wrap">
       <div class="mn-header-main">
-        <b:section class="mn-header-brand" id="mn-header-brand" maxwidgets="1" showaddelement="yes">
+        <b:section class="mn-header-brand" id="mnHeaderBrand" maxwidgets="1" showaddelement="yes">
           <b:widget id="Header1" locked="false" title="Logo và Tên thương hiệu Lotus Glass" type="Header" version="2">
             <b:includable id="main">
               <a class="mn-brand-link" expr:href="data:blog.homepageUrl" expr:title="data:title">
@@ -1144,19 +647,18 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         </div>
       </div>
 
-      <!-- Menu điều hướng chính kiểu lotusglass.blogspot.com (Tùy chỉnh thêm Trang trong Bố cục) -->
       <nav aria-label="Điều hướng chính" class="mn-header-nav-bar">
-        <b:section class="mn-header-nav" id="mn-header-nav" maxwidgets="2" showaddelement="yes">
+        <b:section class="mn-header-nav" id="mnHeaderNav" maxwidgets="2" showaddelement="yes">
           <b:widget id="PageList1" locked="false" title="Menu Trang và Danh mục (Chỉnh trong Bố cục)" type="PageList" version="2">
             <b:includable id="main">
               <ul class="mn-nav-list">
                 <li expr:class="data:view.isHomepage ? &quot;selected&quot; : &quot;&quot;">
                   <a expr:href="data:blog.homepageUrl">🏠 Trang chủ</a>
                 </li>
-                <li><a href="/search/label/%C4%90%E1%BB%93%20u%E1%BB%91ng">Đồ uống</a></li>
-                <li><a href="/search/label/%C4%90%E1%BB%93%20d%C3%B9ng%20b%C3%A0n%20%C4%83n">Đồ dùng bàn ăn</a></li>
-                <li><a href="/search/label/%C4%90%E1%BB%93%20ch%E1%BB%A9a%20trang%20tr%C3%AD">Đồ chứa / Trang trí</a></li>
-                <li><a href="/search/label/B%E1%BB%99%20s%E1%BA%A3n%20ph%E1%BA%A9m">Bộ sản phẩm</a></li>
+                <li><a href="#section-catalogue">Danh mục Catalogue</a></li>
+                <li><a href="#section-new-products">Sản phẩm mới</a></li>
+                <li><a href="#section-best-sellers">Bán chạy</a></li>
+                <li><a href="#section-promotions">Khuyến mãi</a></li>
                 <li><a href="#section-news">Tin tức</a></li>
                 <b:loop values="data:links" var="link">
                   <li expr:class="data:link.isCurrentPage ? &quot;selected&quot; : &quot;&quot;">
@@ -1172,10 +674,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   </header>
 
   <main id="mn-main-content" role="main">
-    <!-- ==================== TRANG CHỦ: ĐÚNG BỐ CỤC 5 KHU VỰC LOTUS GLASS ==================== -->
+    <!-- ==================== TRANG CHỦ: 5 KHU VỰC ĐỒNG BỘ DỮ LIỆU THẬT TỪ DATABASE ==================== -->
     <b:if cond="data:view.isHomepage">
 
-      <!-- SLIDER BANNER THƯƠNG HIỆU LOTUS GLASS (3 Slide nhẹ thuần JS, không jQuery) -->
+      <!-- SLIDER BANNER THƯƠNG HIỆU LOTUS GLASS -->
       <section aria-label="Banner thương hiệu Lotus Glass" class="mn-slider-section">
         <div class="mn-wrap">
           <div class="mn-slider" id="mn-hero-slider">
@@ -1183,13 +685,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <div>
                 <span class="mn-slide-tag">LOTUS GLASS · THỦY TINH PHA LÊ VIỆT TIỆP TỪ 2008</span>
                 <h1>Bền Đẹp — Trong Sáng Luôn Bên Bạn</h1>
-                <p>Sản xuất theo công nghệ Cộng hòa Czech từ nguồn cát tinh khiết. Cốc ly uống nước, bình thủy tinh, chén tô và bộ quà tặng chính hãng.</p>
-                <a class="mn-slide-cta" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến ngay</a>
+                <p>Sản xuất theo công nghệ Cộng hòa Czech. Danh mục sản phẩm, thông số và khuyến mãi đồng bộ trực tiếp từ hệ thống kho hàng MN_PPTANSAIGON.</p>
+                <a class="mn-slide-cta" href="#section-catalogue">📂 Xem Danh mục Catalogue</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong>Từ 2008</strong><span>Việt Tiệp · Czech</span></div>
-                <div class="mn-slide-stat"><strong>100%</strong><span>Đổi mới bể vỡ</span></div>
-                <div class="mn-slide-stat"><strong>VAT</strong><span>Hóa đơn điện tử</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-cats">--</strong><span>Danh mục đang bán</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-products">--</strong><span>Sản phẩm thật trong kho</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-promos">--</strong><span>Khuyến mãi đang chạy</span></div>
               </div>
             </div>
 
@@ -1197,25 +699,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <div>
                 <span class="mn-slide-tag">ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP</span>
                 <h2>Phong Cách Châu Âu Trong Gia Đình Việt</h2>
-                <p>Đóng gói chống sốc nhiều lớp, miễn phí vận chuyển đơn từ 500.000đ theo chính sách. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
-                <a class="mn-slide-cta" href="#section-promotions">🏷️ Xem sản phẩm khuyến mãi</a>
+                <p>Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
+                <a class="mn-slide-cta" href="#section-promotions">🏷️ Xem Khuyến mãi đang chạy</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong>500K+</strong><span>Miễn phí giao hàng</span></div>
+                <div class="mn-slide-stat"><strong>100%</strong><span>Đổi mới bể vỡ</span></div>
                 <div class="mn-slide-stat"><strong>0981 500 400</strong><span>Hỗ trợ lên đơn</span></div>
               </div>
             </div>
 
             <div class="mn-slide mn-slide-3">
               <div>
-                <span class="mn-slide-tag">AN TOÀN SỨC KHỎE · KHÔNG ÁM MÙI NHƯ NHỰA</span>
-                <h2>Hũ, Hộp &amp; Bình Thủy Tinh Cho Mọi Nhà</h2>
-                <p>Dễ vệ sinh, bền đẹp theo thời gian. Bấm trực tiếp vào hình danh mục bên dưới hoặc dùng nút 🎤 Nói để tìm sản phẩm mà không cần gõ phím.</p>
-                <a class="mn-slide-cta" href="#section-catalogue">📂 Khám phá Catalogue</a>
+                <span class="mn-slide-tag">THÂN THIỆN NGƯỜI LỚN TUỔI · KHÔNG CẦN GÕ PHÍM</span>
+                <h2>Chọn Theo Hình · Nói Để Tìm · Đặt Hàng 1 Chạm</h2>
+                <p>Bấm nút Cỡ chữ Lớn ở đầu trang, bấm nút 🎤 Nói để đọc tên sản phẩm hoặc dùng nút − / + để chọn số lượng cực dễ trên điện thoại.</p>
+                <a class="mn-slide-cta" href="#mn-portal-order">🛍️ Mở Cổng Đặt Hàng</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong>4 Nhóm</strong><span>Catalogue đầy đủ</span></div>
-                <div class="mn-slide-stat"><strong>🎤 Nói</strong><span>Tìm không cần gõ</span></div>
+                <div class="mn-slide-stat"><strong>🎤 Nói</strong><span>Tìm bằng giọng nói</span></div>
+                <div class="mn-slide-stat"><strong>VAT</strong><span>Hóa đơn điện tử</span></div>
               </div>
             </div>
 
@@ -1230,134 +732,94 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             </div>
           </div>
 
-          <!-- Khe cắm Banner ảnh tùy chọn trong Blogger Bố cục -->
           <div class="mn-slot-zone">
-            <b:section class="mn-hero-section" id="mn-hero-banner" showaddelement="yes" />
+            <b:section class="mn-hero-section" id="mnHeroBanner" showaddelement="yes" />
           </div>
         </div>
       </section>
 
-      <!-- KHU 1: HIỂN THỊ DANH MỤC CATALOGUE (4 nhóm lớn chuẩn lotusglass.blogspot.com + 8 nút chạm nhanh) -->
-      <section aria-label="Danh mục Catalogue Lotus Glass" class="mn-home-section" id="section-catalogue">
+      <!-- KHU 1: DANH MỤC CATALOGUE (Đọc trực tiếp từ bảng Categories trong Database!) -->
+      <section aria-label="Danh mục Catalogue từ hệ thống dữ liệu" class="mn-home-section" id="section-catalogue">
         <div class="mn-wrap">
           <div class="mn-heading-center">
             <h2>Danh Mục Catalogue</h2>
-            <p>Chạm trực tiếp vào nhóm sản phẩm thủy tinh Lotus Glass cần xem (không cần gõ chữ)</p>
+            <p>Hiển thị trực tiếp danh mục đang hoạt động trong hệ thống — chạm vào danh mục để xem ngay sản phẩm bên dưới</p>
             <div class="mn-heading-line"></div>
           </div>
 
-          <b:section class="mn-cat-section" id="mn-category-strip" showaddelement="yes">
-            <b:widget id="HTML6" locked="false" title="Danh mục Catalogue 4 nhóm lớn và 8 nhóm nhanh (Sửa trong Bố cục)" type="HTML" version="2">
-              <b:widget-settings>
-                <b:widget-setting name="content"><![CDATA[
-<div class="mn-catalogue-4grid">
-  <a class="mn-catalogue-card c1" href="/search/label/%C4%90%E1%BB%93%20u%E1%BB%91ng">
-    <div class="mn-catalogue-visual"><span>🥃</span></div>
-    <div class="mn-catalogue-info">
-      <h3>Đồ uống</h3>
-      <p>Cốc giải khát · Ly trà cà phê · Cốc bia · Ly rượu</p>
-    </div>
-  </a>
-  <a class="mn-catalogue-card c2" href="/search/label/%C4%90%E1%BB%93%20d%C3%B9ng%20b%C3%A0n%20%C4%83n">
-    <div class="mn-catalogue-visual"><span>🥣</span></div>
-    <div class="mn-catalogue-info">
-      <h3>Đồ dùng bàn ăn</h3>
-      <p>Chén · Tô · Đĩa thủy tinh sang trọng cho bữa cơm</p>
-    </div>
-  </a>
-  <a class="mn-catalogue-card c3" href="/search/label/%C4%90%E1%BB%93%20ch%E1%BB%A9a%20trang%20tr%C3%AD">
-    <div class="mn-catalogue-visual"><span>🏺</span></div>
-    <div class="mn-catalogue-info">
-      <h3>Đồ chứa / Trang trí</h3>
-      <p>Bình nước · Bình ngâm · Hũ hộp thực phẩm · Lọ hoa</p>
-    </div>
-  </a>
-  <a class="mn-catalogue-card c4" href="/search/label/B%E1%BB%99%20s%E1%BA%A3n%20ph%E1%BA%A9m">
-    <div class="mn-catalogue-visual"><span>🎁</span></div>
-    <div class="mn-catalogue-info">
-      <h3>Bộ sản phẩm</h3>
-      <p>Bộ tách trà · Bộ ly gia đình · Quà tặng doanh nghiệp</p>
-    </div>
-  </a>
-</div>
-<div class="mn-quick-cat-strip">
-  <a class="mn-quick-cat-pill" href="/search/label/Ly%20u%E1%BB%91ng%20n%C6%B0%E1%BB%9Bc">🥃 Ly uống nước</a>
-  <a class="mn-quick-cat-pill" href="/search/label/Ly%20tr%C3%A0%20c%C3%A0%20ph%C3%AA">☕ Ly trà &amp; Cà phê</a>
-  <a class="mn-quick-cat-pill" href="/search/label/C%E1%BB%91c%20bia">🍺 Cốc bia</a>
-  <a class="mn-quick-cat-pill" href="/search/label/B%C3%ACnh%20n%C6%B0%E1%BB%9Bc">🏺 Bình nước &amp; Bình ngâm</a>
-  <a class="mn-quick-cat-pill" href="/search/label/H%E1%BB%99p%20th%E1%BB%B1c%20ph%E1%BA%A9m">🍱 Hũ &amp; Hộp thực phẩm</a>
-  <a class="mn-quick-cat-pill" href="/search/label/L%E1%BB%8D%20hoa">💐 Lọ hoa pha lê</a>
-</div>
-]]></b:widget-setting>
-              </b:widget-settings>
-              <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
-            </b:widget>
-          </b:section>
+          <div class="mn-catalogue-4grid" id="mn-db-catalogue">
+            <div class="mn-feed-empty">Đang đồng bộ danh mục Catalogue từ hệ thống dữ liệu…</div>
+          </div>
+
+          <!-- Khu lọc sản phẩm tức thì khi chạm vào 1 Danh mục Catalogue -->
+          <div class="mn-cat-filter-panel" hidden="hidden" id="mn-cat-filter-panel">
+            <div class="mn-cat-filter-head">
+              <h3 id="mn-cat-filter-title">Sản phẩm trong danh mục</h3>
+              <button class="mn-btn-big is-outline" data-mn-act="clear-cat-filter" type="button">✕ Đóng bộ lọc</button>
+            </div>
+            <div class="mn-feed-grid" id="mn-cat-filter-grid"></div>
+          </div>
+
+          <!-- Khe cắm No-Code bổ sung cho khu Catalogue -->
+          <div class="mn-slot-zone">
+            <b:section class="mn-cat-section" id="mnCategoryStrip" showaddelement="yes" />
+          </div>
         </div>
       </section>
 
-      <!-- KHU 2: SẢN PHẨM MỚI (Tự nạp từ bài đăng gắn nhãn "Sản phẩm mới" trên Blogger) -->
-      <section aria-label="Sản phẩm mới Lotus Glass" class="mn-home-section is-alt" id="section-new-products">
+      <!-- KHU 2: SẢN PHẨM MỚI (Đọc trực tiếp từ bảng Products mới nhất trong Database!) -->
+      <section aria-label="Sản phẩm mới từ hệ thống dữ liệu" class="mn-home-section is-alt" id="section-new-products">
         <div class="mn-wrap">
           <div class="mn-heading-center">
             <h2>Sản Phẩm Mới</h2>
-            <p>Cập nhật những mẫu thủy tinh Lotus Glass mới nhất vừa về kho</p>
+            <p>Cập nhật tự động những sản phẩm mới nhất từ cơ sở dữ liệu Lotus Glass</p>
             <div class="mn-heading-line"></div>
           </div>
-          <div class="mn-feed-grid" data-mn-feed-label="Sản phẩm mới" data-mn-feed-badge="Mới" data-mn-feed-class="mn-badge-new" data-mn-feed-max="8" id="mn-grid-new-products">
-            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm mới…</div>
-          </div>
-          <div class="mn-section-more">
-            <a class="mn-btn-big is-outline" href="/search/label/S%E1%BA%A3n%20ph%E1%BA%A9m%20m%E1%BB%9Bi">Xem tất cả Sản phẩm mới &#8594;</a>
+          <div class="mn-feed-grid" id="mn-grid-new-products">
+            <div class="mn-feed-empty">Đang tải Sản phẩm mới từ hệ thống…</div>
           </div>
         </div>
       </section>
 
-      <!-- KHU 3: SẢN PHẨM BÁN CHẠY (Tự nạp từ bài đăng gắn nhãn "Bán chạy" trên Blogger) -->
-      <section aria-label="Sản phẩm bán chạy Lotus Glass" class="mn-home-section" id="section-best-sellers">
+      <!-- KHU 3: SẢN PHẨM BÁN CHẠY (Tổng hợp từ SalesOrderItems + is_featured trong Database!) -->
+      <section aria-label="Sản phẩm bán chạy từ hệ thống dữ liệu" class="mn-home-section" id="section-best-sellers">
         <div class="mn-wrap">
           <div class="mn-heading-center">
             <h2>Sản Phẩm Bán Chạy</h2>
-            <p>Những dòng ly, cốc, bình và bộ thủy tinh được khách hàng tin chọn nhiều nhất</p>
+            <p>Những sản phẩm có lượt đặt mua cao nhất và sản phẩm nổi bật của Lotus Glass</p>
             <div class="mn-heading-line"></div>
           </div>
-          <div class="mn-feed-grid" data-mn-feed-label="Bán chạy" data-mn-feed-badge="🔥 Bán chạy" data-mn-feed-class="mn-badge-best" data-mn-feed-max="8" id="mn-grid-best-sellers">
-            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm bán chạy…</div>
-          </div>
-          <div class="mn-section-more">
-            <a class="mn-btn-big is-outline" href="/search/label/B%C3%A1n%20ch%E1%BA%A1y">Xem tất cả Sản phẩm bán chạy &#8594;</a>
+          <div class="mn-feed-grid" id="mn-grid-best-sellers">
+            <div class="mn-feed-empty">Đang tải Sản phẩm bán chạy từ hệ thống…</div>
           </div>
         </div>
       </section>
 
-      <!-- KHU 4: SẢN PHẨM ĐANG KHUYẾN MÃI (Tự nạp từ bài đăng gắn nhãn "Khuyến mãi" trên Blogger) -->
-      <section aria-label="Sản phẩm đang khuyến mãi Lotus Glass" class="mn-home-section is-alt" id="section-promotions">
+      <!-- KHU 4: SẢN PHẨM & CHƯƠNG TRÌNH ĐANG KHUYẾN MÃI (Đọc trực tiếp từ PromotionCampaigns ACTIVE trong Database!) -->
+      <section aria-label="Khuyến mãi đang chạy từ hệ thống dữ liệu" class="mn-home-section is-alt" id="section-promotions">
         <div class="mn-wrap">
           <div class="mn-heading-center">
             <h2>Sản Phẩm Đang Khuyến Mãi</h2>
-            <p>Chương trình ưu đãi giá tốt và quà tặng đang áp dụng tại Lotus Glass</p>
+            <p>Các chương trình ưu đãi đang còn hiệu lực trực tiếp từ hệ thống MN_PPTANSAIGON</p>
             <div class="mn-heading-line"></div>
           </div>
-          <div class="mn-feed-grid" data-mn-feed-label="Khuyến mãi" data-mn-feed-badge="🏷️ Khuyến mãi" data-mn-feed-class="mn-badge-sale" data-mn-feed-max="8" id="mn-grid-promotions">
-            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm đang khuyến mãi…</div>
-          </div>
-          <div class="mn-section-more">
-            <a class="mn-btn-big is-accent" href="/search/label/Khuy%E1%BA%BFn%20m%C3%A3i">Xem tất cả Ưu đãi &amp; Khuyến mãi &#8594;</a>
+          <div class="mn-promo-cards" id="mn-grid-promotions">
+            <div class="mn-feed-empty">Đang tải chương trình khuyến mãi đang hiệu lực…</div>
           </div>
         </div>
       </section>
 
-      <!-- KHE CẮM MỞ RỘNG NO-CODE TRƯỚC CỔNG ĐẶT HÀNG -->
+      <!-- Khe cắm mở rộng No-Code trước Cổng Đặt Hàng -->
       <div class="mn-wrap mn-slot-zone">
-        <b:section class="mn-before-portal-sec" id="mn-before-portal" showaddelement="yes" />
+        <b:section class="mn-before-portal-sec" id="mnBeforePortal" showaddelement="yes" />
       </div>
 
       <!-- CỔNG ĐẶT HÀNG TRỰC TUYẾN & TÀI KHOẢN KHÁCH HÀNG BACKEND 2 -->
       <section aria-label="Cổng đặt hàng trực tuyến Lotus Glass" class="mn-home-section" id="mn-portal-order">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Đặt Hàng Trực Tuyến &amp; Tra Cứu Đơn Hàng</h2>
-            <p>Đăng nhập bằng số điện thoại để xem bảng giá, thêm giỏ hàng bằng nút − / +, nhận báo giá tự động và yêu cầu hóa đơn VAT</p>
+            <h2>Đặt Hàng Trực Tuyến &amp; Tài Khoản Khách Hàng</h2>
+            <p>Đăng nhập bằng số điện thoại để nhận báo giá theo bảng giá áp dụng, theo dõi tiến trình đơn hàng, tích điểm và xuất hóa đơn VAT</p>
             <div class="mn-heading-line"></div>
           </div>
         </div>
@@ -1369,7 +831,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     <section aria-label="Tin tức và bài đăng Blogger" class="mn-home-section is-alt" id="section-news">
       <div class="mn-wrap">
         <b:section class="main" id="main" showaddelement="yes">
-          <b:widget id="Blog1" locked="false" title="Tin tức, Bài viết sản phẩm và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
+          <b:widget id="Blog1" locked="false" title="Tin tức, Bài viết và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
             <b:includable id="mnBreadcrumb" var="post">
               <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
                 <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
@@ -1434,7 +896,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <b:if cond="data:view.isError">
                 <div class="mn-error-box">
                   <h1 class="mn-post-title">Không tìm thấy trang Cô/Chú đang mở</h1>
-                  <p>Đường dẫn này có thể đã được thay đổi hoặc sản phẩm tạm hết. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.</p>
+                  <p>Đường dẫn này có thể đã thay đổi. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.</p>
                   <div class="mn-article-actions">
                     <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ Lotus Glass</a>
                     <a class="mn-btn-big is-outline" href="#mn-portal-order">🛍️ Mở cổng đặt hàng</a>
@@ -1466,6 +928,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                       <b:if cond="data:post.date">
                         <time expr:datetime="data:post.date.iso8601">Cập nhật: <data:post.date/></time>
                       </b:if>
+                      <span id="mn-read-time"></span>
                     </div>
                     <b:if cond="data:post.labels">
                       <div class="mn-label-row">
@@ -1478,7 +941,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                       <a class="mn-btn-big is-accent" href="#mn-portal-order">🛒 Xuống đặt mua ngay</a>
                       <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">🏠 Xem thêm sản phẩm khác</a>
                     </div>
-                    <div class="mn-post-body"><data:post.body/></div>
+                    <div class="mn-post-body" id="mn-article-body"><data:post.body/></div>
+                    <div class="mn-share-row">
+                      <button class="mn-card-btn" data-mn-act="copy-link" type="button">🔗 Sao chép link bài viết</button>
+                      <a class="mn-card-btn" expr:href="&quot;https://www.facebook.com/sharer/sharer.php?u=&quot; + data:post.url" rel="noopener" target="_blank">Chia sẻ Facebook</a>
+                    </div>
                     <b:include data="post" name="mnPostSchema" />
                   </article>
                 </b:loop>
@@ -1486,14 +953,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <b:else/>
                 <div class="mn-heading-center">
                   <b:if cond="data:view.isLabelSearch">
-                    <h1>Danh mục: <data:blog.searchLabel/></h1>
-                    <p><a expr:href="data:blog.homepageUrl">← Quay lại toàn bộ cửa hàng Lotus Glass</a></p>
+                    <h1>Chủ đề: <data:blog.searchLabel/></h1>
+                    <p><a expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
                   <b:elseif cond="data:view.isSearch"/>
-                    <h1>Kết quả tìm cho: “<data:blog.searchQuery/>”</h1>
+                    <h1>Kết quả tìm bài viết: “<data:blog.searchQuery/>”</h1>
                     <p><a expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
                   <b:else/>
                     <h2>Tin Tức</h2>
-                    <p>Cập nhật tin tức mới nhất, hướng dẫn chọn và bảo quản thủy tinh Lotus Glass</p>
+                    <p>Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
                   </b:if>
                   <div class="mn-heading-line"></div>
                 </div>
@@ -1512,7 +979,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                   </b:if>
                 <b:else/>
                   <div class="mn-error-box">
-                    <p>Chưa có bài viết nào trong mục này. Cô/Chú có thể xem danh mục sản phẩm trực tuyến hoặc quay về trang chủ.</p>
+                    <p>Chưa có bài viết tin tức nào. Bạn có thể đăng bài mới trực tiếp trong trang quản trị Blogger.</p>
                     <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
                   </div>
                 </b:if>
@@ -1521,14 +988,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           </b:widget>
         </b:section>
 
-        <!-- Khe cắm mở rộng No-Code sau Tin tức -->
         <div class="mn-slot-zone">
-          <b:section class="mn-after-blog-sec" id="mn-after-blog" showaddelement="yes" />
+          <b:section class="mn-after-blog-sec" id="mnAfterBlog" showaddelement="yes" />
         </div>
       </div>
     </section>
 
-    <!-- Ở trang Bài viết / Trang tĩnh / Danh mục / Tìm kiếm: đặt Cổng Đặt Hàng ở bên dưới để đặt mua ngay -->
     <b:if cond="not data:view.isHomepage">
       <section aria-label="Đặt hàng nhanh Lotus Glass" class="mn-home-section" id="mn-portal-order">
         <div id="mn-platform-root" data-portal-mode="customer"></div>
@@ -1538,17 +1003,17 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     <!-- Khu Hỏi Đáp & Tóm tắt Entity chuẩn AI SEO / GEO -->
     <section aria-label="Hỏi đáp nhanh và thông tin Lotus Glass" class="mn-home-section">
       <div class="mn-wrap">
-        <b:section class="mn-ai-section" id="mn-ai-seo-knowledge" showaddelement="yes">
+        <b:section class="mn-ai-section" id="mnAiSeoKnowledge" showaddelement="yes">
           <b:widget id="HTML2" locked="false" title="Hỏi đáp và Tóm tắt Lotus Glass (Tối ưu AI Search / GEO)" type="HTML" version="2">
             <b:widget-settings>
               <b:widget-setting name="content"><![CDATA[
 <div class="mn-ai-card">
   <h2 class="mn-post-title">Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass</h2>
-  <p class="mn-ai-summary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Sản phẩm gồm 4 nhóm Catalogue: Đồ uống, Đồ dùng bàn ăn, Đồ chứa / Trang trí và Bộ sản phẩm quà tặng.</p>
+  <p class="mn-ai-summary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Dữ liệu danh mục, sản phẩm mới, bán chạy và khuyến mãi được đồng bộ trực tiếp từ hệ thống vận hành.</p>
   <div class="mn-faq-list">
     <details>
       <summary>Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?</summary>
-      <p>Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô hình danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo để nhân viên lên đơn giúp.</p>
+      <p>Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.</p>
     </details>
     <details>
       <summary>Thủy tinh giao đi xa có sợ bể vỡ không?</summary>
@@ -1556,7 +1021,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </details>
     <details>
       <summary>Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?</summary>
-      <p>Có. Hệ thống hỗ trợ đặt sỉ/lẻ minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.</p>
+      <p>Có. Hệ thống hỗ trợ đặt sỉ/lẻ theo bảng giá minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.</p>
     </details>
   </div>
 </div>
@@ -1571,26 +1036,56 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     <noscript>
       <div class="mn-noscript-box">
         <h2>Lotus Glass (MN_PPTANSAIGON) — Thủy Tinh Gia Dụng Chính Hãng Việt Tiệp</h2>
-        <p>Vui lòng bật JavaScript trên trình duyệt để xem danh mục sản phẩm, thêm vào giỏ hàng, nhận báo giá tự động và theo dõi đơn hàng.</p>
+        <p>Vui lòng bật JavaScript trên trình duyệt để xem danh mục sản phẩm đồng bộ trực tiếp từ kho hàng, thêm vào giỏ hàng và đặt đơn.</p>
       </div>
     </noscript>
   </main>
 
-  <!-- 6. Dark Footer 4 Cột chuẩn lotusglass.blogspot.com (Sửa trực tiếp trong Bố cục) -->
+  <!-- Modal Xem Chi Tiết Thông Số Thật Của Sản Phẩm Từ Database -->
+  <div aria-labelledby="mn-modal-title" aria-modal="true" class="mn-modal-backdrop" id="mn-product-modal" role="dialog">
+    <div class="mn-modal-box">
+      <div class="mn-modal-head">
+        <h3 id="mn-modal-title">Chi tiết sản phẩm</h3>
+        <button aria-label="Đóng cửa sổ" class="mn-modal-close" data-mn-act="close-modal" type="button">&#10005;</button>
+      </div>
+      <div class="mn-modal-body">
+        <div>
+          <img alt="Ảnh sản phẩm Lotus Glass" class="mn-modal-img" id="mn-modal-img" src="" />
+        </div>
+        <div>
+          <div class="mn-shop-cat" id="mn-modal-cat"></div>
+          <div class="mn-shop-price" id="mn-modal-price"></div>
+          <table class="mn-modal-specs-table" id="mn-modal-specs"><tbody></tbody></table>
+          <p class="mn-post-excerpt" id="mn-modal-desc"></p>
+          <div class="mn-modal-qty-row">
+            <strong>Số lượng đặt:</strong>
+            <div class="mn-modal-qty-ctrl">
+              <button aria-label="Giảm số lượng" class="mn-modal-qty-btn" data-mn-act="modal-dec" type="button">−</button>
+              <input class="mn-modal-qty-input" id="mn-modal-qty" inputmode="numeric" max="999" min="1" type="number" value="1" />
+              <button aria-label="Tăng số lượng" class="mn-modal-qty-btn" data-mn-act="modal-inc" type="button">+</button>
+            </div>
+          </div>
+          <button class="mn-btn-big is-accent" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Dark Footer 4 Cột -->
   <footer class="mn-site-footer" role="contentinfo">
     <div class="mn-wrap">
       <div class="mn-footer-grid">
-        <b:section class="mn-footer-col" id="mn-footer-col-1" showaddelement="yes">
+        <b:section class="mn-footer-col" id="mnFooterCol1" showaddelement="yes">
           <b:widget id="HTML3" locked="false" title="Footer Cột 1 - Giới thiệu" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3>Giới thiệu Lotus Glass</h3><p>Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): Đồ uống, Đồ dùng bàn ăn, Đồ chứa trang trí và Bộ quà tặng.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3>Giới thiệu Lotus Glass</h3><p>Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
-        <b:section class="mn-footer-col" id="mn-footer-col-2" showaddelement="yes">
-          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết chính sách" type="HTML" version="2">
+        <b:section class="mn-footer-col" id="mnFooterCol2" showaddelement="yes">
+          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết nhanh" type="HTML" version="2">
             <b:widget-settings>
               <b:widget-setting name="content"><![CDATA[<h3>Liên kết nhanh</h3><ul><li><a href="/">Trang chủ</a></li><li><a href="#section-catalogue">Danh mục Catalogue</a></li><li><a href="#section-new-products">Sản phẩm mới</a></li><li><a href="#section-best-sellers">Sản phẩm bán chạy</a></li><li><a href="#section-promotions">Sản phẩm khuyến mãi</a></li><li><a href="#section-news">Tin tức</a></li></ul>]]></b:widget-setting>
             </b:widget-settings>
@@ -1598,7 +1093,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           </b:widget>
         </b:section>
 
-        <b:section class="mn-footer-col" id="mn-footer-col-3" showaddelement="yes">
+        <b:section class="mn-footer-col" id="mnFooterCol3" showaddelement="yes">
           <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Thông tin liên hệ" type="HTML" version="2">
             <b:widget-settings>
               <b:widget-setting name="content"><![CDATA[<h3>Thông tin liên hệ</h3><p>Hotline / Zalo: <a href="tel:0981500400">0981 500 400</a><br/>Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a><br/>Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc</p>]]></b:widget-setting>
@@ -1607,8 +1102,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           </b:widget>
         </b:section>
 
-        <b:section class="mn-footer-col" id="mn-footer-col-4" showaddelement="yes">
-          <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Cam kết và Hỗ trợ" type="HTML" version="2">
+        <b:section class="mn-footer-col" id="mnFooterCol4" showaddelement="yes">
+          <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Cam kết khách hàng" type="HTML" version="2">
             <b:widget-settings>
               <b:widget-setting name="content"><![CDATA[<h3>Cam kết khách hàng</h3><p>Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p>]]></b:widget-setting>
             </b:widget-settings>
@@ -1618,7 +1113,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       </div>
       <div class="mn-footer-bottom">
         <span>&#169; 2026 <data:blog.title/> — Lotus Glass · MN_PPTANSAIGON</span>
-        <span>Bố cục chuẩn TMĐT · Thân thiện người lớn tuổi · Chuẩn SEO &amp; AI Search</span>
+        <span>Đồng bộ dữ liệu thực tế · Thân thiện người lớn tuổi · Chuẩn SEO &amp; AI Search</span>
       </div>
     </div>
   </footer>
@@ -1630,9 +1125,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     <a class="mn-float-btn is-top" href="#mn-main-content" title="Lên đầu trang">↑</a>
   </div>
 
-  <!-- Thanh Hỗ Trợ 1 Chạm Cố Định Dưới Đáy Điện Thoại (Sửa SĐT & Link Zalo trong Bố cục) -->
+  <!-- Thanh Hỗ Trợ 1 Chạm Dưới Đáy Điện Thoại -->
   <div class="mn-mobile-bar" role="navigation" aria-label="Hỗ trợ đặt hàng nhanh">
-    <b:section class="mn-mobile-bar-sec" id="mn-mobile-quick-bar" maxwidgets="1" showaddelement="yes">
+    <b:section class="mn-mobile-bar-sec" id="mnMobileQuickBar" maxwidgets="1" showaddelement="yes">
       <b:widget id="HTML7" locked="false" title="Thanh nút Gọi ngay / Zalo dưới đáy điện thoại (Sửa SĐT tại đây)" type="HTML" version="2">
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[
@@ -1651,7 +1146,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
   <!-- Widget Cấu hình No-Code (Đổi URL Worker mà KHÔNG cần sửa HTML/XML) -->
   <div hidden="hidden">
-    <b:section class="mn-config-sec" id="mn-system-config" maxwidgets="1" showaddelement="yes">
+    <b:section class="mn-config-sec" id="mnSystemConfig" maxwidgets="1" showaddelement="yes">
       <b:widget id="HTML8" locked="false" title="Cấu hình URL Worker API (Sửa không cần code trong Bố cục)" type="HTML" version="2">
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[<span id="mn-layout-api-config" data-api-url=""></span>]]></b:widget-setting>
@@ -1661,19 +1156,46 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </b:section>
   </div>
 
-  <!-- Script thuần Vanilla JS: Hero Slider + Nạp tự động 3 khu vực Sản phẩm (Mới / Bán chạy / Khuyến mãi) từ Nhãn Blogger + Cỡ chữ + Giọng nói + Giỏ hàng -->
+  <!-- Cấu hình Endpoint Worker TEST (ưu tiên lấy từ Widget Bố cục HTML8 nếu đã điền) -->
+  <script>
+  //<![CDATA[
+  (function() {
+    var cfg = document.getElementById('mn-layout-api-config');
+    var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
+    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+  })();
+  //]]>
+  </script>
+
+  <!-- Script Storefront thuần Vanilla JS: Đồng bộ 100% dữ liệu thật từ Backend 2 Database + Slider + Cỡ chữ + Giọng nói + Modal thông số -->
   <script>
   //<![CDATA[
   (function() {
     var FALLBACK_IMG = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f0fdfa"/><text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#0f766e" font-family="sans-serif" font-size="24" font-weight="800">LOTUS GLASS</text><text x="50%" y="57%" dominant-baseline="middle" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="13">Thủy Tinh Gia Dụng</text></svg>'
     );
+    var CAT_ICONS = ['🥃', '🥣', '🏺', '🎁', '☕', '🍺', '🍱', '💐'];
+    var sfData = { categories: [], products: [], newProducts: [], bestSellers: [], promotions: [] };
+    var productMap = {};
+    var activeModalProduct = null;
 
-    function escHtml(s) {
-      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function safeUrl(u) {
+      var s = String(u || '').trim();
+      return /^https?:\/\//i.test(s) ? s : '';
+    }
+    function fmtVnd(n) {
+      return Math.round(Number(n || 0)).toLocaleString('vi-VN') + 'đ';
+    }
+    function fmtDate(iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('vi-VN');
     }
 
-    // 1. Chỉnh cỡ chữ 1 chạm cho khách lớn tuổi
+    // 1. Chỉnh cỡ chữ 1 chạm
     var FONT_KEY = 'mn_font_size_v1';
     function applyFont(mode) {
       var h = document.documentElement;
@@ -1688,12 +1210,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     var savedFont = 'md';
     try { savedFont = localStorage.getItem(FONT_KEY) || 'md'; } catch (e) {}
     applyFont(savedFont);
-    document.addEventListener('click', function(ev) {
-      var fb = ev.target.closest('[data-mn-font]');
-      if (fb) { applyFont(fb.getAttribute('data-mn-font') || 'md'); return; }
-    });
 
-    // 2. Hero Slider thuần JS (nhẹ, không cần jQuery / Owl Carousel)
+    // 2. Hero Slider (tôn trọng prefers-reduced-motion)
     var slider = document.getElementById('mn-hero-slider');
     if (slider) {
       var slides = slider.querySelectorAll('.mn-slide');
@@ -1712,10 +1230,19 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       dots.forEach(function(d) {
         d.addEventListener('click', function() { showSlide(Number(d.getAttribute('data-slide') || 0)); });
       });
-      setInterval(function() { showSlide(cur + 1); }, 6500);
+      var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduced) setInterval(function() { showSlide(cur + 1); }, 6500);
     }
 
-    // 3. Đồng bộ nút Giỏ hàng trên Header
+    // 3. Thời gian đọc ước tính trên trang bài viết
+    var artBody = document.getElementById('mn-article-body');
+    var readTimeEl = document.getElementById('mn-read-time');
+    if (artBody && readTimeEl) {
+      var words = String(artBody.textContent || '').trim().split(/\s+/).filter(Boolean).length;
+      if (words > 0) readTimeEl.textContent = '⏱ ' + Math.max(1, Math.ceil(words / 200)) + ' phút đọc';
+    }
+
+    // 4. Đồng bộ số lượng giỏ hàng Header
     var cartBadge = document.getElementById('mn-header-cart-count');
     var cartBtn = document.getElementById('mn-header-cart-btn');
     function syncHeaderCart(count) {
@@ -1736,7 +1263,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       });
     }
 
-    // 4. Tìm kiếm & Giọng nói tiếng Việt trên Header
+    // 5. Tìm kiếm & Giọng nói tiếng Việt trên Header
     var searchInput = document.getElementById('mn-site-search-input');
     var clearBtn = document.getElementById('mn-site-search-clear');
     var voiceBtn = document.getElementById('mn-site-voice-btn');
@@ -1774,78 +1301,257 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }
     }
 
-    // 5. Nạp tự động 3 khu vực: Sản phẩm mới · Sản phẩm bán chạy · Sản phẩm đang khuyến mãi từ Blogger Public JSON Feed
-    function pickEntryThumb(entry) {
-      var raw = (entry && entry['media$thumbnail'] && entry['media$thumbnail'].url) || '';
-      if (raw) return raw.replace(/\/s\d+(-c)?\//, '/w500-h500-c/').replace(/=s\d+(-c)?/, '=w500-h500-c');
-      return FALLBACK_IMG;
+    // 6. Render thẻ sản phẩm thật từ Database (zero inline onclick -> delegated events)
+    function renderProductCard(p, badgeText, badgeClass) {
+      var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
+      var specs = [];
+      if (p.volumeMl) specs.push(p.volumeMl + ' ml');
+      if (p.cartonQuantity) specs.push(p.cartonQuantity + ' cái/thùng');
+      if (p.brand) specs.push(p.brand);
+      var priceHtml = p.publicUnitPrice
+        ? (fmtVnd(p.publicUnitPrice) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + '</small>') : ''))
+        : '<small>Đăng nhập xem báo giá</small>';
+      return '<article class="mn-shop-card">' +
+        '<button type="button" class="mn-shop-media" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' +
+          (badgeText ? '<span class="mn-badge-tag ' + esc(badgeClass) + '">' + esc(badgeText) + '</span>' : '') +
+          '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(p.productName) + '" />' +
+          '<span class="mn-sku-badge">' + esc(p.sku) + '</span>' +
+        '</button>' +
+        '<div class="mn-shop-body">' +
+          '<div class="mn-shop-cat">' + esc(p.categoryName || 'Lotus Glass') + '</div>' +
+          '<h3 class="mn-shop-title">' + esc(p.productName) + '</h3>' +
+          (specs.length ? '<div class="mn-shop-specs">' + specs.slice(0, 3).map(function(s) { return '<span class="mn-shop-spec">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
+          '<div class="mn-shop-price">' + priceHtml + '</div>' +
+          '<div class="mn-shop-actions">' +
+            '<button type="button" class="mn-card-btn" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">Thông số</button>' +
+            '<button type="button" class="mn-card-btn is-buy" data-mn-act="quick-add" data-mn-id="' + esc(p.productId) + '">+ Giỏ hàng</button>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
     }
-    function pickEntryLink(entry) {
-      var links = (entry && entry.link) || [];
-      for (var i = 0; i < links.length; i++) {
-        if (links[i].rel === 'alternate' && links[i].href) return links[i].href;
+
+    function openProductModal(productId) {
+      var p = productMap[String(productId)];
+      if (!p) return;
+      activeModalProduct = p;
+      document.getElementById('mn-modal-title').textContent = p.productName;
+      document.getElementById('mn-modal-img').src = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
+      document.getElementById('mn-modal-cat').textContent = (p.categoryName || 'Lotus Glass') + ' · SKU: ' + (p.sku || '');
+      document.getElementById('mn-modal-price').innerHTML = p.publicUnitPrice
+        ? (fmtVnd(p.publicUnitPrice) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + '</small>') : ''))
+        : '<small>Báo giá chi tiết theo bảng giá sau khi đăng nhập</small>';
+      var rows = [
+        ['Mã SKU', p.sku],
+        ['Đơn vị tính', p.unitName],
+        ['Thương hiệu', p.brand],
+        ['Chất liệu', p.material],
+        ['Dung tích', p.volumeMl ? (p.volumeMl + ' ml') : ''],
+        ['Kích thước', (p.lengthMm || p.widthMm || p.heightMm) ? ([p.lengthMm || '-', p.widthMm || '-', p.heightMm || '-'].join(' × ') + ' mm') : ''],
+        ['Trọng lượng', p.weightGram ? (p.weightGram + ' g') : ''],
+        ['Quy cách thùng', p.cartonQuantity ? (p.cartonQuantity + ' cái/thùng' + (p.cartonWeightKg ? (' · ' + p.cartonWeightKg + ' kg') : '')) : ''],
+        ['Đã đặt mua', p.soldCount > 0 ? (p.soldCount + ' ' + (p.unitName || 'sản phẩm')) : '']
+      ].filter(function(r) { return r[1]; });
+      document.querySelector('#mn-modal-specs tbody').innerHTML = rows.map(function(r) {
+        return '<tr><th>' + esc(r[0]) + '</th><td><strong>' + esc(r[1]) + '</strong></td></tr>';
+      }).join('');
+      document.getElementById('mn-modal-desc').textContent = p.description || '';
+      document.getElementById('mn-modal-qty').value = '1';
+      document.getElementById('mn-product-modal').classList.add('is-open');
+    }
+
+    function closeProductModal() {
+      document.getElementById('mn-product-modal').classList.remove('is-open');
+      activeModalProduct = null;
+    }
+
+    function addProductToCart(p, qty) {
+      if (!p) return;
+      window.dispatchEvent(new CustomEvent('mn:external-cart-add', {
+        detail: {
+          productId: p.productId,
+          productName: p.productName,
+          sku: p.sku,
+          unitId: p.unitId,
+          quantity: Math.max(1, Number(qty) || 1)
+        }
+      }));
+    }
+
+    function renderStorefront(data) {
+      sfData = data || {};
+      productMap = {};
+      (sfData.products || []).forEach(function(p) { productMap[String(p.productId)] = p; });
+      (sfData.newProducts || []).forEach(function(p) { productMap[String(p.productId)] = p; });
+      (sfData.bestSellers || []).forEach(function(p) { productMap[String(p.productId)] = p; });
+
+      var stats = sfData.stats || {};
+      var elCats = document.getElementById('mn-stat-cats');
+      var elProds = document.getElementById('mn-stat-products');
+      var elPromos = document.getElementById('mn-stat-promos');
+      if (elCats) elCats.textContent = String(stats.totalCategories || 0);
+      if (elProds) elProds.textContent = String(stats.totalProducts || 0);
+      if (elPromos) elPromos.textContent = String(stats.totalActivePromotions || 0);
+
+      // Khu 1: Danh mục Catalogue thật từ Database
+      var catBox = document.getElementById('mn-db-catalogue');
+      if (catBox) {
+        var cats = sfData.categories || [];
+        if (!cats.length) {
+          catBox.innerHTML = '<div class="mn-feed-empty">Chưa có danh mục nào trong cơ sở dữ liệu. Quản trị viên có thể tạo Danh mục ngay trong Cổng Nội Bộ (tab Danh mục &amp; Giá).</div>';
+        } else {
+          catBox.innerHTML = cats.map(function(c, idx) {
+            var img = safeUrl(c.imageUrl);
+            var ico = CAT_ICONS[idx % CAT_ICONS.length];
+            return '<button type="button" class="mn-catalogue-card" data-mn-act="filter-cat" data-mn-id="' + esc(c.categoryId) + '">' +
+              '<div class="mn-catalogue-visual">' + (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(c.categoryName) + '" />' : '<span>' + ico + '</span>') + '</div>' +
+              '<div class="mn-catalogue-info">' +
+                '<h3>' + esc(c.categoryName) + '</h3>' +
+                (c.description ? '<p>' + esc(c.description) + '</p>' : '') +
+                '<span class="mn-cat-count-pill">' + Number(c.productCount || 0) + ' sản phẩm</span>' +
+              '</div>' +
+            '</button>';
+          }).join('');
+        }
       }
-      return '#mn-portal-order';
+
+      // Khu 2: Sản phẩm mới từ Database
+      var newBox = document.getElementById('mn-grid-new-products');
+      if (newBox) {
+        var listNew = sfData.newProducts || [];
+        newBox.innerHTML = listNew.length
+          ? listNew.map(function(p) { return renderProductCard(p, 'Mới', 'mn-badge-new'); }).join('')
+          : '<div class="mn-feed-empty">Chưa có sản phẩm nào đang mở bán trong cơ sở dữ liệu.</div>';
+      }
+
+      // Khu 3: Sản phẩm bán chạy từ Database
+      var bestBox = document.getElementById('mn-grid-best-sellers');
+      if (bestBox) {
+        var listBest = sfData.bestSellers || [];
+        bestBox.innerHTML = listBest.length
+          ? listBest.map(function(p) {
+              var badge = p.soldCount > 0 ? ('🔥 Đã bán ' + p.soldCount) : (p.isFeatured ? '⭐ Nổi bật' : '🔥 Bán chạy');
+              return renderProductCard(p, badge, 'mn-badge-best');
+            }).join('')
+          : '<div class="mn-feed-empty">Chưa có dữ liệu sản phẩm bán chạy trong cơ sở dữ liệu.</div>';
+      }
+
+      // Khu 4: Khuyến mãi đang hiệu lực từ Database
+      var promoBox = document.getElementById('mn-grid-promotions');
+      if (promoBox) {
+        var promos = sfData.promotions || [];
+        promoBox.innerHTML = promos.length
+          ? promos.map(function(c) {
+              return '<article class="mn-promo-card">' +
+                '<span class="mn-promo-pill">🏷️ ' + esc(c.campaignType || 'KHUYẾN MÃI') + '</span>' +
+                '<h3>' + esc(c.campaignName) + '</h3>' +
+                '<p>' + esc(c.description || 'Chương trình ưu đãi đang áp dụng trực tiếp cho đơn hàng trên hệ thống.') + '</p>' +
+                '<div class="mn-promo-dates">Hiệu lực: ' + esc(fmtDate(c.startsAt)) + ' – ' + esc(fmtDate(c.endsAt)) + '</div>' +
+                '<a class="mn-btn-big is-accent" href="#mn-portal-order">Đặt hàng nhận ưu đãi</a>' +
+              '</article>';
+            }).join('')
+          : '<div class="mn-feed-empty">Hiện chưa có chương trình khuyến mãi nào đang kích hoạt trong hệ thống.</div>';
+      }
     }
-    function pickEntrySummary(entry) {
-      var raw = (entry && entry.summary && entry.summary.$t) || '';
-      return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110);
-    }
-    function renderFeedCards(box, entries, badgeText, badgeClass, labelName) {
-      if (!entries || !entries.length) {
-        box.innerHTML = '<div class="mn-feed-empty">Chưa có bài sản phẩm gắn nhãn <strong>' + escHtml(labelName) + '</strong>. Khi đăng bài mới trong Blogger, chỉ cần gắn nhãn <strong>' + escHtml(labelName) + '</strong> là sản phẩm sẽ tự động hiển thị tại đây.</div>';
+
+    // Delegated click handler duy nhất (an toàn XSS)
+    document.addEventListener('click', function(ev) {
+      var fb = ev.target.closest('[data-mn-font]');
+      if (fb) { applyFont(fb.getAttribute('data-mn-font') || 'md'); return; }
+
+      var actEl = ev.target.closest('[data-mn-act]');
+      if (!actEl) {
+        if (ev.target && ev.target.id === 'mn-product-modal') closeProductModal();
         return;
       }
-      box.innerHTML = entries.map(function(entry) {
-        var title = (entry && entry.title && entry.title.$t) || 'Sản phẩm Lotus Glass';
-        var href = pickEntryLink(entry);
-        var thumb = pickEntryThumb(entry);
-        var summary = pickEntrySummary(entry);
-        return '<article class="mn-shop-card">' +
-          '<a class="mn-shop-media" href="' + escHtml(href) + '">' +
-            '<span class="mn-badge-tag ' + escHtml(badgeClass) + '">' + escHtml(badgeText) + '</span>' +
-            '<img loading="lazy" decoding="async" src="' + escHtml(thumb) + '" alt="' + escHtml(title) + '" onerror="this.onerror=null;this.src=\'' + FALLBACK_IMG + '\'" />' +
-          '</a>' +
-          '<div class="mn-shop-body">' +
-            '<h3 class="mn-shop-title"><a href="' + escHtml(href) + '">' + escHtml(title) + '</a></h3>' +
-            (summary ? '<p class="mn-shop-snippet">' + escHtml(summary) + '</p>' : '') +
-            '<div class="mn-shop-actions">' +
-              '<a class="mn-card-btn" href="' + escHtml(href) + '">Xem chi tiết</a>' +
-              '<a class="mn-card-btn is-buy" href="#mn-portal-order">Đặt mua</a>' +
-            '</div>' +
-          '</div>' +
-        '</article>';
-      }).join('');
-    }
-    function loadBloggerShelf(box) {
-      var label = box.getAttribute('data-mn-feed-label') || '';
-      var badge = box.getAttribute('data-mn-feed-badge') || '';
-      var badgeClass = box.getAttribute('data-mn-feed-class') || 'mn-badge-new';
-      var maxRes = Number(box.getAttribute('data-mn-feed-max') || 8);
-      if (!label) return;
-      var url = '/feeds/posts/summary/-/' + encodeURIComponent(label) + '?alt=json&max-results=' + maxRes;
-      fetch(url, { credentials: 'omit' })
-        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function(data) {
-          var entries = (data && data.feed && data.feed.entry) || [];
-          renderFeedCards(box, entries, badge, badgeClass, label);
+      var act = actEl.getAttribute('data-mn-act');
+      var id = actEl.getAttribute('data-mn-id') || '';
+
+      if (act === 'open-product') { openProductModal(id); return; }
+      if (act === 'close-modal') { closeProductModal(); return; }
+      if (act === 'quick-add') { addProductToCart(productMap[id], 1); return; }
+      if (act === 'modal-dec' || act === 'modal-inc') {
+        var qEl = document.getElementById('mn-modal-qty');
+        var curQ = Math.max(1, Math.min(999, parseInt(qEl.value, 10) || 1));
+        qEl.value = String(Math.max(1, Math.min(999, curQ + (act === 'modal-inc' ? 1 : -1))));
+        return;
+      }
+      if (act === 'modal-add-cart') {
+        var qVal = parseInt((document.getElementById('mn-modal-qty') || {}).value, 10) || 1;
+        addProductToCart(activeModalProduct, qVal);
+        closeProductModal();
+        return;
+      }
+      if (act === 'filter-cat') {
+        var cat = (sfData.categories || []).find(function(c) { return String(c.categoryId) === id; });
+        var panel = document.getElementById('mn-cat-filter-panel');
+        var grid = document.getElementById('mn-cat-filter-grid');
+        var title = document.getElementById('mn-cat-filter-title');
+        document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) {
+          el.classList.toggle('is-selected', el.getAttribute('data-mn-id') === id);
+        });
+        if (panel && grid && title && cat) {
+          var matches = (sfData.products || []).filter(function(p) { return String(p.categoryId) === id; });
+          title.textContent = 'Danh mục: ' + cat.categoryName + ' (' + matches.length + ' sản phẩm)';
+          grid.innerHTML = matches.length
+            ? matches.map(function(p) { return renderProductCard(p, p.isFeatured ? '⭐ Nổi bật' : '', 'mn-badge-best'); }).join('')
+            : '<div class="mn-feed-empty">Danh mục này chưa có sản phẩm đang hoạt động.</div>';
+          panel.hidden = false;
+          panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+      }
+      if (act === 'clear-cat-filter') {
+        var pEl = document.getElementById('mn-cat-filter-panel');
+        if (pEl) pEl.hidden = true;
+        document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) { el.classList.remove('is-selected'); });
+        return;
+      }
+      if (act === 'copy-link') {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(window.location.href).then(function() {
+            actEl.textContent = '✓ Đã sao chép link';
+            setTimeout(function() { actEl.textContent = '🔗 Sao chép link bài viết'; }, 2500);
+          });
+        }
+        return;
+      }
+    });
+
+    document.addEventListener('keydown', function(ev) {
+      if (ev.key === 'Escape') closeProductModal();
+    });
+
+    // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront qua Worker proxy, 0 preflight, cache 3 phút)
+    function loadPublicStorefront() {
+      if (!document.getElementById('mn-db-catalogue')) return;
+      var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
+      if (!baseUrl || baseUrl.indexOf('example.workers.dev') !== -1) {
+        var msg = '<div class="mn-feed-empty">Chưa điền URL Cloudflare Worker trong Widget Bố cục (HTML8) hoặc cuối file theme XML.</div>';
+        ['mn-db-catalogue', 'mn-grid-new-products', 'mn-grid-best-sellers', 'mn-grid-promotions'].forEach(function(id) {
+          var el = document.getElementById(id);
+          if (el) el.innerHTML = msg;
+        });
+        return;
+      }
+      var url = new URL(baseUrl);
+      url.searchParams.set('action', 'storefront');
+      fetch(url.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(json) {
+          if (!json || json.success === false) throw new Error((json && json.message) || 'Không tải được dữ liệu cửa hàng.');
+          renderStorefront(json);
         })
-        .catch(function() {
-          renderFeedCards(box, [], badge, badgeClass, label);
+        .catch(function(err) {
+          var errHtml = '<div class="mn-feed-empty">Không thể đồng bộ dữ liệu cửa hàng: ' + esc((err && err.message) || 'Lỗi kết nối') + '</div>';
+          ['mn-db-catalogue', 'mn-grid-new-products', 'mn-grid-best-sellers', 'mn-grid-promotions'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.innerHTML = errHtml;
+          });
         });
     }
-    document.querySelectorAll('[data-mn-feed-label]').forEach(loadBloggerShelf);
-  })();
-  //]]>
-  </script>
 
-  <!-- Cấu hình Endpoint Worker TEST (ưu tiên lấy từ Widget Bố cục HTML8 nếu đã điền) -->
-  <script>
-  //<![CDATA[
-  (function() {
-    var cfg = document.getElementById('mn-layout-api-config');
-    var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
-    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadPublicStorefront, { once: true });
+    else loadPublicStorefront();
   })();
   //]]>
   </script>
