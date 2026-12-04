@@ -20,7 +20,7 @@
   <link crossorigin="anonymous" href="https://cdn.jsdelivr.net" rel="preconnect" />
   <link href="https://cdn.jsdelivr.net" rel="dns-prefetch" />
 
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@55c3441a58fa0dcfbca219fda30a60afcb249d43/assets/mn-platform/mn-portal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@3b96d20d10450a3bad704464a56401c9b189d88a/assets/mn-platform/mn-portal.css" />
 
   <!-- Blogger Theme Designer Skin: Tùy biến màu sắc & giao diện Nội bộ không cần code -->
   <b:skin><![CDATA[
@@ -106,6 +106,258 @@ body {
   color: $(text.muted);
   text-align: center;
 }
+
+/* ==========================================================
+   MN INTERNAL PORTAL — Responsive Operations UX
+   Chỉ tinh chỉnh trình bày; không thay đổi nghiệp vụ/RBAC.
+   ========================================================== */
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { min-width: 320px; }
+body, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+.mn-internal-bar {
+  position: relative;
+  z-index: 30;
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+.mn-internal-bar-inner { min-height: 48px; }
+.mn-internal-badge { white-space: nowrap; }
+#mn-platform-root {
+  min-height: 65vh;
+  padding-top: clamp(14px, 2.2vw, 28px);
+  padding-bottom: max(36px, env(safe-area-inset-bottom));
+}
+#mn-platform-root .mn-shell { width: 100%; max-width: 1320px; }
+#mn-platform-root .mn-head {
+  align-items: center;
+  padding: 8px 2px 20px;
+}
+#mn-platform-root .mn-head h1 {
+  line-height: 1.18;
+  letter-spacing: -.035em;
+}
+#mn-platform-root .mn-status { white-space: nowrap; }
+#mn-platform-root .mn-welcome {
+  align-items: center;
+  gap: 14px;
+  border-color: rgba(15,118,110,.18);
+  background: linear-gradient(120deg,#fff 0%,#f3fbfa 100%);
+}
+#mn-platform-root .mn-welcome h2 {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+#mn-platform-root .mn-welcome p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  overflow-wrap: anywhere;
+}
+#mn-platform-root .mn-subtabs {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 7px;
+  margin: 14px 0 16px;
+  padding: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  border: 1px solid rgba(226,232,240,.9);
+  border-radius: 14px;
+  background: rgba(248,250,252,.94);
+  box-shadow: 0 5px 18px rgba(15,23,42,.055);
+  -webkit-overflow-scrolling: touch;
+  backdrop-filter: blur(12px);
+}
+#mn-platform-root .mn-subtabs button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 15px;
+  white-space: nowrap;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+#mn-platform-root .mn-subtabs button.active {
+  box-shadow: 0 3px 10px rgba(15,118,110,.18);
+}
+#mn-platform-root .mn-panel {
+  min-width: 0;
+  overflow: hidden;
+}
+#mn-platform-root .mn-panel-title {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+#mn-platform-root .mn-panel-title h3,
+#mn-platform-root .mn-panel h3 {
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#mn-platform-root .mn-actions-row {
+  align-items: stretch;
+}
+#mn-platform-root .mn-btn,
+#mn-platform-root button,
+#mn-platform-root select {
+  touch-action: manipulation;
+}
+#mn-platform-root .mn-btn { min-height: 42px; }
+#mn-platform-root input,
+#mn-platform-root select,
+#mn-platform-root textarea {
+  max-width: 100%;
+  scroll-margin-top: 100px;
+}
+#mn-platform-root .mn-form-grid {
+  align-items: end;
+}
+#mn-platform-root .mn-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--mn-line);
+  border-radius: 12px;
+}
+#mn-platform-root table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#mn-platform-root th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f1f6f8;
+  color: #334155;
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+#mn-platform-root td,
+#mn-platform-root th {
+  padding: 11px 12px;
+  vertical-align: middle;
+}
+#mn-platform-root td { overflow-wrap: anywhere; }
+#mn-platform-root .mn-link {
+  min-height: 36px;
+  touch-action: manipulation;
+}
+#mn-platform-root .mn-address {
+  overflow-wrap: anywhere;
+}
+#mn-platform-root :focus-visible {
+  outline: 3px solid rgba(15,118,110,.32);
+  outline-offset: 2px;
+}
+.mn-internal-footer { margin-top: 18px; }
+.mn-notice-zone { padding-top: 10px; }
+@media (min-width: 781px) {
+  #mn-platform-root .mn-subtabs { top: 8px; }
+  #mn-platform-root .mn-panel { padding: clamp(18px,2.2vw,28px); }
+}
+@media (max-width: 780px) {
+  .mn-wrap { padding-left: 12px; padding-right: 12px; }
+  .mn-internal-bar { padding-bottom: 8px; }
+  .mn-internal-bar-inner {
+    align-items: flex-start;
+    gap: 6px 10px;
+  }
+  .mn-internal-title { font-size: 15px; }
+  .mn-internal-badge { font-size: 10px; }
+  .mn-notice-zone { padding-top: 8px; }
+  #mn-platform-root {
+    padding: 12px 10px max(28px,env(safe-area-inset-bottom));
+  }
+  #mn-platform-root .mn-head {
+    gap: 10px;
+    padding: 8px 2px 14px;
+  }
+  #mn-platform-root .mn-head h1 { font-size: clamp(22px,6vw,29px); }
+  #mn-platform-root .mn-head p { font-size: 13px; }
+  #mn-platform-root .mn-status { padding: 7px 10px; }
+  #mn-platform-root .mn-welcome {
+    align-items: stretch;
+    gap: 12px;
+    padding: 16px;
+  }
+  #mn-platform-root .mn-welcome > div { min-width: 0; }
+  #mn-platform-root .mn-welcome .mn-btn { width: 100%; }
+  #mn-platform-root .mn-subtabs {
+    top: 0;
+    margin: 10px -2px 12px;
+    padding: 6px;
+    border-radius: 12px;
+  }
+  #mn-platform-root .mn-subtabs button {
+    min-height: 46px;
+    padding: 10px 13px;
+    font-size: 13px;
+  }
+  #mn-platform-root .mn-panel,
+  #mn-platform-root .mn-welcome {
+    border-radius: 13px;
+  }
+  #mn-platform-root .mn-panel { padding: 15px; }
+  #mn-platform-root .mn-panel-title { gap: 10px; }
+  #mn-platform-root .mn-search-wrap { width: 100%; }
+  #mn-platform-root .mn-search-wrap .mn-search { flex: 1 1 100%; }
+  #mn-platform-root .mn-search-wrap .mn-voice-btn { flex: 1 1 auto; }
+  #mn-platform-root .mn-filter-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+  #mn-platform-root .mn-filter-bar > * { width: 100%; max-width: none; }
+  #mn-platform-root .mn-actions-row > .mn-btn {
+    flex: 1 1 100%;
+    min-height: 46px;
+  }
+  #mn-platform-root .mn-table-wrap {
+    margin-left: -2px;
+    margin-right: -2px;
+    width: calc(100% + 4px);
+  }
+  #mn-platform-root table { min-width: 680px; }
+  #mn-platform-root th,
+  #mn-platform-root td { padding: 10px; }
+  #mn-platform-root .mn-form-grid {
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+  }
+  #mn-platform-root .mn-form-grid .mn-span-2 { grid-column: auto; }
+  #mn-platform-root .mn-form-grid input,
+  #mn-platform-root .mn-form-grid select,
+  #mn-platform-root .mn-form-grid textarea,
+  #mn-platform-root .mn-form-grid button { width: 100%; }
+  #mn-platform-root .mn-quick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-right: -4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  #mn-platform-root .mn-chip-btn { flex: 0 0 auto; }
+  #mn-platform-root .mn-foot { padding-bottom: 12px; }
+}
+@media (max-width: 380px) {
+  .mn-internal-badge { letter-spacing: .02em; }
+  #mn-platform-root .mn-panel { padding: 12px; }
+  #mn-platform-root .mn-welcome { padding: 13px; }
+  #mn-platform-root .mn-subtabs button { padding: 9px 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  #mn-platform-root *, #mn-platform-root *::before, #mn-platform-root *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
 ]]></b:skin>
 
   <b:template-skin><![CDATA[
@@ -182,7 +434,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   })();
   //]]>
   </script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@55c3441a58fa0dcfbca219fda30a60afcb249d43/api.js"></script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@55c3441a58fa0dcfbca219fda30a60afcb249d43/assets/mn-platform/mn-portal.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@3b96d20d10450a3bad704464a56401c9b189d88a/api.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@3b96d20d10450a3bad704464a56401c9b189d88a/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>
