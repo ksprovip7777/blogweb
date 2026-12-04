@@ -158,6 +158,10 @@
   align-items: start;
 }
 
+.mn-panel-grid > * {
+  min-width: 0;
+}
+
 .mn-auth-grid h2,
 .mn-welcome h2 {
   margin: 6px 0 14px;
@@ -325,9 +329,18 @@
   flex-wrap: wrap;
 }
 
-.mn-filter-bar select {
+.mn-filter-bar select,
+.mn-filter-bar input[type="date"] {
   width: auto;
-  min-width: 170px;
+  min-width: 145px;
+  min-height: 40px;
+  border: 1px solid #cdd9e2;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 13.5px;
+  font-family: inherit;
+  color: var(--mn-ink);
+  background: #ffffff;
 }
 
 .mn-product-grid {
@@ -1356,4 +1369,20 @@ html.mn-font-xl #mn-platform-root th {
 
 html.mn-font-xl #mn-platform-root .mn-head h1 { font-size: clamp(28px, 4.2vw, 42px); }
 html.mn-font-xl #mn-platform-root h2 { font-size: 28px; }
+.mn-shell-staff #mn-staff-panel > *,
+.mn-shell-staff .mn-pos-bar {
+  scroll-margin-top: 86px;
+}
+
+.mn-warn-banner {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
 html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }

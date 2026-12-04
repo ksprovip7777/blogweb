@@ -94,18 +94,25 @@
         "@type": ["HomeGoodsStore", "WholesaleStore", "Organization"],
         "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization",
         "name": "<data:blog.title.jsonEscaped/>",
-        "alternateName": "Lotus Glass — MN_PPTANSAIGON (Thủy tinh Pha lê Việt Tiệp)",
+        "alternateName": "Lotus Glass — Công ty TNHH Thủy tinh Pha lê Việt Tiệp (MN_PPTANSAIGON)",
         "url": "<data:blog.homepageUrl.jsonEscaped/>",
         "logo": "https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png",
-        "telephone": "+84-981-500-400",
-        "email": "hieu.vq@phaleviettiep.com",
+        "telephone": "1800 6639",
+        "email": "cskh@phaleviettiep.com",
+        "taxID": "0500501364",
+        "address": {
+          "@type": "PostalAddress",
+          "streetAddress": "Thôn Phương Quế, Xã Liên Phương, H. Thường Tín",
+          "addressLocality": "TP. Hà Nội",
+          "addressCountry": "VN"
+        },
         "areaServed": {
           "@type": "Country",
           "name": "Vietnam"
         },
         "contactPoint": {
           "@type": "ContactPoint",
-          "telephone": "+84-981-500-400",
+          "telephone": "1800 6639",
           "contactType": "customer service",
           "availableLanguage": ["Vietnamese", "English", "Chinese"]
         },
@@ -166,7 +173,7 @@
             "name": "Người lớn tuổi không quen gõ điện thoại thì mua hàng Lotus Glass như thế nào cho dễ?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cô/Chú bấm nút Cỡ chữ Lớn hoặc Rất lớn ở đầu trang, chạm vào các ô danh mục hình to, bấm nút Micro để nói tên sản phẩm cần tìm, dùng nút trừ/cộng để chọn số lượng hoặc gọi ngay 0981 500 400 / Zalo để nhân viên hỗ trợ lên đơn."
+              "text": "Cô/Chú bấm nút Cỡ chữ Lớn hoặc Rất lớn ở đầu trang, chạm vào các ô danh mục hình to, bấm nút Micro để nói tên sản phẩm cần tìm, dùng nút trừ/cộng để chọn số lượng hoặc gọi ngay Hotline 1800 6639 / Zalo OA Thủy tinh pha lê Việt Tiệp để nhân viên hỗ trợ lên đơn."
             }
           },
           {
@@ -344,8 +351,12 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 13px;
   cursor: pointer;
 }
-.mn-font-btn.is-active,
 .mn-font-btn:hover {
+  background: $(pill.background);
+  color: $(brand.primary);
+}
+.mn-font-btn.is-active,
+.mn-font-btn.is-active:hover {
   background: $(brand.primary);
   color: #ffffff;
 }
@@ -373,8 +384,12 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 12.5px;
   cursor: pointer;
 }
-.mn-lang-btn.is-active,
 .mn-lang-btn:hover {
+  background: $(pill.background);
+  color: $(brand.primary);
+}
+.mn-lang-btn.is-active,
+.mn-lang-btn.is-active:hover {
   background: $(brand.primary);
   color: #ffffff;
 }
@@ -486,16 +501,25 @@ button, input, select, textarea { font-family: inherit; }
   .mn-header-main { flex-wrap: nowrap; }
 }
 @media (max-width: 819px) {
-  .mn-topbar-inner { padding: 6px 0; gap: 6px; font-size: 12.5px; }
+  .mn-topbar-section { display: none; }
+  .mn-topbar-inner { padding: 5px 0; gap: 6px; font-size: 12px; justify-content: center; }
+  .mn-topbar-controls { gap: 8px; justify-content: center; width: 100%; }
   .mn-site-header { position: static; }
-  .mn-header-main { padding: 8px 0; gap: 8px; }
-  .mn-brand-logo { height: 36px; }
-  .mn-brand-title { font-size: 15px; }
+  .mn-header-main { padding: 7px 0; gap: 6px; }
+  .mn-brand-logo { height: 34px; }
+  .mn-brand-title { font-size: 14.5px; }
+  .mn-brand-desc { display: none; }
   .mn-header-search { flex: 1 1 100%; max-width: none; order: 3; }
   .mn-header-actions { margin-left: auto; }
-  .mn-nav-list { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .mn-header-account-btn, .mn-header-cart-btn { min-height: 38px; padding: 5px 11px; font-size: 13px; }
+  .mn-nav-list { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 2px 12px 2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .mn-nav-list::-webkit-scrollbar { display: none; }
   .mn-nav-list li { flex: 0 0 auto; }
+  .mn-nav-list a { min-height: 34px; padding: 4px 10px; font-size: 13.5px; }
+}
+@media (max-width: 520px) {
+  .mn-lang-tools > span, .mn-font-tools > span { display: none; }
+  .mn-font-btn, .mn-lang-btn { min-height: 28px; padding: 3px 9px; font-size: 12px; }
 }
 
 /* 3. Hero Slider Banner */
@@ -736,7 +760,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <b:section class="mn-topbar-section" id="mnTopBar" maxwidgets="1" showaddelement="yes">
         <b:widget id="HTML1" locked="false" title="Thanh liên hệ và khuyến mãi trên cùng (Sửa trong Bố cục)" type="HTML" version="2">
           <b:widget-settings>
-            <b:widget-setting name="content"><![CDATA[Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a> &nbsp;|&nbsp; Hotline: <a href="tel:0981500400">0981 500 400</a> &nbsp;|&nbsp; <span data-i18n="topbarFreeShip">🚚 Miễn phí vận chuyển đơn từ 500.000đ</span>]]></b:widget-setting>
+            <b:widget-setting name="content"><![CDATA[Email: <a href="mailto:cskh@phaleviettiep.com">cskh@phaleviettiep.com</a> &nbsp;|&nbsp; Hotline: <a href="tel:18006639">1800 6639</a> &nbsp;|&nbsp; <span data-i18n="topbarFreeShip">🚚 Miễn phí vận chuyển đơn từ 500.000đ</span>]]></b:widget-setting>
           </b:widget-settings>
           <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
         </b:widget>
@@ -783,7 +807,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         </b:section>
 
         <form action="/search" class="mn-header-search" method="get" role="search">
-          <input aria-label="Tìm kiếm sản phẩm thủy tinh" id="mn-site-search-input" name="q" placeholder="Tìm sản phẩm hoặc bấm 🎤 nói tên món…" type="search" />
+          <input aria-label="Tìm kiếm sản phẩm thủy tinh" id="mn-site-search-input" name="q" placeholder="Tìm ly, bình… hoặc bấm 🎤" type="search" />
           <button aria-label="Xóa từ tìm kiếm" class="mn-search-clear" id="mn-site-search-clear" type="button">&#10005;</button>
           <button class="mn-header-voice" data-i18n="voiceBtn" id="mn-site-voice-btn" title="Tìm bằng giọng nói" type="button">🎤 Nói</button>
           <button class="mn-header-submit" data-i18n="searchBtn" type="submit">Tìm</button>
@@ -852,12 +876,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <div>
                 <span class="mn-slide-tag" data-i18n="slide2Tag">ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP</span>
                 <h2 data-i18n="slide2Title">Phong Cách Châu Âu Trong Gia Đình Việt</h2>
-                <p data-i18n="slide2Desc">Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
+                <p data-i18n="slide2Desc">Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay Hotline 1800 6639.</p>
                 <a class="mn-slide-cta" data-i18n="slide2Cta" href="#section-promotions">🏷️ Xem Khuyến mãi đang chạy</a>
               </div>
               <div class="mn-slide-badges">
                 <div class="mn-slide-stat"><strong>100%</strong><span data-i18n="statBreakage">Đổi mới bể vỡ</span></div>
-                <div class="mn-slide-stat"><strong>0981 500 400</strong><span data-i18n="statHotline">Hỗ trợ lên đơn</span></div>
+                <div class="mn-slide-stat"><strong>1800 6639</strong><span data-i18n="statHotline">Hỗ trợ lên đơn</span></div>
               </div>
             </div>
 
@@ -1203,7 +1227,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   <div class="mn-faq-list">
     <details>
       <summary data-i18n="faqQ1">Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?</summary>
-      <p data-i18n="faqA1">Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.</p>
+      <p data-i18n="faqA1">Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay Hotline <strong>1800 6639</strong> / Zalo OA Thủy tinh pha lê Việt Tiệp.</p>
     </details>
     <details>
       <summary data-i18n="faqQ2">Thủy tinh giao đi xa có sợ bể vỡ không?</summary>
@@ -1268,41 +1292,41 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol1" showaddelement="yes">
           <b:widget id="HTML3" locked="false" title="Footer Cột 1 - Giới thiệu" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3 data-i18n="ftAboutTitle">Giới thiệu Lotus Glass</h3><p data-i18n="ftAboutDesc">Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3 data-i18n="ftAboutTitle">Giới thiệu</h3><p data-i18n="ftAboutDesc">Trang mua sắm trực tuyến của thương hiệu thủy tinh gia dụng Lotus Glass - trực thuộc Công ty TNHH Thủy tinh Pha lê Việt Tiệp.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
         <b:section class="mn-footer-col" id="mnFooterCol2" showaddelement="yes">
-          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết nhanh" type="HTML" version="2">
+          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftLinksTitle">Liên kết nhanh</h3><ul><li><a data-i18n="breadcrumbHome" href="/">Trang chủ</a></li><li><a data-i18n="navCatalogue" href="#section-catalogue">Danh mục Catalogue</a></li><li><a data-i18n="navNew" href="#section-new-products">Sản phẩm mới</a></li><li><a data-i18n="navBest" href="#section-best-sellers">Sản phẩm bán chạy</a></li><li><a data-i18n="navPromo" href="#section-promotions">Sản phẩm khuyến mãi</a></li><li><a data-i18n="navNews" href="#section-news">Tin tức</a></li></ul>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftLinksTitle">Liên kết</h3><ul><li><a data-i18n="ftLinkSearch" href="/search">Tìm kiếm</a></li><li><a data-i18n="ftLinkAbout" href="/p/gioi-thieu.html">Giới thiệu</a></li><li><a data-i18n="ftLinkReturn" href="/p/chinh-sach-doi-tra.html">Chính sách đổi trả</a></li><li><a data-i18n="ftLinkPrivacy" href="/p/chinh-sach-bao-mat.html">Chính sách bảo mật</a></li><li><a data-i18n="ftLinkTerms" href="/p/dieu-khoan-dich-vu.html">Điều khoản dịch vụ</a></li><li><a data-i18n="ftLinkContact" href="/p/lien-he.html">Liên hệ</a></li></ul>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
         <b:section class="mn-footer-col" id="mnFooterCol3" showaddelement="yes">
-          <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Thông tin liên hệ" type="HTML" version="2">
+          <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Công ty TNHH Thủy tinh Pha lê Việt Tiệp" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftContactTitle">Thông tin liên hệ</h3><p>Hotline / Zalo: <a href="tel:0981500400">0981 500 400</a><br/>Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a><br/><span data-i18n="ftArea">Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc</span></p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftContactTitle">Công ty TNHH Thủy tinh Pha lê Việt Tiệp</h3><p><span data-i18n="ftArea">Địa chỉ: Thôn Phương Quế, Xã Liên Phương, H. Thường Tín, TP Hà Nội</span><br/>Zalo OA: <strong>Thủy tinh pha lê Việt Tiệp</strong><br/>Hotline: <a href="tel:18006639">1800 6639</a><br/>MST: <strong>0500501364</strong><br/>Mail: <a href="mailto:cskh@phaleviettiep.com">cskh@phaleviettiep.com</a></p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
         <b:section class="mn-footer-col" id="mnFooterCol4" showaddelement="yes">
-          <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Cam kết khách hàng" type="HTML" version="2">
+          <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Fanpage &amp; Cam kết" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftPromiseTitle">Cam kết khách hàng</h3><p data-i18n="ftPromiseDesc">Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftPromiseTitle">Fanpage</h3><p data-i18n="ftPromiseDesc">Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p><p><a class="mn-label-pill" href="/p/lien-he.html#fanpage">📘 Fanpage Thủy tinh Pha lê Việt Tiệp</a></p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
       </div>
       <div class="mn-footer-bottom">
-        <span>&#169; 2026 <data:blog.title/> — Lotus Glass · MN_PPTANSAIGON</span>
+        <span>&#169; 2026 <data:blog.title/> — Công ty TNHH Thủy tinh Pha lê Việt Tiệp · MST 0500501364</span>
         <span data-i18n="ftTagline">Đồng bộ dữ liệu thực tế · Đa ngôn ngữ VI/EN/ZH · Chuẩn SEO &amp; AI Search</span>
       </div>
     </div>
@@ -1310,8 +1334,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
   <!-- Nút Liên hệ nổi bên phải trên Desktop -->
   <div aria-label="Liên hệ nhanh" class="mn-float-contact">
-    <a class="mn-float-btn is-call" href="tel:0981500400" title="Gọi ngay 0981 500 400">📞</a>
-    <a class="mn-float-btn is-zalo" href="https://zalo.me/0981500400" rel="noopener" target="_blank" title="Nhắn Zalo 0981 500 400">💬</a>
+    <a class="mn-float-btn is-call" href="tel:18006639" title="Gọi ngay Hotline 1800 6639">📞</a>
+    <a class="mn-float-btn is-zalo" href="/p/lien-he.html#zalo-oa" title="Zalo OA: Thủy tinh pha lê Việt Tiệp">💬</a>
     <a class="mn-float-btn is-top" href="#mn-main-content" title="Lên đầu trang">↑</a>
   </div>
 
@@ -1324,8 +1348,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 <div class="mn-mobile-bar-grid">
   <a href="/"><span class="ico">🏠</span><span data-i18n="mobHome">Trang chủ</span></a>
   <a href="#mn-portal-order"><span class="ico">🛍️</span><span data-i18n="mobOrder">Đặt hàng</span></a>
-  <a class="is-call" href="tel:0981500400"><span class="ico">📞</span><span data-i18n="mobCall">Gọi ngay</span></a>
-  <a class="is-zalo" href="https://zalo.me/0981500400" rel="noopener" target="_blank"><span class="ico">💬</span><span>Zalo</span></a>
+  <a class="is-call" href="tel:18006639"><span class="ico">📞</span><span data-i18n="mobCall">Gọi 1800 6639</span></a>
+  <a class="is-zalo" href="/p/lien-he.html#zalo-oa"><span class="ico">💬</span><span>Zalo OA</span></a>
 </div>
 ]]></b:widget-setting>
         </b:widget-settings>
@@ -1388,7 +1412,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         fontLg: 'Lớn',
         fontXl: 'Rất lớn',
         brandSubtitle: 'Thủy Tinh Gia Dụng Việt Tiệp',
-        searchPlaceholder: 'Tìm sản phẩm hoặc bấm 🎤 nói tên món…',
+        searchPlaceholder: 'Tìm ly, bình… hoặc bấm 🎤',
         voiceBtn: '🎤 Nói',
         voiceListening: '🔴 Đang nghe',
         searchBtn: 'Tìm',
@@ -1409,7 +1433,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         statPromos: 'Khuyến mãi đang chạy',
         slide2Tag: 'ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP',
         slide2Title: 'Phong Cách Châu Âu Trong Gia Đình Việt',
-        slide2Desc: 'Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.',
+        slide2Desc: 'Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay Hotline 1800 6639.',
         slide2Cta: '🏷️ Xem Khuyến mãi đang chạy',
         statBreakage: 'Đổi mới bể vỡ',
         statHotline: 'Hỗ trợ lên đơn',
@@ -1463,19 +1487,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         faqTitle: 'Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass',
         faqSummary: '<strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Dữ liệu danh mục, sản phẩm mới, bán chạy và khuyến mãi được đồng bộ trực tiếp từ hệ thống vận hành.',
         faqQ1: 'Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?',
-        faqA1: 'Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.',
+        faqA1: 'Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay Hotline <strong>1800 6639</strong> / Zalo OA Thủy tinh pha lê Việt Tiệp.',
         faqQ2: 'Thủy tinh giao đi xa có sợ bể vỡ không?',
         faqA2: 'Mọi sản phẩm đều được bọc chống sốc nhiều lớp. Nếu không may bể vỡ khi giao tới nơi, Lotus Glass cam kết đổi mới 100% miễn phí.',
         faqQ3: 'Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?',
         faqA3: 'Có. Hệ thống hỗ trợ đặt sỉ/lẻ theo bảng giá minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.',
         modalQtyLabel: 'Số lượng đặt:',
         modalAddCart: '🛒 THÊM VÀO GIỎ HÀNG',
-        ftAboutTitle: 'Giới thiệu Lotus Glass',
-        ftAboutDesc: 'Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.',
-        ftLinksTitle: 'Liên kết nhanh',
-        ftContactTitle: 'Thông tin liên hệ',
-        ftArea: 'Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc',
-        ftPromiseTitle: 'Cam kết khách hàng',
+        ftAboutTitle: 'Giới thiệu',
+        ftAboutDesc: 'Trang mua sắm trực tuyến của thương hiệu thủy tinh gia dụng Lotus Glass - trực thuộc Công ty TNHH Thủy tinh Pha lê Việt Tiệp.',
+        ftLinksTitle: 'Liên kết',
+        ftLinkSearch: 'Tìm kiếm',
+        ftLinkAbout: 'Giới thiệu',
+        ftLinkReturn: 'Chính sách đổi trả',
+        ftLinkPrivacy: 'Chính sách bảo mật',
+        ftLinkTerms: 'Điều khoản dịch vụ',
+        ftLinkContact: 'Liên hệ',
+        ftContactTitle: 'Công ty TNHH Thủy tinh Pha lê Việt Tiệp',
+        ftArea: 'Địa chỉ: Thôn Phương Quế, Xã Liên Phương, H. Thường Tín, TP Hà Nội',
+        ftPromiseTitle: 'Fanpage',
         ftPromiseDesc: 'Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.',
         ftTagline: 'Đồng bộ dữ liệu thực tế · Đa ngôn ngữ VI/EN/ZH · Chuẩn SEO &amp; AI Search',
         mobHome: 'Trang chủ',
@@ -1531,7 +1561,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         fontLg: 'Large',
         fontXl: 'Extra Large',
         brandSubtitle: 'Viet Tiep Household Glassware',
-        searchPlaceholder: 'Search glassware or tap 🎤 to speak…',
+        searchPlaceholder: 'Search glassware or tap 🎤…',
         voiceBtn: '🎤 Speak',
         voiceListening: '🔴 Listening',
         searchBtn: 'Search',
@@ -1552,7 +1582,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         statPromos: 'Active promotions',
         slide2Tag: 'SPECIAL OFFERS · DIRECT WHOLESALE &amp; RETAIL PRICING',
         slide2Title: 'European Elegance For Every Home',
-        slide2Desc: 'Multi-layer shockproof packaging with 100% free breakage replacement guarantee. Need ordering help? Call 0981 500 400.',
+        slide2Desc: 'Multi-layer shockproof packaging with 100% free breakage replacement guarantee. Need ordering help? Call Hotline 1800 6639.',
         slide2Cta: '🏷️ View Active Promotions',
         statBreakage: 'Breakage replacement',
         statHotline: 'Order hotline',
@@ -1606,19 +1636,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         faqTitle: 'Frequently Asked Questions — Lotus Glass',
         faqSummary: '<strong>Lotus Glass</strong> is the household glassware brand of <strong>Viet Tiep Crystal Glass Co., Ltd.</strong> (since 2008, Czech technology), distributed by <strong>MN_PPTANSAIGON</strong>. Catalog, pricing, and promotions sync directly from our live operations database.',
         faqQ1: 'How can seniors or non-technical shoppers place an order easily?',
-        faqA1: 'Tap <strong>Large / Extra Large</strong> text at the top bar, select product categories by image, tap <strong>🎤 Speak</strong> for voice search, use <strong>− / +</strong> steppers, or call <strong>0981 500 400</strong> / Zalo for guided ordering.',
+        faqA1: 'Tap <strong>Large / Extra Large</strong> text at the top bar, select product categories by image, tap <strong>🎤 Speak</strong> for voice search, use <strong>− / +</strong> steppers, or call Hotline <strong>1800 6639</strong> / Zalo OA for guided ordering.',
         faqQ2: 'Is glassware protected against breakage during long-distance shipping?',
         faqA2: 'Yes. Every order is packed in multi-layer shockproof protection with a 100% free replacement guarantee for any transit breakage.',
         faqQ3: 'Do you support wholesale carton orders and electronic VAT invoices?',
         faqA3: 'Yes. Both retail and wholesale pricing tiers, loyalty rewards, and electronic VAT invoice requests are built directly into your order history.',
         modalQtyLabel: 'Order quantity:',
         modalAddCart: '🛒 ADD TO CART',
-        ftAboutTitle: 'About Lotus Glass',
-        ftAboutDesc: 'Official distributor of Viet Tiep household glassware (Czech technology since 2008): tumblers, tableware, pitchers, jars, vases, and corporate gift sets.',
+        ftAboutTitle: 'About Us',
+        ftAboutDesc: 'Official online store of Lotus Glass household glassware — owned by Viet Tiep Crystal Glass Co., Ltd.',
         ftLinksTitle: 'Quick Links',
-        ftContactTitle: 'Contact Information',
-        ftArea: 'Region: Ho Chi Minh City &amp; Nationwide Delivery',
-        ftPromiseTitle: 'Customer Guarantees',
+        ftLinkSearch: 'Search',
+        ftLinkAbout: 'About Us',
+        ftLinkReturn: 'Return Policy',
+        ftLinkPrivacy: 'Privacy Policy',
+        ftLinkTerms: 'Terms of Service',
+        ftLinkContact: 'Contact Us',
+        ftContactTitle: 'Viet Tiep Crystal Glass Co., Ltd.',
+        ftArea: 'Address: Phuong Que, Lien Phuong, Thuong Tin, Hanoi',
+        ftPromiseTitle: 'Fanpage',
         ftPromiseDesc: '100% free breakage replacement · Free shipping from 500,000 VND per policy · Electronic VAT invoices supported.',
         ftTagline: 'Live DB Sync · Multilingual VI/EN/ZH · SEO &amp; AI Search Ready',
         mobHome: 'Home',
@@ -1674,7 +1710,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         fontLg: '大字',
         fontXl: '特大',
         brandSubtitle: '越捷家用玻璃器皿',
-        searchPlaceholder: '搜尋玻璃商品或按 🎤 語音輸入…',
+        searchPlaceholder: '搜尋商品或按 🎤 語音…',
         voiceBtn: '🎤 語音',
         voiceListening: '🔴 聆聽中',
         searchBtn: '搜尋',
@@ -1695,7 +1731,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         statPromos: '進行中優惠',
         slide2Tag: '限時優惠 · 批發與零售直營價格',
         slide2Title: '歐式優雅融入居家餐桌',
-        slide2Desc: '多層防震包裝，運送破損 100% 免費換新。如需專人協助下單，請致電 0981 500 400。',
+        slide2Desc: '多層防震包裝，運送破損 100% 免費換新。如需專人協助下單，請致電專線 1800 6639。',
         slide2Cta: '🏷️ 查看優惠活動',
         statBreakage: '破損包換',
         statHotline: '專人下單熱線',
@@ -1749,19 +1785,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         faqTitle: 'Lotus Glass 家用玻璃常見問題',
         faqSummary: '<strong>Lotus Glass</strong> 為 <strong>越捷水晶玻璃有限公司</strong> 旗下品牌（創立於 2008 年，採用捷克工藝），由 <strong>MN_PPTANSAIGON</strong> 官方經銷。所有目錄、新品、熱銷與優惠皆與後台即時同步。',
         faqQ1: '不習慣手機打字的長輩要如何輕鬆訂購？',
-        faqA1: '點擊頂端 <strong>大字 / 特大</strong> 按鈕放大字體，直接點選商品圖片分類、按 <strong>🎤 語音</strong> 搜尋，使用 <strong>− / +</strong> 調整數量，或直撥 <strong>0981 500 400</strong> / Zalo 由專人代為下單。',
+        faqA1: '點擊頂端 <strong>大字 / 特大</strong> 按鈕放大字體，直接點選商品圖片分類、按 <strong>🎤 語音</strong> 搜尋，使用 <strong>− / +</strong> 調整數量，或直撥專線 <strong>1800 6639</strong> / Zalo OA 由專人代為下單。',
         faqQ2: '玻璃製品長途運送會不會破損？',
         faqA2: '每筆訂單皆採用多層防震保護包裝。若運送途中不慎破損，Lotus Glass 承諾 100% 免費換新。',
         faqQ3: '是否提供整箱批發與開立電子增值稅發票 (VAT)？',
         faqA3: '提供。系統支援批發與零售透明價目表、會員點數回饋，並可於訂單詳情頁直接申請電子 VAT 發票。',
         modalQtyLabel: '訂購數量：',
         modalAddCart: '🛒 加入購物車',
-        ftAboutTitle: '關於 Lotus Glass',
-        ftAboutDesc: '越南越捷家用玻璃官方經銷（2008 年捷克工藝）：水杯、餐具、玻璃壺、密封罐、花瓶與企業禮盒。',
-        ftLinksTitle: '快速連結',
-        ftContactTitle: '聯絡資訊',
-        ftArea: '服務範圍：胡志明市及全越南配送',
-        ftPromiseTitle: '顧客保障',
+        ftAboutTitle: '關於我們',
+        ftAboutDesc: 'Lotus Glass 家用玻璃官方線上商店 — 隸屬於越捷水晶玻璃有限公司。',
+        ftLinksTitle: '相關連結',
+        ftLinkSearch: '搜尋',
+        ftLinkAbout: '關於我們',
+        ftLinkReturn: '退換貨政策',
+        ftLinkPrivacy: '隱私權政策',
+        ftLinkTerms: '服務條款',
+        ftLinkContact: '聯絡我們',
+        ftContactTitle: '越捷水晶玻璃有限公司',
+        ftArea: '地址：越南河內市常信縣連芳社芳桂村',
+        ftPromiseTitle: '粉絲專頁',
         ftPromiseDesc: '運送破損 100% 換新 · 滿 500,000 越盾享免運優惠 · 支援開立電子增值稅發票。',
         ftTagline: '即時資料庫同步 · 越/英/中三語支援 · SEO 與 AI 搜尋最佳化',
         mobHome: '首頁',

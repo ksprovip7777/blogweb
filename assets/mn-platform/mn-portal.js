@@ -358,6 +358,7 @@
   const state = {
     view: 'customer',
     forcedPortalMode: '',
+    gasOutdatedWarning: false,
     customer: null,
     staff: null,
     activeCustomerTab: 'catalog',
@@ -722,7 +723,7 @@
         '<header class="mn-head">' +
           '<div>' +
             '<span class="mn-kicker">MN · PPTANSAIGON</span>' +
-            '<h1 id="mn-shell-title">' + esc(isStaff ? 'Cổng vận hành &amp; Bán hàng nội bộ' : t('storeTitle')) + '</h1>' +
+            '<h1 id="mn-shell-title">' + esc(isStaff ? 'Cổng vận hành & Bán hàng nội bộ' : t('storeTitle')) + '</h1>' +
             '<p id="mn-shell-desc">' + esc(isStaff
               ? 'Bán hàng POS, quản trị đơn hàng, kho vận, công nợ, hóa đơn VAT và danh mục sản phẩm'
               : t('storeDesc')) + '</p>' +
@@ -783,7 +784,7 @@
 
   function renderAuth(isStaff) {
     const allowSwitch = hostPortalAttr() !== 'staff';
-    const switcherHtml = allowSwitch
+    const switcherHtml = (allowSwitch && (isStaff || urlWantsStaffPortal()))
       ? '<div class="mn-auth-mode-switch" role="tablist" aria-label="Chọn cổng đăng nhập">' +
           '<button type="button" class="mn-auth-mode-btn' + (!isStaff ? ' active' : '') + '" data-action="switch-portal-mode" data-mode="customer">' + esc(t('portalTabCustomer')) + '</button>' +
           '<button type="button" class="mn-auth-mode-btn' + (isStaff ? ' active' : '') + '" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + '</button>' +
@@ -816,6 +817,9 @@
           '<p>' + esc(isStaff
             ? 'Mọi nghiệp vụ đều được kiểm tra phiên đăng nhập, phân quyền RBAC và phạm vi dữ liệu ngay tại Backend 2.'
             : t('asideDesc')) + '</p>' +
+          (allowSwitch && !isStaff
+            ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>'
+            : '') +
         '</aside>' +
       '</div>'
     );
@@ -896,6 +900,7 @@
   // ==================== CUSTOMER PORTAL ====================
 
   async function loadCustomer(tab) {
+    closeModal();
     state.activeCustomerTab = tab;
     const p = $('#mn-customer-panel');
     if (!p) return;
@@ -1229,55 +1234,140 @@
     return state.warehousesCache;
   }
 
+  function isLegacyGasErr(err) {
+    if (!err) return false;
+    return err.code === 'ROUTE_NOT_FOUND' || /API action không được hỗ trợ|chỉ dành cho nhân viên/i.test(String(err.message || ''));
+  }
+
+  function legacyWarnBannerHtml() {
+    return state.gasOutdatedWarning
+      ? '<div class="mn-warn-banner" role="alert"><strong>⚠️ Máy chủ GAS đang chạy bản bundle cũ:</strong> một số API mới (Workspace/Báo giá POS 117 routes hoặc quyền ADMIN CRM) chưa có trên bản deploy hiện tại. Vui lòng dán <code>gas/MN_PPTANSAIGON_TEST_BUNDLE.gs</code> vào Google Apps Script và bấm <strong>Deploy → New version</strong>.</div>'
+      : '';
+  }
+
   async function ensureCatalogWorkspace(forceRefresh) {
     if (!forceRefresh && state.catalogWorkspace) return state.catalogWorkspace;
-    const r = await mnBackend2StaffRequest('mnCatalogGetAdminWorkspace');
-    state.catalogWorkspace = r;
-    state.products = (r.products || []).filter(p => String(p.status) === 'ACTIVE');
-    return r;
+    try {
+      const r = await mnBackend2StaffRequest('mnCatalogGetAdminWorkspace');
+      state.catalogWorkspace = r;
+      state.products = (r.products || []).filter(p => String(p.status) === 'ACTIVE');
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const pRes = await mnBackend2StaffRequest('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } }).catch(() => ({ items: [] }));
+      const prods = pRes.items || [];
+      const catMap = {};
+      prods.forEach(pr => {
+        if (pr.categoryId && !catMap[pr.categoryId]) {
+          catMap[pr.categoryId] = { categoryId: pr.categoryId, categoryName: pr.categoryName || pr.categoryId, status: 'ACTIVE' };
+        }
+      });
+      const r = {
+        products: prods,
+        categories: Object.values(catMap),
+        units: [],
+        priceLists: [],
+        priceListItems: [],
+        _legacyFallback: true
+      };
+      state.catalogWorkspace = r;
+      state.products = r.products;
+      return r;
+    }
   }
 
   async function ensureInvWorkspace(forceRefresh) {
     if (!forceRefresh && state.invWorkspace) return state.invWorkspace;
-    const r = await mnBackend2StaffRequest('mnInventoryGetStaffWorkspace');
-    state.invWorkspace = r;
-    state.warehousesCache = (r.warehouses || []).filter(w => String(w.status) === 'ACTIVE');
-    return r;
+    try {
+      const r = await mnBackend2StaffRequest('mnInventoryGetStaffWorkspace');
+      state.invWorkspace = r;
+      state.warehousesCache = (r.warehouses || []).filter(w => String(w.status) === 'ACTIVE');
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const whRes = await mnBackend2StaffRequest('mnInventoryListWarehouses', {}).catch(() => ({ items: [] }));
+      const r = { warehouses: whRes.items || [], balances: [], productTotals: {}, receipts: [], adjustments: [], _legacyFallback: true };
+      state.invWorkspace = r;
+      state.warehousesCache = (r.warehouses || []).filter(w => String(w.status || 'ACTIVE') === 'ACTIVE');
+      return r;
+    }
   }
 
   async function ensureCrmCustomers(forceRefresh) {
     if (!forceRefresh && Array.isArray(state.crmCustomersCache) && state.crmCustomersCache.length) return state.crmCustomersCache;
-    const r = await mnBackend2StaffRequest('mnCrmSearchCustomers', { filters: { query: '', limit: 100, offset: 0, includeInactive: staffHasRole('ADMIN') } });
-    state.crmCustomersCache = r.items || [];
-    return state.crmCustomersCache;
+    try {
+      const r = await mnBackend2StaffRequest('mnCrmSearchCustomers', { filters: { query: '', limit: 100, offset: 0, includeInactive: staffHasRole('ADMIN') } });
+      state.crmCustomersCache = r.items || [];
+      return state.crmCustomersCache;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      state.crmCustomersCache = [];
+      return [];
+    }
   }
 
   async function ensureDelResources(forceRefresh) {
     if (!forceRefresh && state.delResources) return state.delResources;
-    const r = await mnBackend2StaffRequest('mnDeliveryListStaffResources');
-    state.delResources = r;
-    return r;
+    try {
+      const r = await mnBackend2StaffRequest('mnDeliveryListStaffResources');
+      state.delResources = r;
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const sRes = await mnBackend2StaffRequest('mnDeliveryListOperationalShipments').catch(() => ({ items: [] }));
+      const r = { vehicles: [], drivers: [], shipments: sRes.items || [], _legacyFallback: true };
+      state.delResources = r;
+      return r;
+    }
   }
 
   async function ensureFinWorkspace(forceRefresh) {
     if (!forceRefresh && state.finWorkspace) return state.finWorkspace;
-    const r = await mnBackend2StaffRequest('mnFinanceGetStaffWorkspace');
-    state.finWorkspace = r;
-    return r;
+    try {
+      const r = await mnBackend2StaffRequest('mnFinanceGetStaffWorkspace');
+      state.finWorkspace = r;
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const r = { receipts: [], allocations: [], openOrders: [], vatRequests: [], eInvoices: [], supplierSummaries: [], supplierEntries: [], rewards: [], _legacyFallback: true };
+      state.finWorkspace = r;
+      return r;
+    }
   }
 
   async function ensurePromoWorkspace(forceRefresh) {
     if (!forceRefresh && state.promoWorkspace) return state.promoWorkspace;
-    const r = await mnBackend2StaffRequest('mnPromotionGetAdminWorkspace');
-    state.promoWorkspace = r;
-    return r;
+    try {
+      const r = await mnBackend2StaffRequest('mnPromotionGetAdminWorkspace');
+      state.promoWorkspace = r;
+      return r;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const r = { notices: [], campaigns: [], windows: [], rules: [], benefits: [], _legacyFallback: true };
+      state.promoWorkspace = r;
+      return r;
+    }
   }
 
   async function ensureStaffUsers(forceRefresh) {
     if (!forceRefresh && Array.isArray(state.staffUsersCache) && state.staffUsersCache.length) return state.staffUsersCache;
-    const r = await mnBackend2StaffRequest('mnAuthListStaff', { filters: {} });
-    state.staffUsersCache = r.items || [];
-    return state.staffUsersCache;
+    try {
+      const r = await mnBackend2StaffRequest('mnAuthListStaff', { filters: {} });
+      state.staffUsersCache = r.items || [];
+      return state.staffUsersCache;
+    } catch (err) {
+      if (!isLegacyGasErr(err)) throw err;
+      state.gasOutdatedWarning = true;
+      const u = state.staff && state.staff.user;
+      state.staffUsersCache = u ? [{ userId: u.userId || '', fullName: u.fullName || '', phone: u.phone || '', email: u.email || '', userType: u.userType || 'ADMIN', status: 'ACTIVE', roleCodes: staffRoles() }] : [];
+      return state.staffUsersCache;
+    }
   }
 
   function buildOrderPrintHtml(order, items, recipient) {
@@ -1443,7 +1533,9 @@
   }
 
   async function loadStaff(tab) {
+    closeModal();
     state.activeStaffTab = tab;
+    state.gasOutdatedWarning = false;
     const p = $('#mn-staff-panel');
     if (!p) return;
     p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
@@ -1458,6 +1550,9 @@
       else if (tab === 'finance') await renderStaffFinanceTab(p);
       else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p);
       else if (tab === 'users') await renderStaffAdminTab(p);
+      if (state.gasOutdatedWarning && !p.querySelector('.mn-warn-banner')) {
+        p.insertAdjacentHTML('afterbegin', legacyWarnBannerHtml());
+      }
     } catch (err) {
       if (!handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
     }
@@ -1998,9 +2093,9 @@
         '</select>' +
         '<select id="mn-pos-vol-filter" style="min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--mn-line);">' +
           '<option value="">Mọi dung tích</option>' +
-          '<option value="lt300"' + (state.posVolumeFilter === 'lt300' ? ' selected' : '') + '>&lt; 300ml</option>' +
+          '<option value="lt300"' + (state.posVolumeFilter === 'lt300' ? ' selected' : '') + '>Dưới 300ml</option>' +
           '<option value="300_600"' + (state.posVolumeFilter === '300_600' ? ' selected' : '') + '>300–600ml</option>' +
-          '<option value="gt600"' + (state.posVolumeFilter === 'gt600' ? ' selected' : '') + '>&gt; 600ml</option>' +
+          '<option value="gt600"' + (state.posVolumeFilter === 'gt600' ? ' selected' : '') + '>Trên 600ml</option>' +
         '</select>' +
       '</div>' +
       '<div id="mn-pos-prod-grid" class="mn-pos-prod-grid"></div>';
