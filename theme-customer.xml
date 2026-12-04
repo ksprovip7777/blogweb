@@ -585,6 +585,10 @@ button, input, select, textarea { font-family: inherit; }
 .mn-cat-filter-panel { margin-top: 22px; background: $(section.alt); border: 1.5px solid $(border.color); border-radius: $(card.radius); padding: 18px; }
 .mn-cat-filter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .mn-cat-filter-head h3 { margin: 0; font-size: 18px; font-weight: 800; }
+.mn-cat-filter-desc { margin: -6px 0 14px; padding: 10px 14px; background: #ffffff; border-left: 4px solid $(brand.primary); border-radius: 8px; color: $(text.muted); font-size: 14px; line-height: 1.5; }
+.mn-unit-pills { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+.mn-unit-chip { padding: 3px 8px; border-radius: 999px; border: 1px solid $(border.color); background: #f8fafc; color: $(text.color); font-size: 11px; font-weight: 700; cursor: pointer; }
+.mn-unit-chip.is-active { background: $(brand.primary); border-color: $(brand.primary); color: #ffffff; }
 
 /* KHU 2, 3, 4: Lưới Sản Phẩm & Khuyến Mãi ĐỒNG BỘ DATABASE THẬT */
 .mn-feed-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -1071,6 +1075,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <h3 id="mn-cat-filter-title">Sản phẩm trong danh mục</h3>
               <button class="mn-btn-big is-outline" data-i18n="closeFilter" data-mn-act="clear-cat-filter" type="button">✕ Đóng bộ lọc</button>
             </div>
+            <p class="mn-cat-filter-desc" hidden="hidden" id="mn-cat-filter-desc"></p>
             <div class="mn-feed-grid" id="mn-cat-filter-grid"></div>
           </div>
 
@@ -1430,6 +1435,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <div>
           <div class="mn-shop-cat" id="mn-modal-cat"></div>
           <div class="mn-shop-price" id="mn-modal-price"></div>
+          <div class="mn-unit-pills" id="mn-modal-units"></div>
           <div id="mn-modal-carton-price" style="font-size:13px;font-weight:700;color:#0f766e;margin-bottom:6px;"></div>
           <div id="mn-modal-tiers"></div>
           <table class="mn-modal-specs-table" id="mn-modal-specs"><tbody></tbody></table>
@@ -1610,6 +1616,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     var sfData = { categories: [], products: [], newProducts: [], bestSellers: [], promotions: [] };
     var productMap = {};
     var activeModalProduct = null;
+    var activeModalUnitId = '';
+    var cardUnitChoice = {};
     var activeFilterCatId = '';
     var sfFilters = { mode: 'all', material: '', brand: '', vol: '', sort: 'default', priced: false, vat: false, carton: false };
     var compareIds = [];
@@ -2562,22 +2570,51 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       return price;
     }
 
+    function pickStorefrontUnitOpt(p, overrideUid) {
+      var opts = (p && Array.isArray(p.unitOptions)) ? p.unitOptions : [];
+      var wanted = overrideUid || (p && cardUnitChoice[String(p.productId)]) || '';
+      if (wanted) {
+        var found = opts.find(function(o) { return String(o.unitId) === String(wanted); });
+        if (found) return found;
+      }
+      var defOpt = opts.find(function(o) { return o.isDefault; }) || opts[0];
+      if (defOpt) return defOpt;
+      return {
+        unitId: p ? p.unitId : '',
+        unitName: p ? (p.unitName || '') : '',
+        unitPrice: p ? p.publicUnitPrice : null,
+        pieceFactor: 1,
+        canonicalCode: ''
+      };
+    }
+
     function renderProductCard(p, badgeText, badgeClass) {
       var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
       var specs = [];
       if (p.volumeMl) specs.push(p.volumeMl + ' ml');
-      if (p.cartonQuantity) specs.push(p.cartonQuantity + ' ' + d('cartonUnit') + (p.cartonWeightKg ? ' · ' + p.cartonWeightKg + 'kg' : ''));
+      var packTxt = (p.packaging && p.packaging.formula) ? p.packaging.formula : (p.cartonQuantity ? (p.cartonQuantity + ' ' + d('cartonUnit') + (p.cartonWeightKg ? ' · ' + p.cartonWeightKg + 'kg' : '')) : '');
+      if (packTxt) specs.push(packTxt);
       if (p.material) specs.push(p.material);
       else if (p.brand) specs.push(p.brand);
-      var unitP = effectiveDisplayPrice(p);
+      var opts = Array.isArray(p.unitOptions) ? p.unitOptions : [];
+      var activeOpt = sfFilters.carton && p.cartonQuantity
+        ? (opts.find(function(o) { return o.canonicalCode === 'THUNG'; }) || pickStorefrontUnitOpt(p))
+        : pickStorefrontUnitOpt(p);
+      var unitP = effectiveDisplayPrice(p, activeOpt.unitPrice != null ? activeOpt.unitPrice : p.publicUnitPrice);
       var priceHtml = '<small>' + esc(d('loginQuoteHint')) + '</small>';
       if (unitP) {
-        if (sfFilters.carton && p.cartonQuantity) {
-          priceHtml = fmtVnd(unitP * Number(p.cartonQuantity)) + ' <small>/ thùng (' + p.cartonQuantity + (sfFilters.vat && p.taxRate ? ', VAT+' : '') + ')</small>';
+        if (sfFilters.carton && p.cartonQuantity && (!activeOpt || activeOpt.canonicalCode !== 'THUNG')) {
+          var baseP = effectiveDisplayPrice(p) || unitP;
+          priceHtml = fmtVnd(baseP * Number(p.cartonQuantity)) + ' <small>/ thùng (' + p.cartonQuantity + (sfFilters.vat && p.taxRate ? ', VAT+' : '') + ')</small>';
         } else {
-          priceHtml = fmtVnd(unitP) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + (sfFilters.vat && p.taxRate ? ' · VAT+' : '') + '</small>') : '');
+          priceHtml = fmtVnd(unitP) + (activeOpt.unitName ? (' <small>/ ' + esc(activeOpt.unitName) + (sfFilters.vat && p.taxRate ? ' · VAT+' : '') + '</small>') : '');
         }
       }
+      var unitPillsHtml = opts.length > 1
+        ? '<div class="mn-unit-pills">' + opts.map(function(uo) {
+            return '<button type="button" class="mn-unit-chip' + (String(uo.unitId) === String(activeOpt.unitId) ? ' is-active' : '') + '" data-mn-act="card-unit" data-mn-id="' + esc(p.productId) + '" data-mn-unit="' + esc(uo.unitId) + '">' + esc(uo.unitName) + (uo.pieceFactor > 1 ? ' (' + uo.pieceFactor + ')' : '') + '</button>';
+          }).join('') + '</div>'
+        : '';
       var hasTiers = Array.isArray(p.priceTiers) && p.priceTiers.length > 1;
       var isCmp = compareIds.indexOf(String(p.productId)) !== -1;
       var isWish = wishlistIds.indexOf(String(p.productId)) !== -1;
@@ -2591,6 +2628,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           '<div class="mn-shop-cat">' + esc(p.categoryName || 'Lotus Glass') + '</div>' +
           '<h3 class="mn-shop-title">' + esc(p.productName) + '</h3>' +
           (specs.length ? '<div class="mn-shop-specs">' + specs.slice(0, 3).map(function(s) { return '<span class="mn-shop-spec">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
+          unitPillsHtml +
           '<div class="mn-shop-price">' + priceHtml + (hasTiers ? '<div><small style="color:#0f766e;">Sỉ ≥' + p.priceTiers[p.priceTiers.length - 1].minQuantity + ': ' + fmtVnd(effectiveDisplayPrice(p, p.priceTiers[p.priceTiers.length - 1].unitPrice)) + '</small></div>' : '') + '</div>' +
           '<div class="mn-shop-actions">' +
             '<button type="button" class="mn-card-btn" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' + esc(d('specBtn')) + '</button>' +
@@ -2607,10 +2645,37 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       '</article>';
     }
 
+    function renderModalUnitArea(p) {
+      if (!p) return;
+      var opts = Array.isArray(p.unitOptions) ? p.unitOptions : [];
+      var activeOpt = pickStorefrontUnitOpt(p, activeModalUnitId);
+      activeModalUnitId = String(activeOpt.unitId || '');
+      var dispP = effectiveDisplayPrice(p, activeOpt.unitPrice != null ? activeOpt.unitPrice : p.publicUnitPrice);
+      document.getElementById('mn-modal-price').innerHTML = dispP
+        ? (fmtVnd(dispP) + (activeOpt.unitName ? (' <small>/ ' + esc(activeOpt.unitName) + (p.taxRate ? (sfFilters.vat ? ' · Đã gồm VAT ' + p.taxRate + '%' : ' (Chưa VAT ' + p.taxRate + '%)') : '') + '</small>') : ''))
+        : '<small>' + esc(d('loginQuoteModalHint')) + '</small>';
+      var unitsBox = document.getElementById('mn-modal-units');
+      if (unitsBox) {
+        unitsBox.innerHTML = opts.length > 1
+          ? opts.map(function(uo) {
+              return '<button type="button" class="mn-unit-chip' + (String(uo.unitId) === activeModalUnitId ? ' is-active' : '') + '" data-mn-act="modal-unit" data-mn-unit="' + esc(uo.unitId) + '">' + esc(uo.label) + (uo.unitPrice != null ? ' · ' + fmtVnd(effectiveDisplayPrice(p, uo.unitPrice)) : '') + '</button>';
+            }).join('')
+          : '';
+      }
+      var cartonEl = document.getElementById('mn-modal-carton-price');
+      if (cartonEl) {
+        var baseP = effectiveDisplayPrice(p);
+        cartonEl.textContent = (baseP && p.cartonQuantity && (!activeOpt || activeOpt.canonicalCode !== 'THUNG'))
+          ? ('Giá 1 thùng (' + p.cartonQuantity + ' ' + (p.unitName || 'sp') + '): ' + fmtVnd(baseP * Number(p.cartonQuantity)))
+          : (p.packaging && p.packaging.formula ? ('Quy cách đóng gói: ' + p.packaging.formula) : '');
+      }
+    }
+
     function openProductModal(productId) {
       var p = productMap[String(productId)];
       if (!p) return;
       activeModalProduct = p;
+      activeModalUnitId = cardUnitChoice[String(p.productId)] || '';
       recentIds = [String(p.productId)].concat(recentIds.filter(function(x) { return x !== String(p.productId); })).slice(0, 8);
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds)); } catch (e) {}
       renderRecentStrip();
@@ -2626,16 +2691,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           : '';
       }
       document.getElementById('mn-modal-cat').textContent = (p.categoryName || 'Lotus Glass') + ' · SKU: ' + (p.sku || '') + (p.barcode ? (' · Barcode: ' + p.barcode) : '');
-      var dispP = effectiveDisplayPrice(p);
-      document.getElementById('mn-modal-price').innerHTML = dispP
-        ? (fmtVnd(dispP) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + (p.taxRate ? (sfFilters.vat ? ' · Đã gồm VAT ' + p.taxRate + '%' : ' (Chưa VAT ' + p.taxRate + '%)') : '') + '</small>') : ''))
-        : '<small>' + esc(d('loginQuoteModalHint')) + '</small>';
-      var cartonEl = document.getElementById('mn-modal-carton-price');
-      if (cartonEl) {
-        cartonEl.textContent = (dispP && p.cartonQuantity)
-          ? ('Giá 1 thùng (' + p.cartonQuantity + ' ' + (p.unitName || 'sp') + '): ' + fmtVnd(dispP * Number(p.cartonQuantity)))
-          : '';
-      }
+      renderModalUnitArea(p);
       var tiersEl = document.getElementById('mn-modal-tiers');
       if (tiersEl) {
         var tiers = Array.isArray(p.priceTiers) ? p.priceTiers : [];
@@ -2739,14 +2795,18 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       wrap.classList.add('is-open');
     }
 
-    function addProductToCart(p, qty) {
+    function addProductToCart(p, qty, unitOptOverride) {
       if (!p) return;
+      var uOpt = unitOptOverride || pickStorefrontUnitOpt(p);
       window.dispatchEvent(new CustomEvent('mn:external-cart-add', {
         detail: {
           productId: p.productId,
           productName: p.productName,
           sku: p.sku,
-          unitId: p.unitId,
+          unitId: (uOpt && uOpt.unitId) || p.unitId,
+          unitName: (uOpt && uOpt.unitName) || p.unitName || '',
+          pieceFactor: Number((uOpt && uOpt.pieceFactor) || 1),
+          refPrice: uOpt && uOpt.unitPrice != null ? uOpt.unitPrice : p.publicUnitPrice,
           quantity: Math.max(1, Number(qty) || 1)
         }
       }));
@@ -2828,6 +2888,16 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (sfFilters.material) parts.push(sfFilters.material);
       if (sfFilters.brand) parts.push(sfFilters.brand);
       title.textContent = (parts.length ? parts.join(' · ') : 'Kết quả lọc') + ' (' + list.length + ' ' + d('unitProducts') + ')';
+      var descEl = document.getElementById('mn-cat-filter-desc');
+      if (descEl) {
+        if (cat && cat.description) {
+          descEl.textContent = cat.description;
+          descEl.hidden = false;
+        } else {
+          descEl.textContent = '';
+          descEl.hidden = true;
+        }
+      }
       grid.innerHTML = list.length
         ? list.map(function(p) { return renderProductCard(p, p.isFeatured ? d('badgeFeatured') : '', 'mn-badge-best'); }).join('')
         : '<div class="mn-feed-empty">' + esc(d('emptySearchItems')) + '</div>';
@@ -2988,9 +3058,24 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         return;
       }
       if (act === 'modal-add-carton' && activeModalProduct) {
-        var cQty = Number(activeModalProduct.cartonQuantity || 1);
-        addProductToCart(activeModalProduct, cQty);
+        var cOpt = (Array.isArray(activeModalProduct.unitOptions) && activeModalProduct.unitOptions.find(function(o) { return o.canonicalCode === 'THUNG'; })) || null;
+        if (cOpt) addProductToCart(activeModalProduct, 1, cOpt);
+        else addProductToCart(activeModalProduct, Number(activeModalProduct.cartonQuantity || 1));
         closeProductModal();
+        return;
+      }
+      if (act === 'card-unit') {
+        var uidCard = actEl.getAttribute('data-mn-unit') || '';
+        cardUnitChoice[String(id)] = uidCard;
+        var sx = window.scrollX || 0, sy = window.scrollY || 0;
+        renderStorefront(sfData);
+        if (document.getElementById('mn-cat-filter-panel') && !document.getElementById('mn-cat-filter-panel').hidden) applyCombinedFilters(false);
+        try { window.scrollTo(sx, sy); } catch (e) {}
+        return;
+      }
+      if (act === 'modal-unit' && activeModalProduct) {
+        activeModalUnitId = actEl.getAttribute('data-mn-unit') || '';
+        renderModalUnitArea(activeModalProduct);
         return;
       }
       if (act === 'modal-copy-specs' && activeModalProduct) {
@@ -3027,8 +3112,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (act === 'close-drawer') { closeCartDrawer(); return; }
       if (act === 'drawer-inc' || act === 'drawer-dec' || act === 'drawer-remove') {
         var cartArr = getLocalCart();
-        var itemIdx = cartArr.findIndex(function(x) { return String(x.productId) === String(id); });
-        if (itemIdx !== -1) {
+        var idxAttr = actEl.getAttribute('data-mn-idx');
+        var itemIdx = idxAttr !== null ? parseInt(idxAttr, 10) : cartArr.findIndex(function(x) { return String(x.productId) === String(id); });
+        if (itemIdx >= 0 && cartArr[itemIdx]) {
           if (act === 'drawer-remove') cartArr.splice(itemIdx, 1);
           else {
             var nq = Math.max(0, Number(cartArr[itemIdx].quantity || 1) + (act === 'drawer-inc' ? 1 : -1));
@@ -3109,7 +3195,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         applyCombinedFilters(false);
         return;
       }
-      if (act === 'quick-add') { addProductToCart(productMap[id], 1); return; }
+      if (act === 'quick-add') {
+        var qp = productMap[id];
+        addProductToCart(qp, 1, pickStorefrontUnitOpt(qp));
+        return;
+      }
       if (act === 'modal-dec' || act === 'modal-inc') {
         var qEl = document.getElementById('mn-modal-qty');
         var curQ = Math.max(1, Math.min(999, parseInt(qEl.value, 10) || 1));
@@ -3118,7 +3208,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }
       if (act === 'modal-add-cart') {
         var qVal = parseInt((document.getElementById('mn-modal-qty') || {}).value, 10) || 1;
-        addProductToCart(activeModalProduct, qVal);
+        addProductToCart(activeModalProduct, qVal, pickStorefrontUnitOpt(activeModalProduct, activeModalUnitId));
         closeProductModal();
         return;
       }
@@ -3197,26 +3287,29 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (!items.length) {
         listEl.innerHTML = '<div class="mn-feed-empty">' + esc(d('drawerEmpty')) + '</div>';
       } else {
-        listEl.innerHTML = items.map(function(it) {
+        listEl.innerHTML = items.map(function(it, dIdx) {
           var p = productMap[String(it.productId)] || {};
           var qty = Math.max(1, Number(it.quantity || 1));
-          var unitP = Number(p.publicUnitPrice || 0);
+          var uOpt = pickStorefrontUnitOpt(p, it.unitId);
+          var unitP = Number((uOpt && uOpt.unitPrice) || it.refPrice || p.publicUnitPrice || 0);
+          var uLabel = it.unitName || (uOpt && uOpt.unitName) || p.unitName || '';
+          var uFactor = Number((uOpt && uOpt.pieceFactor) || it.pieceFactor || 1);
           var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
           totalQty += qty;
           totalEst += unitP * qty;
-          totalGrams += Number(p.weightGram || 0) * qty;
+          totalGrams += Number(p.weightGram || 0) * qty * uFactor;
           return '<div class="mn-drawer-item">' +
             '<img src="' + esc(img) + '" alt="' + esc(it.productName || p.productName || '') + '" />' +
             '<div>' +
               '<strong style="font-size:13.5px;display:block;line-height:1.3;">' + esc(it.productName || p.productName || it.sku) + '</strong>' +
-              '<div style="font-size:12px;color:#64748b;margin:2px 0;">SKU: ' + esc(it.sku || p.sku || '') + (unitP ? ' · ' + fmtVnd(unitP) : '') + '</div>' +
+              '<div style="font-size:12px;color:#64748b;margin:2px 0;">SKU: ' + esc(it.sku || p.sku || '') + (uLabel ? ' · ' + esc(uLabel) : '') + (unitP ? ' · ' + fmtVnd(unitP) : '') + '</div>' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">' +
                 '<div style="display:flex;align-items:center;gap:4px;">' +
-                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-dec" data-mn-id="' + esc(it.productId) + '">−</button>' +
+                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-dec" data-mn-idx="' + dIdx + '" data-mn-id="' + esc(it.productId) + '">−</button>' +
                   '<strong style="min-width:26px;text-align:center;">' + qty + '</strong>' +
-                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-inc" data-mn-id="' + esc(it.productId) + '">+</button>' +
+                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-inc" data-mn-idx="' + dIdx + '" data-mn-id="' + esc(it.productId) + '">+</button>' +
                 '</div>' +
-                '<button type="button" class="mn-cmp-btn" style="color:#be123c;" data-mn-act="drawer-remove" data-mn-id="' + esc(it.productId) + '">✕</button>' +
+                '<button type="button" class="mn-cmp-btn" style="color:#be123c;" data-mn-act="drawer-remove" data-mn-idx="' + dIdx + '" data-mn-id="' + esc(it.productId) + '">✕</button>' +
               '</div>' +
             '</div></div>';
         }).join('');
@@ -3290,8 +3383,22 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     }
 
     // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront&lang=... + SWR localStorage cache hiển thị tức thì)
-    var SF_CACHE_PREFIX = 'mn_public_storefront_v3:';
+    var SF_CACHE_PREFIX = 'mn_public_storefront_v4:';
     var SF_CACHE_TTL_MS = 1800000;
+    function buildStorefrontSig(json) {
+      return JSON.stringify([
+        json.stats,
+        (json.categories || []).map(function(c) {
+          return [c.categoryId, c.categoryName, c.description, c.imageUrl, c.sortOrder, c.parentCategoryId, c.productCount];
+        }),
+        (json.products || []).map(function(x) {
+          return [x.productId, x.productName, x.description, x.categoryId, x.publicUnitPrice, x.taxRate, x.taxIncluded, x.cartonQuantity, x.mainImageUrl, x.isFeatured, x.soldCount, x.packaging, x.unitOptions, x.priceTiers];
+        }),
+        (json.promotions || []).map(function(pr) {
+          return [pr.campaignId, pr.campaignName, pr.description, pr.startsAt, pr.endsAt];
+        })
+      ]);
+    }
     function loadPublicStorefront(langOverride) {
       if (!document.getElementById('mn-db-catalogue')) return;
       var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
@@ -3307,11 +3414,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var cacheKey = SF_CACHE_PREFIX + reqLang;
       var renderedCached = false;
       var cachedSig = '';
+      var dirtyTs = 0;
+      try { dirtyTs = Number(localStorage.getItem('mn_sf_dirty_v1') || 0); } catch (e) {}
       try {
         var rawCache = localStorage.getItem(cacheKey);
         if (rawCache) {
           var parsed = JSON.parse(rawCache);
-          if (parsed && parsed.ts && (Date.now() - parsed.ts) < SF_CACHE_TTL_MS && parsed.data && parsed.data.success !== false) {
+          if (parsed && parsed.ts && (Date.now() - parsed.ts) < SF_CACHE_TTL_MS && (!dirtyTs || parsed.ts >= dirtyTs) && parsed.data && parsed.data.success !== false) {
             renderedCached = true;
             cachedSig = String(parsed.sig || '');
             renderStorefront(parsed.data);
@@ -3326,7 +3435,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         .then(function(r) { return r.json(); })
         .then(function(json) {
           if (!json || json.success === false) throw new Error((json && json.message) || 'Storefront error');
-          var freshSig = JSON.stringify([json.stats, (json.categories || []).length, (json.products || []).map(function(x) { return x.productId + ':' + (x.publicUnitPrice || ''); })]);
+          var freshSig = buildStorefrontSig(json);
           try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), sig: freshSig, data: json })); } catch (e) {}
           if (!renderedCached || freshSig !== cachedSig) {
             renderStorefront(json);
@@ -3342,6 +3451,18 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           });
         });
     }
+    window.addEventListener('storage', function(ev) {
+      if (ev && ev.key === 'mn_sf_dirty_v1') loadPublicStorefront(currentLang);
+    });
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        var dt = Number(localStorage.getItem('mn_sf_dirty_v1') || 0);
+        var rc = localStorage.getItem(SF_CACHE_PREFIX + toApiLang(currentLang));
+        var pts = rc ? Number((JSON.parse(rc) || {}).ts || 0) : 0;
+        if (dt && dt > pts) loadPublicStorefront(currentLang);
+      } catch (e) {}
+    });
 
     // Khởi tạo ngôn ngữ mặc định: ưu tiên ?lang= > lựa chọn thủ công trong phiên > ngôn ngữ thật của bài/trang > localStorage > 'vi'
     function bootStorefrontAndI18n() {

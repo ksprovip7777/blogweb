@@ -62,6 +62,9 @@ const MN_API = Object.freeze({
     mnCatalogGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
     mnCatalogUpdatePriceListItem:{method:'POST',handler:'BUSINESS'},
     mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
+    mnCatalogSetupProductPackaging:{method:'POST',handler:'BUSINESS'},
+    mnCatalogSaveCustomerUnitPref:{method:'POST',handler:'BUSINESS'},
+    mnCatalogGetCustomerUnitPreference:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
     mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
 
@@ -345,6 +348,12 @@ function mnApiBusinessDispatch_(body) {
       return mnCatalogUpdatePriceListItem_(body.priceItemId,body.changes,body.reason,principal);
     case 'mnCatalogListCustomerDeliveryOptions':
       return mnCatalogListCustomerDeliveryOptions_(input,principal);
+    case 'mnCatalogSetupProductPackaging':
+      return mnCatalogSetupProductPackaging_(input,principal);
+    case 'mnCatalogSaveCustomerUnitPref':
+      return mnCatalogSaveCustomerUnitPref_(input,principal);
+    case 'mnCatalogGetCustomerUnitPreference':
+      return mnCatalogGetCustomerUnitPreference_(input,principal);
     case 'mnCatalogSetStatus':
       return mnCatalogSetStatus_(body.table,body.id,body.status,body.reason,principal);
 

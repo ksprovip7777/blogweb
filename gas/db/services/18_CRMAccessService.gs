@@ -254,6 +254,16 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
   const limit=Math.min(500,Math.max(1,Math.floor(Number(filters.limit)||25)));
+  const unitPrefByCust={};
+  MN_DB.all('SystemSettings').forEach(ss=>{
+    const sk=String(ss.setting_key||'');
+    if(!sk.startsWith('UNIT_PREF_')) return;
+    const cid=sk.slice(10);
+    try {
+      const parsed=JSON.parse(String(ss.setting_value||'{}'));
+      unitPrefByCust[cid]=String(parsed.preferredUnitCode||'').trim().toUpperCase();
+    } catch(_){}
+  });
   return {success:true,total:rows.length,offset,limit,tierRules:MN_DB.all('CustomerTierRules').map(r=>({
     tierRuleId:String(r.tier_rule_id||''),tierCode:String(r.tier_code||''),tierName:String(r.tier_name||''),
     minPurchaseAmount:Number(r.min_purchase_amount||0),evaluationPeriod:String(r.evaluation_period||''),
@@ -268,6 +278,7 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
     return {
       customerId:cid,customerCode:row.customer_code,
       customerName:row.customer_name,
+      preferredUnitCode:unitPrefByCust[cid]||'',
       phone:phoneByCustomer[cid]||(linked&&linked.phone)||'',
       email:emailByCustomer[cid]||(linked&&linked.email)||'',
       customerType:row.customer_type,

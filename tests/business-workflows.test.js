@@ -1669,3 +1669,304 @@ test('KiotViet JSON staging, customer links, InboundReservations, TierRules, Loy
   assert.ok(opsAfterSet.systemSettings.some(s => s.settingKey === 'STORE_HOTLINE'));
   assert.ok(!opsAfterSet.systemSettings.some(s => /PEPPER|SECRET|PASSWORD|TOKEN/i.test(s.settingKey)));
 });
+
+test('Packaging hierarchy (6x12=72, 12x18=216, 1 Lo=12), derived unit quoting, smart customer unit history preference & storefront sync', () => {
+  const { gas, admin, customer } = setupFullEnvironment();
+
+  // 1. Category description update & TaxRules change immediately bust public storefront cache
+  const cat = gas.post({
+    action: 'mnCatalogCreateCategory',
+    sessionToken: admin,
+    input: { category_code: 'GLASS-BOX', category_name: 'Bộ Ly Hộp', description: 'Mô tả ban đầu' }
+  });
+  assert.equal(cat.success, true);
+
+  const uCai = gas.post({
+    action: 'mnCatalogCreateUnit',
+    sessionToken: admin,
+    input: { unit_code: 'CAI', unit_name: 'Cái' }
+  });
+  assert.equal(uCai.success, true);
+
+  const prod = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: {
+      sku: 'VTC-PACK-72',
+      product_name: 'Ly Thủy Tinh 6x12',
+      category_id: cat.id,
+      unit_id: uCai.id,
+      weight_gram: 180,
+      is_featured: true
+    }
+  });
+  assert.equal(prod.success, true);
+
+  const sf1 = gas.post({ action: 'mnPublicStorefront' });
+  assert.equal(sf1.categories.find(c => c.categoryId === cat.id).description, 'Mô tả ban đầu');
+
+  const upCat = gas.post({
+    action: 'mnCatalogUpdateCategory',
+    sessionToken: admin,
+    categoryId: cat.id,
+    changes: { description: 'Mô tả mới đồng bộ tức thì sang Customer' },
+    reason: 'Cập nhật mô tả danh mục'
+  });
+  assert.equal(upCat.success, true);
+
+  const taxRes = gas.post({
+    action: 'mnCatalogCreateTaxRule',
+    sessionToken: admin,
+    input: { rule_name: 'VAT 8% Toàn bộ', customer_type: 'RETAIL', tax_rate: 8, tax_included: false, priority: 50, valid_from: '2026-01-01T00:00:00Z' }
+  });
+  assert.equal(taxRes.success, true);
+
+  // 2. Atomic packaging setup (6 x 12 = 72) + multi-unit prices (CAI & THUNG; HOP & LO derived automatically)
+  const setupRes = gas.post({
+    action: 'mnCatalogSetupProductPackaging',
+    sessionToken: admin,
+    input: {
+      product_id: prod.id,
+      pieces_per_box: 6,
+      boxes_per_carton: 12,
+      pieces_per_dozen: 12,
+      prices: { CAI: 10000, THUNG: 684000 }
+    }
+  });
+  assert.equal(setupRes.success, true, 'Setup packaging failed: ' + JSON.stringify(setupRes));
+  assert.equal(setupRes.cartonQuantity, 72);
+  assert.equal(setupRes.packaging.formula, '6 × 12 = 72');
+
+  const sf2 = gas.post({ action: 'mnPublicStorefront' });
+  assert.equal(sf2.categories.find(c => c.categoryId === cat.id).description, 'Mô tả mới đồng bộ tức thì sang Customer');
+  const sfProd = sf2.products.find(p => p.productId === prod.id);
+  assert.equal(sfProd.taxRate, 8);
+  assert.equal(sfProd.cartonQuantity, 72);
+  assert.equal(sfProd.packaging.formula, '6 × 12 = 72');
+  const sfCai = sfProd.unitOptions.find(o => o.canonicalCode === 'CAI');
+  const sfHop = sfProd.unitOptions.find(o => o.canonicalCode === 'HOP');
+  const sfLo = sfProd.unitOptions.find(o => o.canonicalCode === 'LO');
+  const sfThung = sfProd.unitOptions.find(o => o.canonicalCode === 'THUNG');
+  assert.equal(sfCai.unitPrice, 10000);
+  assert.equal(sfHop.unitPrice, 60000);
+  assert.equal(sfHop.isDerived, true);
+  assert.equal(sfLo.unitPrice, 120000);
+  assert.equal(sfLo.pieceFactor, 12);
+  assert.equal(sfThung.unitPrice, 684000);
+  assert.equal(sfThung.isDerived, false);
+
+  // 3. Direct & derived unit quoting + order snapshot conversion metadata
+  const qHop = gas.post({
+    action: 'mnCatalogQuotePrice',
+    sessionToken: customer.sessionToken,
+    input: { product_id: prod.id, unit_id: sfHop.unitId, quantity: 2 }
+  });
+  assert.equal(qHop.unitPrice, 60000);
+  assert.equal(qHop.unitFactor, 6);
+  assert.equal(qHop.derivedFromUnitCode, 'CAI');
+
+  const qThung = gas.post({
+    action: 'mnCatalogQuotePrice',
+    sessionToken: customer.sessionToken,
+    input: { product_id: prod.id, unit_id: sfThung.unitId, quantity: 1 }
+  });
+  assert.equal(qThung.unitPrice, 684000);
+  assert.equal(qThung.unitFactor, 72);
+  assert.equal(qThung.derivedFromUnitCode, '');
+
+  const draftOrd = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: {
+      idempotency_key: 'ORD-PACK-72-001',
+      delivery_type: 'COUNTER_PICKUP',
+      items: [{ product_id: prod.id, unit_id: sfThung.unitId, quantity: 2 }]
+    }
+  });
+  assert.equal(draftOrd.success, true, 'Counter order failed: ' + JSON.stringify(draftOrd));
+  const custDetail = gas.post({ action: 'mnOrderGetDetail', sessionToken: customer.sessionToken, orderId: draftOrd.orderId });
+  assert.equal(custDetail.success, true);
+  assert.equal(custDetail.items[0].quantity_ordered, 2);
+  const detail = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: draftOrd.orderId });
+  assert.equal(detail.success, true);
+  const snap = JSON.parse(detail.order.pricing_snapshot_json);
+  assert.equal(snap.lines[0].unit_factor, 72);
+  assert.equal(snap.lines[0].base_unit_code, 'CAI');
+  assert.equal(snap.lines[0].base_equivalent_quantity, 144);
+
+  // 4. Smart customer unit detection from Backend 2 SalesOrders + approved KiotViet order history
+  const kvCustHeaders = [
+    'Loại khách', 'Chi nhánh tạo', 'Mã khách hàng', 'Tên khách hàng', 'Điện thoại',
+    'Địa chỉ', 'Khu vực giao hàng', 'Phường/Xã', 'Ngày sinh', 'Giới tính', 'Email',
+    'Facebook', 'Nhóm khách hàng', 'Ghi chú', 'Tên người mua (xuất HĐ)',
+    'Tên công ty (xuất HĐ)', 'Địa chỉ chi tiết (xuất HĐ)',
+    'Tỉnh/Thành phố (xuất HĐ)', 'Phường/Xã (xuất HĐ)', 'MST (xuất HĐ)',
+    'Số CCCD/CMND (xuất HĐ)', 'Số hộ chiếu (xuất HĐ)', 'MSĐVCQHVNS (xuất HĐ)',
+    'Email (xuất HĐ)', 'SĐT (xuất HĐ)', 'Ngân hàng (xuất HĐ)',
+    'Số TK ngân hàng (xuất HĐ)', 'Người phụ trách', 'Người tạo', 'Ngày tạo',
+    'Ngày giao dịch cuối', 'Nợ cần thu hiện tại', 'Tổng bán',
+    'Tổng bán trừ trả hàng', 'Trạng thái'
+  ];
+  const makeKvCustRow = overrides => Object.assign(Object.fromEntries(kvCustHeaders.map(h => [h, ''])), overrides);
+  const kvCustBatch = gas.post({ action: 'mnKvStartCustomerImport', sessionToken: admin, options: { importMethod: 'MANUAL' } });
+  const kvCustStg = gas.post({
+    action: 'mnKvStageCustomerRows',
+    sessionToken: admin,
+    batchId: kvCustBatch.batchId,
+    rows: [makeKvCustRow({
+      'Loại khách': 'Công ty',
+      'Chi nhánh tạo': 'MN_PPTANSAIGON',
+      'Mã khách hàng': 'KHKV-THUNG-01',
+      'Tên khách hàng': customer.user.fullName,
+      'Điện thoại': '0988777666',
+      'Trạng thái': 'Đang hoạt động'
+    })]
+  });
+  assert.equal(kvCustStg.stagedCount, 1);
+  assert.equal(gas.post({ action: 'mnKvInspectCustomerImport', sessionToken: admin, batchId: kvCustBatch.batchId }).success, true);
+  assert.equal(gas.post({ action: 'mnKvCommitCustomerImport', sessionToken: admin, batchId: kvCustBatch.batchId }).success, true);
+
+  const kvWs1 = gas.post({ action: 'mnKvGetWorkspace', sessionToken: admin });
+  const kvCust = kvWs1.sourceCustomers.find(c => c.sourceCustomerCode === 'KHKV-THUNG-01');
+  const lk = gas.post({
+    action: 'mnKvCreateCustomerLink',
+    sessionToken: admin,
+    kvCustomerId: kvCust.kvCustomerId,
+    customerId: customer.user.customerId,
+    matchMethod: 'PHONE',
+    confidence: 1
+  });
+  assert.equal(lk.success, true);
+  assert.equal(gas.post({ action: 'mnKvReviewCustomerLink', sessionToken: admin, linkId: lk.linkId, decision: 'APPROVED', note: 'Khớp SĐT' }).success, true);
+
+  const kvOrdHeaders = [
+    'Chi nhánh xử lý', 'Chi nhánh tạo', 'Mã đặt hàng', 'Mã hóa đơn', 'Thời gian',
+    'Thời gian tạo', 'Mã khách hàng', 'Tên khách hàng', 'Điện thoại',
+    'Địa chỉ (Khách hàng)', 'Khu vực (Khách hàng)', 'Phường/Xã (Khách hàng)',
+    'Người nhận đặt', 'Kênh bán', 'Người tạo', 'Ghi chú', 'Tổng tiền hàng',
+    'Giảm giá phiếu đặt', 'Khách cần trả', 'Khách đã trả', 'Tiền mặt', 'Thẻ', 'ĐVT',
+    'Chuyển khoản', 'Ví', 'Điểm', 'Thời gian giao hàng', 'Trạng thái', 'Mã hàng',
+    'Mã vạch', 'Tên hàng', 'Thương hiệu', 'Ghi chú hàng hóa', 'Số lượng',
+    'Đơn giá', 'Giảm giá %', 'Giảm giá', 'Giá bán', 'Thành tiền'
+  ];
+  const makeKvOrdRow = overrides => Object.assign(Object.fromEntries(kvOrdHeaders.map(h => [h, ''])), overrides);
+  const kvOrdBatch = gas.post({ action: 'mnKvStartOrderImport', sessionToken: admin, options: { importMethod: 'MANUAL' } });
+  const kvOrdStg = gas.post({
+    action: 'mnKvStageOrderRows',
+    sessionToken: admin,
+    batchId: kvOrdBatch.batchId,
+    rows: [
+      makeKvOrdRow({
+        'Chi nhánh xử lý': 'MN_PPTANSAIGON',
+        'Chi nhánh tạo': 'MN_PPTANSAIGON',
+        'Mã đặt hàng': 'DH-KV-THUNG-1',
+        'Thời gian': '2026-11-10 09:30:00',
+        'Thời gian tạo': '2026-11-10 09:30:00',
+        'Mã khách hàng': 'KHKV-THUNG-01',
+        'Tên khách hàng': customer.user.fullName,
+        'Điện thoại': '0988777666',
+        'Tổng tiền hàng': 2052000,
+        'Khách cần trả': 2052000,
+        'ĐVT': 'Thùng',
+        'Trạng thái': 'Phiếu tạm',
+        'Mã hàng': 'VTC-PACK-72',
+        'Tên hàng': 'Ly Thủy Tinh 6x12',
+        'Số lượng': 3,
+        'Đơn giá': 684000,
+        'Giá bán': 684000,
+        'Thành tiền': 2052000
+      }),
+      makeKvOrdRow({
+        'Chi nhánh xử lý': 'MN_PPTANSAIGON',
+        'Chi nhánh tạo': 'MN_PPTANSAIGON',
+        'Mã đặt hàng': 'DH-KV-THUNG-2',
+        'Thời gian': '2026-11-12 14:15:00',
+        'Thời gian tạo': '2026-11-12 14:15:00',
+        'Mã khách hàng': 'KHKV-THUNG-01',
+        'Tên khách hàng': customer.user.fullName,
+        'Điện thoại': '0988777666',
+        'Tổng tiền hàng': 3420000,
+        'Khách cần trả': 3420000,
+        'ĐVT': 'Thùng',
+        'Trạng thái': 'Phiếu tạm',
+        'Mã hàng': 'VTC-PACK-72',
+        'Tên hàng': 'Ly Thủy Tinh 6x12',
+        'Số lượng': 5,
+        'Đơn giá': 684000,
+        'Giá bán': 684000,
+        'Thành tiền': 3420000
+      })
+    ]
+  });
+  assert.equal(kvOrdStg.readyCount, 2);
+  assert.equal(gas.post({ action: 'mnKvInspectOrderImport', sessionToken: admin, batchId: kvOrdBatch.batchId }).success, true);
+  assert.equal(gas.post({ action: 'mnKvCommitOrderImport', sessionToken: admin, batchId: kvOrdBatch.batchId }).success, true);
+
+  const unitPrefAuto = gas.post({ action: 'mnCatalogGetCustomerUnitPreference', sessionToken: customer.sessionToken, input: {} });
+  assert.equal(unitPrefAuto.success, true);
+  assert.equal(unitPrefAuto.detectedUnitCode, 'THUNG');
+  assert.equal(unitPrefAuto.effectiveUnitCode, 'THUNG');
+  assert.equal(unitPrefAuto.source, 'HISTORY_AUTO');
+  assert.equal(unitPrefAuto.confidence, 'HIGH');
+  assert.equal(unitPrefAuto.totalOrders >= 3, true);
+
+  const custCatalog1 = gas.post({ action: 'mnCatalogListProducts', sessionToken: customer.sessionToken, filters: { limit: 50, offset: 0 } });
+  assert.equal(custCatalog1.preferredUnitCode, 'THUNG');
+  const pItem1 = custCatalog1.items.find(p => p.productId === prod.id);
+  assert.equal(pItem1.preferredUnitOption.canonicalCode, 'THUNG');
+  assert.equal(pItem1.preferredUnitOption.unitPrice, 684000);
+
+  // Manual override to HOP, verify CRM + Customer list reflect it, then revert to AUTO
+  const saveManual = gas.post({
+    action: 'mnCatalogSaveCustomerUnitPref',
+    sessionToken: customer.sessionToken,
+    input: { mode: 'MANUAL', preferred_unit_code: 'HOP' }
+  });
+  assert.equal(saveManual.mode, 'MANUAL');
+  assert.equal(saveManual.effectiveUnitCode, 'HOP');
+
+  const crmSearch = gas.post({ action: 'mnCrmSearchCustomers', sessionToken: admin, filters: { query: '0988777666' } });
+  assert.equal(crmSearch.items[0].preferredUnitCode, 'HOP');
+
+  const custCatalog2 = gas.post({ action: 'mnCatalogListProducts', sessionToken: customer.sessionToken, filters: { limit: 50, offset: 0 } });
+  assert.equal(custCatalog2.preferredUnitCode, 'HOP');
+  assert.equal(custCatalog2.items.find(p => p.productId === prod.id).preferredUnitOption.unitPrice, 60000);
+
+  const saveAuto = gas.post({
+    action: 'mnCatalogSaveCustomerUnitPref',
+    sessionToken: admin,
+    input: { customer_id: customer.user.customerId, mode: 'AUTO' }
+  });
+  assert.equal(saveAuto.effectiveUnitCode, 'THUNG');
+  assert.equal(saveAuto.source, 'HISTORY_AUTO');
+
+  // 5. Bulk upsert with 12 x 18 = 216 pack_spec and multi-unit columns
+  const bulk216 = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: admin,
+    input: {
+      entity_type: 'PRODUCTS',
+      default_category_id: cat.id,
+      default_unit_id: uCai.id,
+      reason: 'Nhập quy cách 12x18=216 hàng loạt',
+      rows: [{
+        sku: 'VTC-PACK-216',
+        product_name: 'Chén Thủy Tinh 12x18',
+        pack_spec: '12x18=216',
+        price_cai: 15000,
+        price_thung: 3100000
+      }]
+    }
+  });
+  assert.equal(bulk216.success, true, 'Bulk 216 failed: ' + JSON.stringify(bulk216));
+  assert.equal(bulk216.created, 1);
+
+  const wsAfter = gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: admin });
+  const p216 = wsAfter.products.find(p => p.sku === 'VTC-PACK-216');
+  assert.equal(p216.cartonQuantity, 216);
+  assert.equal(p216.packaging.formula, '12 × 18 = 216');
+  assert.equal(p216.packaging.piecesPerBox, 12);
+  assert.equal(p216.packaging.boxesPerCarton, 18);
+  assert.equal(p216.unitOptions.find(o => o.canonicalCode === 'THUNG').unitPrice, 3100000);
+  assert.equal(p216.unitOptions.find(o => o.canonicalCode === 'HOP').unitPrice, 180000);
+});

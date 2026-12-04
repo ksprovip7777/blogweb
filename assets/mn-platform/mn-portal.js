@@ -533,7 +533,11 @@
     adminFilters: { inv: '', prod: '', price: '', staff: '', crm: '', media: '' },
     mediaScopeFilter: '',
     mediaUnlinkedOnly: false,
-    priceBatchListId: ''
+    priceBatchListId: '',
+    custUnitPref: null,
+    custPublicCatsCache: null,
+    custCatFilterId: '',
+    cardUnitChoice: {}
   };
 
   function loadCart() {
@@ -571,14 +575,60 @@
     try { window.dispatchEvent(new CustomEvent('mn:cart-updated', { detail: { count: c } })); } catch (_) {}
   }
 
+  function prodSelectedUnitOption(prod) {
+    const opts = Array.isArray(prod && prod.unitOptions) ? prod.unitOptions : [];
+    const chosenId = prod && state.cardUnitChoice && state.cardUnitChoice[prod.productId];
+    if (chosenId) {
+      const m = opts.find(o => String(o.unitId) === String(chosenId));
+      if (m) return m;
+    }
+    if (prod && prod.preferredUnitOption && prod.preferredUnitOption.unitId) {
+      const m = opts.find(o => String(o.unitId) === String(prod.preferredUnitOption.unitId));
+      if (m) return m;
+    }
+    const prefCode = state.custUnitPref && state.custUnitPref.effectiveUnitCode;
+    if (prefCode) {
+      const m = opts.find(o => o.canonicalCode === prefCode);
+      if (m) return m;
+    }
+    return opts.find(o => o.isDefault) || opts[0] || {
+      unitId: prod ? prod.unitId : '',
+      unitCode: prod ? (prod.unitCode || '') : '',
+      unitName: prod ? (prod.unitName || '') : '',
+      factor: 1,
+      pieceFactor: 1,
+      unitPrice: prod ? prod.refPrice : null,
+      isDerived: false
+    };
+  }
+
+  function custDescendantCatIds(rootCatId) {
+    const set = new Set();
+    const cats = Array.isArray(state.custPublicCatsCache) ? state.custPublicCatsCache : [];
+    const stack = [String(rootCatId || '')];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (!cur || set.has(cur)) continue;
+      set.add(cur);
+      cats.forEach(c => {
+        if (String(c.parentCategoryId || '') === cur && !set.has(String(c.categoryId))) {
+          stack.push(String(c.categoryId));
+        }
+      });
+    }
+    return set;
+  }
+
   function renderCatalogGridOnly() {
     const grid = $('#mn-product-grid');
     const info = $('#mn-catalog-info');
     const moreWrap = $('#mn-loadmore-wrap');
     if (!grid) return;
 
+    const allowedCats = state.custCatFilterId ? custDescendantCatIds(state.custCatFilterId) : null;
     const q = removeAccents((state.catalogQuery || '').trim());
     let list = state.products.map((x, idx) => ({ x, idx })).filter(item => {
+      if (allowedCats && !allowedCats.has(String(item.x.categoryId))) return false;
       if (!q) return true;
       const hay = removeAccents([item.x.productName, item.x.sku, item.x.brand, item.x.material, item.x.categoryName].filter(Boolean).join(' '));
       return hay.includes(q);
@@ -605,18 +655,28 @@
     grid.innerHTML = list.slice(0, shown).map(({ x, idx }) => {
       const img = fastImageUrl(x.mainImageUrl, 360) || safeImageUrl(x.mainImageUrl);
       const dims = (x.lengthMm || x.widthMm || x.heightMm) ? [x.lengthMm || '?', x.widthMm || '?', x.heightMm || '?'].join('×') + 'mm' : '';
+      const packFormula = (x.packaging && x.packaging.formula) || (x.cartonQuantity ? Number(x.cartonQuantity) + ' ' + (x.unitName || 'đv') + '/thùng' : '');
       const specs = [
         x.brand,
         x.material,
         x.volumeMl ? Number(x.volumeMl) + 'ml' : '',
         dims,
         x.weightGram ? Number(x.weightGram) + 'g' : '',
-        x.cartonQuantity ? Number(x.cartonQuantity) + ' ' + (x.unitName || 'đv') + '/thùng' : ''
+        packFormula
       ].filter(Boolean).map(s => '<span class="mn-spec-tag">' + esc(s) + '</span>').join('');
+      const unitOpts = Array.isArray(x.unitOptions) ? x.unitOptions : [];
+      const activeOpt = prodSelectedUnitOption(x);
+      const dispPrice = activeOpt && activeOpt.unitPrice != null ? activeOpt.unitPrice : x.refPrice;
       const hasTiers = Array.isArray(x.priceTiers) && x.priceTiers.length > 1;
-      const priceHtml = x.refPrice != null
-        ? '<strong>' + money(x.refPrice) + '</strong>' + (x.unitName ? ' <small>/' + esc(x.unitName) + '</small>' : '') +
-          (x.cartonQuantity ? '<div class="mn-muted" style="font-size:11.5px;">~' + money(Math.round(Number(x.refPrice) * Number(x.cartonQuantity))) + '/thùng (' + Number(x.cartonQuantity) + ')</div>' : '') +
+      const unitPillsHtml = unitOpts.length > 1
+        ? '<div class="mn-unit-pills" role="group" aria-label="Chọn đơn vị tính">' +
+            unitOpts.map(uo => '<button type="button" class="mn-unit-chip' + (String(uo.unitId) === String(activeOpt.unitId) ? ' active' : '') + '" data-action="cust-pick-card-unit" data-id="' + esc(x.productId) + '" data-unit="' + esc(uo.unitId) + '" title="' + esc(uo.isDerived ? ('Quy đổi từ ' + uo.derivedFromUnitCode) : 'Giá niêm yết') + '">' + esc(uo.unitName) + (uo.pieceFactor > 1 ? ' (' + uo.pieceFactor + ')' : '') + '</button>').join('') +
+          '</div>'
+        : '';
+      const priceHtml = dispPrice != null
+        ? '<strong>' + money(dispPrice) + '</strong>' + (activeOpt.unitName ? ' <small>/' + esc(activeOpt.unitName) + '</small>' : '') +
+          (activeOpt.isDerived ? ' <span class="mn-sku-pill" style="font-size:10px;">Quy đổi</span>' : '') +
+          (x.cartonQuantity && activeOpt.canonicalCode !== 'THUNG' ? '<div class="mn-muted" style="font-size:11.5px;">~' + money(Math.round((Number(x.refPrice || dispPrice) / Math.max(1, Number(activeOpt.pieceFactor || 1))) * Number(x.cartonQuantity))) + '/thùng (' + Number(x.cartonQuantity) + ')</div>' : '') +
           (hasTiers ? '<div class="mn-muted" style="font-size:11.5px;color:var(--mn-primary);">Ưu đãi từ ' + money(x.priceTiers[x.priceTiers.length - 1].unitPrice) + ' (≥' + x.priceTiers[x.priceTiers.length - 1].minQuantity + ')</div>' : '')
         : '<span class="mn-muted">' + esc(t('priceAuto')) + '</span>';
       return '<article class="mn-product"><div class="mn-product-image" style="cursor:pointer;" data-action="cust-prod-detail" data-index="' + idx + '">' +
@@ -625,10 +685,11 @@
           '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span>' + (x.barcode ? ' <small class="mn-muted">' + esc(x.barcode) + '</small>' : '') + '</div>' +
           '<h4>' + esc(x.productName) + '</h4>' +
           (specs ? '<div class="mn-spec-row">' + specs + '</div>' : '') +
+          unitPillsHtml +
           '<div style="margin:6px 0 8px;">' + priceHtml + '</div>' +
           '<div class="mn-row-actions">' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cust-prod-detail" data-index="' + idx + '">Thông số</button>' +
-            '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">' + esc(t('addCart')) + '</button>' +
+            '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '" data-unit="' + esc(activeOpt.unitId || x.unitId || '') + '">' + esc(t('addCart')) + '</button>' +
           '</div>' +
         '</div></article>';
     }).join('');
@@ -1083,9 +1144,11 @@
   // ==================== CUSTOMER PORTAL ====================
 
   async function loadCustomer(tab, opts = {}) {
-    closeModal();
+    if (!opts || !opts.preserveModal) closeModal();
     const seq = ++state.customerLoadSeq;
     const force = !!(opts && opts.forceRefresh);
+    const keepCache = !!(opts && opts.keepCache);
+    const silentUpdate = !!(opts && opts.silentUpdate);
     state.activeCustomerTab = tab;
     const p = $('#mn-customer-panel');
     if (!p) return;
@@ -1101,8 +1164,9 @@
     };
     const cacheKey = tabKeyMap[tab] || '';
     const hasWarmCache = !force && (!cacheKey || Boolean(state.cacheAt[cacheKey]));
+    const domSnap = (keepCache || silentUpdate) ? capturePanelScroll(p) : null;
 
-    if (!hasWarmCache) {
+    if (!hasWarmCache && !keepCache && !silentUpdate) {
       if (tab === 'catalog') {
         p.innerHTML = '<div class="mn-skeleton-grid"><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div></div>';
       } else {
@@ -1113,8 +1177,13 @@
     const fetchForCustTab = async isForce => {
       if (tab === 'catalog') {
         return coalescedFetch('custCatalogCache', isForce, async () => {
-          const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
+          const [r, sf] = await Promise.all([
+            mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } }),
+            (typeof mnBackend2PublicStorefront === 'function' ? mnBackend2PublicStorefront().catch(() => null) : Promise.resolve(null))
+          ]);
           state.products = r.items || [];
+          if (r && r.customerUnitPreference) state.custUnitPref = r.customerUnitPreference;
+          if (sf && Array.isArray(sf.categories)) state.custPublicCatsCache = sf.categories;
           return r;
         });
       }
@@ -1130,6 +1199,11 @@
       if (tab === 'addresses' || tab === 'checkout') {
         return coalescedFetch('custAddressesCache', isForce, () => listCustomerAddresses());
       }
+      if (tab === 'profile' && (!state.custUnitPref || isForce)) {
+        mnBackend2Request('mnCatalogGetCustomerUnitPreference', { input: {} })
+          .then(up => { state.custUnitPref = up; const box = $('#mn-cust-profile-unit-box'); if (box) box.innerHTML = custUnitPrefCardHtml(up); })
+          .catch(() => {});
+      }
       return null;
     };
 
@@ -1137,8 +1211,18 @@
       const r = await fetchForCustTab(force);
       if (seq !== state.customerLoadSeq) return;
       if (tab === 'catalog') {
-        state.products = (r && r.items) || [];
+        state.products = (r && r.items) || state.products || [];
+        if (r && r.customerUnitPreference) state.custUnitPref = r.customerUnitPreference;
         state.catalogVisible = 24;
+        const dbCats = Array.isArray(state.custPublicCatsCache) && state.custPublicCatsCache.length
+          ? state.custPublicCatsCache
+          : Array.from(state.products.reduce((map, x) => {
+              if (x.categoryId && !map.has(x.categoryId)) {
+                map.set(x.categoryId, { categoryId: x.categoryId, categoryName: x.categoryName || x.categoryCode || x.categoryId, description: x.categoryDescription || '', imageUrl: '' });
+              }
+              return map;
+            }, new Map()).values());
+        const activeCatObj = state.custCatFilterId ? dbCats.find(c => String(c.categoryId) === String(state.custCatFilterId)) : null;
         const quickCats = [
           { label: t('quickAll'), q: '' },
           { label: t('quickCups'), q: 'Ly' },
@@ -1150,17 +1234,46 @@
           { label: t('quickVase'), q: 'Hoa' },
           { label: t('quickGift'), q: 'Bo' }
         ];
+        const up = state.custUnitPref;
+        const unitPrefBar =
+          '<div class="mn-unit-pref-bar">' +
+            '<span class="mn-muted" style="font-size:12.5px;">⭐ ĐVT hiển thị giá: ' +
+              (up ? ('<strong>' + esc(up.effectiveUnitLabel || up.effectiveUnitCode) + '</strong> (' +
+                (up.source === 'MANUAL' ? 'Đã ghim thủ công' : (up.source === 'HISTORY_AUTO' ? ('Tự động từ ' + up.totalOrders + ' đơn · ' + up.detectedSharePercent + '%') : 'Gợi ý theo nhóm khách')) +
+              ')') : 'Mặc định theo sản phẩm') +
+            '</span>' +
+            '<div class="mn-chip-bar" style="margin:0;">' +
+              [{ code: '', mode: 'AUTO', lbl: '🤖 Tự động' }, { code: 'CAI', mode: 'MANUAL', lbl: 'Cái' }, { code: 'HOP', mode: 'MANUAL', lbl: 'Hộp' }, { code: 'LO', mode: 'MANUAL', lbl: 'Lố (12)' }, { code: 'THUNG', mode: 'MANUAL', lbl: 'Thùng' }].map(b => {
+                const isAct = up && (b.mode === 'AUTO' ? up.mode === 'AUTO' : (up.mode === 'MANUAL' && up.effectiveUnitCode === b.code));
+                return '<button type="button" class="mn-chip-sm' + (isAct ? ' active' : '') + '" data-action="cust-set-unit-pref" data-mode="' + b.mode + '" data-code="' + b.code + '">' + esc(b.lbl) + '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>';
         p.innerHTML =
-          '<div class="mn-panel-title"><div><h3>' + esc(t('catalogHeading')) + '</h3><p>' + Number(r.total || 0) + ' ' + esc(t('catalogSub')) + '</p></div>' +
+          '<div class="mn-panel-title"><div><h3>' + esc(t('catalogHeading')) + '</h3><p>' + Number((r && r.total) || state.products.length || 0) + ' ' + esc(t('catalogSub')) + '</p></div>' +
           '<div class="mn-search-wrap">' +
             '<input id="mn-search" class="mn-search" type="search" value="' + esc(state.catalogQuery || '') + '" placeholder="' + esc(t('searchPh')) + '">' +
             '<button type="button" class="mn-btn mn-outline mn-voice-btn" data-action="voice-search" title="' + esc(t('voiceTitle')) + '">' + esc(t('voiceBtn')) + '</button>' +
           '</div></div>' +
-          '<div class="mn-quick-chips" role="group" aria-label="Lọc nhanh loại thủy tinh">' +
-            quickCats.map((item, idx) =>
-              '<button type="button" class="mn-chip-btn' + ((state.catalogQuery || '') === item.q && (idx === 0 || item.q) ? ' active' : '') + '" data-action="quick-cat" data-query="' + esc(item.q) + '">' + esc(item.label) + '</button>'
-            ).join('') +
-          '</div>' +
+          (dbCats.length
+            ? '<div class="mn-quick-chips" role="group" aria-label="Danh mục Admin">' +
+                '<button type="button" class="mn-chip-btn' + (!state.custCatFilterId ? ' active' : '') + '" data-action="cust-filter-cat" data-id="">' + esc(t('quickAll')) + '</button>' +
+                dbCats.map(c =>
+                  '<button type="button" class="mn-chip-btn' + (String(state.custCatFilterId) === String(c.categoryId) ? ' active' : '') + '" data-action="cust-filter-cat" data-id="' + esc(c.categoryId) + '" title="' + esc(c.description || c.categoryName) + '">' + esc(c.categoryName) + (c.productCount != null ? ' (' + c.productCount + ')' : '') + '</button>'
+                ).join('') +
+              '</div>'
+            : '<div class="mn-quick-chips" role="group" aria-label="Lọc nhanh loại thủy tinh">' +
+                quickCats.map((item, idx) =>
+                  '<button type="button" class="mn-chip-btn' + ((state.catalogQuery || '') === item.q && (idx === 0 || item.q) ? ' active' : '') + '" data-action="quick-cat" data-query="' + esc(item.q) + '">' + esc(item.label) + '</button>'
+                ).join('') +
+              '</div>') +
+          (activeCatObj && activeCatObj.description
+            ? '<div class="mn-cat-desc-banner">' +
+                (activeCatObj.imageUrl ? '<img src="' + esc(fastImageUrl(activeCatObj.imageUrl, 120) || safeImageUrl(activeCatObj.imageUrl)) + '" alt="' + esc(activeCatObj.categoryName) + '">' : '') +
+                '<div><strong>' + esc(activeCatObj.categoryName) + '</strong><p style="margin:2px 0 0;font-size:13px;">' + esc(activeCatObj.description) + '</p></div>' +
+              '</div>'
+            : '') +
+          unitPrefBar +
           '<div class="mn-catalog-toolbar">' +
             '<div id="mn-catalog-info" class="mn-muted"></div>' +
             '<select id="mn-catalog-sort" class="mn-sort-select" aria-label="Sắp xếp sản phẩm">' +
@@ -1187,11 +1300,13 @@
         const tierTips = [];
         rows.forEach(x => {
           const prod = state.products.find(pr => pr.productId === x.productId) || {};
+          const uOpt = (Array.isArray(prod.unitOptions) && prod.unitOptions.find(o => String(o.unitId) === String(x.unitId))) || null;
           const qty = Number(x.quantity || 0);
-          const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
+          const uPrice = uOpt && uOpt.unitPrice != null ? Number(uOpt.unitPrice) : (x.refPrice != null ? Number(x.refPrice) : (prod.refPrice != null ? Number(prod.refPrice) : null));
+          const pFactor = Number((uOpt && uOpt.pieceFactor) || x.pieceFactor || 1);
           if (uPrice != null) estSum += Math.round(uPrice * qty);
-          totalGrams += Number(prod.weightGram || 0) * qty;
-          if (prod.cartonQuantity && Number(prod.cartonQuantity) > 0) totalCartons += qty / Number(prod.cartonQuantity);
+          totalGrams += Number(prod.weightGram || 0) * qty * pFactor;
+          if (prod.cartonQuantity && Number(prod.cartonQuantity) > 0) totalCartons += (qty * pFactor) / Number(prod.cartonQuantity);
           if (Array.isArray(prod.priceTiers) && prod.priceTiers.length > 1) {
             const nextTier = prod.priceTiers.find(tr => Number(tr.minQuantity) > qty);
             if (nextTier) {
@@ -1212,21 +1327,29 @@
                 (totalGrams > 0 || totalCartons > 0 ? '<p class="mn-muted" style="margin:6px 0 0;font-size:12.5px;">Quy đổi đóng gói: ' + (totalCartons > 0 ? (Math.round(totalCartons * 100) / 100) + ' thùng · ' : '') + (totalGrams > 0 ? '~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '') + '</p>' : '') +
                 (tierTips.length ? '<p style="margin:6px 0 0;font-size:12.5px;color:#0f766e;">💡 Gợi ý giá sỉ: ' + esc(tierTips.slice(0, 2).join(' · ')) + '</p>' : '') +
               '</div>' +
-              '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+              '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · ĐVT · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
               rows.map((x, i) => {
                 const prod = state.products.find(pr => pr.productId === x.productId) || {};
-                const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
+                const unitOpts = Array.isArray(prod.unitOptions) ? prod.unitOptions : [];
+                const uOpt = unitOpts.find(o => String(o.unitId) === String(x.unitId)) || null;
+                const uPrice = uOpt && uOpt.unitPrice != null ? Number(uOpt.unitPrice) : (x.refPrice != null ? Number(x.refPrice) : (prod.refPrice != null ? Number(prod.refPrice) : null));
+                const uLabel = (uOpt && uOpt.unitName) || x.unitName || prod.unitName || '';
                 const cQty = prod.cartonQuantity || x.cartonQuantity;
+                const unitSelHtml = unitOpts.length > 1
+                  ? '<select class="mn-cust-cart-unit" data-index="' + i + '" style="margin-top:4px;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--mn-line);">' +
+                      unitOpts.map(uo => '<option value="' + esc(uo.unitId) + '"' + (String(uo.unitId) === String(x.unitId || prod.unitId) ? ' selected' : '') + '>' + esc(uo.label) + (uo.unitPrice != null ? ' · ' + money(uo.unitPrice) : '') + '</option>').join('') +
+                    '</select>'
+                  : (uLabel ? '<br><small class="mn-muted">ĐVT: ' + esc(uLabel) + '</small>' : '');
                 return '<tr><td><strong>' + esc(x.productName) + '</strong>' +
                   (prod.volumeMl ? '<br><small class="mn-muted">' + prod.volumeMl + ' ml' + (prod.material ? ' · ' + esc(prod.material) : '') + '</small>' : '') + '</td>' +
-                  '<td>' + esc(x.sku || prod.sku || '') + (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '') + '</td>' +
+                  '<td>' + esc(x.sku || prod.sku || '') + ((prod.packaging && prod.packaging.formula) ? '<br><small class="mn-muted">' + esc(prod.packaging.formula) + '</small>' : (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '')) + unitSelHtml + '</td>' +
                   '<td><div class="mn-qty-stepper">' +
                     '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
                     '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
                     '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
-                    (cQty && Number(cQty) > 1 ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cart-add-carton" data-index="' + i + '" data-cq="' + Number(cQty) + '" title="Cộng 1 thùng">+' + Number(cQty) + '</button>' : '') +
+                    (cQty && Number(cQty) > 1 && (!uOpt || uOpt.canonicalCode === 'CAI') ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cart-add-carton" data-index="' + i + '" data-cq="' + Number(cQty) + '" title="Cộng 1 thùng">+' + Number(cQty) + '</button>' : '') +
                   '</div></td>' +
-                  '<td>' + (uPrice != null ? money(uPrice) + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá khi đặt</small>') + '</td>' +
+                  '<td>' + (uPrice != null ? money(uPrice) + (uLabel ? ' <small class="mn-muted">/' + esc(uLabel) + '</small>' : '') + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá khi đặt</small>') + '</td>' +
                   '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>';
               }).join('') + '</tbody></table></div>' +
               (estSum > 0 ? '<p class="mn-mt-sm"><strong>Tạm tính tham khảo: ' + money(estSum) + '</strong></p>' : '') +
@@ -1403,6 +1526,7 @@
             '<label>Email (không bắt buộc)<input name="email" type="email" value="' + esc(u.email || '') + '"></label>' +
             '<button class="mn-btn mn-primary" type="submit">Cập nhật hồ sơ</button>' +
           '</form>' +
+          '<div class="mn-address mn-mt" id="mn-cust-profile-unit-box">' + custUnitPrefCardHtml(state.custUnitPref) + '</div>' +
           '<details class="mn-register-box mn-mt"><summary>🔐 Đổi mật khẩu tài khoản</summary>' +
             '<form class="mn-form-grid mn-mt-sm" data-form="auth-change-password">' +
               '<label>Mật khẩu hiện tại<input name="current_password" type="password" required></label>' +
@@ -1415,12 +1539,13 @@
             '<div id="mn-cust-notif-list"><small class="mn-muted">Bấm "Tải thông báo" để xem các ưu đãi &amp; cập nhật mới nhất.</small></div>' +
           '</div>';
       }
-      if (cacheKey && hasWarmCache && !cacheFresh(cacheKey)) {
+      if (domSnap) restorePanelScroll(p, domSnap);
+      if (cacheKey && hasWarmCache && !cacheFresh(cacheKey) && !opts.silentRevalidate) {
         setSyncPill('↻ Đồng bộ nền…', true);
         fetchForCustTab(true).then(() => {
           setSyncPill('✓ Đã đồng bộ', false);
           if (seq === state.customerLoadSeq && state.activeCustomerTab === tab && !userBusyTyping()) {
-            loadCustomer(tab, { silentUpdate: true });
+            loadCustomer(tab, { silentUpdate: true, silentRevalidate: true, keepCache: true, preserveModal: true });
           }
         }).catch(() => setSyncPill('', false));
       } else {
@@ -1431,6 +1556,22 @@
       setSyncPill('', false);
       if (seq === state.customerLoadSeq && !handleUnauthorized(err)) p.innerHTML = '<div class="mn-error">' + esc(err.message) + '</div>';
     }
+  }
+
+  function custUnitPrefCardHtml(up) {
+    if (!up) return '<p class="mn-muted" style="margin:0;">Đang tải sở thích ĐVT từ lịch sử đơn hàng…</p>';
+    const hist = Array.isArray(up.breakdown) && up.breakdown.length
+      ? up.breakdown.map(b => esc(b.unitName) + ': <strong>' + b.sharePercent + '%</strong> (' + b.orderCount + ' đơn)').join(' · ')
+      : 'Chưa có lịch sử đặt đơn — gợi ý theo nhóm khách (' + esc(up.customerType || 'RETAIL') + ')';
+    return '<div class="mn-panel-title"><h4>📦 Đơn vị hiển thị giá ưa thích</h4><span class="mn-pill">' + esc(up.effectiveUnitLabel || up.effectiveUnitCode) + '</span></div>' +
+      '<p class="mn-muted" style="font-size:12.5px;margin:4px 0 8px;">Phân tích lịch sử: ' + hist + '</p>' +
+      '<form class="mn-form-grid" data-form="cust-save-unit-pref">' +
+        '<label>Chế độ hiển thị<select name="mode"><option value="AUTO"' + (up.mode === 'AUTO' ? ' selected' : '') + '>🤖 Tự động học từ lịch sử đơn</option><option value="MANUAL"' + (up.mode === 'MANUAL' ? ' selected' : '') + '>📌 Ghim cố định 1 ĐVT</option></select></label>' +
+        '<label>ĐVT ưu tiên (khi ghim)<select name="preferred_unit_code">' +
+          [{ c: 'CAI', n: 'Cái / Ly (Lẻ)' }, { c: 'HOP', n: 'Hộp' }, { c: 'LO', n: 'Lố (12 Cái)' }, { c: 'THUNG', n: 'Thùng Carton' }].map(u => '<option value="' + u.c + '"' + (up.effectiveUnitCode === u.c ? ' selected' : '') + '>' + u.n + '</option>').join('') +
+        '</select></label>' +
+        '<button class="mn-btn mn-primary mn-btn-sm mn-span-2" type="submit">Lưu tùy chọn ĐVT</button>' +
+      '</form>';
   }
 
   async function mnLoadCustomerOrderDetail(orderId) {
@@ -1568,8 +1709,9 @@
     saveCart();
     refreshCartBadge();
     invalidateCustomerCaches(['custOrdersCache', 'custPointsCache']);
+    state.custUnitPref = null;
     note('Đã tạo đơn ' + result.orderCode + '. Đơn đang chờ cửa hàng xác nhận.');
-    await loadCustomer('orders', { forceRefresh: true });
+    await softRefreshCustomer('orders', ['custOrdersCache', 'custPointsCache']);
   }
 
   // ==================== STAFF PORTAL ====================
@@ -1646,10 +1788,134 @@
       'finWorkspace', 'promoWorkspace', 'mediaWorkspace', 'staffUsersCache',
       'crmCustomersCache', 'staffOrdersCache', 'overviewOrdersCache', 'driverShipmentsCache'
     ]);
-    invalidateCustomerCaches(['custCatalogCache', 'custPromosCache', 'custOrdersCache', 'custPointsCache', 'custAddressesCache']);
+    invalidateCustomerCaches(['custCatalogCache', 'custPromosCache', 'custOrdersCache', 'custPointsCache', 'custAddressesCache', 'custPublicCatsCache']);
+    state.custUnitPref = null;
+    state.cardUnitChoice = {};
     state.inflight = {};
     state.staffPrefetched = false;
     state.customerPrefetched = false;
+  }
+
+  function notifyStorefrontDirty() {
+    try { localStorage.setItem('mn_sf_dirty_v1', String(Date.now())); } catch (_) {}
+  }
+
+  function capturePanelScroll(panelEl) {
+    if (!panelEl) return null;
+    const wraps = Array.from(panelEl.querySelectorAll('.mn-table-wrap')).map(el => ({ l: el.scrollLeft, t: el.scrollTop }));
+    const active = document.activeElement;
+    const keepFocus = active && panelEl.contains(active) && active.id ? {
+      id: active.id,
+      ss: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+      se: typeof active.selectionEnd === 'number' ? active.selectionEnd : null
+    } : null;
+    return {
+      wx: typeof window !== 'undefined' ? (window.scrollX || 0) : 0,
+      wy: typeof window !== 'undefined' ? (window.scrollY || 0) : 0,
+      wraps,
+      keepFocus
+    };
+  }
+
+  function restorePanelScroll(panelEl, snap) {
+    if (!panelEl || !snap) return;
+    const curWraps = panelEl.querySelectorAll('.mn-table-wrap');
+    snap.wraps.forEach((pos, idx) => {
+      if (curWraps[idx]) {
+        curWraps[idx].scrollLeft = pos.l;
+        curWraps[idx].scrollTop = pos.t;
+      }
+    });
+    if (snap.keepFocus && snap.keepFocus.id) {
+      const el = document.getElementById(snap.keepFocus.id);
+      if (el) {
+        try {
+          el.focus({ preventScroll: true });
+          if (snap.keepFocus.ss !== null && typeof el.setSelectionRange === 'function') {
+            el.setSelectionRange(snap.keepFocus.ss, snap.keepFocus.se);
+          }
+        } catch (_) {}
+      }
+    }
+    try { window.scrollTo(snap.wx, snap.wy); } catch (_) {}
+  }
+
+  function refreshSingleTabCache(k) {
+    if (k === 'catalogWorkspace') return ensureCatalogWorkspace(true);
+    if (k === 'invWorkspace') return ensureInvWorkspace(true);
+    if (k === 'crmCustomersCache') return ensureCrmCustomers(true);
+    if (k === 'delResources') return ensureDelResources(true);
+    if (k === 'driverShipmentsCache') return ensureDriverShipments(true);
+    if (k === 'finWorkspace') return ensureFinWorkspace(true);
+    if (k === 'promoWorkspace') return ensurePromoWorkspace(true);
+    if (k === 'mediaWorkspace') return ensureMediaWorkspace(true);
+    if (k === 'staffUsersCache') return ensureStaffUsers(true);
+    if (k === 'kvWorkspace') return ensureKvWorkspace(true);
+    if (k === 'opsWorkspace') return ensureOpsWorkspace(true);
+    if (k === 'overviewOrdersCache') return ensureOverviewOrders(true);
+    if (k === 'staffOrdersCache') return ensureStaffDefaultOrders(true);
+    return Promise.resolve();
+  }
+
+  async function softRefreshStaff(tab, cacheKeys, opts = {}) {
+    const keys = Array.isArray(cacheKeys) ? cacheKeys : [];
+    const custImpact = keys.filter(k => k.startsWith('cust') || ['catalogWorkspace', 'promoWorkspace', 'mediaWorkspace'].includes(k));
+    if (custImpact.length) {
+      invalidateCustomerCaches(custImpact.filter(k => k.startsWith('cust')).concat(keys.includes('catalogWorkspace') ? ['custCatalogCache', 'custPublicCatsCache'] : []));
+      notifyStorefrontDirty();
+    }
+    if (typeof opts.optimistic === 'function') {
+      try { opts.optimistic(); } catch (_) {}
+      const pOpt = $('#mn-staff-panel');
+      if (pOpt && state.activeStaffTab === tab) {
+        const sOpt = capturePanelScroll(pOpt);
+        await renderStaffTabBody(tab, pOpt, state.staffLoadSeq, false);
+        restorePanelScroll(pOpt, sOpt);
+      }
+    }
+    const fetchKeys = keys.filter(k => !k.startsWith('cust'));
+    setSyncPill('↻ Đang đồng bộ…', true);
+    try {
+      await Promise.allSettled(fetchKeys.map(refreshSingleTabCache));
+      if (state.activeStaffTab === tab) {
+        await loadStaff(tab, { keepCache: true, silentRevalidate: true, preserveModal: true });
+      }
+      setSyncPill('✓ Đã đồng bộ', false);
+    } catch (err) {
+      setSyncPill('', false);
+      throw err;
+    }
+  }
+
+  async function softRefreshCustomer(tab, cacheKeys) {
+    setSyncPill('↻ Đang đồng bộ…', true);
+    const keys = Array.isArray(cacheKeys) ? cacheKeys : [];
+    const tabKeyMap = {
+      catalog: 'custCatalogCache',
+      promotions: 'custPromosCache',
+      orders: 'custOrdersCache',
+      points: 'custPointsCache',
+      addresses: 'custAddressesCache',
+      checkout: 'custAddressesCache'
+    };
+    const activeKey = tabKeyMap[tab] || '';
+    try {
+      await Promise.allSettled(keys.map(k => {
+        if (k === 'custCatalogCache') return coalescedFetch('custCatalogCache', true, () => mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } }).then(r => { state.products = r.items || []; if (r.customerUnitPreference) state.custUnitPref = r.customerUnitPreference; return r; }));
+        if (k === 'custPromosCache') return coalescedFetch('custPromosCache', true, () => mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } }));
+        if (k === 'custOrdersCache') return coalescedFetch('custOrdersCache', true, () => listMyOrders({ limit: 50, offset: 0 }));
+        if (k === 'custPointsCache') return coalescedFetch('custPointsCache', true, () => mnBackend2Request('mnFinanceGetLoyaltyBalance', {}));
+        if (k === 'custAddressesCache') return coalescedFetch('custAddressesCache', true, () => listCustomerAddresses());
+        return Promise.resolve();
+      }));
+      if (state.activeCustomerTab === tab && (!activeKey || keys.includes(activeKey))) {
+        await loadCustomer(tab, { keepCache: true, silentUpdate: true, silentRevalidate: true, preserveModal: true });
+      }
+      setSyncPill('✓ Đã đồng bộ', false);
+    } catch (err) {
+      setSyncPill('', false);
+      throw err;
+    }
   }
 
   function setSyncPill(text, isSyncing) {
@@ -2347,6 +2613,7 @@
     const reqKeys = staffTabCacheKeys(tab);
     const allCached = !force && reqKeys.length > 0 && reqKeys.every(k => Boolean(state.cacheAt[k]));
     const anyStale = reqKeys.some(k => !cacheFresh(k, FRESH_TTL_MS));
+    const domSnap = keepCache ? capturePanelScroll(p) : null;
     document.querySelectorAll('[data-staff]').forEach(x => x.classList.toggle('active', x.dataset.staff === tab));
 
     if (!allCached && !keepCache) {
@@ -2355,30 +2622,18 @@
 
     try {
       await renderStaffTabBody(tab, p, seq, force);
+      if (domSnap && seq === state.staffLoadSeq) restorePanelScroll(p, domSnap);
       if (seq === state.staffLoadSeq && state.gasOutdatedWarning && !p.querySelector('.mn-warn-banner')) {
         p.insertAdjacentHTML('afterbegin', legacyWarnBannerHtml());
       }
       if (seq === state.staffLoadSeq && allCached && anyStale && !opts.silentRevalidate) {
         setSyncPill('↻ Đồng bộ nền…', true);
-        Promise.allSettled(reqKeys.map(k => {
-          if (k === 'catalogWorkspace') return ensureCatalogWorkspace(true);
-          if (k === 'invWorkspace') return ensureInvWorkspace(true);
-          if (k === 'crmCustomersCache') return ensureCrmCustomers(true);
-          if (k === 'delResources') return ensureDelResources(true);
-          if (k === 'driverShipmentsCache') return ensureDriverShipments(true);
-          if (k === 'finWorkspace') return ensureFinWorkspace(true);
-          if (k === 'promoWorkspace') return ensurePromoWorkspace(true);
-          if (k === 'mediaWorkspace') return ensureMediaWorkspace(true);
-          if (k === 'staffUsersCache') return ensureStaffUsers(true);
-          if (k === 'kvWorkspace') return ensureKvWorkspace(true);
-          if (k === 'opsWorkspace') return ensureOpsWorkspace(true);
-          if (k === 'overviewOrdersCache') return ensureOverviewOrders(true);
-          if (k === 'staffOrdersCache') return ensureStaffDefaultOrders(true);
-          return Promise.resolve();
-        })).then(async () => {
+        Promise.allSettled(reqKeys.map(refreshSingleTabCache)).then(async () => {
           setSyncPill('✓ Đã đồng bộ', false);
           if (seq === state.staffLoadSeq && state.activeStaffTab === tab && !userBusyTyping()) {
+            const bgSnap = capturePanelScroll(p);
             await renderStaffTabBody(tab, p, seq, false);
+            if (seq === state.staffLoadSeq) restorePanelScroll(p, bgSnap);
           }
         }).catch(() => setSyncPill('', false));
       } else {
@@ -2749,8 +3004,12 @@
   async function posBindCustomer(tab, customerObj) {
     tab.customer = customerObj;
     tab.quote = null;
-    const res = await mnBackend2StaffRequest('mnCrmListCustomerAddresses', { customerId: customerObj.customerId });
+    const [res, unitRes] = await Promise.all([
+      mnBackend2StaffRequest('mnCrmListCustomerAddresses', { customerId: customerObj.customerId }),
+      mnBackend2StaffRequest('mnCatalogGetCustomerUnitPreference', { input: { customer_id: customerObj.customerId } }).catch(() => null)
+    ]);
     tab.addresses = res.items || [];
+    tab.unitPref = unitRes || null;
     const defAddr = tab.addresses.find(a => a.is_default) || tab.addresses[0] || null;
     tab.address_id = defAddr ? defAddr.address_id : '';
     if (tab.address_id) {
@@ -2767,17 +3026,40 @@
     savePosTabs();
   }
 
-  function posAddProduct(productId, qtyOverride) {
+  function posPickUnitOptionForProduct(prod, tab, unitIdOverride) {
+    const opts = Array.isArray(prod && prod.unitOptions) ? prod.unitOptions : [];
+    if (unitIdOverride) {
+      const byId = opts.find(o => String(o.unitId) === String(unitIdOverride));
+      if (byId) return byId;
+    }
+    const prefCanon = tab && tab.unitPref ? String(tab.unitPref.effectiveUnitCode || '') : (tab && tab.customer && tab.customer.preferredUnitCode ? String(tab.customer.preferredUnitCode) : '');
+    if (prefCanon) {
+      const byPref = opts.find(o => o.canonicalCode === prefCanon);
+      if (byPref) return byPref;
+    }
+    return opts.find(o => o.isDefault) || opts[0] || {
+      unitId: prod.unitId, unitCode: prod.unitCode || '', unitName: prod.unitName || '',
+      factor: 1, pieceFactor: 1, unitPrice: prod.refPrice
+    };
+  }
+
+  function posAddProduct(productId, qtyOverride, unitIdOverride) {
     const prod = state.products.find(p => p.productId === productId);
     if (!prod) { note('Không tìm thấy sản phẩm.', true); return; }
     const tab = activePosTab();
     const qty = Number(qtyOverride || (state.posEntryMode === 'qty' ? state.posPresetQty : 1)) || 1;
     const safeQty = Math.max(0.001, qty);
-    const old = tab.items.find(it => it.productId === prod.productId);
+    const chosenOpt = posPickUnitOptionForProduct(prod, tab, unitIdOverride);
+    const unitId = String((chosenOpt && chosenOpt.unitId) || prod.unitId || '');
+    const old = tab.items.find(it => it.productId === prod.productId && String(it.unitId || prod.unitId) === unitId);
     if (old) old.quantity = Math.round((Number(old.quantity) + safeQty) * 1000) / 1000;
     else tab.items.push({
-      productId: prod.productId, unitId: prod.unitId, sku: prod.sku,
-      productName: prod.productName, refPrice: prod.refPrice,
+      productId: prod.productId, unitId: unitId,
+      unitName: (chosenOpt && chosenOpt.unitName) || prod.unitName || '',
+      pieceFactor: Number((chosenOpt && chosenOpt.pieceFactor) || 1),
+      sku: prod.sku,
+      productName: prod.productName,
+      refPrice: chosenOpt && chosenOpt.unitPrice != null ? chosenOpt.unitPrice : prod.refPrice,
       cartonQuantity: prod.cartonQuantity || '', volumeMl: prod.volumeMl || '',
       quantity: safeQty, note: ''
     });
@@ -2826,21 +3108,32 @@
         cartEl.innerHTML = '<p class="mn-empty">Chưa có sản phẩm nào trong đơn. Gõ tìm kiếm (F3) hoặc chạm thẻ hàng bên phải để thêm nhanh.</p>';
       } else {
         cartEl.innerHTML = tab.items.map((it, idx) => {
-          const quotedLine = tab.quote && tab.quote.lines && tab.quote.lines.find(l => l.productId === it.productId);
-          const unitP = quotedLine ? quotedLine.unitPrice : it.refPrice;
-          const lineTotal = quotedLine ? quotedLine.lineTotal : (unitP != null ? Math.round(Number(unitP) * Number(it.quantity)) : null);
+          const quotedLine = tab.quote && tab.quote.lines && tab.quote.lines.find(l => l.productId === it.productId && (!l.unitId || String(l.unitId) === String(it.unitId)));
           const prMeta = state.products.find(p => p.productId === it.productId) || it;
+          const unitOpts = Array.isArray(prMeta.unitOptions) ? prMeta.unitOptions : [];
+          const activeOpt = unitOpts.find(o => String(o.unitId) === String(it.unitId)) || null;
+          const unitP = quotedLine ? quotedLine.unitPrice : (activeOpt && activeOpt.unitPrice != null ? activeOpt.unitPrice : it.refPrice);
+          const lineTotal = quotedLine ? quotedLine.lineTotal : (unitP != null ? Math.round(Number(unitP) * Number(it.quantity)) : null);
           const cQty = Number(prMeta.cartonQuantity || 0);
-          const cLabel = cQty > 0 ? ' · ≈' + (Math.round((Number(it.quantity) / cQty) * 100) / 100) + ' thùng' : '';
+          const pFactor = Number((activeOpt && activeOpt.pieceFactor) || it.pieceFactor || 1);
+          const totalPcs = Math.round(Number(it.quantity) * pFactor * 1000) / 1000;
+          const cLabel = pFactor > 1
+            ? (' = ' + totalPcs + ' Cái' + (cQty > 0 && pFactor !== cQty ? ' (≈' + (Math.round((totalPcs / cQty) * 100) / 100) + ' thùng)' : ''))
+            : (cQty > 0 ? ' · ≈' + (Math.round((Number(it.quantity) / cQty) * 100) / 100) + ' thùng' : '');
+          const unitSel = unitOpts.length > 1
+            ? '<select class="mn-pos-unit-select" data-index="' + idx + '" style="margin-top:4px;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--mn-line);max-width:190px;">' +
+                unitOpts.map(uo => '<option value="' + esc(uo.unitId) + '"' + (String(uo.unitId) === String(it.unitId || prMeta.unitId) ? ' selected' : '') + '>' + esc(uo.label) + (uo.unitPrice != null ? ' · ' + money(uo.unitPrice) : '') + '</option>').join('') +
+              '</select>'
+            : (it.unitName ? '<span class="mn-sku-pill">' + esc(it.unitName) + '</span> ' : '');
           return (
             '<div class="mn-pos-cart-row">' +
-              '<div><strong>' + esc(it.productName) + '</strong><div><span class="mn-sku-pill">' + esc(it.sku) + '</span> ' + stockPillHtml(it.productId) + (cLabel ? '<small class="mn-muted">' + esc(cLabel) + '</small>' : '') + (quotedLine && quotedLine.priceListCode ? ' <small class="mn-muted">[' + esc(quotedLine.priceListCode) + ']</small>' : '') + '</div></div>' +
+              '<div><strong>' + esc(it.productName) + '</strong><div><span class="mn-sku-pill">' + esc(it.sku) + '</span> ' + stockPillHtml(it.productId) + (cLabel ? '<small class="mn-muted">' + esc(cLabel) + '</small>' : '') + (quotedLine && quotedLine.priceListCode ? ' <small class="mn-muted">[' + esc(quotedLine.priceListCode) + ']</small>' : '') + '</div><div>' + unitSel + '</div></div>' +
               '<div class="mn-qty-stepper-sm">' +
                 '<button type="button" class="mn-qty-btn-sm" data-action="pos-qty-dec" data-index="' + idx + '">−</button>' +
                 '<input type="number" class="mn-qty-input-sm mn-pos-qty" data-index="' + idx + '" min="0.001" step="1" value="' + Number(it.quantity) + '">' +
                 '<button type="button" class="mn-qty-btn-sm" data-action="pos-qty-inc" data-index="' + idx + '">+</button>' +
               '</div>' +
-              '<div style="text-align:right;"><div style="font-size:12px;color:var(--mn-muted);">' + (unitP != null ? money(unitP) : 'Theo bảng giá') + (quotedLine && Number(quotedLine.discountAmount || 0) > 0 ? ' (-' + money(quotedLine.discountAmount) + ')' : '') + '</div><strong>' + (lineTotal != null ? money(lineTotal) : '—') + '</strong></div>' +
+              '<div style="text-align:right;"><div style="font-size:12px;color:var(--mn-muted);">' + (unitP != null ? money(unitP) + ((activeOpt && activeOpt.unitName) || it.unitName ? '/' + esc((activeOpt && activeOpt.unitName) || it.unitName) : '') : 'Theo bảng giá') + (quotedLine && Number(quotedLine.discountAmount || 0) > 0 ? ' (-' + money(quotedLine.discountAmount) + ')' : '') + '</div><strong>' + (lineTotal != null ? money(lineTotal) : '—') + '</strong></div>' +
               '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="pos-remove-item" data-index="' + idx + '" title="Xóa dòng">✕</button>' +
               '<input class="mn-pos-cart-row-note" data-pos-item-note="' + idx + '" value="' + esc(it.note || '') + '" placeholder="Ghi chú riêng dòng này (nếu có)…">' +
             '</div>'
@@ -2919,8 +3212,23 @@
     if (!el) return;
     const tab = activePosTab();
     const c = tab.customer;
+    const up = tab.unitPref;
     const addrs = tab.addresses || [];
     const opts = tab.deliveryOptions || [];
+    const upBadgeHtml = c ? (
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:6px 8px;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;font-size:12px;">' +
+        '<span>⭐ ĐVT ưa thích: <strong>' + esc((up && up.effectiveUnitLabel) || (up && up.effectiveUnitCode) || c.preferredUnitCode || 'Cái') + '</strong>' +
+          (up ? (up.source === 'MANUAL' ? ' (Ghim tay)' : (up.source === 'HISTORY_AUTO' ? ' · Tự động từ ' + up.totalOrders + ' đơn (' + up.detectedSharePercent + '%)' : ' · Theo nhóm ' + c.customerType)) : '') +
+        '</span>' +
+        '<select id="mn-pos-cust-unit-pref" data-cust-id="' + esc(c.customerId) + '" style="font-size:12px;padding:2px 6px;border-radius:6px;border:1px solid #99f6e4;background:#fff;">' +
+          '<option value="AUTO"' + (!up || up.mode === 'AUTO' ? ' selected' : '') + '>🤖 Tự động</option>' +
+          [{ k: 'CAI', n: 'Cái / Ly' }, { k: 'HOP', n: 'Hộp' }, { k: 'LO', n: 'Lố (12 Cái)' }, { k: 'THUNG', n: 'Thùng Carton' }].map(u =>
+            '<option value="' + u.k + '"' + (up && up.mode === 'MANUAL' && up.effectiveUnitCode === u.k ? ' selected' : '') + '>' + u.n + '</option>'
+          ).join('') +
+        '</select>' +
+        (tab.items.length ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="pos-apply-cust-unit">Đổi giỏ sang ĐVT này</button>' : '') +
+      '</div>'
+    ) : '';
     el.innerHTML =
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
         '<input id="mn-pos-cust-search" class="mn-search" style="flex:1 1 200px;max-width:none;" type="search" value="' + esc(state.posCustQuery) + '" placeholder="Tìm khách hàng, SĐT, mã KH (F4)…">' +
@@ -2937,6 +3245,7 @@
                 '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="pos-clear-cust">Đổi</button>' +
               '</div>' +
             '</div>' +
+            upBadgeHtml +
             '<div class="mn-form-grid" style="margin-top:8px;">' +
               '<label class="mn-span-2">Địa chỉ giao' +
                 '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -3148,7 +3457,15 @@
         '<label>Tên công ty<input name="company_name" value="' + esc(cust ? (cust.companyName || '') : '') + '"></label>' +
         salesOpts +
         (isEdit
-          ? '<label class="mn-span-2">Ghi chú<input name="notes" value="' + esc(cust.notes || '') + '"></label>' +
+          ? '<div class="mn-span-2 mn-address" style="margin:0;padding:10px;background:#f8fafc;">' +
+              '<div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">📦 Sở thích ĐVT hiển thị giá (từ lịch sử đơn &amp; thiết lập)</div>' +
+              '<div id="mn-crm-cust-unit-pref-box" class="mn-muted" style="font-size:12px;margin-bottom:6px;">Đang phân tích lịch sử đơn hàng…</div>' +
+              '<div class="mn-form-grid">' +
+                '<label>Chế độ<select name="unit_pref_mode"><option value="">-- Giữ nguyên hiện tại --</option><option value="AUTO">🤖 Tự động theo lịch sử đơn</option><option value="MANUAL">📌 Cố định 1 ĐVT</option></select></label>' +
+                '<label>ĐVT ưu tiên (khi cố định)<select name="unit_pref_code"><option value="">-- Chọn --</option><option value="CAI"' + (cust.preferredUnitCode === 'CAI' ? ' selected' : '') + '>Cái / Ly (CAI)</option><option value="HOP"' + (cust.preferredUnitCode === 'HOP' ? ' selected' : '') + '>Hộp (HOP)</option><option value="LO"' + (cust.preferredUnitCode === 'LO' ? ' selected' : '') + '>Lố - 12 Cái (LO)</option><option value="THUNG"' + (cust.preferredUnitCode === 'THUNG' ? ' selected' : '') + '>Thùng (THUNG)</option></select></label>' +
+              '</div>' +
+            '</div>' +
+            '<label class="mn-span-2">Ghi chú<input name="notes" value="' + esc(cust.notes || '') + '"></label>' +
             '<label class="mn-span-2">Lý do cập nhật (bắt buộc)<input name="reason" required value="Cập nhật hồ sơ khách hàng"></label>'
           : '<label>Tỉnh / Thành phố<input name="province" required value="TP.HCM"></label>' +
             '<label>Quận / Huyện<input name="district"></label>' +
@@ -3158,6 +3475,21 @@
         '<button class="mn-btn mn-primary mn-span-2" type="submit">' + (isEdit ? 'Lưu thay đổi' : 'Tạo khách hàng &amp; Chọn vào đơn') + '</button>' +
       '</form>'
     );
+    if (isEdit) {
+      mnBackend2StaffRequest('mnCatalogGetCustomerUnitPreference', { input: { customer_id: cust.customerId } })
+        .then(up => {
+          const box = $('#mn-crm-cust-unit-pref-box');
+          if (!box || !up) return;
+          const hist = (up.breakdown && up.breakdown.length)
+            ? up.breakdown.map(b => esc(b.unitName) + ': <strong>' + b.sharePercent + '%</strong> (' + b.orderCount + ' đơn)').join(' · ')
+            : 'Chưa có lịch sử đặt đơn (đề xuất theo nhóm ' + esc(up.customerType || '') + ')';
+          box.innerHTML = 'Đang áp dụng: <strong>' + esc(up.effectiveUnitLabel || up.effectiveUnitCode) + '</strong> (' + (up.source === 'MANUAL' ? 'Cố định' : (up.source === 'HISTORY_AUTO' ? 'Học tự động' : 'Mặc định nhóm')) + ')<br>Lịch sử: ' + hist;
+          const mSel = document.querySelector('#mn-modal-body [name="unit_pref_mode"]');
+          const cSel = document.querySelector('#mn-modal-body [name="unit_pref_code"]');
+          if (mSel) mSel.value = up.mode || 'AUTO';
+          if (cSel && up.effectiveUnitCode) cSel.value = up.effectiveUnitCode;
+        }).catch(() => {});
+    }
   }
 
   function openCustomerAddressModal(customerId, addr, customerMode) {
@@ -3693,7 +4025,7 @@
     invalidateStaffCaches(['driverShipmentsCache', 'delResources']);
     note('Đã bật chia sẻ vị trí GPS.');
     if (state.currentShipmentId === shipmentId) await mnLoadShipmentTracking(shipmentId);
-    else await loadStaff('shipments', { forceRefresh: true });
+    else await softRefreshStaff('shipments', ['driverShipmentsCache', 'delResources']);
   }
 
   async function mnStopDriverGps(shipmentId) {
@@ -3702,7 +4034,7 @@
     invalidateStaffCaches(['driverShipmentsCache', 'delResources']);
     note('Đã tắt chia sẻ vị trí GPS.');
     if (state.currentShipmentId === shipmentId) await mnLoadShipmentTracking(shipmentId);
-    else await loadStaff('shipments', { forceRefresh: true });
+    else await softRefreshStaff('shipments', ['driverShipmentsCache', 'delResources']);
   }
 
   // ==================== STAFF TAB 5: FINANCE & VAT ====================
@@ -3921,11 +4253,12 @@
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-prod-modal">+ Thêm sản phẩm</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Ảnh · SKU · Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số · Thùng · Mô tả</th><th>Giá bán lẻ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Ảnh · SKU · Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số · Quy cách · Mô tả</th><th>Giá theo ĐVT</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fProds.map(pr => {
           const nextSt = pr.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
           const dims = (pr.lengthMm || pr.widthMm || pr.heightMm) ? [pr.lengthMm || '?', pr.widthMm || '?', pr.heightMm || '?'].join('×') + 'mm' : '';
-          const carton = pr.cartonQuantity ? pr.cartonQuantity + ' sp/thùng' + (pr.cartonWeightKg ? ' (' + pr.cartonWeightKg + 'kg)' : '') : '';
+          const packStr = pr.packaging && pr.packaging.formula ? pr.packaging.formula : '';
+          const carton = (packStr || (pr.cartonQuantity ? pr.cartonQuantity + ' sp/thùng' : '')) + (pr.cartonWeightKg ? ' (' + pr.cartonWeightKg + 'kg)' : '');
           const thumb = fastImageUrl(pr.mainImageUrl, 120) || safeImageUrl(pr.mainImageUrl);
           const thumbHtml = thumb
             ? '<img class="mn-thumb-sm" loading="lazy" decoding="async" width="38" height="38" src="' + esc(thumb) + '" alt="' + esc(pr.sku) + '">'
@@ -3935,13 +4268,18 @@
             try { const gArr = JSON.parse(pr.galleryJson); if (Array.isArray(gArr)) galCnt = gArr.filter(Boolean).length; } catch (_) { galCnt = pr.galleryJson.split(/[\r\n,;]+/).filter(s => s.trim()).length; }
           }
           const hasSpecs = Boolean(pr.specificationsJson && String(pr.specificationsJson).trim() && String(pr.specificationsJson).trim() !== '{}');
+          const uOpts = Array.isArray(pr.unitOptions) ? pr.unitOptions.filter(o => o.unitPrice != null) : [];
+          const unitPriceSummary = uOpts.length
+            ? uOpts.map(o => '<div><strong>' + esc(o.unitName) + ':</strong> ' + money(o.unitPrice) + (o.isDerived ? ' <small class="mn-muted">(~)</small>' : '') + '</div>').join('')
+            : (pr.refPrice != null ? '<strong>' + money(pr.refPrice) + '</strong>' : '<small class="mn-muted">Chưa gán</small>');
           return (
             '<tr><td><div class="mn-prod-cell">' + thumbHtml + '<div><strong>' + esc(pr.sku) + '</strong>' + (pr.barcode ? ' <small class="mn-muted">' + esc(pr.barcode) + '</small>' : '') + (pr.isFeatured ? ' <span class="mn-pill">Nổi bật</span>' : '') + (galCnt ? ' <span class="mn-sku-pill">+' + galCnt + ' ảnh</span>' : '') + (hasSpecs ? ' <span class="mn-sku-pill">JSON</span>' : '') + '<br><span>' + esc(pr.productName) + '</span></div></div></td>' +
             '<td>' + esc((catById[pr.categoryId] && catById[pr.categoryId].categoryName) || '—') + '<br><small>' + esc((unitById[pr.unitId] && unitById[pr.unitId].unitName) || '—') + '</small></td>' +
             '<td><small>' + ([pr.weightGram ? pr.weightGram + 'g' : '', pr.volumeMl ? pr.volumeMl + 'ml' : '', dims, carton, pr.brand, pr.material].filter(Boolean).join(' · ') || '—') + '</small>' + (pr.description ? '<br><small class="mn-muted">' + esc(String(pr.description).slice(0, 70)) + (String(pr.description).length > 70 ? '…' : '') + '</small>' : '') + '</td>' +
-            '<td>' + (pr.refPrice != null ? '<strong>' + money(pr.refPrice) + '</strong>' : '<small class="mn-muted">Chưa gán</small>') + '</td>' +
+            '<td>' + unitPriceSummary + '</td>' +
             '<td>' + statusBadge(pr.status) + (pr.updatedAt ? '<br><small>' + esc(shortDate(pr.updatedAt)) + '</small>' : '') + '</td>' +
             '<td><div class="mn-row-actions">' +
+              (pr.status === 'ACTIVE' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-pack-price-modal" data-id="' + esc(pr.productId) + '">📦 Quy cách · Giá</button>' : '') +
               (pr.status === 'ACTIVE' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-prod-modal" data-id="' + esc(pr.productId) + '">Sửa</button>' : '') +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="Products" data-id="' + esc(pr.productId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Kích hoạt') + '</button>' +
             '</div></td></tr>'
@@ -3972,12 +4310,13 @@
                 '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-category-modal">+ Thêm danh mục</button>' +
               '</div>' +
             '</div>' +
-            '<div class="mn-table-wrap"><table><thead><tr><th>Cây danh mục</th><th>Cha · Thứ tự</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+            '<div class="mn-table-wrap"><table><thead><tr><th>Cây danh mục</th><th>Mô tả danh mục (đồng bộ Customer)</th><th>Cha · Thứ tự</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             catTree.map(({ c, depth }) => {
               const nextSt = c.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
               const par = c.parentCategoryId && catById[c.parentCategoryId];
               const indent = depth ? '<span class="mn-muted">' + '&nbsp;&nbsp;&nbsp;'.repeat(depth) + '↳ </span>' : '';
               return '<tr><td>' + indent + '<strong>' + esc(c.categoryCode) + '</strong> · ' + esc(c.categoryName) + (c.imageUrl ? ' <span title="Có ảnh">🖼</span>' : '') + '</td>' +
+                '<td><small class="mn-muted" title="' + esc(c.description || '') + '">' + esc(c.description || '—') + '</small></td>' +
                 '<td><small>' + (par ? esc(par.categoryCode) : 'Gốc') + ' · #' + Number(c.sortOrder || 0) + '</small></td>' +
                 '<td>' + statusBadge(c.status) + '</td><td><div class="mn-row-actions">' +
                 (c.status === 'ACTIVE' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-category-modal" data-id="' + esc(c.categoryId) + '">Sửa</button>' : '') +
@@ -4045,6 +4384,7 @@
         '<div class="mn-panel-title mn-mt"><h4>Bảng chi tiết đơn giá (' + fItems.length + ' / ' + plItems.length + ')</h4>' +
           '<div class="mn-row-actions">' +
             '<input id="mn-cat-price-search" class="mn-inline-search" type="search" value="' + esc(prq) + '" placeholder="Lọc bảng giá / SKU / SP…">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-pack-price-modal">📦 Cài giá Cái / Hộp / Lố / Thùng</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-bulk-price-modal">📥 Nhập / Sửa giá hàng loạt (Excel)</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-export-pricing-csv">📥 Xuất CSV</button>' +
           '</div>' +
@@ -4386,7 +4726,7 @@
         fCrm.map(c => {
           const nextSt = c.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
           const fullAddr = [c.addressLine, c.ward, c.district, c.province].filter(Boolean).join(', ');
-          return '<tr><td><strong>' + esc(c.customerName) + '</strong><br><small>' + esc(c.customerCode) + (c.companyName ? ' · ' + esc(c.companyName) : '') + '</small>' + (c.notes ? '<br><small class="mn-muted">' + esc(c.notes) + '</small>' : '') + '</td>' +
+          return '<tr><td><strong>' + esc(c.customerName) + '</strong><br><small>' + esc(c.customerCode) + (c.companyName ? ' · ' + esc(c.companyName) : '') + '</small>' + (c.preferredUnitCode ? ' <span class="mn-sku-pill">ĐVT: ' + esc(c.preferredUnitCode) + '</span>' : '') + (c.notes ? '<br><small class="mn-muted">' + esc(c.notes) + '</small>' : '') + '</td>' +
             '<td>' + esc(c.customerType) + (c.customerSource ? ' <small>(' + esc(c.customerSource) + ')</small>' : '') + (c.salesUserName ? '<br><small>Sales: ' + esc(c.salesUserName) + '</small>' : '') + (c.taxCode ? '<br><small>MST: ' + esc(c.taxCode) + '</small>' : '') + '</td>' +
             '<td>' + (c.tierCode ? '<span class="mn-badge-tier">' + esc(c.tierCode) + '</span><br>' : '') + '<strong>' + money(c.totalEligiblePurchase || 0) + '</strong>' + (c.tierApprovedAt ? '<br><small>' + esc(shortDate(c.tierApprovedAt)) + '</small>' : '') + '</td>' +
             '<td>' + esc(c.phone || '—') + (c.email ? '<br><small>' + esc(c.email) + '</small>' : '') + (c.contactName ? '<br><small>LH: ' + esc(c.contactName) + (c.contactRole ? ' (' + esc(c.contactRole) + ')' : '') + '</small>' : '') + (fullAddr ? '<br><small class="mn-muted">' + esc(fullAddr) + '</small>' : '') + '</td>' +
@@ -4650,6 +4990,7 @@
     const isEdit = !!pr;
     const cats = (ws.categories || []).filter(c => c.status === 'ACTIVE');
     const units = (ws.units || []).filter(u => u.status === 'ACTIVE');
+    const pkg = (pr && pr.packaging) || {};
     openModal(
       isEdit ? 'Sửa sản phẩm: ' + pr.sku : 'Thêm sản phẩm mới',
       '<form class="mn-form-grid" data-form="' + (isEdit ? 'catalog-edit-product' : 'catalog-create-product') + '">' +
@@ -4657,7 +4998,7 @@
         '<label>Mã vạch (Barcode)<input name="barcode" value="' + esc(pr ? (pr.barcode || '') : '') + '"></label>' +
         '<label class="mn-span-2">Tên sản phẩm<input name="product_name" required value="' + esc(pr ? pr.productName : '') + '"></label>' +
         '<label>Danh mục<select name="category_id" required>' + optHtml(cats, 'categoryId', c => c.categoryCode + ' · ' + c.categoryName, pr && pr.categoryId) + '</select></label>' +
-        '<label>Đơn vị tính<select name="unit_id" required>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName, pr && pr.unitId) + '</select></label>' +
+        '<label>Đơn vị tính gốc<select name="unit_id" required>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName, pr && pr.unitId) + '</select></label>' +
         '<label>Thương hiệu<input name="brand" value="' + esc(pr ? (pr.brand || '') : 'Lotus Glass') + '"></label>' +
         '<label>Chất liệu<input name="material" value="' + esc(pr ? (pr.material || '') : 'Thủy tinh') + '"></label>' +
         '<label>Khối lượng (gram · vận tải)<input name="weight_gram" type="number" min="0" step="0.1" value="' + esc(pr ? (pr.weightGram === '' ? '' : pr.weightGram) : '') + '"></label>' +
@@ -4665,13 +5006,17 @@
         '<label>Dài (mm)<input name="length_mm" type="number" min="0" step="0.1" value="' + esc(pr && pr.lengthMm !== '' && pr.lengthMm != null ? pr.lengthMm : '') + '"></label>' +
         '<label>Rộng (mm)<input name="width_mm" type="number" min="0" step="0.1" value="' + esc(pr && pr.widthMm !== '' && pr.widthMm != null ? pr.widthMm : '') + '"></label>' +
         '<label>Cao (mm)<input name="height_mm" type="number" min="0" step="0.1" value="' + esc(pr && pr.heightMm !== '' && pr.heightMm != null ? pr.heightMm : '') + '"></label>' +
-        '<label>Quy cách thùng (sp/thùng)<input name="carton_quantity" type="number" min="0" step="1" value="' + esc(pr && pr.cartonQuantity !== '' && pr.cartonQuantity != null ? pr.cartonQuantity : '') + '"></label>' +
+        '<label>Quy cách: Cái / Hộp<input name="pieces_per_box" type="number" min="1" step="1" placeholder="VD: 6 hoặc 12" value="' + esc(pkg.piecesPerBox || '') + '"></label>' +
+        '<label>Quy cách: Hộp / Thùng<input name="boxes_per_carton" type="number" min="1" step="1" placeholder="VD: 12 hoặc 18" value="' + esc(pkg.boxesPerCarton || '') + '"></label>' +
+        '<label>Tổng Cái / Thùng (carton)<input name="carton_quantity" type="number" min="0" step="1" placeholder="VD: 72 hoặc 216" value="' + esc(pr && pr.cartonQuantity !== '' && pr.cartonQuantity != null ? pr.cartonQuantity : '') + '"></label>' +
+        '<label>Cái / Lố (mặc định 12)<input name="pieces_per_dozen" type="number" min="1" step="1" value="' + esc(pkg.piecesPerDozen || 12) + '"></label>' +
         '<label>Trọng lượng thùng (kg)<input name="carton_weight_kg" type="number" min="0" step="0.01" value="' + esc(pr && pr.cartonWeightKg !== '' && pr.cartonWeightKg != null ? pr.cartonWeightKg : '') + '"></label>' +
         '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="is_featured" value="1"' + (pr && pr.isFeatured ? ' checked' : '') + '> Sản phẩm nổi bật</label>' +
         '<div class="mn-span-2"><label>Ảnh đại diện (URL / Google Drive ID)<input id="mn-prod-main-img" name="main_image_url" value="' + esc(pr ? (pr.mainImageUrl || '') : '') + '" placeholder="Link Google Drive hoặc URL ảnh…"></label>' +
           '<div class="mn-inline-upload">' +
             (pr && pr.mainImageUrl ? '<img id="mn-prod-main-prev" class="mn-thumb-sm" src="' + esc(fastImageUrl(pr.mainImageUrl, 160) || safeImageUrl(pr.mainImageUrl)) + '" alt="preview">' : '<img id="mn-prod-main-prev" class="mn-thumb-sm" hidden alt="preview">') +
             '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📤 Tải ảnh chính lên Drive<input type="file" accept="image/*" class="mn-inline-drive-upload" data-target-input="mn-prod-main-img" data-preview="mn-prod-main-prev" data-scope="products" data-subkey="' + esc(pr ? pr.sku : 'new') + '" data-bind-type="' + (isEdit ? 'PRODUCT' : '') + '" data-bind-id="' + esc(isEdit ? pr.productId : '') + '" data-bind-role="MAIN" style="display:none;"></label>' +
+            (isEdit ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-pack-price-modal" data-id="' + esc(pr.productId) + '">📦 Cài giá Cái / Hộp / Lố / Thùng</button>' : '') +
           '</div></div>' +
         '<label class="mn-span-2">Mô tả sản phẩm<textarea name="description" rows="2">' + esc(pr ? (pr.description || '') : '') + '</textarea></label>' +
         '<div class="mn-span-2"><label>Thư viện ảnh (JSON array hoặc mỗi dòng 1 URL/Drive ID)<textarea id="mn-prod-gallery-input" name="gallery_json" rows="2">' + esc(pr ? (pr.galleryJson || '') : '') + '</textarea></label>' +
@@ -4679,6 +5024,52 @@
         '<label class="mn-span-2">Thông số mở rộng / Đa ngôn ngữ (JSON)<textarea name="specifications_json" rows="2" placeholder=\'{"i18n":{"en":{"productName":"..."}}}\'>' + esc(pr ? (pr.specificationsJson || '') : '') + '</textarea></label>' +
         (isEdit ? '<label class="mn-span-2">Lý do sửa sản phẩm<input name="reason" required value="Cập nhật thông tin sản phẩm"></label>' : '') +
         '<button class="mn-btn mn-primary mn-span-2" type="submit">' + (isEdit ? 'Lưu thay đổi' : 'Tạo sản phẩm') + '</button>' +
+      '</form>'
+    );
+  }
+
+  function openCatalogPackagingPriceModal(prodId) {
+    const ws = state.catalogWorkspace || {};
+    const actProds = (ws.products || []).filter(p => p.status === 'ACTIVE');
+    if (!actProds.length) { note('Chưa có sản phẩm hoạt động.', true); return; }
+    const pr = (prodId && actProds.find(p => p.productId === prodId)) || actProds[0];
+    const pkg = (pr && pr.packaging) || {};
+    const actPls = (ws.priceLists || []).filter(l => l.status === 'ACTIVE');
+    const selPlId = state.priceBatchListId || (actPls[0] && actPls[0].priceListId) || '';
+    const uPriceMap = {};
+    ((pr && pr.unitOptions) || []).forEach(o => {
+      if (o.unitPrice != null && !o.isDerived) uPriceMap[o.canonicalCode] = o.unitPrice;
+    });
+    openModal('📦 Thiết lập Quy cách (6×12=72 / 12×18=216) & Giá đa ĐVT',
+      '<p class="mn-muted" style="font-size:12.5px;">Chọn nhanh mẫu quy cách hoặc nhập tay Cái/Hộp × Hộp/Thùng; hệ thống tự tạo đủ 4 ĐVT chuẩn (Cái, Hộp, Lố=12, Thùng) và lưu bảng giá trong 1 lần.</p>' +
+      '<div class="mn-chip-bar" style="margin-bottom:10px;">' +
+        '<button type="button" class="mn-chip-sm" data-action="pack-preset" data-ppb="6" data-bpc="12" data-ppc="72">⚡ 6 × 12 = 72 (Hộp 6, Thùng 12 hộp)</button>' +
+        '<button type="button" class="mn-chip-sm" data-action="pack-preset" data-ppb="12" data-bpc="18" data-ppc="216">⚡ 12 × 18 = 216 (Hộp 12, Thùng 18 hộp)</button>' +
+        '<button type="button" class="mn-chip-sm" data-action="pack-preset" data-ppb="6" data-bpc="8" data-ppc="48">6 × 8 = 48</button>' +
+        '<button type="button" class="mn-chip-sm" data-action="pack-preset" data-ppb="" data-bpc="" data-ppc="24">24 Cái/Thùng</button>' +
+      '</div>' +
+      '<form id="mn-pack-price-form" class="mn-form-grid" data-form="catalog-setup-packaging">' +
+        '<label class="mn-span-2">Sản phẩm<select id="mn-pack-prod-sel" name="product_id" required>' + optHtml(actProds, 'productId', p => p.sku + ' · ' + p.productName, pr.productId) + '</select></label>' +
+        '<label>Cái / 1 Hộp<input id="mn-pack-ppb" name="pieces_per_box" type="number" min="1" step="1" value="' + esc(pkg.piecesPerBox || 6) + '"></label>' +
+        '<label>Hộp / 1 Thùng<input id="mn-pack-bpc" name="boxes_per_carton" type="number" min="1" step="1" value="' + esc(pkg.boxesPerCarton || 12) + '"></label>' +
+        '<label>Tổng Cái / 1 Thùng<input id="mn-pack-ppc" name="pieces_per_carton" type="number" min="1" step="1" value="' + esc(pkg.piecesPerCarton || pr.cartonQuantity || 72) + '"></label>' +
+        '<label>Cái / 1 Lố (Dozen)<input id="mn-pack-ppd" name="pieces_per_dozen" type="number" min="1" step="1" value="' + esc(pkg.piecesPerDozen || 12) + '"></label>' +
+        '<label class="mn-span-2">Áp dụng cho Bảng giá<select name="price_list_id"><option value="">-- Bảng giá bán lẻ / tạo tự động (PL-RETAIL) --</option>' + optHtml(actPls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, selPlId) + '</select></label>' +
+        '<div class="mn-span-2 mn-address" style="margin:0;padding:10px;background:#f8fafc;">' +
+          '<div class="mn-panel-title" style="margin-bottom:8px;"><strong>Đơn giá theo từng ĐVT (VND)</strong>' +
+            '<div class="mn-row-actions">' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="pack-calc-prices" data-dir="from-cai">🧮 Nhân từ giá Cái</button>' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="pack-calc-prices" data-dir="from-thung">➗ Chia từ giá Thùng</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="mn-form-grid">' +
+            '<label>Giá 1 Cái (CAI)<input id="mn-pack-p-cai" name="price_CAI" type="number" min="0" step="100" value="' + esc(uPriceMap.CAI != null ? uPriceMap.CAI : (pr.refPrice || '')) + '"></label>' +
+            '<label>Giá 1 Hộp (HOP)<input id="mn-pack-p-hop" name="price_HOP" type="number" min="0" step="100" value="' + esc(uPriceMap.HOP != null ? uPriceMap.HOP : '') + '"></label>' +
+            '<label>Giá 1 Lố = 12 Cái (LO)<input id="mn-pack-p-lo" name="price_LO" type="number" min="0" step="100" value="' + esc(uPriceMap.LO != null ? uPriceMap.LO : '') + '"></label>' +
+            '<label>Giá 1 Thùng (THUNG)<input id="mn-pack-p-thung" name="price_THUNG" type="number" min="0" step="100" value="' + esc(uPriceMap.THUNG != null ? uPriceMap.THUNG : '') + '"></label>' +
+          '</div>' +
+        '</div>' +
+        '<button class="mn-btn mn-primary mn-span-2" type="submit">💾 Lưu Quy cách &amp; Giá đa ĐVT (1 giao dịch)</button>' +
       '</form>'
     );
   }
@@ -4829,6 +5220,11 @@
       if (c[17] !== '' && c[17] != null) {
         row.is_featured = ['TRUE', '1', 'YES', 'CÓ'].includes(String(c[17]).trim().toUpperCase());
       }
+      if (c[19]) row.pack_spec = String(c[19]).trim();
+      const pc = parseSpreadsheetNumber(c[20]); if (pc !== undefined) row.price_cai = Math.round(pc);
+      const ph = parseSpreadsheetNumber(c[21]); if (ph !== undefined) row.price_hop = Math.round(ph);
+      const pl = parseSpreadsheetNumber(c[22]); if (pl !== undefined) row.price_lo = Math.round(pl);
+      const pt = parseSpreadsheetNumber(c[23]); if (pt !== undefined) row.price_thung = Math.round(pt);
       rows.push(row);
     });
     return rows;
@@ -4933,7 +5329,7 @@
     const units = (ws.units || []).filter(u => u.status === 'ACTIVE');
     const pls = (ws.priceLists || []).filter(l => l.status === 'ACTIVE');
     openModal('📥 Nhập / Cập nhật Hàng hóa + Giá + Ảnh Drive (Excel / CSV)',
-      '<p class="mn-muted">Chuẩn 18+ cột (tương thích 100% file Xuất CSV): <code>SKU | Tên SP | Mã DM | Mã ĐVT | Giá | g | ml | SP/thùng | Ảnh Drive | Hãng | Chất liệu | Barcode | D | R | C | Kg/thùng | Mô tả | Nổi bật</code>. Bỏ trống DM/ĐVT để dùng mặc định.</p>' +
+      '<p class="mn-muted">Chuẩn 19 cột CSV + 5 cột mở rộng quy cách/đa ĐVT (tuỳ chọn từ cột 20): <code>SKU | Tên SP | Mã DM | Mã ĐVT | Giá | g | ml | SP/thùng | Ảnh Drive | Hãng | Chất liệu | Barcode | D | R | C | Kg/thùng | Mô tả | Nổi bật | Trạng thái | Quy cách (6x12=72) | Giá Cái | Giá Hộp | Giá Lố | Giá Thùng</code>.</p>' +
       '<form class="mn-form-grid" data-form="catalog-bulk-product-apply">' +
         '<label>Danh mục mặc định<select name="default_category_id"><option value="">Theo mã DM từng dòng</option>' + optHtml(cats, 'categoryId', c => c.categoryCode + ' · ' + c.categoryName) + '</select></label>' +
         '<label>ĐVT mặc định<select name="default_unit_id"><option value="">Theo mã ĐVT từng dòng</option>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName) + '</select></label>' +
@@ -5052,27 +5448,73 @@
     const act = a.dataset.action;
 
     if (act === 'modal-close') { closeModal(); return; }
+    if (act === 'cust-pick-card-unit') {
+      state.cardUnitChoice[a.dataset.id] = a.dataset.unit || '';
+      const p = $('#mn-product-grid');
+      const wx = window.scrollX || 0, wy = window.scrollY || 0;
+      renderCatalogGridOnly();
+      if (p) try { window.scrollTo(wx, wy); } catch (_) {}
+      return;
+    }
+    if (act === 'cust-filter-cat') {
+      state.custCatFilterId = String(a.dataset.id || '');
+      state.catalogVisible = 24;
+      await loadCustomer('catalog', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+      return;
+    }
+    if (act === 'cust-set-unit-pref') {
+      const mode = a.dataset.mode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+      const code = String(a.dataset.code || '');
+      state.cardUnitChoice = {};
+      if (state.custUnitPref) {
+        state.custUnitPref = Object.assign({}, state.custUnitPref, {
+          mode: mode,
+          source: mode === 'MANUAL' ? 'MANUAL' : 'HISTORY_AUTO',
+          effectiveUnitCode: code || state.custUnitPref.detectedUnitCode || 'CAI',
+          effectiveUnitLabel: ({ CAI: 'Cái', HOP: 'Hộp', LO: 'Lố', THUNG: 'Thùng' }[code]) || state.custUnitPref.detectedUnitName || code || 'Cái'
+        });
+      }
+      await loadCustomer('catalog', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+      await task(a, async () => {
+        const res = await mnBackend2Request('mnCatalogSaveCustomerUnitPref', { input: { mode, preferred_unit_code: code } });
+        state.custUnitPref = res;
+        invalidateCustomerCaches(['custCatalogCache']);
+        await softRefreshCustomer('catalog', ['custCatalogCache']);
+        note('Đã chuyển đơn vị hiển thị giá sang ' + (res.effectiveUnitLabel || res.effectiveUnitCode) + '.');
+      });
+      return;
+    }
     if (act === 'add-cart' || act === 'cust-prod-modal-add') {
       const x = state.products[Number(a.dataset.index)];
       if (x) {
         const qInput = act === 'cust-prod-modal-add' ? $('#mn-cust-modal-qty') : null;
+        const uSelect = act === 'cust-prod-modal-add' ? $('#mn-cust-modal-unit') : null;
         const addQty = qInput ? Math.max(1, Math.min(999, Math.floor(Number(qInput.value) || 1))) : 1;
-        const old = state.cart.find(z => z.productId === x.productId);
+        const wantedUnitId = (uSelect && uSelect.value) || a.dataset.unit || (state.cardUnitChoice && state.cardUnitChoice[x.productId]) || '';
+        const opts = Array.isArray(x.unitOptions) ? x.unitOptions : [];
+        const pickedOpt = opts.find(o => String(o.unitId) === String(wantedUnitId)) || prodSelectedUnitOption(x);
+        const effUnitId = String((pickedOpt && pickedOpt.unitId) || x.unitId || '');
+        const effUnitName = (pickedOpt && pickedOpt.unitName) || x.unitName || '';
+        const effPrice = pickedOpt && pickedOpt.unitPrice != null ? pickedOpt.unitPrice : x.refPrice;
+        const effFactor = Number((pickedOpt && pickedOpt.pieceFactor) || 1);
+        const old = state.cart.find(z => z.productId === x.productId && String(z.unitId || x.unitId || '') === effUnitId);
         if (old) {
           old.quantity = Math.min(999, Number(old.quantity) + addQty);
-          if (x.refPrice != null) old.refPrice = x.refPrice;
+          if (effPrice != null) old.refPrice = effPrice;
+          old.unitName = effUnitName;
+          old.pieceFactor = effFactor;
           if (x.cartonQuantity != null) old.cartonQuantity = x.cartonQuantity;
         } else {
           state.cart.push({
-            productId: x.productId, productName: x.productName, sku: x.sku, unitId: x.unitId,
-            unitName: x.unitName || '', refPrice: x.refPrice != null ? x.refPrice : null,
+            productId: x.productId, productName: x.productName, sku: x.sku, unitId: effUnitId,
+            unitName: effUnitName, pieceFactor: effFactor, refPrice: effPrice != null ? effPrice : null,
             cartonQuantity: x.cartonQuantity || '', quantity: addQty
           });
         }
         saveCart();
         refreshCartBadge();
         if (act === 'cust-prod-modal-add') closeModal();
-        note('Đã thêm "' + x.productName + '" (SL: ' + addQty + ') vào giỏ.');
+        note('Đã thêm "' + x.productName + '" (' + addQty + (effUnitName ? ' ' + effUnitName : '') + ') vào giỏ.');
       }
       return;
     }
@@ -5092,11 +5534,15 @@
         try {
           const sp = JSON.parse(x.specificationsJson);
           if (sp && typeof sp === 'object') {
-            Object.keys(sp).forEach(k => { if (k !== 'i18n' && sp[k] !== '' && typeof sp[k] !== 'object') extraSpecs.push([k, sp[k]]); });
+            Object.keys(sp).forEach(k => { if (k !== 'i18n' && k !== 'packaging' && sp[k] !== '' && typeof sp[k] !== 'object') extraSpecs.push([k, sp[k]]); });
           }
         } catch (_) {}
       }
       const tiers = Array.isArray(x.priceTiers) ? x.priceTiers : [];
+      const uOpts = Array.isArray(x.unitOptions) ? x.unitOptions : [];
+      const activeOpt = prodSelectedUnitOption(x);
+      const dispPrice = activeOpt && activeOpt.unitPrice != null ? activeOpt.unitPrice : x.refPrice;
+      const packStr = (x.packaging && x.packaging.formula) || (x.cartonQuantity ? Number(x.cartonQuantity) + ' sp/thùng' : '—');
       openModal(x.productName + ' (' + x.sku + ')',
         '<div style="display:grid;grid-template-columns:minmax(180px,230px) 1fr;gap:16px;align-items:start;">' +
           '<div>' +
@@ -5104,20 +5550,23 @@
             (allImgs.length > 1 ? '<div class="mn-gallery-strip">' + allImgs.map((u, gi) => '<img class="mn-gallery-thumb' + (gi === 0 ? ' active' : '') + '" data-action="cust-gal-pick" data-src="' + esc(u) + '" src="' + esc(u) + '" alt="">').join('') + '</div>' : '') +
           '</div>' +
           '<div>' +
-            (x.refPrice != null ? '<div style="font-size:20px;font-weight:800;color:var(--mn-primary);">' + money(x.refPrice) + ' <small style="font-size:12px;color:var(--mn-muted);">/' + esc(x.unitName || 'đv') + '</small></div>' : '<p class="mn-muted">' + esc(t('priceAuto')) + '</p>') +
-            (x.refPrice != null && x.cartonQuantity ? '<p style="font-size:13px;margin:2px 0 8px;">Giá tham khảo 1 thùng (' + Number(x.cartonQuantity) + ' ' + esc(x.unitName || 'sp') + '): <strong>' + money(Math.round(Number(x.refPrice) * Number(x.cartonQuantity))) + '</strong></p>' : '') +
+            (dispPrice != null ? '<div style="font-size:20px;font-weight:800;color:var(--mn-primary);">' + money(dispPrice) + ' <small style="font-size:12px;color:var(--mn-muted);">/' + esc((activeOpt && activeOpt.unitName) || x.unitName || 'đv') + '</small></div>' : '<p class="mn-muted">' + esc(t('priceAuto')) + '</p>') +
+            (uOpts.length > 1 ? '<div class="mn-table-wrap mn-mt-sm"><table><thead><tr><th>Đơn vị tính</th><th>Quy đổi</th><th>Đơn giá</th></tr></thead><tbody>' + uOpts.map(uo => '<tr><td><strong>' + esc(uo.unitName) + '</strong></td><td>' + Number(uo.pieceFactor || 1) + ' Cái</td><td><strong>' + (uo.unitPrice != null ? money(uo.unitPrice) : '—') + '</strong>' + (uo.isDerived ? ' <small class="mn-muted">(quy đổi)</small>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '') +
             '<table class="mn-detail-specs"><tbody>' +
               '<tr><th>Mã SKU / Barcode</th><td>' + esc(x.sku) + (x.barcode ? ' · ' + esc(x.barcode) : '') + '</td></tr>' +
-              '<tr><th>Danh mục / ĐVT</th><td>' + esc(x.categoryName || '—') + ' (' + esc(x.categoryCode || '') + ') · ' + esc(x.unitName || '—') + '</td></tr>' +
+              '<tr><th>Danh mục / ĐVT gốc</th><td>' + esc(x.categoryName || '—') + ' (' + esc(x.categoryCode || '') + ') · ' + esc(x.unitName || '—') + '</td></tr>' +
               '<tr><th>Thương hiệu / Chất liệu</th><td>' + esc([x.brand, x.material].filter(Boolean).join(' · ') || '—') + '</td></tr>' +
               '<tr><th>Dung tích / Kích thước</th><td>' + (x.volumeMl ? Number(x.volumeMl) + ' ml · ' : '') + esc(dims) + '</td></tr>' +
-              '<tr><th>Trọng lượng / Quy cách thùng</th><td>' + (x.weightGram ? Number(x.weightGram) + ' g · ' : '') + (x.cartonQuantity ? Number(x.cartonQuantity) + ' sp/thùng' : '—') + (x.cartonWeightKg ? ' (' + Number(x.cartonWeightKg) + ' kg/thùng)' : '') + '</td></tr>' +
+              '<tr><th>Trọng lượng / Quy cách</th><td>' + (x.weightGram ? Number(x.weightGram) + ' g · ' : '') + esc(packStr) + (x.cartonWeightKg ? ' (' + Number(x.cartonWeightKg) + ' kg/thùng)' : '') + '</td></tr>' +
               extraSpecs.map(([k, v]) => '<tr><th>' + esc(k) + '</th><td>' + esc(String(v)) + '</td></tr>').join('') +
             '</tbody></table>' +
             (tiers.length ? '<h4>Bảng giá theo số lượng</h4><div class="mn-table-wrap"><table><thead><tr><th>Bậc SL</th><th>ĐVT</th><th>Đơn giá</th></tr></thead><tbody>' + tiers.map(tr => '<tr><td>' + tr.minQuantity + (tr.maxQuantity ? ' – ' + tr.maxQuantity : '+') + '</td><td>' + esc(tr.unitName || x.unitName) + '</td><td><strong>' + money(tr.unitPrice) + '</strong></td></tr>').join('') + '</tbody></table></div>' : '') +
             (x.description ? '<p class="mn-mt-sm" style="font-size:13px;">' + esc(x.description) + '</p>' : '') +
-            '<div class="mn-row-actions mn-mt-sm"><input id="mn-cust-modal-qty" type="number" min="1" max="999" value="1" style="width:76px;min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--mn-line);">' +
-            '<button type="button" class="mn-btn mn-primary" data-action="cust-prod-modal-add" data-index="' + idx + '">' + esc(t('addCart')) + '</button></div>' +
+            '<div class="mn-row-actions mn-mt-sm">' +
+              (uOpts.length > 1 ? '<select id="mn-cust-modal-unit" style="min-height:38px;padding:6px 8px;border-radius:8px;border:1px solid var(--mn-line);">' + uOpts.map(uo => '<option value="' + esc(uo.unitId) + '"' + (String(uo.unitId) === String(activeOpt.unitId) ? ' selected' : '') + '>' + esc(uo.label) + (uo.unitPrice != null ? ' · ' + money(uo.unitPrice) : '') + '</option>').join('') + '</select>' : '') +
+              '<input id="mn-cust-modal-qty" type="number" min="1" max="999" value="1" style="width:76px;min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--mn-line);">' +
+              '<button type="button" class="mn-btn mn-primary" data-action="cust-prod-modal-add" data-index="' + idx + '">' + esc(t('addCart')) + '</button>' +
+            '</div>' +
           '</div>' +
         '</div>'
       );
@@ -5242,7 +5691,7 @@
     if (act === 'customer-order-detail') { await task(a, () => mnLoadCustomerOrderDetail(a.dataset.id)); return; }
     if (act === 'logout-customer') { await task(a, async () => { await logoutCustomer(); resetAllPortalCaches(); state.customer = null; render(); note('Đã đăng xuất.'); }); return; }
     if (act === 'logout-staff') { await task(a, async () => { stopGpsWatcherLocal(); await logoutStaff(); resetAllPortalCaches(); state.staff = null; render(); note('Đã đăng xuất.'); }); return; }
-    if (act === 'default-address') { await task(a, async () => { await setDefaultCustomerAddress(a.dataset.id); invalidateCustomerCaches(['custAddressesCache']); await loadCustomer('addresses', { forceRefresh: true }); note('Đã cập nhật địa chỉ mặc định.'); }); return; }
+    if (act === 'default-address') { await task(a, async () => { await setDefaultCustomerAddress(a.dataset.id); await softRefreshCustomer('addresses', ['custAddressesCache']); note('Đã cập nhật địa chỉ mặc định.'); }); return; }
     if (act === 'cust-edit-addr-modal') {
       const addr = (state.customerAddressesCache || []).find(x => String(x.address_id) === String(a.dataset.id));
       if (addr) openCustomerAddressModal('', addr, true);
@@ -5252,9 +5701,8 @@
       if (!window.confirm('Xác nhận đổi điểm lấy quà tặng này?')) return;
       await task(a, async () => {
         const res = await mnBackend2Request('mnFinanceRedeemReward', { input: { idempotency_key: genKey('RDM'), reward_id: a.dataset.id } });
-        invalidateCustomerCaches(['custPointsCache']);
         note('Đã đổi quà thành công! Số dư còn: ' + Number(res.balanceAfter != null ? res.balanceAfter : res.balance || 0) + ' điểm.');
-        await loadCustomer('points', { forceRefresh: true });
+        await softRefreshCustomer('points', ['custPointsCache']);
       });
       return;
     }
@@ -5294,9 +5742,8 @@
     if (act === 'overview-quick-confirm') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderConfirm', { orderId: a.dataset.id, reason: 'Duyệt nhanh từ Tổng quan' });
-        invalidateStaffCaches(['overviewOrdersCache', 'staffOrdersCache', 'invWorkspace']);
         note('Đã xác nhận đơn hàng.');
-        await loadStaff('overview', { forceRefresh: true });
+        await softRefreshStaff('overview', ['overviewOrdersCache', 'staffOrdersCache', 'invWorkspace']);
       });
       return;
     }
@@ -5357,9 +5804,8 @@
           ok += 1;
         }
         state.selectedOrderIds = [];
-        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã xác nhận thành công ' + ok + ' đơn hàng.');
-        await loadStaff('orders', { forceRefresh: true });
+        await softRefreshStaff('orders', ['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
       });
       return;
     }
@@ -5390,10 +5836,13 @@
     if (act === 'staff-order-confirm' || act === 'staff-order-confirm-list') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderConfirm', { orderId: a.dataset.id, reason: 'Xác nhận đơn từ cổng nội bộ' });
-        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã xác nhận đơn hàng.');
-        if (act === 'staff-order-confirm') await mnLoadStaffOrderDetail(a.dataset.id);
-        else await loadStaff('orders', { forceRefresh: true });
+        if (act === 'staff-order-confirm') {
+          invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
+          await mnLoadStaffOrderDetail(a.dataset.id);
+        } else {
+          await softRefreshStaff('orders', ['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
+        }
       });
       return;
     }
@@ -5402,10 +5851,13 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOrderCancel', { orderId: a.dataset.id, reason: reason.trim() });
-        invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
         note('Đã hủy đơn hàng.');
-        if (act === 'staff-order-cancel') await mnLoadStaffOrderDetail(a.dataset.id);
-        else await loadStaff('orders', { forceRefresh: true });
+        if (act === 'staff-order-cancel') {
+          invalidateStaffCaches(['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
+          await mnLoadStaffOrderDetail(a.dataset.id);
+        } else {
+          await softRefreshStaff('orders', ['staffOrdersCache', 'overviewOrdersCache', 'invWorkspace', 'finWorkspace']);
+        }
       });
       return;
     }
@@ -5462,10 +5914,33 @@
     }
     if (act === 'pos-clear-cust') {
       const tab = activePosTab();
-      tab.customer = null; tab.addresses = []; tab.deliveryOptions = []; tab.address_id = ''; tab.delivery_type = ''; tab.quote = null;
+      tab.customer = null; tab.unitPref = null; tab.addresses = []; tab.deliveryOptions = []; tab.address_id = ''; tab.delivery_type = ''; tab.quote = null;
       savePosTabs();
       renderPosCustArea();
       renderPosCartAndSummary();
+      return;
+    }
+    if (act === 'pos-apply-cust-unit') {
+      const tab = activePosTab();
+      if (!tab.customer) return;
+      const prefCode = (tab.unitPref && tab.unitPref.effectiveUnitCode) || tab.customer.preferredUnitCode || '';
+      if (!prefCode) return;
+      let changed = 0;
+      tab.items.forEach(it => {
+        const prod = state.products.find(p => p.productId === it.productId);
+        const opt = prod && Array.isArray(prod.unitOptions) && prod.unitOptions.find(o => o.canonicalCode === prefCode);
+        if (opt && String(it.unitId) !== String(opt.unitId)) {
+          it.unitId = opt.unitId;
+          it.unitName = opt.unitName;
+          it.pieceFactor = Number(opt.pieceFactor || 1);
+          if (opt.unitPrice != null) it.refPrice = opt.unitPrice;
+          changed++;
+        }
+      });
+      tab.quote = null;
+      savePosTabs();
+      renderPosCartAndSummary();
+      note(changed ? ('Đã chuyển ' + changed + ' dòng trong giỏ sang ĐVT ' + prefCode + '.') : 'Các dòng đã đúng ĐVT ' + prefCode + '.');
       return;
     }
     if (act === 'pos-quote') { await task(a, async () => { await posRunQuote(activePosTab()); note('Đã cập nhật báo giá chính thức từ máy chủ.'); }); return; }
@@ -5764,9 +6239,8 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnCrmUpdateCustomer', { customerId: a.dataset.id, changes: { status: a.dataset.next }, reason: reason.trim() });
-        invalidateStaffCaches(['crmCustomersCache']);
         note('Đã đổi trạng thái khách hàng.');
-        await loadStaff('users', { forceRefresh: true });
+        await softRefreshStaff('users', ['crmCustomersCache']);
       });
       return;
     }
@@ -5793,9 +6267,8 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         const res = await mnBackend2StaffRequest('mnInventoryConfirmStockReceipt', { receiptId: a.dataset.id, reason: reason.trim() });
-        invalidateStaffCaches(['invWorkspace']);
         note('Đã xác nhận nhập kho ' + res.acceptedQuantity + ' đơn vị.');
-        await loadStaff('inventory', { forceRefresh: true });
+        await softRefreshStaff('inventory', ['invWorkspace']);
       });
       return;
     }
@@ -5804,9 +6277,8 @@
       if (!noteText || !noteText.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnInventoryReviewStockAdjustment', { adjustmentRequestId: a.dataset.id, decision: a.dataset.decision, reviewNote: noteText.trim() });
-        invalidateStaffCaches(['invWorkspace']);
         note('Đã lưu quyết định điều chỉnh tồn.');
-        await loadStaff('inventory', { forceRefresh: true });
+        await softRefreshStaff('inventory', ['invWorkspace']);
       });
       return;
     }
@@ -5831,9 +6303,8 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnInventorySetWarehouseStatus', { warehouseId: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
-        invalidateStaffCaches(['invWorkspace']);
         note('Đã cập nhật trạng thái kho.');
-        await loadStaff('inventory', { forceRefresh: true });
+        await softRefreshStaff('inventory', ['invWorkspace']);
       });
       return;
     }
@@ -5844,10 +6315,13 @@
     if (act === 'shipment-dispatch') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnDeliveryDispatchShipment', { shipmentId: a.dataset.id });
-        invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache', 'invWorkspace']);
         note('Đã xuất kho và khởi hành chuyến giao.');
-        if (state.currentShipmentId === a.dataset.id && $('#mn-staff-panel h3') && $('#mn-staff-panel h3').textContent.includes('Chuyến giao')) await mnLoadShipmentTracking(a.dataset.id);
-        else await loadStaff('shipments', { forceRefresh: true });
+        if (state.currentShipmentId === a.dataset.id && $('#mn-staff-panel h3') && $('#mn-staff-panel h3').textContent.includes('Chuyến giao')) {
+          invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache', 'invWorkspace']);
+          await mnLoadShipmentTracking(a.dataset.id);
+        } else {
+          await softRefreshStaff('shipments', ['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache', 'invWorkspace']);
+        }
       });
       return;
     }
@@ -5856,9 +6330,8 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnDeliveryCancelShipment', { shipmentId: a.dataset.id, reason: reason.trim() });
-        invalidateStaffCaches(['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache']);
         note('Đã hủy chuyến.');
-        await loadStaff('shipments', { forceRefresh: true });
+        await softRefreshStaff('shipments', ['delResources', 'driverShipmentsCache', 'staffOrdersCache', 'overviewOrdersCache']);
       });
       return;
     }
@@ -5906,9 +6379,8 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnDeliverySetVehicleStatus', { vehicleId: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
-        invalidateStaffCaches(['delResources']);
         note('Đã đổi trạng thái xe.');
-        await loadStaff('shipments', { forceRefresh: true });
+        await softRefreshStaff('shipments', ['delResources']);
       });
       return;
     }
@@ -5933,7 +6405,7 @@
     if (act === 'fin-confirm-receipt-row') {
       const reason = window.prompt('Lý do / đối chiếu sao kê xác nhận phiếu thu:', 'Khớp sao kê ngân hàng');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceConfirmReceipt', { receiptId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); note('Đã xác nhận tiền đã về.'); await loadStaff('finance', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceConfirmReceipt', { receiptId: a.dataset.id, reason: reason.trim() }); note('Đã xác nhận tiền đã về.'); await softRefreshStaff('finance', ['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); });
       return;
     }
     if (act === 'fin-allocate-modal') {
@@ -5956,13 +6428,13 @@
     if (act === 'fin-reverse-alloc-row') {
       const reason = window.prompt('Lý do đảo phân bổ thanh toán (bắt buộc):');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); note('Đã đảo phân bổ.'); await loadStaff('finance', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); note('Đã đảo phân bổ.'); await softRefreshStaff('finance', ['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); });
       return;
     }
     if (act === 'fin-vat-row') {
       const noteText = a.dataset.decision === 'REJECT' ? window.prompt('Nhập lý do từ chối yêu cầu VAT (bắt buộc):') : 'Đã kiểm tra thông tin xuất hóa đơn';
       if (a.dataset.decision === 'REJECT' && (!noteText || !noteText.trim())) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReviewVatRequest', { requestId: a.dataset.id, decision: a.dataset.decision, note: (noteText || '').trim() }); invalidateStaffCaches(['finWorkspace']); note('Đã lưu quyết định VAT.'); await loadStaff('finance', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReviewVatRequest', { requestId: a.dataset.id, decision: a.dataset.decision, note: (noteText || '').trim() }); note('Đã lưu quyết định VAT.'); await softRefreshStaff('finance', ['finWorkspace']); });
       return;
     }
     if (act === 'fin-einvoice-modal') {
@@ -5991,12 +6463,41 @@
     if (act === 'fin-reverse-supplier') {
       const reason = window.prompt('Lý do đảo bút toán NCC (bắt buộc):');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseSupplierLedgerEntry', { entryId: a.dataset.id, reason: reason.trim() }); invalidateStaffCaches(['finWorkspace']); note('Đã đảo bút toán NCC.'); await loadStaff('finance', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseSupplierLedgerEntry', { entryId: a.dataset.id, reason: reason.trim() }); note('Đã đảo bút toán NCC.'); await softRefreshStaff('finance', ['finWorkspace']); });
       return;
     }
 
     // Catalog, Media & Promotion Actions
     if (act === 'cat-prod-modal') { openCatalogProductModal(a.dataset.id || ''); return; }
+    if (act === 'cat-pack-price-modal') { openCatalogPackagingPriceModal(a.dataset.id || ''); return; }
+    if (act === 'pack-preset') {
+      const ppbEl = $('#mn-pack-ppb'), bpcEl = $('#mn-pack-bpc'), ppcEl = $('#mn-pack-ppc');
+      if (ppbEl) ppbEl.value = a.dataset.ppb || '';
+      if (bpcEl) bpcEl.value = a.dataset.bpc || '';
+      if (ppcEl) ppcEl.value = a.dataset.ppc || '';
+      return;
+    }
+    if (act === 'pack-calc-prices') {
+      const ppb = Math.max(1, Number(($('#mn-pack-ppb') && $('#mn-pack-ppb').value) || 0) || 0);
+      const ppc = Math.max(1, Number(($('#mn-pack-ppc') && $('#mn-pack-ppc').value) || 0) || 0);
+      const ppd = Math.max(1, Number(($('#mn-pack-ppd') && $('#mn-pack-ppd').value) || 12) || 12);
+      const cIn = $('#mn-pack-p-cai'), hIn = $('#mn-pack-p-hop'), lIn = $('#mn-pack-p-lo'), tIn = $('#mn-pack-p-thung');
+      let unitBase = 0;
+      if (a.dataset.dir === 'from-thung') {
+        const th = Number((tIn && tIn.value) || 0);
+        if (!(th > 0) || !(ppc > 0)) { note('Nhập Giá 1 Thùng và Tổng Cái/Thùng > 0 để chia.', true); return; }
+        unitBase = Math.round(th / ppc);
+        if (cIn) cIn.value = String(unitBase);
+      } else {
+        unitBase = Number((cIn && cIn.value) || 0);
+        if (!(unitBase > 0)) { note('Nhập Giá 1 Cái > 0 để nhân.', true); return; }
+        if (tIn && ppc > 0) tIn.value = String(Math.round(unitBase * ppc));
+      }
+      if (hIn && ppb > 0) hIn.value = String(Math.round(unitBase * ppb));
+      if (lIn && ppd > 0) lIn.value = String(Math.round(unitBase * ppd));
+      note('Đã tính tự động giá Hộp / Lố / Thùng theo quy cách.');
+      return;
+    }
     if (act === 'cat-bulk-product-modal') { openCatalogBulkProductModal(); return; }
     if (act === 'cat-category-modal') { openCatalogCategoryModal(a.dataset.id || ''); return; }
     if (act === 'cat-bulk-category-modal') { openCatalogBulkCategoryModal(); return; }
@@ -6089,20 +6590,19 @@
       if (!reason || !reason.trim()) return;
       await task(a, async () => {
         await mnBackend2StaffRequest('mnCatalogSetStatus', { table: a.dataset.table, id: a.dataset.id, status: a.dataset.next, reason: reason.trim() });
-        invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
         note('Đã cập nhật trạng thái.');
-        await loadStaff('catalog-admin', { forceRefresh: true });
+        await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
       });
       return;
     }
     if (act === 'promo-review-notice') {
       const n = window.prompt('Ghi chú duyệt thông báo:', 'Đã đối chiếu văn bản gốc');
       if (n === null) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewNotice', { noticeId: a.dataset.id, decision: a.dataset.decision, note: n }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã lưu duyệt thông báo.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewNotice', { noticeId: a.dataset.id, decision: a.dataset.decision, note: n }); note('Đã lưu duyệt thông báo.'); await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']); });
       return;
     }
     if (act === 'promo-approve-camp') {
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionApproveCampaign', { campaignId: a.dataset.id }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã duyệt chiến dịch.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionApproveCampaign', { campaignId: a.dataset.id }); note('Đã duyệt chiến dịch.'); await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']); });
       return;
     }
     if (act === 'promo-window-modal') {
@@ -6181,13 +6681,13 @@
       return;
     }
     if (act === 'promo-review-rule') {
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewRule', { ruleId: a.dataset.id, decision: a.dataset.decision }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã xác nhận quy tắc.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionReviewRule', { ruleId: a.dataset.id, decision: a.dataset.decision }); note('Đã xác nhận quy tắc.'); await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']); });
       return;
     }
     if (act === 'promo-camp-status') {
       const reason = window.prompt('Lý do đổi trạng thái chiến dịch (' + a.dataset.next + '):', 'Điều hành khuyến mãi');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionSetCampaignStatus', { campaignId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); invalidateStaffCaches(['promoWorkspace', 'custPromosCache']); note('Đã cập nhật trạng thái chiến dịch.'); await loadStaff('catalog-admin', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnPromotionSetCampaignStatus', { campaignId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); note('Đã cập nhật trạng thái chiến dịch.'); await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']); });
       return;
     }
 
@@ -6236,7 +6736,7 @@
     if (act === 'sys-staff-status') {
       const reason = window.prompt('Lý do đổi trạng thái tài khoản (' + a.dataset.next + '):', 'Quản trị truy cập nhân sự');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnAuthSetStaffStatus', { userId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); invalidateStaffCaches(['staffUsersCache']); note('Đã đổi trạng thái tài khoản.'); await loadStaff('users', { forceRefresh: true }); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnAuthSetStaffStatus', { userId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); note('Đã đổi trạng thái tài khoản.'); await softRefreshStaff('users', ['staffUsersCache']); });
       return;
     }
 
@@ -6245,17 +6745,25 @@
       const idx = Number(a.dataset.index), cq = Number(a.dataset.cq || 1);
       if (state.cart[idx]) {
         state.cart[idx].quantity = Math.min(999, Number(state.cart[idx].quantity || 0) + cq);
-        saveCart(); refreshCartBadge(); await loadCustomer('cart');
+        saveCart(); refreshCartBadge(); await loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
       }
       return;
     }
     if (act === 'cust-quick-add-id') {
       const prod = state.products.find(pr => String(pr.productId) === String(a.dataset.id));
       if (prod) {
-        const old = state.cart.find(z => z.productId === prod.productId);
+        const pickedOpt = prodSelectedUnitOption(prod);
+        const uid = String((pickedOpt && pickedOpt.unitId) || prod.unitId || '');
+        const old = state.cart.find(z => z.productId === prod.productId && String(z.unitId || prod.unitId || '') === uid);
         if (old) old.quantity = Math.min(999, Number(old.quantity) + 1);
-        else state.cart.push({ productId: prod.productId, productName: prod.productName, sku: prod.sku, unitId: prod.unitId, quantity: 1 });
-        saveCart(); refreshCartBadge(); note('Đã thêm ' + prod.sku + ' vào giỏ.'); await loadCustomer('cart');
+        else state.cart.push({
+          productId: prod.productId, productName: prod.productName, sku: prod.sku,
+          unitId: uid, unitName: (pickedOpt && pickedOpt.unitName) || prod.unitName || '',
+          pieceFactor: Number((pickedOpt && pickedOpt.pieceFactor) || 1),
+          refPrice: pickedOpt && pickedOpt.unitPrice != null ? pickedOpt.unitPrice : prod.refPrice,
+          cartonQuantity: prod.cartonQuantity || '', quantity: 1
+        });
+        saveCart(); refreshCartBadge(); note('Đã thêm ' + prod.sku + ' vào giỏ.'); await loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
       }
       return;
     }
@@ -6438,9 +6946,8 @@
     if (act === 'promo-claim-fulfill') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnPromotionSaveClaim', { input: { promotion_claim_id: a.dataset.id, claim_status: 'FULFILLED' } });
-        invalidateStaffCaches(['promoWorkspace']);
         note('Đã hoàn tất Claim trả thưởng.');
-        await loadStaff('catalog-admin', { forceRefresh: true });
+        await softRefreshStaff('catalog-admin', ['promoWorkspace']);
       });
       return;
     }
@@ -6467,9 +6974,8 @@
       const route = a.dataset.kind === 'order' ? 'mnKvCommitOrderImport' : 'mnKvCommitCustomerImport';
       await task(a, async () => {
         const res = await mnBackend2StaffRequest(route, { batchId: a.dataset.id });
-        invalidateStaffCaches(['kvWorkspace']);
         note('Đã Commit batch KiotViet (' + (res.created || 0) + ' mới, ' + (res.changed || 0) + ' đổi).');
-        await loadStaff('users', { forceRefresh: true });
+        await softRefreshStaff('users', ['kvWorkspace']);
       });
       return;
     }
@@ -6492,28 +6998,25 @@
           kvCustomerId: a.dataset.kv, customerId: a.dataset.cust,
           matchMethod: a.dataset.method || 'MANUAL', confidence: Number(a.dataset.score || 1)
         });
-        invalidateStaffCaches(['kvWorkspace']);
         closeModal();
         note('Đã tạo yêu cầu liên kết khách hàng KiotViet ↔ CRM.');
-        await loadStaff('users', { forceRefresh: true });
+        await softRefreshStaff('users', ['kvWorkspace']);
       });
       return;
     }
     if (act === 'kv-review-link') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnKvReviewCustomerLink', { linkId: a.dataset.id, decision: a.dataset.decision, note: 'Xử lý từ Admin' });
-        invalidateStaffCaches(['kvWorkspace']);
         note('Đã cập nhật liên kết CRM -> ' + a.dataset.decision);
-        await loadStaff('users', { forceRefresh: true });
+        await softRefreshStaff('users', ['kvWorkspace']);
       });
       return;
     }
     if (act === 'kv-review-note') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnKvReviewNote', { noteReviewId: a.dataset.id, decision: a.dataset.decision, reviewNote: 'Rà soát từ Admin' });
-        invalidateStaffCaches(['kvWorkspace']);
         note('Đã cập nhật KVNoteReview.');
-        await loadStaff('users', { forceRefresh: true });
+        await softRefreshStaff('users', ['kvWorkspace']);
       });
       return;
     }
@@ -6531,26 +7034,23 @@
     if (act === 'ops-read-notif') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOpsMarkNotificationRead', { notificationId: a.dataset.id });
-        invalidateStaffCaches(['opsWorkspace']);
-        await loadStaff('operations', { forceRefresh: true });
+        await softRefreshStaff('operations', ['opsWorkspace']);
       });
       return;
     }
     if (act === 'ops-read-all-notifs') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOpsMarkNotificationRead', { markAll: true });
-        invalidateStaffCaches(['opsWorkspace']);
         note('Đã đánh dấu tất cả thông báo là đã đọc.');
-        await loadStaff('operations', { forceRefresh: true });
+        await softRefreshStaff('operations', ['opsWorkspace']);
       });
       return;
     }
     if (act === 'ops-review-sched') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOpsSaveWorkSchedule', { input: { action: 'REVIEW', scheduleId: a.dataset.id, decision: a.dataset.decision } });
-        invalidateStaffCaches(['opsWorkspace']);
         note('Đã cập nhật trạng thái ca làm việc.');
-        await loadStaff('operations', { forceRefresh: true });
+        await softRefreshStaff('operations', ['opsWorkspace']);
       });
       return;
     }
@@ -6559,18 +7059,16 @@
       if (!ids.length) return;
       await task(a, async () => {
         const res = await mnBackend2StaffRequest('mnOpsManageBacklogBatch', { input: { orderIds: ids, submission_mode: 'CONSOLIDATED', notes: 'Nộp tổng hợp từ cổng nội bộ' } });
-        invalidateStaffCaches(['opsWorkspace']);
         note('Đã tạo đợt nộp ' + res.batchCode + ' (' + res.totalOrders + ' đơn).');
-        await loadStaff('operations', { forceRefresh: true });
+        await softRefreshStaff('operations', ['opsWorkspace']);
       });
       return;
     }
     if (act === 'ops-review-batch') {
       await task(a, async () => {
         await mnBackend2StaffRequest('mnOpsManageBacklogBatch', { input: { action: 'REVIEW', submissionBatchId: a.dataset.id, decision: a.dataset.decision } });
-        invalidateStaffCaches(['opsWorkspace']);
         note('Đã duyệt đợt nộp sản lượng.');
-        await loadStaff('operations', { forceRefresh: true });
+        await softRefreshStaff('operations', ['opsWorkspace']);
       });
       return;
     }
@@ -6614,16 +7112,23 @@
         } else if (ft === 'customer-profile') {
           const res = await mnBackend2Request('mnAuthUpdateProfile', { input: { full_name: d.full_name, email: d.email } });
           if (res.user && state.customer) state.customer.user = res.user;
-          render();
-          await loadCustomer('profile');
+          await loadCustomer('profile', { keepCache: true, silentUpdate: true, silentRevalidate: true });
           note('Đã cập nhật hồ sơ cá nhân.');
+        } else if (ft === 'cust-save-unit-pref') {
+          const mode = d.mode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+          const res = await mnBackend2Request('mnCatalogSaveCustomerUnitPref', { input: { mode, preferred_unit_code: d.preferred_unit_code || '' } });
+          state.custUnitPref = res;
+          state.cardUnitChoice = {};
+          invalidateCustomerCaches(['custCatalogCache']);
+          const box = $('#mn-cust-profile-unit-box');
+          if (box) box.innerHTML = custUnitPrefCardHtml(res);
+          note('Đã lưu ĐVT ưa thích: ' + (res.effectiveUnitLabel || res.effectiveUnitCode) + '.');
         } else if (ft === 'address') {
           const returnCheckout = f.dataset.checkoutAfter === '1';
           const truckChk = f.querySelector('[name="truck_access"]');
           await addCustomerAddress({ ...d, truck_access: !!(truckChk && truckChk.checked), idempotency_key: genKey('ADDR') });
           f.reset();
-          invalidateCustomerCaches(['custAddressesCache']);
-          await loadCustomer(returnCheckout ? 'checkout' : 'addresses', { forceRefresh: true });
+          await softRefreshCustomer(returnCheckout ? 'checkout' : 'addresses', ['custAddressesCache']);
           note('Đã lưu địa chỉ.');
         } else if (ft === 'customer-edit-address') {
           const truckChk = f.querySelector('[name="truck_access"]');
@@ -6640,10 +7145,9 @@
             },
             reason: d.reason
           });
-          invalidateCustomerCaches(['custAddressesCache']);
           closeModal();
           note('Đã cập nhật địa chỉ.');
-          await loadCustomer('addresses', { forceRefresh: true });
+          await softRefreshCustomer('addresses', ['custAddressesCache']);
         } else if (ft === 'checkout-quote') {
           await mnCheckoutQuote(d, $('#mn-customer-panel'));
         } else if (ft === 'customer-vat-request') {
@@ -6666,7 +7170,6 @@
               address: { recipient_name: d.customer_name, recipient_phone: d.contact_phone, province: d.province, district: d.district || '', ward: d.ward || '', address_line: d.address_line }
             }
           });
-          invalidateStaffCaches(['crmCustomersCache']);
           const fresh = await ensureCrmCustomers(true);
           closeModal();
           note('Đã tạo khách hàng ' + res.customerCode + '.');
@@ -6675,7 +7178,7 @@
             await posBindCustomer(activePosTab(), newCust);
             renderPosCustArea();
           } else if (state.activeStaffTab === 'users') {
-            await loadStaff('users', { forceRefresh: true });
+            await loadStaff('users', { keepCache: true, silentRevalidate: true });
           }
         } else if (ft === 'crm-edit-customer') {
           await mnBackend2StaffRequest('mnCrmUpdateCustomer', {
@@ -6683,23 +7186,36 @@
             changes: { customer_name: d.customer_name, customer_type: d.customer_type, phone: d.contact_phone, email: d.email, tax_code: d.tax_code, company_name: d.company_name, notes: d.notes },
             reason: d.reason
           });
-          invalidateStaffCaches(['crmCustomersCache']);
+          let newPrefRes = null;
+          if (d.unit_pref_mode) {
+            newPrefRes = await mnBackend2StaffRequest('mnCatalogSaveCustomerUnitPref', {
+              input: {
+                customer_id: d.customerId,
+                mode: d.unit_pref_mode,
+                preferred_unit_code: d.unit_pref_mode === 'MANUAL' ? (d.unit_pref_code || '') : ''
+              }
+            }).catch(() => null);
+          }
           const fresh = await ensureCrmCustomers(true);
           closeModal();
           note('Đã cập nhật khách hàng.');
           if (state.activeStaffTab === 'create-order') {
             const tab = activePosTab();
             const updated = fresh.find(c => c.customerId === d.customerId);
-            if (updated && tab.customer && tab.customer.customerId === d.customerId) { tab.customer = updated; savePosTabs(); renderPosCustArea(); }
+            if (updated && tab.customer && tab.customer.customerId === d.customerId) {
+              tab.customer = updated;
+              if (newPrefRes) tab.unitPref = newPrefRes;
+              savePosTabs();
+              renderPosCustArea();
+            }
           } else {
-            await loadStaff(state.activeStaffTab, { forceRefresh: true });
+            await loadStaff(state.activeStaffTab, { keepCache: true, silentRevalidate: true });
           }
         } else if (ft === 'crm-assign-sales') {
           await mnBackend2StaffRequest('mnCrmAssignSalesOwner', { customerId: d.customerId.trim(), salesUserId: d.salesUserId.trim(), reason: d.reason.trim() });
-          invalidateStaffCaches(['crmCustomersCache']);
           closeModal();
           note('Đã gán Sales phụ trách khách hàng.');
-          if (state.activeStaffTab === 'users') await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['crmCustomersCache']);
         } else if (ft === 'staff-add-customer-address') {
           const truckChk = f.querySelector('[name="truck_access"]');
           await mnBackend2StaffRequest('mnCrmAddCustomerAddress', { input: { ...d, truck_access: !!(truckChk && truckChk.checked), idempotency_key: genKey('ADDR') } });
@@ -6831,27 +7347,23 @@
         } else if (ft === 'finance-create-receipt') {
           const res = await mnBackend2StaffRequest('mnFinanceCreateReceipt', { input: { idempotency_key: genKey('RCT'), customer_id: d.customer_id.trim(), amount: Number(d.amount), payment_method: d.payment_method, transaction_reference: d.transaction_reference || '', notes: d.notes || '' } });
           state.lastFinanceReceiptId = res.id || res.receiptId || '';
-          invalidateStaffCaches(['finWorkspace']);
           closeModal();
           note('Đã tạo phiếu thu.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace']);
         } else if (ft === 'finance-allocate-receipt') {
           const res = await mnBackend2StaffRequest('mnFinanceAllocateReceipt', { input: { idempotency_key: genKey('RCA'), receipt_id: d.receipt_id.trim(), sales_order_id: d.sales_order_id.trim(), allocated_amount: Number(d.allocated_amount) } });
-          invalidateStaffCaches(['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
           closeModal();
           note('Đã phân bổ ' + money(res.amount) + ' · Trạng thái đơn: ' + res.paymentStatus + '.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
         } else if (ft === 'finance-supplier-post') {
           await mnBackend2StaffRequest('mnFinancePostSupplierLedgerEntry', { input: { idempotency_key: genKey('SUP'), counterparty_code: d.counterparty_code.trim(), entry_type: d.entry_type, amount: Number(d.amount), reference_code: d.reference_code || '', reason: d.reason.trim() } });
-          invalidateStaffCaches(['finWorkspace']);
           note('Đã ghi bút toán NCC.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace']);
         } else if (ft === 'finance-record-einvoice') {
           await mnBackend2StaffRequest('mnFinanceRecordEInvoice', { input: { vat_request_id: d.vat_request_id.trim(), provider_code: d.provider_code.trim(), invoice_number: d.invoice_number.trim(), invoice_series: d.invoice_series.trim(), invoice_status: d.invoice_status, invoice_url: d.invoice_url || '', issued_at: new Date().toISOString() } });
-          invalidateStaffCaches(['finWorkspace']);
           closeModal();
           note('Đã cập nhật hóa đơn điện tử.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace']);
         } else if (ft === 'finance-loyalty-lookup') {
           const res = await mnBackend2StaffRequest('mnFinanceGetLoyaltyBalance', { customerId: d.customer_id.trim() });
           const tgt = $('#mn-finance-loyalty-result');
@@ -6881,10 +7393,9 @@
               image_url: imgNorm
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã tạo danh mục.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-edit-category') {
           const imgNorm = fastImageUrl(d.image_url || '', 1200) || String(d.image_url || '').trim();
           await mnBackend2StaffRequest('mnCatalogUpdateCategory', {
@@ -6897,10 +7408,9 @@
             },
             reason: d.reason
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           closeModal();
-          note('Đã cập nhật danh mục.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          note('Đã cập nhật danh mục & đồng bộ ngay sang Customer.');
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-bulk-category-apply') {
           const rows = parseBulkCategories(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng danh mục hợp lệ.');
@@ -6919,24 +7429,21 @@
               }))
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           const catAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
           if (catAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-cat-preview', res);
           else closeModal();
           note('Hoàn tất nhập danh mục (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + summarizeBulkSkipped(res) + '.', catAllSkipped);
-          if (!catAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
+          if (!catAllSkipped) await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-create-unit') {
           await mnBackend2StaffRequest('mnCatalogCreateUnit', { input: d });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã tạo đơn vị.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-edit-unit') {
           await mnBackend2StaffRequest('mnCatalogUpdateUnit', { unitId: d.unitId, changes: { unit_name: d.unit_name, description: d.description }, reason: d.reason });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã cập nhật đơn vị.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-bulk-unit-apply') {
           const rows = parseBulkUnits(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng đơn vị tính hợp lệ.');
@@ -6947,18 +7454,54 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           const unitAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
           if (unitAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-unit-preview', res);
           else closeModal();
           note('Hoàn tất nhập ĐVT (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + summarizeBulkSkipped(res) + '.', unitAllSkipped);
-          if (!unitAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
+          if (!unitAllSkipped) await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
+        } else if (ft === 'catalog-setup-packaging') {
+          const prices = {};
+          ['CAI', 'HOP', 'LO', 'THUNG'].forEach(k => {
+            const v = d['price_' + k];
+            if (v !== '' && v != null && Number(v) > 0) prices[k] = Math.round(Number(v));
+          });
+          await mnBackend2StaffRequest('mnCatalogSetupProductPackaging', {
+            input: {
+              product_id: d.product_id,
+              pieces_per_box: d.pieces_per_box ? Number(d.pieces_per_box) : '',
+              boxes_per_carton: d.boxes_per_carton ? Number(d.boxes_per_carton) : '',
+              pieces_per_carton: d.pieces_per_carton ? Number(d.pieces_per_carton) : '',
+              pieces_per_dozen: d.pieces_per_dozen ? Number(d.pieces_per_dozen) : 12,
+              price_list_id: d.price_list_id || '',
+              prices: prices
+            }
+          });
+          closeModal();
+          note('Đã lưu quy cách đóng gói & bảng giá đa ĐVT.');
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-create-product' || ft === 'catalog-edit-product') {
           const isEdit = ft === 'catalog-edit-product';
           const numOrBlank = v => (v === '' || v == null ? '' : Number(v));
+          let specsObj = {};
           let specsJson = String(d.specifications_json || '').trim();
           if (specsJson) {
-            try { JSON.parse(specsJson); } catch (_) { throw new Error('Thông số mở rộng (JSON) không đúng cú pháp.'); }
+            try { specsObj = JSON.parse(specsJson) || {}; } catch (_) { throw new Error('Thông số mở rộng (JSON) không đúng cú pháp.'); }
+          }
+          const ppb = d.pieces_per_box ? Number(d.pieces_per_box) : null;
+          const bpc = d.boxes_per_carton ? Number(d.boxes_per_carton) : null;
+          let ppc = d.carton_quantity !== '' && d.carton_quantity != null ? Number(d.carton_quantity) : (ppb && bpc ? ppb * bpc : '');
+          const ppd = d.pieces_per_dozen ? Number(d.pieces_per_dozen) : 12;
+          if (ppb || bpc || ppc) {
+            const formula = (ppb && bpc && ppc) ? (ppb + ' × ' + bpc + ' = ' + ppc) : (ppc ? (ppc + ' cái / thùng') : '');
+            specsObj.packaging = {
+              pieces_per_box: ppb || '',
+              boxes_per_carton: bpc || '',
+              pieces_per_carton: ppc || '',
+              pieces_per_dozen: ppd,
+              formula: formula
+            };
+            if (formula) specsObj.quy_cach = formula;
+            specsJson = JSON.stringify(specsObj);
           }
           let galRaw = String(d.gallery_json || '').trim();
           let galJson = '';
@@ -6980,7 +7523,7 @@
             brand: d.brand || '', material: d.material || '',
             volume_ml: numOrBlank(d.volume_ml), length_mm: numOrBlank(d.length_mm),
             width_mm: numOrBlank(d.width_mm), height_mm: numOrBlank(d.height_mm),
-            weight_gram: numOrBlank(d.weight_gram), carton_quantity: numOrBlank(d.carton_quantity),
+            weight_gram: numOrBlank(d.weight_gram), carton_quantity: ppc === '' ? numOrBlank(d.carton_quantity) : Number(ppc),
             carton_weight_kg: numOrBlank(d.carton_weight_kg), description: d.description || '',
             specifications_json: specsJson, main_image_url: mainNorm,
             gallery_json: galJson, is_featured: !!(featuredChk && featuredChk.checked)
@@ -6992,14 +7535,12 @@
             await mnBackend2StaffRequest('mnCatalogCreateProduct', { input: { sku: d.sku, ...payload } });
             note('Đã tạo sản phẩm.');
           }
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-create-pricelist') {
           await mnBackend2StaffRequest('mnCatalogCreatePriceList', { input: { ...d, valid_to: d.valid_to || '', priority: Number(d.priority || 0) } });
-          invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo bảng giá.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace']);
         } else if (ft === 'catalog-create-pricelist-item') {
           await mnBackend2StaffRequest('mnCatalogCreatePriceListItem', {
             input: {
@@ -7010,9 +7551,8 @@
               valid_from: d.valid_from || '', valid_to: d.valid_to || ''
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           note('Đã lưu đơn giá mới.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-edit-pricelist-item') {
           await mnBackend2StaffRequest('mnCatalogUpdatePriceListItem', {
             priceItemId: d.priceItemId,
@@ -7024,10 +7564,9 @@
             },
             reason: d.reason
           });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           closeModal();
           note('Đã cập nhật đơn giá.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-create-tax-rule') {
           if (!d.customer_type && !d.product_id) throw new Error('Phải chọn ít nhất Nhóm khách hoặc Sản phẩm áp dụng VAT.');
           const inclChk = f.querySelector('[name="tax_included"]');
@@ -7038,9 +7577,8 @@
               priority: Number(d.priority || 0), valid_from: d.valid_from, valid_to: d.valid_to || ''
             }
           });
-          invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo quy tắc VAT.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-set-zone-map') {
           const existing = ((state.catalogWorkspace && state.catalogWorkspace.zoneMap) || []).map(r => ({
             province: String(r.province || '').trim(),
@@ -7060,9 +7598,8 @@
           if (idx >= 0) existing[idx] = nextRule;
           else existing.push(nextRule);
           await mnBackend2StaffRequest('mnCatalogSetDeliveryZoneMap', { rules: existing });
-          invalidateStaffCaches(['catalogWorkspace']);
           note('Đã lưu bản đồ vùng (' + existing.length + ' tuyến).');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace']);
         } else if (ft === 'catalog-create-fee-rule') {
           await mnBackend2StaffRequest('mnCatalogCreateDeliveryFeeRule', {
             input: {
@@ -7074,17 +7611,15 @@
               priority: Number(d.priority || 0), valid_from: d.valid_from, valid_to: d.valid_to || ''
             }
           });
-          invalidateStaffCaches(['catalogWorkspace']);
           note('Đã tạo quy tắc phí giao.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['catalogWorkspace']);
         } else if (ft === 'promo-create-notice') {
           const cs = String(d.source_checksum || '').trim() || '0'.repeat(64);
           await mnBackend2StaffRequest('mnPromotionCreateNotice', {
             input: { ...d, source_checksum: cs, source_format: d.source_format || 'TEXT' }
           });
-          invalidateStaffCaches(['promoWorkspace']);
           note('Đã tạo thông báo nguồn khuyến mãi.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'pos-paste-excel') {
           const pairs = parseBulkPairs(d.raw, false);
           if (!pairs.length) throw new Error('Không đọc được dòng SKU + Số lượng hợp lệ.');
@@ -7103,7 +7638,7 @@
           const tpls = loadPosTemplates();
           tpls.unshift({
             name: String(d.name || '').trim(),
-            items: tab.items.map(it => ({ productId: it.productId, sku: it.sku, productName: it.productName, quantity: Number(it.quantity) }))
+            items: tab.items.map(it => ({ productId: it.productId, sku: it.sku, productName: it.productName, unitId: it.unitId, unitName: it.unitName, quantity: Number(it.quantity) }))
           });
           savePosTemplates();
           openPosTemplatesModal();
@@ -7119,12 +7654,11 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
           const prAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
           if (prAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-preview', res);
           else closeModal();
           note('Hoàn tất (1 giao dịch): Cập nhật ' + (res.updated || 0) + ' · Tạo mới ' + (res.created || 0) + summarizeBulkSkipped(res) + '.', prAllSkipped);
-          if (!prAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
+          if (!prAllSkipped) await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'catalog-bulk-product-apply') {
           const rows = parseBulkProducts(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng sản phẩm hợp lệ.');
@@ -7138,12 +7672,11 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
           const prodAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
           if (prodAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-prod-preview', res);
           else closeModal();
           note('Hoàn tất (1 giao dịch): Tạo ' + (res.created || 0) + ' SP · Sửa ' + (res.updated || 0) + ' SP · Gắn ' + (res.linkedPrices || 0) + ' giá' + summarizeBulkSkipped(res) + '.', prodAllSkipped);
-          if (!prodAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
+          if (!prodAllSkipped) await softRefreshStaff('catalog-admin', ['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
         } else if (ft === 'crm-bulk-apply') {
           const rows = parseBulkCustomers(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng khách hàng hợp lệ.');
@@ -7155,19 +7688,17 @@
               rows: rows
             }
           });
-          invalidateStaffCaches(['crmCustomersCache']);
           const crmAllSkipped = !(res.created || 0) && (res.skippedCount || 0) > 0;
           if (crmAllSkipped) showBulkSkippedInPreview('#mn-crm-bulk-preview', res);
           else closeModal();
           note('Đã tạo ' + (res.created || 0) + ' khách hàng trong 1 giao dịch' + summarizeBulkSkipped(res) + '.', crmAllSkipped);
-          if (!crmAllSkipped) await loadStaff('users', { forceRefresh: true });
+          if (!crmAllSkipped) await softRefreshStaff('users', ['crmCustomersCache']);
         } else if (ft === 'media-configure-folder') {
           await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
             input: { mode: 'CONFIGURE_FOLDER', root_folder_id: (d.root_folder_id || '').trim() }
           });
-          invalidateStaffCaches(['mediaWorkspace']);
           note('Đã cấu hình & đồng bộ cây thư mục Google Drive Media.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['mediaWorkspace']);
         } else if (ft === 'media-batch-link') {
           const matrix = parseSpreadsheetMatrix(d.raw).filter(c => {
             const first = String(c[0] || '').trim();
@@ -7202,22 +7733,19 @@
             saved++;
             if (bindId) boundCount++;
           }
-          invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
           f.reset();
           note('Đã đăng ký ' + saved + ' liên kết Drive (gắn ' + boundCount + ' SP/DM).');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
         } else if (ft === 'promo-create-campaign') {
           await mnBackend2StaffRequest('mnPromotionCreateCampaign', { input: { ...d, campaign_priority: Number(d.campaign_priority || 0) } });
-          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           note('Đã tạo chiến dịch khuyến mãi.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']);
         } else if (ft === 'promo-create-window') {
           const hardChk = f.querySelector('[name="is_hard_deadline"]');
           await mnBackend2StaffRequest('mnPromotionCreateWindow', { input: { ...d, is_hard_deadline: !!(hardChk && hardChk.checked) } });
-          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm khung thời gian.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']);
         } else if (ft === 'promo-create-rule') {
           let conds, calc;
           try { conds = JSON.parse(d.conditions_json); calc = JSON.parse(d.calculation_json); } catch (_) { throw new Error('Điều kiện và Công thức phải là JSON hợp lệ.'); }
@@ -7229,10 +7757,9 @@
               conditions_json: conds, calculation_json: calc
             }
           });
-          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm quy tắc.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']);
         } else if (ft === 'promo-create-benefit') {
           await mnBackend2StaffRequest('mnPromotionCreateBenefit', {
             input: {
@@ -7246,10 +7773,9 @@
               is_confirmed: true
             }
           });
-          invalidateStaffCaches(['promoWorkspace', 'custPromosCache']);
           closeModal();
           note('Đã thêm quyền lợi.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace', 'custPromosCache']);
         } else if (ft === 'promo-record-evaluation') {
           let evJson = String(d.evidence_json || '').trim();
           if (evJson) { try { JSON.parse(evJson); } catch (_) { throw new Error('Bằng chứng đối soát phải là JSON hợp lệ.'); } }
@@ -7261,47 +7787,41 @@
               evidence_json: evJson, review_notes: d.review_notes || ''
             }
           });
-          invalidateStaffCaches(['promoWorkspace']);
           closeModal();
           note('Đã ghi nhận kết quả đối soát khuyến mãi.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'staff-create') {
           const idemKey = f.dataset.idemKey || (f.dataset.idemKey = genKey('STF'));
           await createStaffUser({ ...d, roleCodes: [d.roleCode], idempotency_key: idemKey });
           delete f.dataset.idemKey;
-          invalidateStaffCaches(['staffUsersCache']);
           closeModal();
           note('Đã tạo tài khoản nhân viên.');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['staffUsersCache']);
         } else if (ft === 'staff-edit') {
           await mnBackend2StaffRequest('mnAuthUpdateStaff', { userId: d.userId, changes: { full_name: d.full_name, phone: d.phone, email: d.email }, reason: d.reason });
-          invalidateStaffCaches(['staffUsersCache']);
           closeModal();
           note('Đã cập nhật nhân viên.');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['staffUsersCache']);
         } else if (ft === 'staff-role-change') {
           if (d.mode === 'revoke') { await revokeStaffRole(d.userId.trim(), d.roleCode, d.reason.trim()); note('Đã thu hồi vai trò.'); }
           else { await assignStaffRole(d.userId.trim(), d.roleCode, d.reason.trim()); note('Đã gán vai trò.'); }
-          invalidateStaffCaches(['staffUsersCache']);
           closeModal();
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['staffUsersCache']);
         } else if (ft === 'warehouse-create') {
           await mnBackend2StaffRequest('mnInventoryCreateWarehouse', { input: d });
-          invalidateStaffCaches(['invWorkspace']);
           closeModal();
           note('Đã tạo kho hàng.');
-          await loadStaff('inventory', { forceRefresh: true });
+          await softRefreshStaff('inventory', ['invWorkspace']);
         } else if (ft === 'vehicle-create') {
           await mnBackend2StaffRequest('mnDeliveryCreateVehicle', { input: { vehicle_code: d.vehicle_code, license_plate: d.license_plate, vehicle_type: d.vehicle_type, payload_capacity_kg: Number(d.payload_capacity_kg), volume_capacity_m3: d.volume_capacity_m3 === '' ? '' : Number(d.volume_capacity_m3) } });
-          invalidateStaffCaches(['delResources']);
           closeModal();
           note('Đã tạo phương tiện.');
-          await loadStaff('shipments', { forceRefresh: true });
+          await softRefreshStaff('shipments', ['delResources']);
         } else if (ft === 'snapshot-start') {
           const res = await mnBackend2StaffRequest('mnSnapshotStartTableExport', { input: { table_name: d.table_name.trim(), period: d.period, idempotency_key: genKey('SNP') } });
           state.lastSnapshotId = res.snapshotId || '';
           note('Đã khởi tạo Snapshot ' + state.lastSnapshotId + '.');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', []);
         } else if (ft === 'snapshot-continue') {
           const res = await mnBackend2StaffRequest('mnSnapshotContinueTableExport', { snapshotId: d.snapshotId.trim() });
           note(res.completed ? 'Snapshot hoàn tất! Đã xuất ' + res.exportedRows + ' dòng.' : 'Đang xuất tiếp… đã quét ' + res.scannedRows + ' dòng.');
@@ -7313,69 +7833,56 @@
           note('Đã đổi mật khẩu thành công!');
         } else if (ft === 'inv-inbound-reserve') {
           await mnBackend2StaffRequest('mnInventoryCreateInboundReservation', { input: { idempotency_key: genKey('INB'), kv_item_id: d.kv_item_id, order_item_id: d.order_item_id, quantity_committed: Number(d.quantity_committed), reason: d.reason } });
-          invalidateStaffCaches(['invWorkspace']);
           note('Đã tạo cam kết hàng chờ về.');
-          await loadStaff('inventory', { forceRefresh: true });
+          await softRefreshStaff('inventory', ['invWorkspace']);
         } else if (ft === 'fin-save-reward') {
           await mnBackend2StaffRequest('mnFinanceSaveReward', { input: d });
-          invalidateStaffCaches(['finWorkspace', 'custPointsCache']);
           closeModal(); note('Đã lưu quà tặng Loyalty.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace', 'custPointsCache']);
         } else if (ft === 'fin-save-program') {
           await mnBackend2StaffRequest('mnFinanceSaveLoyaltyProgram', { input: d });
-          invalidateStaffCaches(['finWorkspace', 'promoWorkspace']);
           closeModal(); note('Đã lưu chương trình Loyalty.');
-          await loadStaff('finance', { forceRefresh: true });
+          await softRefreshStaff('finance', ['finWorkspace', 'promoWorkspace']);
         } else if (ft === 'crm-save-tier') {
           await mnBackend2StaffRequest('mnCrmSaveTierRule', { input: d });
-          invalidateStaffCaches(['crmCustomersCache', 'finWorkspace']);
           closeModal(); note('Đã lưu quy tắc hạng thành viên.');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['crmCustomersCache', 'finWorkspace']);
         } else if (ft === 'promo-add-ruleprod') {
           await mnBackend2StaffRequest('mnPromotionAddRuleProduct', { input: d });
-          invalidateStaffCaches(['promoWorkspace']);
           closeModal(); note('Đã gán sản phẩm vào quy tắc khuyến mãi.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'promo-add-stacking') {
           await mnBackend2StaffRequest('mnPromotionAddStackingRule', { input: d });
-          invalidateStaffCaches(['promoWorkspace']);
           closeModal(); note('Đã thêm quy tắc cộng dồn.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'promo-add-audience') {
           await mnBackend2StaffRequest('mnPromotionAddAudienceRule', { input: d });
-          invalidateStaffCaches(['promoWorkspace']);
           closeModal(); note('Đã thêm đối tượng áp dụng.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'promo-create-dispatch') {
           const res = await mnBackend2StaffRequest('mnPromotionCreateDispatch', { input: d });
-          invalidateStaffCaches(['promoWorkspace', 'opsWorkspace']);
           closeModal(); note('Đã gửi thông báo chiến dịch cho ' + res.sentCount + ' khách hàng.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace', 'opsWorkspace']);
         } else if (ft === 'promo-save-claim') {
           await mnBackend2StaffRequest('mnPromotionSaveClaim', { input: d });
-          invalidateStaffCaches(['promoWorkspace']);
           closeModal(); note('Đã ghi nhận Claim trả thưởng.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          await softRefreshStaff('catalog-admin', ['promoWorkspace']);
         } else if (ft === 'sys-setting-save') {
           await mnBackend2StaffRequest('mnOpsSaveSystemSetting', { input: d });
-          invalidateStaffCaches(['opsWorkspace', 'catalogWorkspace']);
           f.reset(); note('Đã lưu cấu hình hệ thống.');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['opsWorkspace', 'catalogWorkspace']);
         } else if (ft === 'ops-save-schedule') {
           await mnBackend2StaffRequest('mnOpsSaveWorkSchedule', { input: d });
-          invalidateStaffCaches(['opsWorkspace']);
           note('Đã lưu lịch làm việc.');
-          await loadStaff('operations', { forceRefresh: true });
+          await softRefreshStaff('operations', ['opsWorkspace']);
         } else if (ft === 'kv-import-cust-xlsx') {
           const res = await mnBackend2StaffRequest('mnKvImportCustomerXlsx', { fileId: d.fileId.trim(), options: { commit: d.commit === '1' } });
-          invalidateStaffCaches(['kvWorkspace']);
           note('Import Khách KiotViet XLSX hoàn tất (Batch: ' + (res.batchId || '') + ').');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['kvWorkspace']);
         } else if (ft === 'kv-import-order-xlsx') {
           const res = await mnBackend2StaffRequest('mnKvImportOrderXlsx', { fileId: d.fileId.trim(), options: { commit: d.commit === '1' } });
-          invalidateStaffCaches(['kvWorkspace']);
           note('Import Đơn KiotViet XLSX hoàn tất (Batch: ' + (res.batchId || '') + ').');
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['kvWorkspace']);
         } else if (ft === 'kv-paste-customers' || ft === 'kv-paste-orders') {
           const matrix = parseSpreadsheetMatrix(d.raw);
           if (matrix.length < 2) throw new Error('Cần ít nhất 1 dòng Header và 1 dòng dữ liệu.');
@@ -7388,9 +7895,8 @@
           const isOrder = ft === 'kv-paste-orders';
           const st = await mnBackend2StaffRequest(isOrder ? 'mnKvStartOrderImport' : 'mnKvStartCustomerImport', { options: { importMethod: 'MANUAL' } });
           const stg = await mnBackend2StaffRequest(isOrder ? 'mnKvStageOrderRows' : 'mnKvStageCustomerRows', { batchId: st.batchId, rows: objs, options: {} });
-          invalidateStaffCaches(['kvWorkspace']);
           note('Đã Stage ' + (stg.readyCount || 0) + ' dòng hợp lệ (lỗi: ' + (stg.invalidCount || 0) + ', lọc ngoài CN: ' + (stg.filteredOutOfScope || 0) + '). Batch: ' + st.batchId);
-          await loadStaff('users', { forceRefresh: true });
+          await softRefreshStaff('users', ['kvWorkspace']);
         }
       }, { allowExpired: !isAuthForm });
     } finally {
@@ -7497,12 +8003,79 @@
       state.adminFilters[keyMap[id]] = val;
       const rows = document.querySelectorAll('#mn-staff-panel .mn-table-wrap tbody tr');
       rows.forEach(tr => { tr.hidden = !filterMatch(tr.textContent, val); });
+    } else if ((e.target.name === 'pieces_per_box' || e.target.name === 'boxes_per_carton') && e.target.form) {
+      const form = e.target.form;
+      const ppb = Number((form.querySelector('[name="pieces_per_box"]') || {}).value || 0);
+      const bpc = Number((form.querySelector('[name="boxes_per_carton"]') || {}).value || 0);
+      const targetCarton = form.querySelector('[name="carton_quantity"]') || form.querySelector('[name="pieces_per_carton"]');
+      if (targetCarton && ppb > 0 && bpc > 0) targetCarton.value = String(Math.round(ppb * bpc));
     }
   }
 
   function onChange(e) {
     const form = e.target && e.target.form;
     if (form && form.dataset && form.dataset.idemKey) delete form.dataset.idemKey;
+    if (e.target.id === 'mn-pack-prod-sel') {
+      openCatalogPackagingPriceModal(e.target.value);
+      return;
+    }
+    if (e.target.id === 'mn-pos-cust-unit-pref') {
+      const val = String(e.target.value || 'AUTO').toUpperCase();
+      const cid = e.target.dataset.custId;
+      if (!cid) return;
+      const mode = val === 'AUTO' ? 'AUTO' : 'MANUAL';
+      mnBackend2StaffRequest('mnCatalogSaveCustomerUnitPref', { input: { customer_id: cid, mode, preferred_unit_code: val === 'AUTO' ? '' : val } })
+        .then(res => {
+          activePosTab().unitPref = res;
+          savePosTabs();
+          renderPosCustArea();
+          note('Đã lưu ĐVT ưa thích: ' + (res.effectiveUnitLabel || res.effectiveUnitCode) + '.');
+        })
+        .catch(err => note(err.message, true));
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-pos-unit-select')) {
+      const tab = activePosTab();
+      const idx = Number(e.target.dataset.index);
+      const it = tab.items[idx];
+      if (!it) return;
+      const prMeta = state.products.find(p => p.productId === it.productId);
+      const opt = prMeta && Array.isArray(prMeta.unitOptions) && prMeta.unitOptions.find(o => String(o.unitId) === String(e.target.value));
+      it.unitId = String(e.target.value);
+      if (opt) {
+        it.unitName = opt.unitName;
+        it.pieceFactor = Number(opt.pieceFactor || 1);
+        if (opt.unitPrice != null) it.refPrice = opt.unitPrice;
+      }
+      tab.quote = null;
+      savePosTabs();
+      renderPosCartAndSummary();
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-cust-cart-unit')) {
+      const idx = Number(e.target.dataset.index);
+      const cur = state.cart[idx];
+      if (!cur) return;
+      const newUid = String(e.target.value);
+      const prod = state.products.find(p => p.productId === cur.productId);
+      const opt = prod && Array.isArray(prod.unitOptions) && prod.unitOptions.find(o => String(o.unitId) === newUid);
+      const existingSame = state.cart.findIndex((z, zi) => zi !== idx && z.productId === cur.productId && String(z.unitId || (prod && prod.unitId) || '') === newUid);
+      if (existingSame >= 0) {
+        state.cart[existingSame].quantity = Math.min(999, Number(state.cart[existingSame].quantity || 0) + Number(cur.quantity || 1));
+        state.cart.splice(idx, 1);
+      } else {
+        cur.unitId = newUid;
+        if (opt) {
+          cur.unitName = opt.unitName;
+          cur.pieceFactor = Number(opt.pieceFactor || 1);
+          if (opt.unitPrice != null) cur.refPrice = opt.unitPrice;
+        }
+      }
+      saveCart();
+      refreshCartBadge();
+      loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+      return;
+    }
     if (e.target.id === 'mn-catalog-sort') {
       state.catalogSort = e.target.value || 'default';
       state.catalogVisible = 24;
@@ -7610,9 +8183,8 @@
           });
           okCount++;
         }
-        invalidateStaffCaches(['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
         note('Đã tải & nén WebP ' + okCount + ' ảnh lên Google Drive.');
-        await loadStaff('catalog-admin', { forceRefresh: true });
+        await softRefreshStaff('catalog-admin', ['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
       })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
       return;
     }
@@ -7745,20 +8317,27 @@
     if (!item || !item.productId) return;
     loadCart();
     const qty = Math.max(1, Math.min(999, Math.floor(Number(item.quantity) || 1)));
-    const old = state.cart.find(z => z.productId === item.productId);
-    if (old) old.quantity = Math.min(999, Number(old.quantity) + qty);
-    else state.cart.push({
+    const uid = String(item.unitId || '');
+    const old = state.cart.find(z => z.productId === item.productId && String(z.unitId || '') === uid);
+    if (old) {
+      old.quantity = Math.min(999, Number(old.quantity) + qty);
+      if (item.unitName) old.unitName = String(item.unitName);
+      if (item.refPrice != null) old.refPrice = Number(item.refPrice);
+    } else state.cart.push({
       productId: String(item.productId),
       productName: String(item.productName || ''),
       sku: String(item.sku || ''),
-      unitId: String(item.unitId || ''),
+      unitId: uid,
+      unitName: String(item.unitName || ''),
+      pieceFactor: Number(item.pieceFactor || 1),
+      refPrice: item.refPrice != null ? Number(item.refPrice) : null,
       quantity: qty
     });
     saveCart();
     refreshCartBadge();
-    note(t('addedToCartPrefix') + ' "' + (item.productName || t('tabCatalog')) + '" (' + t('addedToCartQty') + ': ' + qty + ') ' + t('addedToCartSuffix'));
+    note(t('addedToCartPrefix') + ' "' + (item.productName || t('tabCatalog')) + '" (' + t('addedToCartQty') + ': ' + qty + (item.unitName ? ' ' + item.unitName : '') + ') ' + t('addedToCartSuffix'));
     if (state.view === 'customer' && state.customer && state.activeCustomerTab === 'cart') {
-      loadCustomer('cart');
+      loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
     }
   });
 

@@ -387,14 +387,17 @@ function mnCatalogQuotePrice_(input, principal) {
     (!list.customer_type || String(list.customer_type) === customerType) &&
     mnCatalogEffective_(list.valid_from,list.valid_to,at)
   );
+  const reqMeta = mnCatalogUnitFactorForProduct_(product, unit, null);
   const candidates = [];
+  const allProductItems = [];
   lists.forEach(list => {
     MN_DB.all('PriceListItems').forEach(item => {
       if (String(item.price_list_id) !== String(list.price_list_id) ||
           String(item.product_id) !== String(product.product_id) ||
-          String(item.unit_id) !== String(unit.unit_id) ||
           !mnCatalogActive_(item) ||
           !mnCatalogEffective_(item.valid_from || list.valid_from,item.valid_to || list.valid_to,at)) return;
+      allProductItems.push({ list, item });
+      if (String(item.unit_id) !== String(unit.unit_id)) return;
       const min = item.min_quantity === '' || item.min_quantity == null ? -Infinity : Number(item.min_quantity);
       const max = item.max_quantity === '' || item.max_quantity == null ? Infinity : Number(item.max_quantity);
       if (qty >= min && qty <= max) candidates.push({list,item,
@@ -402,22 +405,71 @@ function mnCatalogQuotePrice_(input, principal) {
         from:mnCatalogDateMs_(item.valid_from || list.valid_from,-Infinity)});
     });
   });
-  mnAssert_(candidates.length,'Không tìm thấy mức giá có hiệu lực cho sản phẩm/số lượng/nhóm khách.');
-  candidates.sort((a,b)=>
+
+  if (candidates.length) {
+    candidates.sort((a,b)=>
+      Number(b.customerSpecific)-Number(a.customerSpecific) ||
+      b.priority-a.priority || b.from-a.from
+    );
+    const top=candidates[0];
+    const ties=candidates.filter(x=>Number(x.customerSpecific)===Number(top.customerSpecific) &&
+      x.priority===top.priority && x.from===top.from);
+    mnAssert_(ties.length===1,'Có nhiều bảng giá đồng hạng cùng phù hợp; cần Admin xử lý xung đột trước khi báo giá.');
+    return {
+      success:true,productId:product.product_id,sku:product.sku,productName:product.product_name,
+      unitId:unit.unit_id,unitCode:unit.unit_code,quantity:qty,
+      unitPrice:Number(top.item.unit_price),unitFactor:reqMeta.factor,
+      baseUnitCode:reqMeta.baseUnitCode,derivedFromUnitCode:'',currency:'VND',
+      priceListId:top.list.price_list_id,priceListCode:top.list.price_list_code,
+      priceItemId:top.item.price_item_id,validAt:at,
+      selection:{customerSpecific:top.customerSpecific,priority:top.priority}
+    };
+  }
+
+  // Derived fallback across packaging hierarchy (CAI / HOP / LO / THUNG) when no direct row exists for requested unit_id
+  const unitsById = {};
+  MN_DB.all('Units').filter(mnCatalogActive_).forEach(u => { unitsById[String(u.unit_id)] = u; });
+  const derivedExact = [];
+  const derivedBase = [];
+  if (reqMeta.pieceFactor > 0) {
+    allProductItems.forEach(({ list, item }) => {
+      const srcUnit = unitsById[String(item.unit_id)];
+      if (!srcUnit) return;
+      const srcMeta = mnCatalogUnitFactorForProduct_(product, srcUnit, unitsById);
+      if (!(srcMeta.pieceFactor > 0)) return;
+      const ratio = reqMeta.pieceFactor / srcMeta.pieceFactor;
+      const eqQty = qty * ratio;
+      const min = item.min_quantity === '' || item.min_quantity == null ? -Infinity : Number(item.min_quantity);
+      const max = item.max_quantity === '' || item.max_quantity == null ? Infinity : Number(item.max_quantity);
+      const entry = {
+        list, item, srcUnit, ratio,
+        derivedPrice: Math.round(Number(item.unit_price) * ratio),
+        customerSpecific: !!list.customer_type,
+        priority: Number(list.priority) || 0,
+        from: mnCatalogDateMs_(item.valid_from || list.valid_from, -Infinity)
+      };
+      if (eqQty >= min && eqQty <= max) derivedExact.push(entry);
+      else if (min <= 1) derivedBase.push(entry);
+    });
+  }
+  const derivedPool = derivedExact.length ? derivedExact : derivedBase;
+  mnAssert_(derivedPool.length,'Không tìm thấy mức giá có hiệu lực cho sản phẩm/số lượng/nhóm khách.');
+  derivedPool.sort((a,b)=>
     Number(b.customerSpecific)-Number(a.customerSpecific) ||
     b.priority-a.priority || b.from-a.from
   );
-  const top=candidates[0];
-  const ties=candidates.filter(x=>Number(x.customerSpecific)===Number(top.customerSpecific) &&
-    x.priority===top.priority && x.from===top.from);
-  mnAssert_(ties.length===1,'Có nhiều bảng giá đồng hạng cùng phù hợp; cần Admin xử lý xung đột trước khi báo giá.');
+  const dTop=derivedPool[0];
+  const dTies=derivedPool.filter(x=>Number(x.customerSpecific)===Number(dTop.customerSpecific) &&
+    x.priority===dTop.priority && x.from===dTop.from);
+  mnAssert_(dTies.length===1,'Có nhiều bảng giá đồng hạng cùng phù hợp; cần Admin xử lý xung đột trước khi báo giá.');
   return {
     success:true,productId:product.product_id,sku:product.sku,productName:product.product_name,
     unitId:unit.unit_id,unitCode:unit.unit_code,quantity:qty,
-    unitPrice:Number(top.item.unit_price),currency:'VND',
-    priceListId:top.list.price_list_id,priceListCode:top.list.price_list_code,
-    priceItemId:top.item.price_item_id,validAt:at,
-    selection:{customerSpecific:top.customerSpecific,priority:top.priority}
+    unitPrice:dTop.derivedPrice,unitFactor:reqMeta.factor,
+    baseUnitCode:reqMeta.baseUnitCode,derivedFromUnitCode:String(dTop.srcUnit.unit_code || ''),
+    currency:'VND',priceListId:dTop.list.price_list_id,priceListCode:dTop.list.price_list_code,
+    priceItemId:dTop.item.price_item_id,validAt:at,
+    selection:{customerSpecific:dTop.customerSpecific,priority:dTop.priority,derived:true}
   };
 }
 
@@ -999,6 +1051,8 @@ function mnCatalogGetPublicStorefront_(filters) {
         } catch (_) {}
       }
       const taxCfg = productRetailTaxById[pid] || defaultRetailTax;
+      const unitBundle = mnCatalogBuildProductUnitOptions_(row, publicTiersByProduct[pid] || [], unitById);
+      const fallbackPubPrice = unitBundle.basePrice || (unitBundle.unitOptions[0] ? unitBundle.unitOptions[0].unitPrice : null);
       return {
         productId: String(row.product_id),
         sku: String(row.sku || ''),
@@ -1021,10 +1075,12 @@ function mnCatalogGetPublicStorefront_(filters) {
         cartonWeightKg: row.carton_weight_kg === '' || row.carton_weight_kg == null ? null : Number(row.carton_weight_kg),
         description: String(row.description || ''),
         specifications: publicSpecs,
+        packaging: unitBundle.packaging,
+        unitOptions: unitBundle.unitOptions,
         mainImageUrl: String(row.main_image_url || ''),
         galleryImages: galleryImages,
         isFeatured: row.is_featured === true,
-        publicUnitPrice: priceEntry ? priceEntry.price : null,
+        publicUnitPrice: priceEntry ? priceEntry.price : fallbackPubPrice,
         priceTiers: priceTiers,
         taxRate: Number(taxCfg.rate || 0),
         taxIncluded: taxCfg.included === true,
@@ -1153,7 +1209,11 @@ function mnCatalogListProducts_(filters, principal) {
   const categoriesById={};
   MN_DB.all('Categories').forEach(c=>{categoriesById[String(c.category_id)]=c;});
   const unitsById={};
-  MN_DB.all('Units').forEach(u=>{unitsById[String(u.unit_id)]=u;});
+  const activeUnitsById={};
+  MN_DB.all('Units').forEach(u=>{
+    unitsById[String(u.unit_id)]=u;
+    if (mnCatalogActive_(u)) activeUnitsById[String(u.unit_id)] = u;
+  });
   const rows = MN_DB.all('Products').filter(row => {
     if (String(row.status) !== 'ACTIVE') return false;
     if (categoryId && String(row.category_id) !== categoryId) return false;
@@ -1166,7 +1226,16 @@ function mnCatalogListProducts_(filters, principal) {
   rows.sort((a,b)=>String(a.product_name).localeCompare(String(b.product_name),'vi'));
   const offset = Math.max(0, Number(filters.offset) || 0);
   const nowIso = new Date().toISOString();
-  const custRec = principal.userType === 'CUSTOMER' && principal.customerId ? MN_DB.byId('Customers', principal.customerId) : null;
+  const targetCustomerId = principal.userType === 'CUSTOMER' && principal.customerId
+    ? String(principal.customerId)
+    : (filters.customer_id ? String(filters.customer_id) : '');
+  let custRec = null;
+  if (targetCustomerId) {
+    mnAuthzRequireCustomerScope_(principal, targetCustomerId);
+    custRec = MN_DB.byId('Customers', targetCustomerId);
+  }
+  const customerUnitPref = custRec && mnCatalogActive_(custRec) ? mnCatalogComputeCustomerUnitPreference_(custRec.customer_id) : null;
+  const prefCanon = customerUnitPref ? String(customerUnitPref.effectiveUnitCode || '') : '';
   const targetCType = custRec ? String(custRec.customer_type || 'RETAIL').trim().toUpperCase() : 'RETAIL';
   const effPls = MN_DB.all('PriceLists').filter(pl =>
     mnCatalogActive_(pl) &&
@@ -1202,6 +1271,8 @@ function mnCatalogListProducts_(filters, principal) {
   });
   return {
     success:true,total:rows.length,offset,limit,
+    preferredUnitCode:prefCanon,
+    customerUnitPreference:customerUnitPref,
     items:rows.slice(offset,offset+limit).map(row=>{
       const cat = categoriesById[String(row.category_id)];
       const unit = unitsById[String(row.unit_id)];
@@ -1212,11 +1283,16 @@ function mnCatalogListProducts_(filters, principal) {
         .sort((a, b) => a.minQuantity - b.minQuantity || a.unitPrice - b.unitPrice)
         .slice(0, 6)
         .map(t => ({ minQuantity: t.minQuantity, maxQuantity: t.maxQuantity, unitPrice: t.unitPrice, unitCode: t.unitCode, unitName: t.unitName, priceListCode: t.priceListCode }));
+      const unitBundle = mnCatalogBuildProductUnitOptions_(row, rawTiers, activeUnitsById);
+      const prefOpt = prefCanon
+        ? (unitBundle.unitOptions.find(o => o.canonicalCode === prefCanon) || unitBundle.unitOptions.find(o => o.isDefault) || unitBundle.unitOptions[0] || null)
+        : (unitBundle.unitOptions.find(o => o.isDefault) || unitBundle.unitOptions[0] || null);
       return {
         productId:row.product_id,sku:row.sku,barcode:row.barcode,
         productName:row.product_name,categoryId:row.category_id,
         categoryCode:cat ? String(cat.category_code || '') : '',
         categoryName:cat ? String(cat.category_name || '') : '',
+        categoryDescription:cat ? String(cat.description || '') : '',
         unitId:row.unit_id,
         unitCode:unit ? String(unit.unit_code || '') : '',
         unitName:unit ? String(unit.unit_name || '') : '',
@@ -1225,9 +1301,12 @@ function mnCatalogListProducts_(filters, principal) {
         weightGram:row.weight_gram,cartonQuantity:row.carton_quantity,
         cartonWeightKg:row.carton_weight_kg,description:row.description||'',
         specificationsJson:row.specifications_json||'',
+        packaging:unitBundle.packaging,
+        unitOptions:unitBundle.unitOptions,
+        preferredUnitOption:prefOpt,
         mainImageUrl:row.main_image_url,galleryJson:row.gallery_json||'',
         isFeatured:row.is_featured,createdAt:row.created_at||'',
-        refPrice:refByProd[pid]?refByProd[pid].price:null,
+        refPrice:refByProd[pid]?refByProd[pid].price:(unitBundle.basePrice||null),
         priceTiers:priceTiers
       };
     })
@@ -1363,6 +1442,7 @@ function mnCatalogUpdateCategory_(categoryId, changes, reason, principal) {
     patch.sort_order=Number(patch.sort_order);
     mnAssert_(Number.isInteger(patch.sort_order),'sort_order phải là số nguyên.');
   }
+  if (patch.image_url!==undefined) patch.image_url=mnCatalogNormalizeMediaUrl_(patch.image_url);
   mnAssert_(Object.keys(patch).length>0,'Không có trường nào cần cập nhật.');
   return MN_DB.update('Categories',categoryId,patch,principal.userId,String(reason).trim());
 }
@@ -1544,28 +1624,64 @@ function mnCatalogGetAdminWorkspace_(principal) {
     });
   }
 
+  const wsUnitById = {};
+  const wsActiveUnitById = {};
+  units.forEach(u => {
+    wsUnitById[u.unitId] = { unit_id: u.unitId, unit_code: u.unitCode, unit_name: u.unitName, status: u.status };
+    if (u.status === 'ACTIVE') wsActiveUnitById[u.unitId] = wsUnitById[u.unitId];
+  });
+  const wsPlRank = {};
+  const wsPlCodeById = {};
+  priceLists.forEach((pl, idx) => { wsPlCodeById[pl.priceListId] = pl.priceListCode; });
+  priceLists.filter(pl => pl.status === 'ACTIVE').sort((a, b) =>
+    Number(!b.customerType || b.customerType === 'RETAIL') - Number(!a.customerType || a.customerType === 'RETAIL') ||
+    b.priority - a.priority
+  ).forEach((pl, i) => { wsPlRank[pl.priceListId] = i; });
+  const wsTiersByProduct = {};
+  if (canPrice) {
+    priceListItems.filter(it => it.status === 'ACTIVE' && wsPlRank[it.priceListId] !== undefined).forEach(it => {
+      const u = wsUnitById[it.unitId] || {};
+      if (!wsTiersByProduct[it.productId]) wsTiersByProduct[it.productId] = [];
+      wsTiersByProduct[it.productId].push({
+        rank: wsPlRank[it.priceListId],
+        minQuantity: it.minQuantity === '' ? 1 : Number(it.minQuantity),
+        maxQuantity: it.maxQuantity === '' ? null : Number(it.maxQuantity),
+        unitPrice: it.unitPrice,
+        unitId: it.unitId,
+        unitCode: String(u.unit_code || ''),
+        unitName: String(u.unit_name || ''),
+        priceListCode: String(wsPlCodeById[it.priceListId] || '')
+      });
+    });
+  }
+
   const products = MN_DB.all('Products')
     .filter(p => canManage || mnCatalogActive_(p))
     .sort((a, b) => String(a.product_name || '').localeCompare(String(b.product_name || ''), 'vi'))
-    .map(p => ({
-      productId: String(p.product_id), sku: String(p.sku || ''), barcode: String(p.barcode || ''),
-      productName: String(p.product_name || ''), categoryId: String(p.category_id || ''),
-      unitId: String(p.unit_id || ''), brand: String(p.brand || ''), material: String(p.material || ''),
-      volumeMl: p.volume_ml === '' || p.volume_ml == null ? '' : Number(p.volume_ml),
-      lengthMm: p.length_mm === '' || p.length_mm == null ? '' : Number(p.length_mm),
-      widthMm: p.width_mm === '' || p.width_mm == null ? '' : Number(p.width_mm),
-      heightMm: p.height_mm === '' || p.height_mm == null ? '' : Number(p.height_mm),
-      weightGram: p.weight_gram === '' || p.weight_gram == null ? '' : Number(p.weight_gram),
-      cartonQuantity: p.carton_quantity === '' || p.carton_quantity == null ? '' : Number(p.carton_quantity),
-      cartonWeightKg: p.carton_weight_kg === '' || p.carton_weight_kg == null ? '' : Number(p.carton_weight_kg),
-      description: String(p.description || ''),
-      specificationsJson: String(p.specifications_json || ''),
-      mainImageUrl: String(p.main_image_url || ''),
-      galleryJson: String(p.gallery_json || ''),
-      isFeatured: p.is_featured === true, status: String(p.status || ''),
-      createdAt: String(p.created_at || ''), updatedAt: String(p.updated_at || ''),
-      refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
-    }));
+    .map(p => {
+      const unitBundle = mnCatalogBuildProductUnitOptions_(p, wsTiersByProduct[String(p.product_id)] || [], wsActiveUnitById);
+      return {
+        productId: String(p.product_id), sku: String(p.sku || ''), barcode: String(p.barcode || ''),
+        productName: String(p.product_name || ''), categoryId: String(p.category_id || ''),
+        unitId: String(p.unit_id || ''), brand: String(p.brand || ''), material: String(p.material || ''),
+        volumeMl: p.volume_ml === '' || p.volume_ml == null ? '' : Number(p.volume_ml),
+        lengthMm: p.length_mm === '' || p.length_mm == null ? '' : Number(p.length_mm),
+        widthMm: p.width_mm === '' || p.width_mm == null ? '' : Number(p.width_mm),
+        heightMm: p.height_mm === '' || p.height_mm == null ? '' : Number(p.height_mm),
+        weightGram: p.weight_gram === '' || p.weight_gram == null ? '' : Number(p.weight_gram),
+        cartonQuantity: p.carton_quantity === '' || p.carton_quantity == null ? '' : Number(p.carton_quantity),
+        cartonWeightKg: p.carton_weight_kg === '' || p.carton_weight_kg == null ? '' : Number(p.carton_weight_kg),
+        description: String(p.description || ''),
+        specificationsJson: String(p.specifications_json || ''),
+        packaging: unitBundle.packaging,
+        unitOptions: unitBundle.unitOptions,
+        mainImageUrl: String(p.main_image_url || ''),
+        galleryJson: String(p.gallery_json || ''),
+        isFeatured: p.is_featured === true, status: String(p.status || ''),
+        createdAt: String(p.created_at || ''), updatedAt: String(p.updated_at || ''),
+        refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : (unitBundle.basePrice || null)
+      };
+    });
 
   let taxRules = [], deliveryFeeRules = [], zoneMap = [], tierRules = [], systemSettings = [];
   if (isAdmin) {
@@ -1879,9 +1995,16 @@ function mnCatalogBulkUpsert_(input, principal) {
       const defCatKey = String(input.default_category_id || '').trim();
       const defUnitKey = String(input.default_unit_id || '').trim();
       const defPlKey = String(input.default_price_list_id || '').trim();
-      const hasInlinePrices = rows.some(r => r.unit_price !== undefined && r.unit_price !== '');
+      const multiUnitPriceKeys = ['price_cai', 'price_hop', 'price_lo', 'price_thung', 'gia_cai', 'gia_hop', 'gia_lo', 'gia_thung'];
+      const hasInlinePrices = rows.some(r =>
+        (r.unit_price !== undefined && r.unit_price !== '') ||
+        multiUnitPriceKeys.some(k => r[k] !== undefined && r[k] !== '')
+      );
       if (hasInlinePrices) {
         mnCatalogRequire_(principal, 'PRICE.MANAGE');
+        if (rows.some(r => multiUnitPriceKeys.some(k => r[k] !== undefined && r[k] !== ''))) {
+          mnCatalogEnsureStandardUnitsUnlocked_(unitByKey, principal.userId, now);
+        }
         if (!pls.length) {
           const defPlId = mnId_();
           const defPlObj = {
@@ -1941,9 +2064,20 @@ function mnCatalogBulkUpsert_(input, principal) {
         const galJson = raw.gallery_json !== undefined
           ? mnCatalogNormalizeGalleryJson_(raw.gallery_json)
           : (ex ? String(ex.gallery_json || '') : '');
-        const specJson = raw.specifications_json !== undefined
+        const rawSpecInput = raw.specifications_json !== undefined
           ? mnCatalogJson_(raw.specifications_json, 'Thông số sản phẩm')
           : (ex ? String(ex.specifications_json || '') : '');
+        const mergedBulkPack = mnCatalogMergePackagingIntoSpec_(rawSpecInput, {
+          pack_spec: raw.pack_spec !== undefined ? raw.pack_spec : raw.quy_cach,
+          pieces_per_box: raw.pieces_per_box,
+          boxes_per_carton: raw.boxes_per_carton,
+          pieces_per_carton: raw.pieces_per_carton !== undefined ? raw.pieces_per_carton : raw.carton_quantity,
+          pieces_per_dozen: raw.pieces_per_dozen
+        });
+        const specJson = mergedBulkPack.specJson;
+        const autoCartonQty = raw.carton_quantity !== undefined && raw.carton_quantity !== ''
+          ? numField('carton_quantity', '')
+          : (mergedBulkPack.piecesPerCarton || (ex ? ex.carton_quantity : ''));
         const isFeatured = raw.is_featured !== undefined
           ? (raw.is_featured === true || String(raw.is_featured).toUpperCase() === 'TRUE' || String(raw.is_featured) === '1')
           : (ex ? ex.is_featured === true : false);
@@ -1964,7 +2098,7 @@ function mnCatalogBulkUpsert_(input, principal) {
               width_mm: numField('width_mm', ex.width_mm),
               height_mm: numField('height_mm', ex.height_mm),
               weight_gram: numField('weight_gram', ex.weight_gram),
-              carton_quantity: numField('carton_quantity', ex.carton_quantity),
+              carton_quantity: autoCartonQty,
               carton_weight_kg: numField('carton_weight_kg', ex.carton_weight_kg),
               description: raw.description !== undefined ? String(raw.description || '') : String(ex.description || ''),
               specifications_json: specJson,
@@ -1989,7 +2123,7 @@ function mnCatalogBulkUpsert_(input, principal) {
             width_mm: numField('width_mm', ''),
             height_mm: numField('height_mm', ''),
             weight_gram: numField('weight_gram', ''),
-            carton_quantity: numField('carton_quantity', ''),
+            carton_quantity: autoCartonQty,
             carton_weight_kg: numField('carton_weight_kg', ''),
             description: String(raw.description || ''),
             specifications_json: specJson,
@@ -2007,20 +2141,34 @@ function mnCatalogBulkUpsert_(input, principal) {
           created++;
         }
 
-        if (raw.unit_price !== undefined && raw.unit_price !== '') {
-          const plKey = String(raw.price_list_id || raw.price_list_code || defPlKey || '').trim();
-          const pl = plByKey[plKey] || plByKey[plKey.toUpperCase()] || pls[0];
-          if (pl) {
-            const unitPrice = mnCatalogMoney_(raw.unit_price, 'Đơn giá dòng ' + (idx + 1), true);
-            priceRequests.push({
-              price_list_id: pl.price_list_id,
-              product_id: productId,
-              unit_id: unit.unit_id,
-              unit_price: unitPrice,
-              min_quantity: raw.min_quantity === '' || raw.min_quantity == null ? 1 : Number(raw.min_quantity),
-              max_quantity: raw.max_quantity === '' || raw.max_quantity == null ? '' : Number(raw.max_quantity)
-            });
-          }
+        const plKey = String(raw.price_list_id || raw.price_list_code || defPlKey || '').trim();
+        const targetPl = plByKey[plKey] || plByKey[plKey.toUpperCase()] || pls[0];
+        if (targetPl && raw.unit_price !== undefined && raw.unit_price !== '') {
+          const unitPrice = mnCatalogMoney_(raw.unit_price, 'Đơn giá dòng ' + (idx + 1), true);
+          priceRequests.push({
+            price_list_id: targetPl.price_list_id,
+            product_id: productId,
+            unit_id: unit.unit_id,
+            unit_price: unitPrice,
+            min_quantity: raw.min_quantity === '' || raw.min_quantity == null ? 1 : Number(raw.min_quantity),
+            max_quantity: raw.max_quantity === '' || raw.max_quantity == null ? '' : Number(raw.max_quantity)
+          });
+        }
+        if (targetPl) {
+          [['CAI', ['price_cai', 'gia_cai']], ['HOP', ['price_hop', 'gia_hop']], ['LO', ['price_lo', 'gia_lo']], ['THUNG', ['price_thung', 'gia_thung']]].forEach(([uCode, keys]) => {
+            const kFound = keys.find(k => raw[k] !== undefined && raw[k] !== '');
+            const uRow = kFound ? unitByKey[uCode] : null;
+            if (kFound && uRow) {
+              priceRequests.push({
+                price_list_id: targetPl.price_list_id,
+                product_id: productId,
+                unit_id: uRow.unit_id,
+                unit_price: mnCatalogMoney_(raw[kFound], 'Đơn giá ' + uCode + ' dòng ' + (idx + 1), true),
+                min_quantity: 1,
+                max_quantity: ''
+              });
+            }
+          });
         }
         results.push({ productId: productId, sku: sku, action: ex ? 'UPDATED' : 'CREATED' });
       });
@@ -2186,3 +2334,677 @@ function mnCatalogBulkUpsert_(input, principal) {
   });
 }
 
+
+/** Canonicalizes packaging unit codes / Vietnamese labels into CAI, HOP, LO, THUNG, or upper raw. */
+function mnCatalogNormalizeUnitCode_(raw) {
+  const s = String(raw || '').trim()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  if (!s) return '';
+  if (['CAI', 'CHIEC', 'LY', 'COC', 'CHAI', 'PC', 'PCS', 'PIECE', 'UNIT'].includes(s)) return 'CAI';
+  if (['HOP', 'BOX', 'PACK', 'H'].includes(s)) return 'HOP';
+  if (['LO', 'TA', 'DOZ', 'DOZEN'].includes(s)) return 'LO';
+  if (['THUNG', 'CTN', 'CARTON', 'THG', 'T'].includes(s)) return 'THUNG';
+  return s;
+}
+
+/** Parses packaging specs like "6 x 12 = 72", "12x18=216", "1 hộp 6 cái, 1 thùng 12 hộp", "1 lố = 12 cái". */
+function mnCatalogParsePackSpecText_(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  const out = {};
+  const mTri = txt.match(/(\d+(?:[.,]\d+)?)\s*[xX*×]\s*(\d+(?:[.,]\d+)?)(?:\s*=\s*(\d+(?:[.,]\d+)?))?/);
+  if (mTri) {
+    const a = Number(String(mTri[1]).replace(',', '.'));
+    const b = Number(String(mTri[2]).replace(',', '.'));
+    const c = mTri[3] ? Number(String(mTri[3]).replace(',', '.')) : (a * b);
+    if (Number.isFinite(a) && a > 0) out.piecesPerBox = Math.round(a * 1000) / 1000;
+    if (Number.isFinite(b) && b > 0) out.boxesPerCarton = Math.round(b * 1000) / 1000;
+    if (Number.isFinite(c) && c > 0) out.piecesPerCarton = Math.round(c * 1000) / 1000;
+    if (out.piecesPerBox && out.boxesPerCarton && out.piecesPerCarton) {
+      out.formula = out.piecesPerBox + ' × ' + out.boxesPerCarton + ' = ' + out.piecesPerCarton;
+    }
+    return out;
+  }
+  const mDoz = txt.match(/1\s*(?:l[oố]|doz)\s*[=:]?\s*(\d+)/i);
+  if (mDoz && Number(mDoz[1]) > 0) out.piecesPerDozen = Number(mDoz[1]);
+  const mBox = txt.match(/1\s*h[oộ]p\s*[=:]?\s*(\d+)\s*(?:c[aá]i|ly|chi[eế]c)/i);
+  if (mBox && Number(mBox[1]) > 0) out.piecesPerBox = Number(mBox[1]);
+  const mCtnBox = txt.match(/1\s*th[uù]ng\s*[=:]?\s*(\d+)\s*h[oộ]p/i);
+  if (mCtnBox && Number(mCtnBox[1]) > 0) out.boxesPerCarton = Number(mCtnBox[1]);
+  const mCtnPcs = txt.match(/(\d+)\s*(?:c[aá]i|ly|chi[eế]c)\s*(?:1\s*th[uù]ng|\/\s*th[uù]ng)/i) ||
+                    txt.match(/1\s*th[uù]ng\s*[=:]?\s*(\d+)\s*(?:c[aá]i|ly|chi[eế]c)/i);
+  if (mCtnPcs && Number(mCtnPcs[1]) > 0) out.piecesPerCarton = Number(mCtnPcs[1]);
+  if (!out.piecesPerCarton && out.piecesPerBox && out.boxesPerCarton) {
+    out.piecesPerCarton = out.piecesPerBox * out.boxesPerCarton;
+  }
+  if (out.piecesPerBox && out.boxesPerCarton && out.piecesPerCarton) {
+    out.formula = out.piecesPerBox + ' × ' + out.boxesPerCarton + ' = ' + out.piecesPerCarton;
+  } else if (out.piecesPerCarton) {
+    out.formula = '1 Thùng = ' + out.piecesPerCarton + ' Cái';
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Merges packaging input / pack_spec into existing specifications_json while preserving custom & i18n keys. */
+function mnCatalogMergePackagingIntoSpec_(rawSpecJson, pkgInput) {
+  let obj = {};
+  if (rawSpecJson) {
+    try {
+      const parsed = typeof rawSpecJson === 'string' ? JSON.parse(rawSpecJson) : rawSpecJson;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) obj = Object.assign({}, parsed);
+    } catch (_) {}
+  }
+  const srcPkg = (obj.packaging && typeof obj.packaging === 'object') ? obj.packaging : {};
+  const parsedSpec = mnCatalogParsePackSpecText_(pkgInput && (pkgInput.pack_spec || pkgInput.formula || pkgInput.quy_cach));
+  const pickPos = (v, fallback) => {
+    if (v === '' || v === null || v === undefined) return fallback;
+    const n = Number(v);
+    mnAssert_(Number.isFinite(n) && n > 0, 'Hệ số quy cách đóng gói phải lớn hơn 0.');
+    return Math.round(n * 1000) / 1000;
+  };
+  const piecesPerBox = pickPos(pkgInput && (pkgInput.pieces_per_box !== undefined ? pkgInput.pieces_per_box : pkgInput.piecesPerBox),
+    (parsedSpec && parsedSpec.piecesPerBox) || Number(srcPkg.pieces_per_box || srcPkg.piecesPerBox) || null);
+  const boxesPerCarton = pickPos(pkgInput && (pkgInput.boxes_per_carton !== undefined ? pkgInput.boxes_per_carton : pkgInput.boxesPerCarton),
+    (parsedSpec && parsedSpec.boxesPerCarton) || Number(srcPkg.boxes_per_carton || srcPkg.boxesPerCarton) || null);
+  let piecesPerCarton = pickPos(pkgInput && (pkgInput.pieces_per_carton !== undefined ? pkgInput.pieces_per_carton : pkgInput.piecesPerCarton),
+    (parsedSpec && parsedSpec.piecesPerCarton) || Number(srcPkg.pieces_per_carton || srcPkg.piecesPerCarton) || null);
+  if (!piecesPerCarton && piecesPerBox && boxesPerCarton) {
+    piecesPerCarton = Math.round(piecesPerBox * boxesPerCarton * 1000) / 1000;
+  }
+  const piecesPerDozen = pickPos(pkgInput && (pkgInput.pieces_per_dozen !== undefined ? pkgInput.pieces_per_dozen : pkgInput.piecesPerDozen),
+    (parsedSpec && parsedSpec.piecesPerDozen) || Number(srcPkg.pieces_per_dozen || srcPkg.piecesPerDozen) || 12);
+
+  const hasAny = !!(piecesPerBox || boxesPerCarton || piecesPerCarton);
+  let formula = '';
+  if (piecesPerBox && boxesPerCarton && piecesPerCarton) {
+    formula = piecesPerBox + ' × ' + boxesPerCarton + ' = ' + piecesPerCarton;
+  } else if (parsedSpec && parsedSpec.formula) {
+    formula = parsedSpec.formula;
+  } else if (piecesPerCarton) {
+    formula = piecesPerCarton + ' cái / thùng';
+  }
+  if (hasAny) {
+    obj.packaging = {
+      pieces_per_box: piecesPerBox || '',
+      boxes_per_carton: boxesPerCarton || '',
+      pieces_per_carton: piecesPerCarton || '',
+      pieces_per_dozen: piecesPerDozen || 12,
+      formula: formula
+    };
+    if (formula) obj.quy_cach = formula;
+  }
+  return {
+    specJson: Object.keys(obj).length ? JSON.stringify(obj) : String(rawSpecJson || ''),
+    packaging: hasAny ? obj.packaging : null,
+    piecesPerCarton: piecesPerCarton || ''
+  };
+}
+
+function mnCatalogParsePackagingFromProduct_(product, baseUnitCode) {
+  let specs = {};
+  if (product && product.specifications_json) {
+    try {
+      const p = typeof product.specifications_json === 'string'
+        ? JSON.parse(product.specifications_json)
+        : product.specifications_json;
+      if (p && typeof p === 'object' && !Array.isArray(p)) specs = p;
+    } catch (_) {}
+  }
+  const nested = (specs.packaging && typeof specs.packaging === 'object') ? specs.packaging : {};
+  const fromText = mnCatalogParsePackSpecText_(
+    specs.pack_spec || specs.quy_cach || specs.packaging_formula ||
+    (typeof specs.packaging === 'string' ? specs.packaging : '') || ''
+  ) || {};
+  const rawPpb = Number(nested.pieces_per_box || nested.piecesPerBox || fromText.piecesPerBox || 0);
+  const rawBpc = Number(nested.boxes_per_carton || nested.boxesPerCarton || fromText.boxesPerCarton || 0);
+  const rawPpd = Number(nested.pieces_per_dozen || nested.piecesPerDozen || fromText.piecesPerDozen || 12);
+  let rawPpc = Number(nested.pieces_per_carton || nested.piecesPerCarton || fromText.piecesPerCarton || (product && product.carton_quantity) || 0);
+  if (!(rawPpc > 0) && rawPpb > 0 && rawBpc > 0) rawPpc = Math.round(rawPpb * rawBpc * 1000) / 1000;
+
+  const piecesPerBox = rawPpb > 0 ? rawPpb : null;
+  const boxesPerCarton = rawBpc > 0 ? rawBpc : null;
+  const piecesPerCarton = rawPpc > 0 ? rawPpc : null;
+  const piecesPerDozen = rawPpd > 0 ? rawPpd : 12;
+  const hasPackaging = !!(piecesPerBox || boxesPerCarton || piecesPerCarton);
+  let formula = String(nested.formula || nested.pack_spec || fromText.formula || specs.quy_cach || '').trim();
+  if (!formula && piecesPerBox && boxesPerCarton && piecesPerCarton) {
+    formula = piecesPerBox + ' × ' + boxesPerCarton + ' = ' + piecesPerCarton;
+  } else if (!formula && piecesPerCarton) {
+    formula = piecesPerCarton + ' cái / thùng';
+  }
+  const baseCanon = mnCatalogNormalizeUnitCode_(baseUnitCode) || 'CAI';
+  const pieceFactors = { CAI: 1 };
+  if (piecesPerBox) pieceFactors.HOP = piecesPerBox;
+  if (piecesPerDozen) pieceFactors.LO = piecesPerDozen;
+  if (piecesPerCarton) pieceFactors.THUNG = piecesPerCarton;
+
+  return {
+    hasPackaging: hasPackaging,
+    piecesPerBox: piecesPerBox,
+    boxesPerCarton: boxesPerCarton,
+    piecesPerCarton: piecesPerCarton,
+    piecesPerDozen: piecesPerDozen,
+    formula: formula,
+    baseCanonical: baseCanon,
+    pieceFactors: pieceFactors
+  };
+}
+
+function mnCatalogUnitFactorForProduct_(product, unit, unitsById) {
+  const baseId = String((product && product.unit_id) || '');
+  const baseUnit = (unitsById && unitsById[baseId]) || (baseId ? MN_DB.byId('Units', baseId) : null);
+  const baseCode = baseUnit ? String(baseUnit.unit_code || '') : '';
+  const pack = mnCatalogParsePackagingFromProduct_(product, baseCode);
+  const reqCanon = mnCatalogNormalizeUnitCode_(unit && (unit.unit_code || unit.unit_name));
+  const baseCanon = pack.baseCanonical || 'CAI';
+  const sameUnit = unit && baseId && String(unit.unit_id) === baseId;
+  const reqPiece = (reqCanon && pack.pieceFactors[reqCanon]) ? pack.pieceFactors[reqCanon] : (sameUnit ? 1 : 0);
+  const basePiece = pack.pieceFactors[baseCanon] || 1;
+  const factor = sameUnit ? 1 : (reqPiece > 0 && basePiece > 0 ? Math.round((reqPiece / basePiece) * 10000) / 10000 : 0);
+  return {
+    factor: factor,
+    pieceFactor: reqPiece,
+    canonicalCode: reqCanon,
+    baseUnitCode: baseCode || baseCanon,
+    baseUnitId: baseId,
+    packaging: pack
+  };
+}
+
+function mnCatalogBuildProductUnitOptions_(product, rawProductTiers, activeUnitsById) {
+  const baseUnit = (activeUnitsById && activeUnitsById[String(product.unit_id)]) || MN_DB.byId('Units', product.unit_id);
+  const baseCode = baseUnit ? String(baseUnit.unit_code || '') : '';
+  const pack = mnCatalogParsePackagingFromProduct_(product, baseCode);
+
+  const explicitByUnit = {};
+  const sortedTiers = (rawProductTiers || []).slice().sort((a, b) =>
+    a.rank - b.rank ||
+    Number(a.minQuantity > 1) - Number(b.minQuantity > 1) ||
+    a.minQuantity - b.minQuantity ||
+    a.unitPrice - b.unitPrice
+  );
+  let anchorTier = null;
+  sortedTiers.forEach(t => {
+    const uid = String(t.unitId || '');
+    if (!uid) return;
+    if (!explicitByUnit[uid]) explicitByUnit[uid] = t;
+    if (!anchorTier && t.minQuantity <= 1) anchorTier = t;
+  });
+  if (!anchorTier && sortedTiers.length) anchorTier = sortedTiers[0];
+  if (explicitByUnit[String(product.unit_id)] && explicitByUnit[String(product.unit_id)].minQuantity <= 1) {
+    anchorTier = explicitByUnit[String(product.unit_id)];
+  }
+  const anchorUnit = anchorTier ? ((activeUnitsById && activeUnitsById[String(anchorTier.unitId)]) || { unit_id: anchorTier.unitId, unit_code: anchorTier.unitCode, unit_name: anchorTier.unitName }) : null;
+  const anchorMeta = anchorUnit ? mnCatalogUnitFactorForProduct_(product, anchorUnit, activeUnitsById) : null;
+
+  const candidateIds = new Set();
+  if (product.unit_id && activeUnitsById && activeUnitsById[String(product.unit_id)]) {
+    candidateIds.add(String(product.unit_id));
+  }
+  Object.keys(explicitByUnit).forEach(uid => candidateIds.add(uid));
+
+  const allowAutoPack = pack.hasPackaging || pack.baseCanonical === 'CAI';
+  if (allowAutoPack && activeUnitsById) {
+    Object.keys(activeUnitsById).forEach(uid => {
+      const u = activeUnitsById[uid];
+      const canon = mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name);
+      if (!canon || !['CAI', 'HOP', 'LO', 'THUNG'].includes(canon)) return;
+      if (canon === 'LO' && !pack.hasPackaging && pack.baseCanonical !== 'CAI') return;
+      if (pack.pieceFactors[canon] > 0) candidateIds.add(uid);
+    });
+  }
+
+  const unitOptions = [];
+  const seenCanon = new Set();
+  candidateIds.forEach(uid => {
+    const u = (activeUnitsById && activeUnitsById[uid]) || MN_DB.byId('Units', uid);
+    if (!u || String(u.status) !== 'ACTIVE') return;
+    const meta = mnCatalogUnitFactorForProduct_(product, u, activeUnitsById);
+    const canon = meta.canonicalCode || String(u.unit_code || '').toUpperCase();
+    const explicit = explicitByUnit[uid];
+    if (seenCanon.has(canon) && !explicit && String(uid) !== String(product.unit_id)) return;
+    seenCanon.add(canon);
+    let unitPrice = explicit ? Number(explicit.unitPrice) : null;
+    let isDerived = false;
+    let derivedFromUnitCode = '';
+    if (unitPrice === null && anchorTier && anchorMeta && anchorMeta.pieceFactor > 0 && meta.pieceFactor > 0) {
+      unitPrice = Math.round(Number(anchorTier.unitPrice) * (meta.pieceFactor / anchorMeta.pieceFactor));
+      isDerived = true;
+      derivedFromUnitCode = String(anchorTier.unitCode || anchorMeta.canonicalCode || '');
+    }
+    const pieceLabel = meta.pieceFactor > 1 ? (' (' + meta.pieceFactor + ' ' + (pack.baseCanonical === 'CAI' ? 'Cái' : (baseUnit ? baseUnit.unit_name : 'ĐV')) + ')') : '';
+    unitOptions.push({
+      unitId: String(u.unit_id),
+      unitCode: String(u.unit_code || ''),
+      unitName: String(u.unit_name || ''),
+      canonicalCode: canon,
+      factor: meta.factor,
+      pieceFactor: meta.pieceFactor,
+      isDefault: String(u.unit_id) === String(product.unit_id),
+      isDerived: isDerived,
+      derivedFromUnitCode: derivedFromUnitCode,
+      unitPrice: unitPrice,
+      label: String(u.unit_name || u.unit_code || '') + pieceLabel
+    });
+  });
+  unitOptions.sort((a, b) =>
+    (a.pieceFactor || 999999) - (b.pieceFactor || 999999) ||
+    Number(b.isDefault) - Number(a.isDefault)
+  );
+  const defOpt = unitOptions.find(o => o.isDefault) || unitOptions[0] || null;
+  return {
+    packaging: {
+      formula: pack.formula,
+      piecesPerBox: pack.piecesPerBox,
+      boxesPerCarton: pack.boxesPerCarton,
+      piecesPerCarton: pack.piecesPerCarton,
+      piecesPerDozen: pack.piecesPerDozen
+    },
+    unitOptions: unitOptions,
+    basePrice: defOpt && defOpt.unitPrice != null ? defOpt.unitPrice : (anchorTier ? anchorTier.unitPrice : null)
+  };
+}
+
+/** Ensures CAI / HOP / LO / THUNG active rows exist inside an open write lock. */
+function mnCatalogEnsureStandardUnitsUnlocked_(unitByKey, actorId, now) {
+  const defs = [
+    { code: 'CAI', name: 'Cái', desc: 'Đơn vị lẻ cơ bản (1 cái/ly)' },
+    { code: 'HOP', name: 'Hộp', desc: 'Đơn vị hộp quy chuẩn' },
+    { code: 'LO', name: 'Lố', desc: '1 Lố = 12 cái' },
+    { code: 'THUNG', name: 'Thùng', desc: 'Đơn vị thùng carton quy chuẩn' }
+  ];
+  const allUnits = MN_DB.all('Units');
+  const inserts = [];
+  const resolved = {};
+  defs.forEach(d => {
+    let found = allUnits.find(u => mnCatalogActive_(u) && mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name) === d.code);
+    if (!found) {
+      found = {
+        unit_id: mnId_(),
+        unit_code: d.code,
+        unit_name: d.name,
+        description: d.desc,
+        status: 'ACTIVE',
+        created_at: now,
+        created_by: actorId,
+        updated_at: now,
+        updated_by: actorId
+      };
+      inserts.push(found);
+      allUnits.push(found);
+    }
+    resolved[d.code] = found;
+    if (unitByKey) {
+      unitByKey[String(found.unit_id)] = found;
+      unitByKey[d.code] = found;
+      unitByKey[String(found.unit_code || '').toUpperCase()] = found;
+    }
+  });
+  if (inserts.length) MN_DB.batchInsertUnlocked_('Units', inserts, actorId);
+  return resolved;
+}
+
+/** Atomic 1-call setup of Product packaging (e.g. 6 x 12 = 72) and multi-unit prices (CAI/HOP/LO/THUNG). */
+function mnCatalogSetupProductPackaging_(input, principal) {
+  mnCatalogRequire_(principal, 'PRODUCT.MANAGE');
+  mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  input = input || {};
+  const productId = mnCatalogText_(input.product_id, 'sản phẩm');
+  const reason = String(input.reason || 'Thiết lập quy cách đóng gói và bảng giá đa ĐVT').trim();
+  const now = mnNow_();
+
+  return MN_DB.withLock(() => {
+    const prod = MN_DB.byId('Products', productId);
+    mnAssert_(mnCatalogActive_(prod), 'Không tìm thấy sản phẩm đang hoạt động.');
+
+    const merged = mnCatalogMergePackagingIntoSpec_(prod.specifications_json, input);
+    const prodPatch = { specifications_json: merged.specJson };
+    if (merged.piecesPerCarton) prodPatch.carton_quantity = merged.piecesPerCarton;
+    MN_DB.updateUnlocked_('Products', prod.product_id, prodPatch, principal.userId, reason);
+
+    const stdUnits = mnCatalogEnsureStandardUnitsUnlocked_(null, principal.userId, now);
+    const priceInputs = [];
+    if (Array.isArray(input.items)) {
+      input.items.forEach(it => { if (it && it.unit_price > 0) priceInputs.push(it); });
+    }
+    if (input.prices && typeof input.prices === 'object') {
+      Object.keys(input.prices).forEach(k => {
+        const val = input.prices[k];
+        if (val === '' || val === null || val === undefined) return;
+        const canon = mnCatalogNormalizeUnitCode_(k);
+        const uRow = MN_DB.byId('Units', k) || stdUnits[canon] ||
+          MN_DB.all('Units').find(u => mnCatalogActive_(u) && mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name) === canon);
+        mnAssert_(uRow, 'Không tìm thấy đơn vị tính: ' + k);
+        priceInputs.push({
+          unit_id: uRow.unit_id,
+          unit_price: val,
+          min_quantity: 1,
+          max_quantity: ''
+        });
+      });
+    }
+
+    let createdPrices = 0, updatedPrices = 0;
+    let targetPl = null;
+    if (priceInputs.length) {
+      if (input.price_list_id) {
+        targetPl = MN_DB.byId('PriceLists', input.price_list_id);
+        mnAssert_(mnCatalogActive_(targetPl), 'Bảng giá không hoạt động.');
+      } else {
+        const activePls = MN_DB.all('PriceLists').filter(mnCatalogActive_).sort((a, b) =>
+          Number(!b.customer_type || String(b.customer_type).toUpperCase() === 'RETAIL') -
+          Number(!a.customer_type || String(a.customer_type).toUpperCase() === 'RETAIL') ||
+          (Number(b.priority) || 0) - (Number(a.priority) || 0)
+        );
+        targetPl = activePls[0] || null;
+        if (!targetPl) {
+          targetPl = {
+            price_list_id: mnId_(),
+            price_list_code: 'PL-RETAIL',
+            price_list_name: 'Bảng giá bán lẻ mặc định',
+            customer_type: '',
+            currency: 'VND',
+            valid_from: now,
+            valid_to: '',
+            priority: 1,
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          MN_DB.batchInsertUnlocked_('PriceLists', [targetPl], principal.userId);
+        }
+      }
+
+      const allItems = MN_DB.all('PriceListItems');
+      const inserts = [];
+      const updates = [];
+      priceInputs.forEach((pi, idx) => {
+        const u = pi.unit_id ? MN_DB.byId('Units', pi.unit_id) : stdUnits[mnCatalogNormalizeUnitCode_(pi.unit_code)];
+        mnAssert_(mnCatalogActive_(u), 'Đơn vị dòng ' + (idx + 1) + ' không hoạt động.');
+        const price = mnCatalogMoney_(pi.unit_price, 'Đơn giá ' + u.unit_name, false);
+        const minQ = pi.min_quantity === '' || pi.min_quantity == null ? 1 : Number(pi.min_quantity);
+        const maxQ = pi.max_quantity === '' || pi.max_quantity == null ? '' : Number(pi.max_quantity);
+        const exItem = allItems.find(row =>
+          String(row.price_list_id) === String(targetPl.price_list_id) &&
+          String(row.product_id) === String(prod.product_id) &&
+          String(row.unit_id) === String(u.unit_id) &&
+          String(row.status) === 'ACTIVE' &&
+          Number(row.min_quantity === '' ? 1 : row.min_quantity) === minQ &&
+          String(row.max_quantity == null ? '' : row.max_quantity) === String(maxQ)
+        );
+        if (exItem) {
+          updates.push({ id: exItem.price_item_id, changes: { unit_price: price } });
+          updatedPrices++;
+        } else {
+          const newItem = {
+            price_item_id: mnId_(),
+            price_list_id: targetPl.price_list_id,
+            product_id: prod.product_id,
+            unit_id: u.unit_id,
+            unit_price: price,
+            min_quantity: minQ,
+            max_quantity: maxQ,
+            valid_from: targetPl.valid_from || now,
+            valid_to: targetPl.valid_to || '',
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          inserts.push(newItem);
+          allItems.push(newItem);
+          createdPrices++;
+        }
+      });
+      if (inserts.length) MN_DB.batchInsertUnlocked_('PriceListItems', inserts, principal.userId);
+      if (updates.length) MN_DB.batchUpdateUnlocked_('PriceListItems', updates, principal.userId, reason);
+    }
+
+    mnCatalogInvalidateStorefrontCache_();
+    return {
+      success: true,
+      productId: prod.product_id,
+      sku: prod.sku,
+      priceListId: targetPl ? targetPl.price_list_id : '',
+      packaging: merged.packaging,
+      cartonQuantity: merged.piecesPerCarton || prod.carton_quantity || '',
+      createdPrices: createdPrices,
+      updatedPrices: updatedPrices
+    };
+  });
+}
+
+/** Computes smart preferred unit for a customer from SalesOrders + linked KiotViet orders + SystemSettings override. */
+function mnCatalogComputeCustomerUnitPreference_(customerId) {
+  const cid = String(customerId || '').trim();
+  const cust = cid ? MN_DB.byId('Customers', cid) : null;
+  if (!cust) return null;
+
+  const unitsById = {};
+  const activeUnitByCanon = {};
+  MN_DB.all('Units').filter(mnCatalogActive_).forEach(u => {
+    unitsById[String(u.unit_id)] = u;
+    const canon = mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name);
+    if (canon && !activeUnitByCanon[canon]) activeUnitByCanon[canon] = u;
+  });
+
+  const settingKey = 'UNIT_PREF_' + cid;
+  const settingRow = MN_DB.all('SystemSettings').find(r => r.setting_key === settingKey);
+  let manualCfg = { mode: 'AUTO', preferredUnitCode: '', preferredUnitId: '', note: '', updatedAt: '' };
+  if (settingRow && settingRow.setting_value) {
+    try {
+      const p = JSON.parse(String(settingRow.setting_value));
+      manualCfg = {
+        mode: String(p.mode || 'AUTO').toUpperCase() === 'MANUAL' ? 'MANUAL' : 'AUTO',
+        preferredUnitCode: mnCatalogNormalizeUnitCode_(p.preferredUnitCode || ''),
+        preferredUnitId: String(p.preferredUnitId || ''),
+        note: String(p.note || ''),
+        updatedAt: String(settingRow.updated_at || '')
+      };
+    } catch (_) {}
+  }
+
+  const statsByCanon = {};
+  const nowMs = Date.now();
+  const recordUsage = (canonRaw, qtyVal, orderKey, dateIso) => {
+    const canon = mnCatalogNormalizeUnitCode_(canonRaw);
+    if (!canon) return;
+    if (!statsByCanon[canon]) {
+      statsByCanon[canon] = { unitCode: canon, orders: new Set(), lineCount: 0, totalQty: 0, weightedScore: 0, lastAt: '' };
+    }
+    const bucket = statsByCanon[canon];
+    if (orderKey) bucket.orders.add(orderKey);
+    bucket.lineCount += 1;
+    bucket.totalQty += Number(qtyVal) || 0;
+    const ageDays = Math.max(0, (nowMs - mnCatalogDateMs_(dateIso, nowMs)) / 86400000);
+    const weight = 1 + Math.max(0, 1 - ageDays / 180) * 0.5;
+    bucket.weightedScore += weight;
+    if (dateIso && (!bucket.lastAt || String(dateIso) > bucket.lastAt)) bucket.lastAt = String(dateIso);
+  };
+
+  // 1) Backend 2 SalesOrders
+  const custOrders = {};
+  MN_DB.all('SalesOrders').forEach(o => {
+    if (String(o.customer_id) !== cid) return;
+    if (String(o.fulfillment_status || '').toUpperCase() === 'CANCELLED') return;
+    custOrders[String(o.sales_order_id)] = o;
+  });
+  MN_DB.all('SalesOrderItems').forEach(it => {
+    const o = custOrders[String(it.sales_order_id)];
+    if (!o) return;
+    const u = it.unit_id ? unitsById[String(it.unit_id)] : null;
+    recordUsage(it.unit_snapshot || (u && (u.unit_code || u.unit_name)) || '', it.quantity_ordered, 'SO:' + o.sales_order_id, o.order_date || o.created_at);
+  });
+
+  // 2) Linked KiotViet historical orders (APPROVED links)
+  const linkedSrcCustomerKeys = new Set();
+  MN_DB.all('KVCustomerLinks').forEach(lk => {
+    if (String(lk.customer_id) !== cid || String(lk.link_status) !== 'APPROVED') return;
+    const kc = MN_DB.byId('KVSourceCustomers', lk.kv_customer_id);
+    if (!kc) return;
+    if (kc.source_customer_id) linkedSrcCustomerKeys.add(String(kc.source_customer_id).trim());
+    if (kc.source_customer_code) linkedSrcCustomerKeys.add(String(kc.source_customer_code).trim());
+  });
+  if (linkedSrcCustomerKeys.size) {
+    const kvOrderMap = {};
+    MN_DB.all('KVSourceOrders').forEach(ko => {
+      const scid = String(ko.source_customer_id || '').trim();
+      if (!linkedSrcCustomerKeys.has(scid)) return;
+      const st = String(ko.source_status || '').toUpperCase();
+      if (st.includes('CANCEL') || st.includes('HUY') || st.includes('HỦY')) return;
+      kvOrderMap[String(ko.kv_order_id)] = ko;
+    });
+    MN_DB.all('KVSourceItems').forEach(ki => {
+      const ko = kvOrderMap[String(ki.kv_order_id)];
+      if (!ko) return;
+      recordUsage(ki.source_unit || '', ki.source_quantity, 'KV:' + ko.kv_order_id, ko.source_created_at || ko.last_imported_at);
+    });
+  }
+
+  const totalScore = Object.keys(statsByCanon).reduce((s, k) => s + statsByCanon[k].weightedScore, 0);
+  const allOrderKeys = new Set();
+  let totalLines = 0;
+  const packPriority = { THUNG: 4, LO: 3, HOP: 2, CAI: 1 };
+  const breakdown = Object.keys(statsByCanon).map(k => {
+    const b = statsByCanon[k];
+    b.orders.forEach(ok => allOrderKeys.add(ok));
+    totalLines += b.lineCount;
+    const uRow = activeUnitByCanon[k];
+    return {
+      unitCode: k,
+      unitId: uRow ? String(uRow.unit_id) : '',
+      unitName: uRow ? String(uRow.unit_name) : ({ CAI: 'Cái', HOP: 'Hộp', LO: 'Lố', THUNG: 'Thùng' }[k] || k),
+      orderCount: b.orders.size,
+      lineCount: b.lineCount,
+      totalQuantity: Math.round(b.totalQty * 1000) / 1000,
+      sharePercent: totalScore > 0 ? Math.round((b.weightedScore / totalScore) * 100) : 0,
+      score: Math.round(b.weightedScore * 100) / 100,
+      lastOrderedAt: b.lastAt
+    };
+  }).sort((a, b) =>
+    b.score - a.score ||
+    b.orderCount - a.orderCount ||
+    (packPriority[b.unitCode] || 0) - (packPriority[a.unitCode] || 0)
+  );
+
+  const detected = breakdown[0] || null;
+  const detectedUnitCode = detected ? detected.unitCode : '';
+  const topShare = detected ? detected.sharePercent : 0;
+  const confidence = !detected ? 'NONE' : ((totalLines >= 2 && topShare >= 50) ? 'HIGH' : 'MEDIUM');
+
+  const cType = String(cust.customer_type || '').trim().toUpperCase();
+  const typeDefaultCode = ['WHOLESALE', 'AGENT'].includes(cType) ? 'THUNG' : (cType === 'HORECA' ? 'HOP' : 'CAI');
+
+  let effectiveUnitCode = '';
+  let source = 'CUSTOMER_TYPE_DEFAULT';
+  if (manualCfg.mode === 'MANUAL' && manualCfg.preferredUnitCode) {
+    effectiveUnitCode = manualCfg.preferredUnitCode;
+    source = 'MANUAL';
+  } else if (detectedUnitCode) {
+    effectiveUnitCode = detectedUnitCode;
+    source = 'HISTORY_AUTO';
+  } else {
+    effectiveUnitCode = typeDefaultCode;
+    source = 'CUSTOMER_TYPE_DEFAULT';
+  }
+
+  const effUnit = (manualCfg.mode === 'MANUAL' && manualCfg.preferredUnitId && unitsById[manualCfg.preferredUnitId]) ||
+    activeUnitByCanon[effectiveUnitCode] || null;
+  const labelMap = { CAI: 'Cái / Ly', HOP: 'Hộp', LO: 'Lố (12 Cái)', THUNG: 'Thùng' };
+
+  return {
+    success: true,
+    customerId: String(cust.customer_id),
+    customerCode: String(cust.customer_code || ''),
+    customerName: String(cust.customer_name || ''),
+    customerType: cType,
+    mode: manualCfg.mode,
+    manualUnitCode: manualCfg.preferredUnitCode,
+    manualUnitId: manualCfg.preferredUnitId,
+    detectedUnitCode: detectedUnitCode,
+    detectedUnitName: detected ? detected.unitName : '',
+    detectedSharePercent: topShare,
+    confidence: confidence,
+    effectiveUnitCode: effectiveUnitCode,
+    effectiveUnitId: effUnit ? String(effUnit.unit_id) : '',
+    effectiveUnitLabel: effUnit ? String(effUnit.unit_name) : (labelMap[effectiveUnitCode] || effectiveUnitCode),
+    source: source,
+    totalOrders: allOrderKeys.size,
+    totalLines: totalLines,
+    breakdown: breakdown,
+    note: manualCfg.note,
+    updatedAt: manualCfg.updatedAt
+  };
+}
+
+function mnCatalogGetCustomerUnitPreference_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  if (principal.userType !== 'CUSTOMER') {
+    mnCatalogRequireAny_(principal, ['CUSTOMER.READ', 'PRODUCT.READ', 'ORDER.READ', 'ORDER.CREATE']);
+  }
+  const customer = mnCatalogResolveCustomer_(input || {}, principal);
+  return mnCatalogComputeCustomerUnitPreference_(customer.customer_id);
+}
+
+function mnCatalogSaveCustomerUnitPref_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  if (principal.userType !== 'CUSTOMER') {
+    mnCatalogRequireAny_(principal, ['CUSTOMER.MANAGE', 'PRICE.MANAGE', 'ORDER.CREATE']);
+  }
+  input = input || {};
+  const customer = mnCatalogResolveCustomer_(input, principal);
+  const mode = String(input.mode || (input.preferred_unit_code || input.preferred_unit_id ? 'MANUAL' : 'AUTO')).trim().toUpperCase();
+  mnAssert_(['AUTO', 'MANUAL'].includes(mode), 'Chế độ ĐVT ưu tiên phải là AUTO hoặc MANUAL.');
+
+  let prefCode = mnCatalogNormalizeUnitCode_(input.preferred_unit_code || '');
+  let prefUnitId = String(input.preferred_unit_id || '').trim();
+  if (prefUnitId) {
+    const u = MN_DB.byId('Units', prefUnitId);
+    mnAssert_(mnCatalogActive_(u), 'Đơn vị tính ưu tiên không hoạt động.');
+    if (!prefCode) prefCode = mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name);
+  } else if (prefCode) {
+    const foundU = MN_DB.all('Units').find(u => mnCatalogActive_(u) && mnCatalogNormalizeUnitCode_(u.unit_code || u.unit_name) === prefCode);
+    if (foundU) prefUnitId = String(foundU.unit_id);
+  }
+  if (mode === 'MANUAL') {
+    mnAssert_(!!prefCode, 'Vui lòng chọn đơn vị hiển thị ưa thích khi bật chế độ cố định.');
+  }
+
+  const settingKey = 'UNIT_PREF_' + customer.customer_id;
+  const payloadStr = JSON.stringify({
+    mode: mode,
+    preferredUnitCode: mode === 'AUTO' ? '' : prefCode,
+    preferredUnitId: mode === 'AUTO' ? '' : prefUnitId,
+    note: String(input.note || '').trim().slice(0, 200)
+  });
+
+  MN_DB.withLock(() => {
+    const existing = MN_DB.all('SystemSettings').find(r => r.setting_key === settingKey);
+    if (existing) {
+      MN_DB.updateUnlocked_('SystemSettings', existing.setting_id, {
+        setting_value: payloadStr,
+        setting_group: 'PRICING',
+        description: 'Ưu tiên ĐVT hiển thị của khách ' + (customer.customer_code || customer.customer_id),
+        version: Number(existing.version || 0) + 1
+      }, principal.userId, String(input.reason || 'Cập nhật ĐVT ưu tiên khách hàng'));
+    } else {
+      MN_DB.insertUnlocked_('SystemSettings', {
+        setting_id: mnId_(),
+        setting_key: settingKey,
+        setting_value: payloadStr,
+        setting_group: 'PRICING',
+        description: 'Ưu tiên ĐVT hiển thị của khách ' + (customer.customer_code || customer.customer_id),
+        updated_by: principal.userId,
+        updated_at: mnNow_(),
+        version: 1
+      }, principal.userId);
+    }
+  });
+
+  return mnCatalogComputeCustomerUnitPreference_(customer.customer_id);
+}

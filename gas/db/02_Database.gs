@@ -504,7 +504,7 @@ const MN_DB = {
       mnAuthzInvalidateCatalogCache_();
     }
     if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
-         table === 'PriceLists' || table === 'PriceListItems' ||
+         table === 'PriceLists' || table === 'PriceListItems' || table === 'TaxRules' ||
          table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
         typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
       mnCatalogInvalidateStorefrontCache_();
