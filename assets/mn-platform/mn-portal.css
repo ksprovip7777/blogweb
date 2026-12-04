@@ -3,13 +3,14 @@
    ========================================================================== */
 
 :root {
-  --mn-ink: #172b3a;
-  --mn-muted: #5b6e7d;
-  --mn-line: #dce6ee;
-  --mn-bg: #f4f7fa;
+  --mn-ink: #0f172a;
+  --mn-muted: #475569;
+  --mn-line: #e2e8f0;
+  --mn-bg: #f8fafc;
   --mn-surface: #ffffff;
-  --mn-primary: #126b68;
-  --mn-primary-hover: #0d5452;
+  --mn-primary: #0f766e;
+  --mn-primary-hover: #115e59;
+  --mn-accent: #f97316;
   --mn-danger: #b42318;
   --mn-danger-bg: #fef3f2;
   --mn-ok: #146c43;
@@ -17,11 +18,11 @@
   --mn-warn: #9a5b13;
   --mn-warn-bg: #fff6e5;
   --mn-radius: 14px;
-  --mn-shadow: 0 8px 28px rgba(20, 48, 68, 0.06);
+  --mn-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
 }
 
 #mn-platform-root {
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--mn-ink);
   background: var(--mn-bg);
   padding: 24px 16px 48px;
@@ -621,6 +622,73 @@ html.mn-font-xl #mn-platform-root textarea { font-size: 1em; min-height: 46px; }
   text-align: center;
   font-size: 16px;
   font-weight: 700;
+}
+.mn-catalog-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.mn-sort-select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--mn-line);
+  background: var(--mn-surface);
+  color: var(--mn-ink);
+  font-weight: 700;
+  font-size: 14px;
+}
+.mn-product-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.mn-sku-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--mn-muted);
+  background: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.mn-spec-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.mn-spec-tag {
+  font-size: 12px;
+  color: var(--mn-primary);
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.mn-loadmore-wrap {
+  text-align: center;
+  margin-top: 20px;
+}
+.mn-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.mn-skeleton {
+  height: 300px;
+  border-radius: var(--mn-radius);
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: mnShimmer 1.3s infinite;
+}
+@keyframes mnShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 @media (max-width: 780px) {

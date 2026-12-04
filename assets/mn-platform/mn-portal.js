@@ -77,6 +77,9 @@
     activeCustomerTab: 'catalog',
     activeStaffTab: 'orders',
     products: [],
+    catalogQuery: '',
+    catalogSort: 'default',
+    catalogVisible: 24,
     cart: [],
     checkout: null,
     checkoutKey: '',
@@ -120,9 +123,76 @@
     return state.cart.reduce((sum, x) => sum + (Number(x.quantity) || 0), 0);
   }
 
+  function removeAccents(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
+  }
+
   function refreshCartBadge() {
+    const c = cartCount();
     const el = $('#mn-cart-badge');
-    if (el) el.textContent = String(cartCount());
+    if (el) el.textContent = String(c);
+    try { window.dispatchEvent(new CustomEvent('mn:cart-updated', { detail: { count: c } })); } catch (_) {}
+  }
+
+  function renderCatalogGridOnly() {
+    const grid = $('#mn-product-grid');
+    const info = $('#mn-catalog-info');
+    const moreWrap = $('#mn-loadmore-wrap');
+    if (!grid) return;
+
+    const q = removeAccents((state.catalogQuery || '').trim());
+    let list = state.products.map((x, idx) => ({ x, idx })).filter(item => {
+      if (!q) return true;
+      const hay = removeAccents([item.x.productName, item.x.sku, item.x.brand, item.x.material, item.x.categoryName].filter(Boolean).join(' '));
+      return hay.includes(q);
+    });
+
+    if (state.catalogSort === 'name_asc') {
+      list.sort((a, b) => String(a.x.productName || '').localeCompare(String(b.x.productName || ''), 'vi'));
+    } else if (state.catalogSort === 'name_desc') {
+      list.sort((a, b) => String(b.x.productName || '').localeCompare(String(a.x.productName || ''), 'vi'));
+    }
+
+    const total = list.length;
+    const shown = Math.min(state.catalogVisible, total);
+    if (info) {
+      info.innerHTML = 'Hiển thị <strong>' + shown + '</strong> / <strong>' + total + '</strong> sản phẩm';
+    }
+
+    if (!total) {
+      grid.innerHTML = '<p class="mn-empty">Không tìm thấy sản phẩm phù hợp. Cô/Chú thử bấm nút "Tất cả" hoặc tìm bằng từ ngắn hơn.</p>';
+      if (moreWrap) moreWrap.hidden = true;
+      return;
+    }
+
+    grid.innerHTML = list.slice(0, shown).map(({ x, idx }) => {
+      const img = safeImageUrl(x.mainImageUrl);
+      const specs = [x.brand, x.material].filter(Boolean).map(s => '<span class="mn-spec-tag">' + esc(s) + '</span>').join('');
+      return '<article class="mn-product"><div class="mn-product-image">' +
+        (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
+        '</div><div class="mn-product-body">' +
+          '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span></div>' +
+          '<h4>' + esc(x.productName) + '</h4>' +
+          (specs ? '<div class="mn-spec-row">' + specs + '</div>' : '') +
+          '<span class="mn-muted">Giá tính tự động theo bảng giá áp dụng</span>' +
+          '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">+ Thêm vào giỏ</button>' +
+        '</div></article>';
+    }).join('');
+
+    if (moreWrap) {
+      if (total > shown) {
+        moreWrap.hidden = false;
+        const btn = $('#mn-loadmore-btn');
+        if (btn) btn.textContent = 'Xem thêm (' + (total - shown) + ' sản phẩm còn lại)';
+      } else {
+        moreWrap.hidden = true;
+      }
+    }
   }
 
   let toastTimer = null;
@@ -339,34 +409,51 @@
     state.activeCustomerTab = tab;
     const p = $('#mn-customer-panel');
     if (!p) return;
-    p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+    if (tab === 'catalog') {
+      p.innerHTML = '<div class="mn-skeleton-grid"><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div><div class="mn-skeleton"></div></div>';
+    } else {
+      p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+    }
     document.querySelectorAll('[data-customer]').forEach(x => x.classList.toggle('active', x.dataset.customer === tab));
 
     try {
       if (tab === 'catalog') {
         const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
         state.products = r.items || [];
+        state.catalogVisible = 24;
+        const quickCats = [
+          { label: 'Tất cả', q: '' },
+          { label: '🥃 Ly / Cốc', q: 'Ly' },
+          { label: '☕ Trà & Cà phê', q: 'Tra' },
+          { label: '🍺 Bia & Rượu', q: 'Bia' },
+          { label: '🏺 Bình nước', q: 'Binh' },
+          { label: '🍱 Hũ / Hộp', q: 'Hop' },
+          { label: '🥣 Chén / Tô / Đĩa', q: 'Chen' },
+          { label: '💐 Lọ hoa', q: 'Hoa' },
+          { label: '🎁 Bộ quà tặng', q: 'Bo' }
+        ];
         p.innerHTML =
-          '<div class="mn-panel-title"><div><h3>Danh mục sản phẩm Lotus Glass</h3><p>' + Number(r.total || 0) + ' sản phẩm đang bán · Chạm danh mục hoặc bấm nút micro để tìm nhanh</p></div>' +
+          '<div class="mn-panel-title"><div><h3>Danh mục Thủy Tinh Gia Dụng Lotus Glass</h3><p>' + Number(r.total || 0) + ' sản phẩm chính hãng · Chạm nhóm sản phẩm hoặc bấm 🎤 để nói</p></div>' +
           '<div class="mn-search-wrap">' +
-            '<input id="mn-search" class="mn-search" type="search" placeholder="Gõ hoặc bấm 🎤 để nói tên sản phẩm…">' +
+            '<input id="mn-search" class="mn-search" type="search" value="' + esc(state.catalogQuery || '') + '" placeholder="Gõ không dấu (vd: coc quai, binh) hoặc bấm 🎤…">' +
             '<button type="button" class="mn-btn mn-outline mn-voice-btn" data-action="voice-search" title="Tìm bằng giọng nói tiếng Việt">🎤 Nói</button>' +
           '</div></div>' +
           '<div class="mn-quick-chips" role="group" aria-label="Lọc nhanh loại thủy tinh">' +
-            ['Tất cả', 'Ly', 'Bình', 'Chén', 'Tô', 'Dĩa', 'Hộp', 'Bộ'].map((kw, idx) =>
-              '<button type="button" class="mn-chip-btn' + (idx === 0 ? ' active' : '') + '" data-action="quick-cat" data-query="' + (idx === 0 ? '' : esc(kw)) + '">' + esc(kw) + '</button>'
+            quickCats.map((item, idx) =>
+              '<button type="button" class="mn-chip-btn' + ((state.catalogQuery || '') === item.q && (idx === 0 || item.q) ? ' active' : '') + '" data-action="quick-cat" data-query="' + esc(item.q) + '">' + esc(item.label) + '</button>'
             ).join('') +
           '</div>' +
-          (state.products.length
-            ? '<div class="mn-product-grid">' + state.products.map((x, i) => {
-                const img = safeImageUrl(x.mainImageUrl);
-                return '<article class="mn-product"><div class="mn-product-image">' +
-                  (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
-                  '</div><div class="mn-product-body"><small>' + esc(x.sku) + '</small><h4>' + esc(x.productName) + '</h4>' +
-                  '<p>' + esc(x.brand || x.material || '') + '</p><span class="mn-muted">Giá tính tự động theo bảng giá áp dụng</span>' +
-                  '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + i + '">+ Thêm vào giỏ</button></div></article>';
-              }).join('') + '</div>'
-            : '<p class="mn-empty">Chưa có sản phẩm đang hoạt động.</p>');
+          '<div class="mn-catalog-toolbar">' +
+            '<div id="mn-catalog-info" class="mn-muted"></div>' +
+            '<select id="mn-catalog-sort" class="mn-sort-select" aria-label="Sắp xếp sản phẩm">' +
+              '<option value="default"' + (state.catalogSort === 'default' ? ' selected' : '') + '>Sắp xếp: Mặc định</option>' +
+              '<option value="name_asc"' + (state.catalogSort === 'name_asc' ? ' selected' : '') + '>Tên sản phẩm: A → Z</option>' +
+              '<option value="name_desc"' + (state.catalogSort === 'name_desc' ? ' selected' : '') + '>Tên sản phẩm: Z → A</option>' +
+            '</select>' +
+          '</div>' +
+          '<div id="mn-product-grid" class="mn-product-grid"></div>' +
+          '<div id="mn-loadmore-wrap" class="mn-loadmore-wrap" hidden><button id="mn-loadmore-btn" type="button" class="mn-btn mn-outline" data-action="catalog-loadmore">Xem thêm sản phẩm</button></div>';
+        renderCatalogGridOnly();
       } else if (tab === 'promotions') {
         const r = await mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } });
         const a = r.items || [];
@@ -1476,14 +1563,19 @@
       }
       return;
     }
+    if (act === 'catalog-loadmore') {
+      state.catalogVisible += 24;
+      renderCatalogGridOnly();
+      return;
+    }
     if (act === 'quick-cat') {
       const q = String(a.dataset.query || '');
+      state.catalogQuery = q;
+      state.catalogVisible = 24;
       const input = $('#mn-search');
-      if (input) {
-        input.value = q;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+      if (input) input.value = q;
       document.querySelectorAll('.mn-chip-btn').forEach(btn => btn.classList.toggle('active', btn === a));
+      renderCatalogGridOnly();
       return;
     }
     if (act === 'voice-search') {
@@ -2043,16 +2135,19 @@
 
   function onInput(e) {
     if (e.target.id === 'mn-search') {
-      const q = e.target.value.trim().toLocaleLowerCase('vi');
-      document.querySelectorAll('.mn-product').forEach((card, i) => {
-        const x = state.products[i] || {};
-        const hay = [x.productName, x.sku, x.brand, x.material].filter(Boolean).join(' ').toLocaleLowerCase('vi');
-        card.hidden = q.length > 0 && !hay.includes(q);
-      });
+      state.catalogQuery = e.target.value;
+      state.catalogVisible = 24;
+      renderCatalogGridOnly();
     }
   }
 
   function onChange(e) {
+    if (e.target.id === 'mn-catalog-sort') {
+      state.catalogSort = e.target.value || 'default';
+      state.catalogVisible = 24;
+      renderCatalogGridOnly();
+      return;
+    }
     if (e.target.name === 'address_id' && e.target.closest('form[data-form="checkout-quote"]')) {
       (async () => {
         const r = await mnBackend2Request('mnCatalogListCustomerDeliveryOptions', { input: { address_id: e.target.value } });
@@ -2076,6 +2171,7 @@
     if (!host()) return;
     loadCart();
     shell();
+    refreshCartBadge();
     try {
       const h = await mnBackend2Health();
       $('#mn-api-status').textContent = 'Backend 2 · ' + h.status;
@@ -2110,11 +2206,26 @@
 
   window.addEventListener('mn:filter-catalog', ev => {
     const q = String((ev && ev.detail && ev.detail.query) || '').trim();
+    state.catalogQuery = q;
+    state.catalogVisible = 24;
     const input = $('#mn-search');
     if (input) {
       input.value = q;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      renderCatalogGridOnly();
       input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      const root = host();
+      if (root) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  window.addEventListener('mn:open-cart', () => {
+    const root = host();
+    if (root) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (state.view === 'customer' && state.customer) {
+      loadCustomer('cart');
+    } else {
+      note('Cô/Chú vui lòng đăng nhập bằng số điện thoại để xem giỏ hàng và đặt mua.');
     }
   });
 })();
