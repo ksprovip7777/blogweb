@@ -7,6 +7,77 @@
  * record scope as two separate checks. Never pass a client-supplied actor ID.
  */
 
+const MN_AUTHZ_CATALOG_CACHE_TTL_SEC = 300;
+
+function mnAuthzCatalogCacheKey_() {
+  return 'MN_AUTHZ_CATALOG_V1_' + (typeof mnDbId_ === 'function' ? mnDbId_() : 'DEFAULT');
+}
+
+function mnAuthzInvalidateCatalogCache_() {
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      CacheService.getScriptCache().remove(mnAuthzCatalogCacheKey_());
+    }
+  } catch (e) {}
+}
+
+/**
+ * Load active Roles, Permissions, and RolePermissions with 5-minute ScriptCache
+ * backing (automatically invalidated on seed or writes to those 3 catalog tables).
+ * Users, Customers, and UserRoles remain uncached so account/role revocations
+ * take effect immediately.
+ */
+function mnAuthzLoadCatalog_() {
+  const key = mnAuthzCatalogCacheKey_();
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      const raw = CacheService.getScriptCache().get(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.roleById && parsed.permsByRoleId) return parsed;
+      }
+    }
+  } catch (e) {}
+
+  const roleById = {};
+  MN_DB.all('Roles').forEach(row => {
+    if (String(row.status) === 'ACTIVE') {
+      roleById[String(row.role_id)] = {
+        role_id: String(row.role_id),
+        role_code: String(row.role_code)
+      };
+    }
+  });
+
+  const permCodeById = {};
+  MN_DB.all('Permissions').forEach(row => {
+    if (String(row.status) === 'ACTIVE') {
+      permCodeById[String(row.permission_id)] = String(row.permission_code);
+    }
+  });
+
+  const permsByRoleId = {};
+  MN_DB.all('RolePermissions').forEach(row => {
+    if (String(row.status) !== 'ACTIVE') return;
+    const rid = String(row.role_id);
+    const pcode = permCodeById[String(row.permission_id)];
+    if (!roleById[rid] || !pcode) return;
+    if (!permsByRoleId[rid]) permsByRoleId[rid] = [];
+    permsByRoleId[rid].push(pcode);
+  });
+
+  const catalog = { roleById: roleById, permsByRoleId: permsByRoleId };
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      const serialized = JSON.stringify(catalog);
+      if (serialized.length < 95000) {
+        CacheService.getScriptCache().put(key, serialized, MN_AUTHZ_CATALOG_CACHE_TTL_SEC);
+      }
+    }
+  } catch (e) {}
+  return catalog;
+}
+
 function mnAuthzResolvePrincipal_(sessionToken) {
   const session = mnAuthReadSession_(sessionToken);
   if (!session) return null;
@@ -32,24 +103,19 @@ function mnAuthzResolvePrincipal_(sessionToken) {
     String(row.user_id) === String(user.user_id) && String(row.status) === 'ACTIVE' &&
     !row.revoked_at
   );
-  const activeRoles = MN_DB.all('Roles').filter(row => String(row.status) === 'ACTIVE');
-  const roleById = {};
-  activeRoles.forEach(row => { roleById[String(row.role_id)] = row; });
+  const catalog = mnAuthzLoadCatalog_();
 
   const roles = activeAssignments
-    .map(row => roleById[String(row.role_id)])
+    .map(row => catalog.roleById[String(row.role_id)])
     .filter(Boolean);
   const roleIds = roles.map(row => String(row.role_id));
   const roleCodes = roles.map(row => String(row.role_code));
 
-  const activeRolePermissions = MN_DB.all('RolePermissions').filter(row =>
-    roleIds.includes(String(row.role_id)) && String(row.status) === 'ACTIVE'
-  );
-  const permissionIds = activeRolePermissions.map(row => String(row.permission_id));
-  const permissions = MN_DB.all('Permissions')
-    .filter(row => permissionIds.includes(String(row.permission_id)) &&
-      String(row.status) === 'ACTIVE')
-    .map(row => String(row.permission_code));
+  const permissions = [];
+  roleIds.forEach(rid => {
+    const list = catalog.permsByRoleId[rid] || [];
+    for (let i = 0; i < list.length; i++) permissions.push(list[i]);
+  });
 
   return Object.freeze({
     userId: String(user.user_id),
@@ -69,12 +135,10 @@ function mnAuthzGetUserActiveRoleCodes_(userId) {
     !row.revoked_at
   );
   if (!activeAssignments.length) return [];
-  const activeRoles = MN_DB.all('Roles').filter(row => String(row.status) === 'ACTIVE');
-  const roleById = {};
-  activeRoles.forEach(row => { roleById[String(row.role_id)] = row; });
+  const catalog = mnAuthzLoadCatalog_();
   return Array.from(new Set(
     activeAssignments
-      .map(row => roleById[String(row.role_id)])
+      .map(row => catalog.roleById[String(row.role_id)])
       .filter(Boolean)
       .map(row => String(row.role_code))
   ));

@@ -65,4 +65,59 @@ test('MN_DB read cache eliminates redundant sheet reads and invalidates on write
   assert.equal(audits.length, 1);
   assert.equal(audits[0].entity_type, 'Categories');
   assert.equal(audits[0].module_code, 'CATALOG'); // Fixed bug: was always 'PLATFORM'
+
+  // Multi-write inside warm connection must NOT reopen SpreadsheetApp.openById per write
+  const opensBefore = gas.stats.openByIdCalls;
+  const upd = gas.db.update('Categories', cat.id, { category_name: 'Ly cao cấp' }, null, 'Rename');
+  assert.equal(upd.success, true);
+  assert.equal(gas.stats.openByIdCalls, opensBefore);
+  assert.equal(gas.db.byId('Categories', cat.id).category_name, 'Ly cao cấp');
+});
+
+test('RBAC catalog ScriptCache cuts repeated sheet reads and invalidates immediately on revoke', () => {
+  const gas = createGasRuntime({
+    properties: {
+      MN_AUTH_PASSWORD_PEPPER_V1: 'test-pepper-secret-at-least-32-characters-long',
+      MN_AUTH_BOOTSTRAP_SECRET: 'bootstrap-secret-at-least-32-characters-long'
+    }
+  });
+  gas.ctx.mnCreateIsolatedTestWorkbook();
+  gas.ctx.mnRunIsolatedWorkbookAcceptance();
+  gas.ctx.mnSeedAuthorizationCatalog_();
+  gas.ctx.mnAuthBootstrapFirstAdmin_({
+    bootstrapSecret: 'bootstrap-secret-at-least-32-characters-long',
+    phone: '0900000001',
+    fullName: 'Admin TEST',
+    email: 'admin@test.local',
+    password: 'AdminPassword123!'
+  });
+
+  const login = gas.post({ action: 'mnAuthStaffLogin', phone: '0900000001', password: 'AdminPassword123!' });
+  assert.equal(login.success, true);
+
+  // Clear ScriptCache to measure cold vs warm RBAC catalog reads across separate HTTP requests
+  gas.scriptCache._clear();
+  gas.stats.sheetReads = 0;
+  const firstMe = gas.post({ action: 'mnAuthMe', sessionToken: login.sessionToken });
+  const readsCold = gas.stats.sheetReads;
+  assert.equal(firstMe.authenticated, true);
+
+  gas.stats.sheetReads = 0;
+  const secondMe = gas.post({ action: 'mnAuthMe', sessionToken: login.sessionToken });
+  const readsWarm = gas.stats.sheetReads;
+  assert.equal(secondMe.authenticated, true);
+  assert.ok(readsWarm < readsCold, `Expected warm RBAC reads (${readsWarm}) < cold reads (${readsCold})`);
+  assert.ok(readsCold - readsWarm >= 6, `Expected at least 6 fewer sheet reads (saved ${readsCold - readsWarm})`);
+
+  // Revoking a RolePermission must immediately invalidate RBAC ScriptCache
+  const rp = gas.db.all('RolePermissions').find(r => r.status === 'ACTIVE');
+  const perm = gas.db.byId('Permissions', rp.permission_id);
+  const adminRole = gas.db.all('Roles').find(r => r.role_code === 'ADMIN');
+  const adminGrant = gas.db.all('RolePermissions').find(
+    r => r.role_id === adminRole.role_id && r.permission_id === perm.permission_id && r.status === 'ACTIVE'
+  );
+  gas.db.update('RolePermissions', adminGrant.role_permission_id, { status: 'REVOKED' }, null, 'Revoke test');
+
+  const principalAfter = gas.ctx.mnAuthzResolvePrincipal_(login.sessionToken);
+  assert.equal(principalAfter.permissionCodes.includes(perm.permission_code), false);
 });

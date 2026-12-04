@@ -198,6 +198,9 @@ function mnSeedAuthorizationCatalog_(actorUserId) {
     const grantsCreated = mnAuthzBatchAppend_('RolePermissions', grantsToInsert);
 
     if (rolesToInsert.length || permissionsToInsert.length || grantsCreated) {
+      if (typeof mnAuthzInvalidateCatalogCache_ === 'function') {
+        mnAuthzInvalidateCatalogCache_();
+      }
       MN_DB.audit_(actorUserId || null, 'RolePermissions', 'AUTHZ_CATALOG_SEED', 'SEED', null, {
         rolesCreated: rolesToInsert.length,
         permissionsCreated: permissionsToInsert.length,

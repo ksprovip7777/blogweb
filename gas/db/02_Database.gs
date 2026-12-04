@@ -8,6 +8,7 @@
 const MN_DB = {
   _cache: {},
   _pkCache: {},
+  _rowIndexCache: {},
   _headerCache: {},
   _sheetCache: {},
   _cacheDbId: '',
@@ -18,6 +19,7 @@ const MN_DB = {
     if (this._cacheDbId !== id) {
       this._cache = {};
       this._pkCache = {};
+      this._rowIndexCache = {};
       this._headerCache = {};
       this._sheetCache = {};
       this._journalRows = {};
@@ -25,15 +27,26 @@ const MN_DB = {
     }
   },
 
-  clearCache(table) {
+  clearDataCache(table) {
     if (table) {
       delete this._cache[table];
       delete this._pkCache[table];
-      delete this._headerCache[table];
+      delete this._rowIndexCache[table];
       return;
     }
     this._cache = {};
     this._pkCache = {};
+    this._rowIndexCache = {};
+  },
+
+  clearCache(table) {
+    if (table) {
+      this.clearDataCache(table);
+      return;
+    }
+    this._cache = {};
+    this._pkCache = {};
+    this._rowIndexCache = {};
     this._headerCache = {};
     this._sheetCache = {};
     this._journalRows = {};
@@ -64,17 +77,28 @@ const MN_DB = {
     this._ensureCacheScope_();
     if (!this._cache[table]) {
       const sh = this.sheet(table), headers = this.headers(table);
-      if (sh.getLastRow() <= 1) {
+      const d = MN_SCHEMA._tables[table] || null;
+      const pkColIdx = d ? headers.indexOf(d.pk) : -1;
+      const rowIdx = Object.create(null);
+      const lastRow = sh.getLastRow();
+      if (lastRow <= 1) {
         this._cache[table] = [];
       } else {
-        this._cache[table] = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues()
-          .filter(r => r.some(v => v !== '' && v !== null))
-          .map(r => {
-            const o = {};
-            headers.forEach((h, i) => o[h] = r[i]);
-            return o;
-          });
+        const raw = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();
+        const rows = [];
+        for (let i = 0; i < raw.length; i++) {
+          const r = raw[i];
+          if (!r.some(v => v !== '' && v !== null)) continue;
+          const o = {};
+          for (let c = 0; c < headers.length; c++) o[headers[c]] = r[c];
+          rows.push(o);
+          if (pkColIdx >= 0 && r[pkColIdx] !== '' && r[pkColIdx] !== null) {
+            rowIdx[String(r[pkColIdx])] = i + 2;
+          }
+        }
+        this._cache[table] = rows;
       }
+      this._rowIndexCache[table] = rowIdx;
       delete this._pkCache[table];
     }
     return this._cache[table].map(r => Object.assign({}, r));
@@ -261,15 +285,34 @@ const MN_DB = {
 
   /**
    * Execute a compound domain operation under the ScriptLock.
-   * Clears the per-invocation read cache upon acquiring the lock so reads
-   * observe the latest committed sheet state. Call only insertUnlocked_/updateUnlocked_
-   * from inside this callback.
+   * Clears only row-data caches upon acquiring the lock (keeping Spreadsheet
+   * connection, sheet handles, and row-1 headers warm across lock acquisitions).
+   * Call only insertUnlocked_/updateUnlocked_ from inside this callback.
    */
   withLock(callback) {
     return mnWithLock_(() => {
-      this.clearCache();
+      this.clearDataCache();
       return callback();
     });
+  },
+
+  _cacheUpsertRow_(table, pkName, row, physicalRowNumber) {
+    const pkKey = String(row[pkName]);
+    const copy = Object.assign({}, row);
+    if (this._cache[table]) {
+      const existingIdx = this._cache[table].findIndex(r => String(r[pkName]) === pkKey);
+      if (existingIdx >= 0) this._cache[table][existingIdx] = copy;
+      else this._cache[table].push(copy);
+    }
+    if (this._pkCache[table]) {
+      this._pkCache[table][pkKey] = copy;
+    }
+    if (!this._rowIndexCache[table]) this._rowIndexCache[table] = Object.create(null);
+    if (physicalRowNumber >= 2) this._rowIndexCache[table][pkKey] = physicalRowNumber;
+    if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
+        typeof mnAuthzInvalidateCatalogCache_ === 'function') {
+      mnAuthzInvalidateCatalogCache_();
+    }
   },
 
   insertUnlocked_(table, input, actorId, requestKey) {
@@ -300,7 +343,7 @@ const MN_DB = {
     this.formatTextColumns_(table, targetRow);
     targetSheet.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
-    this.clearCache(table);
+    this._cacheUpsertRow_(table, d.pk, row, targetRow);
     this.journalFinish_(journalId, 'COMMITTED');
 
     const result = {success:true,id:row[d.pk],data:row};
@@ -321,14 +364,23 @@ const MN_DB = {
     if(headers.includes('updated_by') && actorId) next.updated_by=actorId;
     this.normalizeTextColumns_(table,next);
     this.validate(table,next,id);
-    const values=sh.getRange(2,1,Math.max(0,sh.getLastRow()-1),headers.length).getValues();
     const pkIndex=headers.indexOf(d.pk);
-    const index=values.findIndex(row=>String(row[pkIndex])===String(id));
-    mnAssert_(index>=0,'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
+    const lastRow=sh.getLastRow();
+    let physicalRow=-1;
+    const hintRow=this._rowIndexCache[table]?this._rowIndexCache[table][String(id)]:0;
+    if(hintRow>=2&&hintRow<=lastRow){
+      if(String(sh.getRange(hintRow,pkIndex+1).getValue())===String(id)) physicalRow=hintRow;
+    }
+    if(physicalRow<0&&lastRow>=2){
+      const pkCol=sh.getRange(2,pkIndex+1,lastRow-1,1).getValues();
+      const idx=pkCol.findIndex(r=>String(r[0])===String(id));
+      if(idx>=0) physicalRow=idx+2;
+    }
+    mnAssert_(physicalRow>=2,'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
     const journalId=this.journalStart_('UPDATE',table,id,{before:old,after:next});
-    this.formatTextColumns_(table,index+2);
-    sh.getRange(index+2,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
-    this.clearCache(table);
+    this.formatTextColumns_(table,physicalRow);
+    sh.getRange(physicalRow,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
+    this._cacheUpsertRow_(table,d.pk,next,physicalRow);
     this.journalFinish_(journalId,'COMMITTED');
     this.audit_(actorId,table,id,'UPDATE',old,next,reason);
     return {success:true,id,data:next};
@@ -336,8 +388,12 @@ const MN_DB = {
 
   /** Infrastructure tables are append/update controlled internally. */
   infra(name) {
+    this._ensureCacheScope_();
+    const cacheKey = '__INFRA__:' + name;
+    if (this._sheetCache[cacheKey]) return this._sheetCache[cacheKey];
     const sh = mnDb_().getSheetByName(name);
     mnAssert_(sh, 'Thiếu infrastructure tab: ' + name, 'INTERNAL_ERROR');
+    this._sheetCache[cacheKey] = sh;
     return sh;
   },
 
@@ -405,6 +461,6 @@ const MN_DB = {
     this.formatTextColumns_('AuditLogs', targetRow);
     sh.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] ?? '')]);
-    this.clearCache('AuditLogs');
+    this._cacheUpsertRow_('AuditLogs', d.pk, row, targetRow);
   }
 };
