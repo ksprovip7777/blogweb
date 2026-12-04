@@ -268,4 +268,14 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-modal-backdrop/);
   assert.match(portalCss, /\.mn-kpi-strip/);
   assert.match(portalCss, /\.mn-bulk-bar/);
+
+  // Schema-to-UI alignment guards: Promotion window_type enum, ZoneMap upsert/delete, full Product & Category schemas
+  assert.doesNotMatch(portalJs, /name="window_type"\s+value="PRIMARY"/);
+  assert.match(portalJs, /value="ORDER".*value="PAYMENT".*value="DELIVERY"/);
+  assert.match(portalJs, /parseBulkCategories/);
+  assert.match(portalJs, /name="parent_category_id"/);
+  assert.match(portalJs, /name="carton_quantity"/);
+  assert.match(portalJs, /name="max_quantity"/);
+  assert.match(portalJs, /cat-zone-remove/);
+  assert.match(portalJs, /fragile_handling_note/);
 });

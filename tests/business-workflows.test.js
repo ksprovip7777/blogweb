@@ -826,6 +826,8 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.ok(invWs.warehouses.some(w => w.warehouseId === wh.id));
   assert.ok(invWs.balances.some(b => b.productId === prod.id && b.onHand >= 6));
   assert.ok(invWs.receipts.length >= 1);
+  assert.ok(Array.isArray(invWs.movements) && invWs.movements.length >= 1);
+  assert.ok(invWs.movements[0].sku === 'LG-CUP-350');
 
   const delWs = gas.post({ action: 'mnDeliveryListStaffResources', sessionToken: warehouse.token });
   assert.equal(delWs.success, true);
@@ -837,9 +839,77 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.equal(finWs.success, true);
   assert.ok(finWs.receipts.some(r => r.receiptId === receipt.id));
   assert.ok(finWs.supplierSummaries.some(s => s.counterpartyCode === 'LOTUS_HQ' && s.balance === 5000000));
+  // Cancelled order2 MUST NOT appear in allocatable openOrders (regression for o.order_status typo)
+  assert.equal(finWs.openOrders.some(o => o.orderId === order2.orderId), false);
 
   const promoWs = gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: admin });
   assert.equal(promoWs.success, true);
   assert.ok(promoWs.notices.length >= 1);
   assert.ok(promoWs.campaigns.length >= 1);
+  assert.ok(Array.isArray(promoWs.evaluations));
+
+  // 16. Cross-domain relational enrichment checks: Category hierarchy, Product full specs, Order linkages, Shipment item metadata, Address delivery fields, Loyalty detail
+  const childCat = gas.post({
+    action: 'mnCatalogCreateCategory',
+    sessionToken: admin,
+    input: { category_code: 'CUP_HIGH', category_name: 'Ly cao cấp', parent_category_id: cat.id, sort_order: 2 }
+  });
+  assert.equal(childCat.success, true);
+  // Cannot deactivate parent category while child category is still ACTIVE
+  const stopParentFail = gas.post({
+    action: 'mnCatalogSetStatus',
+    sessionToken: admin,
+    table: 'Categories',
+    id: cat.id,
+    status: 'INACTIVE',
+    reason: 'Kiểm tra ràng buộc danh mục con'
+  });
+  assert.equal(stopParentFail.success, false);
+
+  const listedProds = gas.post({
+    action: 'mnCatalogListProducts',
+    sessionToken: customer.sessionToken,
+    filters: { query: 'Ly thủy tinh' }
+  });
+  assert.equal(listedProds.success, true);
+  assert.ok(listedProds.items.some(p => p.productId === prod.id && p.categoryName === 'Ly thủy tinh' && p.unitName === 'Thùng'));
+
+  const wsFull = gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: admin });
+  assert.equal(wsFull.success, true);
+  assert.ok(wsFull.products.some(p => p.productId === prod.id && 'cartonQuantity' in p && 'specificationsJson' in p && 'galleryJson' in p));
+
+  const updAddr = gas.post({
+    action: 'mnCrmUpdateCustomerAddress',
+    sessionToken: customer.sessionToken,
+    addressId: addr.addressId,
+    changes: { truck_access: true, parking_notes: 'Đỗ cổng B', delivery_time_note: '9h-11h', fragile_handling_note: 'Xếp riêng từng kiện' },
+    reason: 'Bổ sung lưu ý giao hàng thủy tinh'
+  });
+  assert.equal(updAddr.success, true);
+  const custAddrs = gas.post({ action: 'mnCrmListCustomerAddresses', sessionToken: customer.sessionToken });
+  assert.equal(custAddrs.items[0].truck_access, true);
+  assert.equal(custAddrs.items[0].fragile_handling_note, 'Xếp riêng từng kiện');
+
+  const staffOrderDetail = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: draft.orderId });
+  assert.equal(staffOrderDetail.success, true);
+  assert.ok(Array.isArray(staffOrderDetail.events) && staffOrderDetail.events.length >= 2);
+  assert.ok(Array.isArray(staffOrderDetail.allocations) && staffOrderDetail.allocations.length >= 1);
+  assert.ok(Array.isArray(staffOrderDetail.shipments) && staffOrderDetail.shipments.length >= 1);
+  assert.ok(Array.isArray(staffOrderDetail.receiptAllocations) && staffOrderDetail.receiptAllocations.length >= 1);
+  assert.ok(staffOrderDetail.vatRequest && staffOrderDetail.vatRequest.eInvoice && staffOrderDetail.vatRequest.eInvoice.invoiceNumber === '00001234');
+
+  const custOrderDetail = gas.post({ action: 'mnOrderGetDetail', sessionToken: customer.sessionToken, orderId: draft.orderId });
+  assert.equal(custOrderDetail.success, true);
+  assert.ok(custOrderDetail.vatRequest && custOrderDetail.vatRequest.eInvoice);
+  assert.ok(Array.isArray(custOrderDetail.shipments) && custOrderDetail.shipments.length >= 1);
+
+  const enrichedShp = gas.post({ action: 'mnDeliveryGetShipment', sessionToken: driver2.token, shipmentId: shp.shipmentId });
+  assert.equal(enrichedShp.success, true);
+  assert.equal(enrichedShp.items[0].sku, 'LG-CUP-350');
+  assert.equal(enrichedShp.items[0].productName, 'Ly thủy tinh Lotus 350ml');
+  assert.ok(enrichedShp.items[0].orderCode);
+
+  const loy = gas.post({ action: 'mnFinanceGetLoyaltyBalance', sessionToken: customer.sessionToken });
+  assert.equal(loy.success, true);
+  assert.ok(Array.isArray(loy.transactions) && Array.isArray(loy.rewards) && Array.isArray(loy.redemptions));
 });

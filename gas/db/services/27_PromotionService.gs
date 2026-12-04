@@ -391,6 +391,29 @@ function mnPromotionGetAdminWorkspace_(principal) {
     giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
     fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
   })):[];
-  return {success:true,notices,campaigns,windows,rules,benefits};
+  const campById={};
+  campaigns.forEach(c=>{campById[String(c.campaignId)]=c;});
+  const custById={};
+  const orderById={};
+  if(isAdmin){
+    MN_DB.all('Customers').forEach(c=>{custById[String(c.customer_id)]=c;});
+    MN_DB.all('SalesOrders').forEach(o=>{orderById[String(o.sales_order_id)]=o;});
+  }
+  const evaluations=isAdmin?MN_DB.all('PromotionOrderEvaluations').slice().sort((a,b)=>
+    Date.parse(b.evaluated_at||0)-Date.parse(a.evaluated_at||0)
+  ).slice(0,50).map(ev=>{
+    const camp=campById[String(ev.campaign_id)]||{};
+    const cust=custById[String(ev.customer_id)]||{};
+    const ord=ev.sales_order_id?(orderById[String(ev.sales_order_id)]||{}):{};
+    return {
+      evaluationId:ev.promotion_evaluation_id,campaignId:ev.campaign_id,
+      campaignCode:camp.campaignCode||'',campaignName:camp.campaignName||'',
+      salesOrderId:ev.sales_order_id||'',orderCode:ord.order_code||'',kvOrderId:ev.kv_order_id||'',
+      customerId:ev.customer_id,customerName:cust.customer_name||'',
+      eligibilityStatus:ev.eligibility_status,eligibleOrderAmount:ev.eligible_order_amount===''?'':Number(ev.eligible_order_amount),
+      evaluatedAt:ev.evaluated_at||'',reviewNotes:ev.review_notes||''
+    };
+  }):[];
+  return {success:true,notices,campaigns,windows,rules,benefits,evaluations};
 }
 

@@ -249,8 +249,12 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
       taxCode:row.tax_code||'',
       companyName:row.company_name||'',
       notes:row.notes||'',
+      tierCode:row.tier_code||'',
+      totalEligiblePurchase:Number(row.total_eligible_purchase||0),
+      defaultAddressId:row.default_address_id||'',
       status:row.status,
-      salesUserId:salesByCustomer[cid]||''
+      salesUserId:salesByCustomer[cid]||'',
+      salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''
     };
   })};
 }
@@ -330,7 +334,7 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
   else mnAuthzRequirePermission_(principal,'CUSTOMER_ADDRESS.MANAGE');
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật địa chỉ.');
   changes=changes||{};
-  const allowed=['recipient_name','recipient_phone','province','district','ward','address_line','access_instructions','status'];
+  const allowed=['recipient_name','recipient_phone','province','district','ward','address_line','latitude','longitude','access_instructions','truck_access','parking_notes','delivery_time_note','fragile_handling_note','status'];
   Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật CustomerAddresses.'+k));
   return MN_DB.withLock(()=>{
     const addr=MN_DB.byId('CustomerAddresses',addressId);
@@ -347,7 +351,20 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
     if(changes.district!==undefined) patch.district=String(changes.district||'').trim();
     if(changes.ward!==undefined) patch.ward=String(changes.ward||'').trim();
     if(changes.address_line!==undefined) patch.address_line=mnCatalogText_(changes.address_line,'địa chỉ chi tiết');
+    const effLat=changes.latitude!==undefined?(changes.latitude==null||changes.latitude===''?'':Number(changes.latitude)):(addr.latitude===''||addr.latitude==null?'':Number(addr.latitude));
+    const effLng=changes.longitude!==undefined?(changes.longitude==null||changes.longitude===''?'':Number(changes.longitude)):(addr.longitude===''||addr.longitude==null?'':Number(addr.longitude));
+    if(changes.latitude!==undefined||changes.longitude!==undefined) {
+      mnAssert_((effLat===''&&effLng==='')||(effLat!==''&&effLng!==''),'Latitude/longitude phải đi cùng nhau.');
+      if(effLat!=='') mnAssert_(Number.isFinite(effLat)&&effLat>=-90&&effLat<=90,'Latitude không hợp lệ.');
+      if(effLng!=='') mnAssert_(Number.isFinite(effLng)&&effLng>=-180&&effLng<=180,'Longitude không hợp lệ.');
+      if(changes.latitude!==undefined) patch.latitude=effLat;
+      if(changes.longitude!==undefined) patch.longitude=effLng;
+    }
     if(changes.access_instructions!==undefined) patch.access_instructions=String(changes.access_instructions||'').trim();
+    if(changes.truck_access!==undefined) patch.truck_access=(changes.truck_access===''||changes.truck_access===null)?'':Boolean(changes.truck_access===true||changes.truck_access==='true');
+    if(changes.parking_notes!==undefined) patch.parking_notes=String(changes.parking_notes||'').trim();
+    if(changes.delivery_time_note!==undefined) patch.delivery_time_note=String(changes.delivery_time_note||'').trim();
+    if(changes.fragile_handling_note!==undefined) patch.fragile_handling_note=String(changes.fragile_handling_note||'').trim();
     if(changes.status!==undefined) {
       const st=String(changes.status||'').trim().toUpperCase();
       mnAssert_(['ACTIVE','INACTIVE'].includes(st),'Trạng thái địa chỉ không hợp lệ.');

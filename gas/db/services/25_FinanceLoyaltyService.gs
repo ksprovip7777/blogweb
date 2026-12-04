@@ -444,8 +444,40 @@ function mnFinanceRecordEInvoice_(input,principal) {
 function mnFinanceGetLoyaltyBalance_(customerId,principal) {
   mnFinanceRequire_(principal,'LOYALTY.READ_OWN');
   mnAuthzRequireCustomerScope_(principal,customerId);
-  const rows=MN_DB.all('PointTransactions').filter(row=>String(row.customer_id)===String(customerId));
-  return {success:true,customerId,balance:rows.reduce((sum,row)=>sum+Number(row.points_change||0),0)};
+  const allTx=MN_DB.all('PointTransactions').filter(row=>String(row.customer_id)===String(customerId));
+  const balance=allTx.reduce((sum,row)=>sum+Number(row.points_change||0),0);
+  const transactions=allTx.slice().sort((a,b)=>Date.parse(b.transaction_at||0)-Date.parse(a.transaction_at||0))
+    .slice(0,50).map(tx=>({
+      transactionId:tx.point_transaction_id,transactionType:tx.transaction_type,
+      pointsChange:Number(tx.points_change||0),pointsBefore:Number(tx.points_before||0),
+      pointsAfter:Number(tx.points_after||0),salesOrderId:tx.sales_order_id||'',
+      transactionAt:tx.transaction_at||'',reason:tx.reason||''
+    }));
+  const rewardById={};
+  const now=Date.now();
+  const rewards=[];
+  MN_DB.all('RewardCatalog').forEach(r=>{
+    rewardById[String(r.reward_id)]=r;
+    if(String(r.status)==='ACTIVE' && mnCatalogEffective_(r.valid_from,r.valid_to,now)) {
+      rewards.push({
+        rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
+        rewardType:r.reward_type,pointsRequired:Number(r.points_required||0),
+        rewardValue:Number(r.reward_value||0),
+        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity)
+      });
+    }
+  });
+  const redemptions=MN_DB.all('RewardRedemptions').filter(rd=>String(rd.customer_id)===String(customerId))
+    .sort((a,b)=>Date.parse(b.redeemed_at||0)-Date.parse(a.redeemed_at||0)).slice(0,30).map(rd=>{
+      const rw=rewardById[String(rd.reward_id)]||{};
+      return {
+        redemptionId:rd.redemption_id,redemptionCode:rd.redemption_code,
+        rewardId:rd.reward_id,rewardName:rw.reward_name||rd.reward_id,
+        pointsUsed:Number(rd.points_used||0),rewardValue:Number(rd.reward_value||0),
+        redeemedAt:rd.redeemed_at||'',status:rd.redemption_status,notes:rd.notes||''
+      };
+    });
+  return {success:true,customerId,balance,transactions,redemptions,rewards};
 }
 
 function mnFinanceAdjustLoyalty_(input,principal) {
@@ -545,7 +577,7 @@ function mnFinanceGetStaffWorkspace_(principal) {
   const openOrders=[];
   MN_DB.all('SalesOrders').forEach(o=>{
     ordersById[String(o.sales_order_id)]=o;
-    if(String(o.order_status)!=='CANCELLED' && String(o.payment_status)!=='PAID') {
+    if(!['DRAFT','CANCELLED'].includes(String(o.fulfillment_status)) && String(o.payment_status)!=='PAID') {
       const cust=customersById[String(o.customer_id)]||{};
       const grand=Number(o.grand_total||0),paid=Number(o.paid_amount_cache||0);
       openOrders.push({

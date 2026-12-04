@@ -383,6 +383,43 @@ function mnOrderGetDetail_(orderId,principal) {
   const created=MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED');
   mnAssert_(created,'Đơn hàng đang được hoàn tất; vui lòng thử lại sau.');
   const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const rawEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
+    .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at));
+  const vatRow=MN_DB.all('VATRequests').filter(row=>String(row.sales_order_id)===String(orderId))
+    .sort((a,b)=>Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0))[0]||null;
+  const einv=vatRow?(MN_DB.all('EInvoices').find(ev=>String(ev.vat_request_id)===String(vatRow.vat_request_id))||null):null;
+  const vatRequest=vatRow?{
+    vatRequestId:vatRow.vat_request_id,requestCode:vatRow.request_code,
+    taxName:vatRow.tax_name,taxCode:vatRow.tax_code,taxAddress:vatRow.tax_address,taxEmail:vatRow.tax_email,
+    invoiceAmount:Number(vatRow.invoice_amount||0),requestStatus:vatRow.request_status,
+    requestedAt:vatRow.requested_at||'',rejectionReason:vatRow.rejection_reason||'',
+    eInvoice:einv?{
+      eInvoiceId:einv.e_invoice_id,providerCode:einv.provider_code,
+      invoiceNumber:einv.invoice_number,invoiceSeries:einv.invoice_series,
+      invoiceStatus:einv.invoice_status,invoiceUrl:einv.invoice_url||'',issuedAt:einv.issued_at||''
+    }:null
+  }:null;
+  const shipmentItems=MN_DB.all('ShipmentItems').filter(si=>String(si.sales_order_id)===String(orderId));
+  const seenShipments={};
+  const shipments=[];
+  shipmentItems.forEach(si=>{
+    const sid=String(si.shipment_id);
+    if(seenShipments[sid]) return;
+    seenShipments[sid]=true;
+    const sh=MN_DB.byId('Shipments',sid);
+    if(!sh) return;
+    const veh=sh.vehicle_id?MN_DB.byId('Vehicles',sh.vehicle_id):null;
+    const drv=sh.driver_user_id?MN_DB.byId('Users',sh.driver_user_id):null;
+    shipments.push(principal.userType==='CUSTOMER'?{
+      shipmentCode:sh.shipment_code,shipmentStatus:sh.shipment_status,
+      plannedDepartureAt:sh.planned_departure_at||'',actualDepartureAt:sh.actual_departure_at||''
+    }:{
+      shipmentId:sh.shipment_id,shipmentCode:sh.shipment_code,shipmentStatus:sh.shipment_status,
+      driverName:drv?drv.full_name:'',driverPhone:drv?drv.phone:'',
+      vehicleCode:veh?veh.vehicle_code:'',licensePlate:veh?veh.license_plate:'',
+      plannedDepartureAt:sh.planned_departure_at||'',actualDepartureAt:sh.actual_departure_at||''
+    });
+  });
   if (principal.userType==='CUSTOMER') {
     const publicOrder={
       order_code:order.order_code,order_date:order.order_date,
@@ -402,12 +439,41 @@ function mnOrderGetDetail_(orderId,principal) {
       discount_amount:row.discount_amount,tax_rate:row.tax_rate,
       tax_amount:row.tax_amount,line_total:row.line_total,line_status:row.line_status
     }));
-    const publicEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
-      .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at))
-      .map(row=>({eventType:row.event_type,eventAt:row.event_at}));
-    return {success:true,order:publicOrder,items:publicItems,events:publicEvents};
+    const publicEvents=rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at}));
+    return {success:true,order:publicOrder,items:publicItems,events:publicEvents,vatRequest:vatRequest,shipments:shipments};
   }
-  return {success:true,order:order,items:items};
+  const itemById={};
+  items.forEach(it=>{itemById[String(it.order_item_id)]=it;});
+  const allocations=MN_DB.all('Allocations').filter(a=>!!itemById[String(a.order_item_id)]).map(a=>{
+    const it=itemById[String(a.order_item_id)]||{};
+    const ri=MN_DB.byId('StockReceiptItems',a.receipt_item_id);
+    const rc=ri?MN_DB.byId('StockReceipts',ri.receipt_id):null;
+    const wh=rc?MN_DB.byId('Warehouses',rc.warehouse_id):null;
+    return {
+      allocationId:a.allocation_id,orderItemId:a.order_item_id,
+      sku:it.sku_snapshot||'',productName:it.product_name_snapshot||'',
+      warehouseCode:wh?wh.warehouse_code:'',warehouseName:wh?wh.warehouse_name:'',
+      receiptCode:rc?rc.receipt_code:'',
+      quantityAllocated:Number(a.quantity_allocated||0),
+      quantityFulfilled:Number(a.quantity_fulfilled||0),
+      quantityReleased:Number(a.quantity_released||0),
+      allocationStatus:a.allocation_status
+    };
+  });
+  const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(ra=>String(ra.sales_order_id)===String(orderId)).map(ra=>{
+    const rct=MN_DB.byId('Receipts',ra.receipt_id);
+    return {
+      allocationId:ra.receipt_allocation_id,receiptId:ra.receipt_id,
+      receiptCode:rct?rct.receipt_code:'',paymentMethod:rct?rct.payment_method:'',
+      allocatedAmount:Number(ra.allocated_amount||0),
+      allocatedAt:ra.allocated_at||'',status:ra.status
+    };
+  });
+  return {
+    success:true,order:order,items:items,
+    events:rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at,reason:row.reason||''})),
+    allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,vatRequest:vatRequest
+  };
 }
 
 function mnOrderConfirm_(orderId,reason,principal) {

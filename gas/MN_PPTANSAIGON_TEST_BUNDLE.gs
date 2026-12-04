@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 4e36c00340a81b5f1540b164495f039241f4cdc17361b3ccd255e838d2c529b6
+ * Source SHA-256: 1d99b71fcbdfa9642f128315b48680c4eb1ba6ce7a4e525d20fd64cb8c793a8c
  */
 
 
@@ -8287,8 +8287,12 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
       taxCode:row.tax_code||'',
       companyName:row.company_name||'',
       notes:row.notes||'',
+      tierCode:row.tier_code||'',
+      totalEligiblePurchase:Number(row.total_eligible_purchase||0),
+      defaultAddressId:row.default_address_id||'',
       status:row.status,
-      salesUserId:salesByCustomer[cid]||''
+      salesUserId:salesByCustomer[cid]||'',
+      salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''
     };
   })};
 }
@@ -8368,7 +8372,7 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
   else mnAuthzRequirePermission_(principal,'CUSTOMER_ADDRESS.MANAGE');
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật địa chỉ.');
   changes=changes||{};
-  const allowed=['recipient_name','recipient_phone','province','district','ward','address_line','access_instructions','status'];
+  const allowed=['recipient_name','recipient_phone','province','district','ward','address_line','latitude','longitude','access_instructions','truck_access','parking_notes','delivery_time_note','fragile_handling_note','status'];
   Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật CustomerAddresses.'+k));
   return MN_DB.withLock(()=>{
     const addr=MN_DB.byId('CustomerAddresses',addressId);
@@ -8385,7 +8389,20 @@ function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,princi
     if(changes.district!==undefined) patch.district=String(changes.district||'').trim();
     if(changes.ward!==undefined) patch.ward=String(changes.ward||'').trim();
     if(changes.address_line!==undefined) patch.address_line=mnCatalogText_(changes.address_line,'địa chỉ chi tiết');
+    const effLat=changes.latitude!==undefined?(changes.latitude==null||changes.latitude===''?'':Number(changes.latitude)):(addr.latitude===''||addr.latitude==null?'':Number(addr.latitude));
+    const effLng=changes.longitude!==undefined?(changes.longitude==null||changes.longitude===''?'':Number(changes.longitude)):(addr.longitude===''||addr.longitude==null?'':Number(addr.longitude));
+    if(changes.latitude!==undefined||changes.longitude!==undefined) {
+      mnAssert_((effLat===''&&effLng==='')||(effLat!==''&&effLng!==''),'Latitude/longitude phải đi cùng nhau.');
+      if(effLat!=='') mnAssert_(Number.isFinite(effLat)&&effLat>=-90&&effLat<=90,'Latitude không hợp lệ.');
+      if(effLng!=='') mnAssert_(Number.isFinite(effLng)&&effLng>=-180&&effLng<=180,'Longitude không hợp lệ.');
+      if(changes.latitude!==undefined) patch.latitude=effLat;
+      if(changes.longitude!==undefined) patch.longitude=effLng;
+    }
     if(changes.access_instructions!==undefined) patch.access_instructions=String(changes.access_instructions||'').trim();
+    if(changes.truck_access!==undefined) patch.truck_access=(changes.truck_access===''||changes.truck_access===null)?'':Boolean(changes.truck_access===true||changes.truck_access==='true');
+    if(changes.parking_notes!==undefined) patch.parking_notes=String(changes.parking_notes||'').trim();
+    if(changes.delivery_time_note!==undefined) patch.delivery_time_note=String(changes.delivery_time_note||'').trim();
+    if(changes.fragile_handling_note!==undefined) patch.fragile_handling_note=String(changes.fragile_handling_note||'').trim();
     if(changes.status!==undefined) {
       const st=String(changes.status||'').trim().toUpperCase();
       mnAssert_(['ACTIVE','INACTIVE'].includes(st),'Trạng thái địa chỉ không hợp lệ.');
@@ -9592,23 +9609,37 @@ function mnCatalogListProducts_(filters, principal) {
   const limit = Math.min(100, Math.max(1, Number(filters.limit) || 50));
   const query = String(filters.query || '').trim().toLocaleLowerCase('vi');
   const categoryId = String(filters.category_id || '');
-  const rows = MN_DB.all('Products').filter(row =>
-    String(row.status) === 'ACTIVE' &&
-    (!categoryId || String(row.category_id) === categoryId) &&
-    (!filters.featured || row.is_featured === true) &&
-    (!query || (String(row.sku || '').toLocaleLowerCase('vi').includes(query) ||
-      String(row.product_name || '').toLocaleLowerCase('vi').includes(query)))
-  );
+  const categoriesById={};
+  MN_DB.all('Categories').forEach(c=>{categoriesById[String(c.category_id)]=c;});
+  const unitsById={};
+  MN_DB.all('Units').forEach(u=>{unitsById[String(u.unit_id)]=u;});
+  const rows = MN_DB.all('Products').filter(row => {
+    if (String(row.status) !== 'ACTIVE') return false;
+    if (categoryId && String(row.category_id) !== categoryId) return false;
+    if (filters.featured && row.is_featured !== true) return false;
+    if (!query) return true;
+    const cat = categoriesById[String(row.category_id)];
+    return [row.sku, row.product_name, row.brand, row.material, cat ? cat.category_name : '']
+      .some(v => String(v || '').toLocaleLowerCase('vi').includes(query));
+  });
   rows.sort((a,b)=>String(a.product_name).localeCompare(String(b.product_name),'vi'));
   const offset = Math.max(0, Number(filters.offset) || 0);
   return {
     success:true,total:rows.length,offset,limit,
-    items:rows.slice(offset,offset+limit).map(row=>({
-      productId:row.product_id,sku:row.sku,barcode:row.barcode,
-      productName:row.product_name,categoryId:row.category_id,unitId:row.unit_id,
-      brand:row.brand,material:row.material,volumeMl:row.volume_ml,
-      mainImageUrl:row.main_image_url,isFeatured:row.is_featured
-    }))
+    items:rows.slice(offset,offset+limit).map(row=>{
+      const cat = categoriesById[String(row.category_id)];
+      const unit = unitsById[String(row.unit_id)];
+      return {
+        productId:row.product_id,sku:row.sku,barcode:row.barcode,
+        productName:row.product_name,categoryId:row.category_id,
+        categoryName:cat ? String(cat.category_name || '') : '',
+        unitId:row.unit_id,unitName:unit ? String(unit.unit_name || '') : '',
+        brand:row.brand,material:row.material,volumeMl:row.volume_ml,
+        weightGram:row.weight_gram,cartonQuantity:row.carton_quantity,
+        cartonWeightKg:row.carton_weight_kg,description:row.description||'',
+        mainImageUrl:row.main_image_url,isFeatured:row.is_featured
+      };
+    })
   };
 }
 
@@ -9627,14 +9658,23 @@ function mnCatalogSetStatus_(table, id, status, reason, principal) {
   mnAssert_(current,'Không tìm thấy bản ghi cần cập nhật.');
   if (String(current.status)===String(status)) return {success:true,unchanged:true,id};
   if (String(status)==='INACTIVE') {
-    if (table==='Categories') mnAssert_(!MN_DB.all('Products').some(row=>
-      String(row.category_id)===String(id) && String(row.status)==='ACTIVE'),
-      'Không thể ngừng danh mục khi còn sản phẩm hoạt động.');
+    if (table==='Categories') {
+      mnAssert_(!MN_DB.all('Products').some(row=>
+        String(row.category_id)===String(id) && String(row.status)==='ACTIVE'),
+        'Không thể ngừng danh mục khi còn sản phẩm hoạt động.');
+      mnAssert_(!MN_DB.all('Categories').some(row=>
+        String(row.parent_category_id)===String(id) && String(row.status)==='ACTIVE'),
+        'Không thể ngừng danh mục khi còn danh mục con hoạt động.');
+    }
     if (table==='Units') mnAssert_(!MN_DB.all('Products').some(row=>
       String(row.unit_id)===String(id) && String(row.status)==='ACTIVE'),
       'Không thể ngừng đơn vị khi còn sản phẩm hoạt động.');
   }
   if (String(status)==='ACTIVE') {
+    if (table==='Categories' && current.parent_category_id) {
+      mnAssert_(mnCatalogActive_(MN_DB.byId('Categories',current.parent_category_id)),
+        'Không thể kích hoạt danh mục con khi danh mục cha không hoạt động.');
+    }
     if (table==='Products') {
       mnAssert_(mnCatalogActive_(MN_DB.byId('Categories',current.category_id)) &&
         mnCatalogActive_(MN_DB.byId('Units',current.unit_id)),
@@ -9920,7 +9960,12 @@ function mnCatalogGetAdminWorkspace_(principal) {
       widthMm: p.width_mm === '' || p.width_mm == null ? '' : Number(p.width_mm),
       heightMm: p.height_mm === '' || p.height_mm == null ? '' : Number(p.height_mm),
       weightGram: p.weight_gram === '' || p.weight_gram == null ? '' : Number(p.weight_gram),
-      description: String(p.description || ''), mainImageUrl: String(p.main_image_url || ''),
+      cartonQuantity: p.carton_quantity === '' || p.carton_quantity == null ? '' : Number(p.carton_quantity),
+      cartonWeightKg: p.carton_weight_kg === '' || p.carton_weight_kg == null ? '' : Number(p.carton_weight_kg),
+      description: String(p.description || ''),
+      specificationsJson: String(p.specifications_json || ''),
+      mainImageUrl: String(p.main_image_url || ''),
+      galleryJson: String(p.gallery_json || ''),
       isFeatured: p.is_featured === true, status: String(p.status || ''),
       refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
     }));
@@ -10400,6 +10445,43 @@ function mnOrderGetDetail_(orderId,principal) {
   const created=MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED');
   mnAssert_(created,'Đơn hàng đang được hoàn tất; vui lòng thử lại sau.');
   const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+  const rawEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
+    .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at));
+  const vatRow=MN_DB.all('VATRequests').filter(row=>String(row.sales_order_id)===String(orderId))
+    .sort((a,b)=>Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0))[0]||null;
+  const einv=vatRow?(MN_DB.all('EInvoices').find(ev=>String(ev.vat_request_id)===String(vatRow.vat_request_id))||null):null;
+  const vatRequest=vatRow?{
+    vatRequestId:vatRow.vat_request_id,requestCode:vatRow.request_code,
+    taxName:vatRow.tax_name,taxCode:vatRow.tax_code,taxAddress:vatRow.tax_address,taxEmail:vatRow.tax_email,
+    invoiceAmount:Number(vatRow.invoice_amount||0),requestStatus:vatRow.request_status,
+    requestedAt:vatRow.requested_at||'',rejectionReason:vatRow.rejection_reason||'',
+    eInvoice:einv?{
+      eInvoiceId:einv.e_invoice_id,providerCode:einv.provider_code,
+      invoiceNumber:einv.invoice_number,invoiceSeries:einv.invoice_series,
+      invoiceStatus:einv.invoice_status,invoiceUrl:einv.invoice_url||'',issuedAt:einv.issued_at||''
+    }:null
+  }:null;
+  const shipmentItems=MN_DB.all('ShipmentItems').filter(si=>String(si.sales_order_id)===String(orderId));
+  const seenShipments={};
+  const shipments=[];
+  shipmentItems.forEach(si=>{
+    const sid=String(si.shipment_id);
+    if(seenShipments[sid]) return;
+    seenShipments[sid]=true;
+    const sh=MN_DB.byId('Shipments',sid);
+    if(!sh) return;
+    const veh=sh.vehicle_id?MN_DB.byId('Vehicles',sh.vehicle_id):null;
+    const drv=sh.driver_user_id?MN_DB.byId('Users',sh.driver_user_id):null;
+    shipments.push(principal.userType==='CUSTOMER'?{
+      shipmentCode:sh.shipment_code,shipmentStatus:sh.shipment_status,
+      plannedDepartureAt:sh.planned_departure_at||'',actualDepartureAt:sh.actual_departure_at||''
+    }:{
+      shipmentId:sh.shipment_id,shipmentCode:sh.shipment_code,shipmentStatus:sh.shipment_status,
+      driverName:drv?drv.full_name:'',driverPhone:drv?drv.phone:'',
+      vehicleCode:veh?veh.vehicle_code:'',licensePlate:veh?veh.license_plate:'',
+      plannedDepartureAt:sh.planned_departure_at||'',actualDepartureAt:sh.actual_departure_at||''
+    });
+  });
   if (principal.userType==='CUSTOMER') {
     const publicOrder={
       order_code:order.order_code,order_date:order.order_date,
@@ -10419,12 +10501,41 @@ function mnOrderGetDetail_(orderId,principal) {
       discount_amount:row.discount_amount,tax_rate:row.tax_rate,
       tax_amount:row.tax_amount,line_total:row.line_total,line_status:row.line_status
     }));
-    const publicEvents=MN_DB.all('SalesOrderEvents').filter(row=>String(row.sales_order_id)===String(orderId))
-      .sort((a,b)=>Date.parse(a.event_at)-Date.parse(b.event_at))
-      .map(row=>({eventType:row.event_type,eventAt:row.event_at}));
-    return {success:true,order:publicOrder,items:publicItems,events:publicEvents};
+    const publicEvents=rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at}));
+    return {success:true,order:publicOrder,items:publicItems,events:publicEvents,vatRequest:vatRequest,shipments:shipments};
   }
-  return {success:true,order:order,items:items};
+  const itemById={};
+  items.forEach(it=>{itemById[String(it.order_item_id)]=it;});
+  const allocations=MN_DB.all('Allocations').filter(a=>!!itemById[String(a.order_item_id)]).map(a=>{
+    const it=itemById[String(a.order_item_id)]||{};
+    const ri=MN_DB.byId('StockReceiptItems',a.receipt_item_id);
+    const rc=ri?MN_DB.byId('StockReceipts',ri.receipt_id):null;
+    const wh=rc?MN_DB.byId('Warehouses',rc.warehouse_id):null;
+    return {
+      allocationId:a.allocation_id,orderItemId:a.order_item_id,
+      sku:it.sku_snapshot||'',productName:it.product_name_snapshot||'',
+      warehouseCode:wh?wh.warehouse_code:'',warehouseName:wh?wh.warehouse_name:'',
+      receiptCode:rc?rc.receipt_code:'',
+      quantityAllocated:Number(a.quantity_allocated||0),
+      quantityFulfilled:Number(a.quantity_fulfilled||0),
+      quantityReleased:Number(a.quantity_released||0),
+      allocationStatus:a.allocation_status
+    };
+  });
+  const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(ra=>String(ra.sales_order_id)===String(orderId)).map(ra=>{
+    const rct=MN_DB.byId('Receipts',ra.receipt_id);
+    return {
+      allocationId:ra.receipt_allocation_id,receiptId:ra.receipt_id,
+      receiptCode:rct?rct.receipt_code:'',paymentMethod:rct?rct.payment_method:'',
+      allocatedAmount:Number(ra.allocated_amount||0),
+      allocatedAt:ra.allocated_at||'',status:ra.status
+    };
+  });
+  return {
+    success:true,order:order,items:items,
+    events:rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at,reason:row.reason||''})),
+    allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,vatRequest:vatRequest
+  };
 }
 
 function mnOrderConfirm_(orderId,reason,principal) {
@@ -12612,7 +12723,25 @@ function mnInventoryGetStaffWorkspace_(principal) {
     };
   }):[];
 
-  return {success:true,warehouses,balances,productTotals,receipts,adjustments};
+  const movements=canManageOps?MN_DB.all('StockMovements').slice().sort((a,b)=>
+    Date.parse(b.movement_at||0)-Date.parse(a.movement_at||0)
+  ).slice(0,80).map(m=>{
+    const wh=warehousesById[String(m.warehouse_id)]||{};
+    const pr=productsById[String(m.product_id)]||{};
+    const actor=usersById[String(m.performed_by)]||{};
+    return {
+      movementId:m.movement_id,warehouseId:m.warehouse_id,
+      warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      productId:m.product_id,sku:pr.sku||'',productName:pr.product_name||'',
+      movementType:m.movement_type,quantityChange:Number(m.quantity_change||0),
+      quantityBefore:Number(m.quantity_before||0),quantityAfter:Number(m.quantity_after||0),
+      referenceType:m.reference_type||'',referenceId:m.reference_id||'',
+      movementAt:m.movement_at||'',performedByName:actor.full_name||actor.username||'',
+      reason:m.reason||''
+    };
+  }):[];
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements};
 }
 
 /* ================= SOURCE: gas/db/services/24_DeliveryService.gs ================= */
@@ -13442,10 +13571,28 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
   mnAuthzRequireShipmentScope_(principal,shipmentId);
   const shipment=MN_DB.byId('Shipments',shipmentId);
   mnAssert_(shipment,'Không tìm thấy chuyến giao.');
-  const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
+  const rawItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
   if(mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được xem chuyến được phân công.');
+  const orderCodeById={};
+  const items=rawItems.map(row=>{
+    const oi=MN_DB.byId('SalesOrderItems',row.order_item_id)||{};
+    const sid=String(row.sales_order_id||'');
+    if(sid && orderCodeById[sid]===undefined){
+      const o=MN_DB.byId('SalesOrders',sid);
+      orderCodeById[sid]=o?String(o.order_code||''):'';
+    }
+    const pr=oi.product_id?(MN_DB.byId('Products',oi.product_id)||{}):{};
+    return Object.assign({},row,{
+      orderCode:orderCodeById[sid]||'',
+      productId:oi.product_id||'',
+      sku:oi.sku_snapshot||pr.sku||'',
+      productName:oi.product_name_snapshot||pr.product_name||'',
+      unit:oi.unit_snapshot||'',
+      weightGram:pr.weight_gram===''||pr.weight_gram==null?'':Number(pr.weight_gram)
+    });
+  });
   const itemIds=new Set(items.map(row=>String(row.shipment_item_id)));
   const orderIds=[...new Set(items.map(row=>String(row.sales_order_id)))];
   const orders=orderIds.map(orderId=>{
@@ -14107,8 +14254,40 @@ function mnFinanceRecordEInvoice_(input,principal) {
 function mnFinanceGetLoyaltyBalance_(customerId,principal) {
   mnFinanceRequire_(principal,'LOYALTY.READ_OWN');
   mnAuthzRequireCustomerScope_(principal,customerId);
-  const rows=MN_DB.all('PointTransactions').filter(row=>String(row.customer_id)===String(customerId));
-  return {success:true,customerId,balance:rows.reduce((sum,row)=>sum+Number(row.points_change||0),0)};
+  const allTx=MN_DB.all('PointTransactions').filter(row=>String(row.customer_id)===String(customerId));
+  const balance=allTx.reduce((sum,row)=>sum+Number(row.points_change||0),0);
+  const transactions=allTx.slice().sort((a,b)=>Date.parse(b.transaction_at||0)-Date.parse(a.transaction_at||0))
+    .slice(0,50).map(tx=>({
+      transactionId:tx.point_transaction_id,transactionType:tx.transaction_type,
+      pointsChange:Number(tx.points_change||0),pointsBefore:Number(tx.points_before||0),
+      pointsAfter:Number(tx.points_after||0),salesOrderId:tx.sales_order_id||'',
+      transactionAt:tx.transaction_at||'',reason:tx.reason||''
+    }));
+  const rewardById={};
+  const now=Date.now();
+  const rewards=[];
+  MN_DB.all('RewardCatalog').forEach(r=>{
+    rewardById[String(r.reward_id)]=r;
+    if(String(r.status)==='ACTIVE' && mnCatalogEffective_(r.valid_from,r.valid_to,now)) {
+      rewards.push({
+        rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
+        rewardType:r.reward_type,pointsRequired:Number(r.points_required||0),
+        rewardValue:Number(r.reward_value||0),
+        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity)
+      });
+    }
+  });
+  const redemptions=MN_DB.all('RewardRedemptions').filter(rd=>String(rd.customer_id)===String(customerId))
+    .sort((a,b)=>Date.parse(b.redeemed_at||0)-Date.parse(a.redeemed_at||0)).slice(0,30).map(rd=>{
+      const rw=rewardById[String(rd.reward_id)]||{};
+      return {
+        redemptionId:rd.redemption_id,redemptionCode:rd.redemption_code,
+        rewardId:rd.reward_id,rewardName:rw.reward_name||rd.reward_id,
+        pointsUsed:Number(rd.points_used||0),rewardValue:Number(rd.reward_value||0),
+        redeemedAt:rd.redeemed_at||'',status:rd.redemption_status,notes:rd.notes||''
+      };
+    });
+  return {success:true,customerId,balance,transactions,redemptions,rewards};
 }
 
 function mnFinanceAdjustLoyalty_(input,principal) {
@@ -14208,7 +14387,7 @@ function mnFinanceGetStaffWorkspace_(principal) {
   const openOrders=[];
   MN_DB.all('SalesOrders').forEach(o=>{
     ordersById[String(o.sales_order_id)]=o;
-    if(String(o.order_status)!=='CANCELLED' && String(o.payment_status)!=='PAID') {
+    if(!['DRAFT','CANCELLED'].includes(String(o.fulfillment_status)) && String(o.payment_status)!=='PAID') {
       const cust=customersById[String(o.customer_id)]||{};
       const grand=Number(o.grand_total||0),paid=Number(o.paid_amount_cache||0);
       openOrders.push({
@@ -14751,7 +14930,30 @@ function mnPromotionGetAdminWorkspace_(principal) {
     giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
     fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
   })):[];
-  return {success:true,notices,campaigns,windows,rules,benefits};
+  const campById={};
+  campaigns.forEach(c=>{campById[String(c.campaignId)]=c;});
+  const custById={};
+  const orderById={};
+  if(isAdmin){
+    MN_DB.all('Customers').forEach(c=>{custById[String(c.customer_id)]=c;});
+    MN_DB.all('SalesOrders').forEach(o=>{orderById[String(o.sales_order_id)]=o;});
+  }
+  const evaluations=isAdmin?MN_DB.all('PromotionOrderEvaluations').slice().sort((a,b)=>
+    Date.parse(b.evaluated_at||0)-Date.parse(a.evaluated_at||0)
+  ).slice(0,50).map(ev=>{
+    const camp=campById[String(ev.campaign_id)]||{};
+    const cust=custById[String(ev.customer_id)]||{};
+    const ord=ev.sales_order_id?(orderById[String(ev.sales_order_id)]||{}):{};
+    return {
+      evaluationId:ev.promotion_evaluation_id,campaignId:ev.campaign_id,
+      campaignCode:camp.campaignCode||'',campaignName:camp.campaignName||'',
+      salesOrderId:ev.sales_order_id||'',orderCode:ord.order_code||'',kvOrderId:ev.kv_order_id||'',
+      customerId:ev.customer_id,customerName:cust.customer_name||'',
+      eligibilityStatus:ev.eligibility_status,eligibleOrderAmount:ev.eligible_order_amount===''?'':Number(ev.eligible_order_amount),
+      evaluatedAt:ev.evaluated_at||'',reviewNotes:ev.review_notes||''
+    };
+  }):[];
+  return {success:true,notices,campaigns,windows,rules,benefits,evaluations};
 }
 
 /* ================= SOURCE: gas/db/services/28_SnapshotArchiveService.gs ================= */

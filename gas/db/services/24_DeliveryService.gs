@@ -823,10 +823,28 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
   mnAuthzRequireShipmentScope_(principal,shipmentId);
   const shipment=MN_DB.byId('Shipments',shipmentId);
   mnAssert_(shipment,'Không tìm thấy chuyến giao.');
-  const items=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
+  const rawItems=MN_DB.all('ShipmentItems').filter(row=>String(row.shipment_id)===String(shipmentId));
   if(mnAuthzHasRole_(principal,'DRIVER'))
     mnAssert_(String(shipment.driver_user_id)===String(principal.userId),
       'Tài xế chỉ được xem chuyến được phân công.');
+  const orderCodeById={};
+  const items=rawItems.map(row=>{
+    const oi=MN_DB.byId('SalesOrderItems',row.order_item_id)||{};
+    const sid=String(row.sales_order_id||'');
+    if(sid && orderCodeById[sid]===undefined){
+      const o=MN_DB.byId('SalesOrders',sid);
+      orderCodeById[sid]=o?String(o.order_code||''):'';
+    }
+    const pr=oi.product_id?(MN_DB.byId('Products',oi.product_id)||{}):{};
+    return Object.assign({},row,{
+      orderCode:orderCodeById[sid]||'',
+      productId:oi.product_id||'',
+      sku:oi.sku_snapshot||pr.sku||'',
+      productName:oi.product_name_snapshot||pr.product_name||'',
+      unit:oi.unit_snapshot||'',
+      weightGram:pr.weight_gram===''||pr.weight_gram==null?'':Number(pr.weight_gram)
+    });
+  });
   const itemIds=new Set(items.map(row=>String(row.shipment_item_id)));
   const orderIds=[...new Set(items.map(row=>String(row.sales_order_id)))];
   const orders=orderIds.map(orderId=>{

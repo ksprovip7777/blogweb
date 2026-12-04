@@ -1308,5 +1308,23 @@ function mnInventoryGetStaffWorkspace_(principal) {
     };
   }):[];
 
-  return {success:true,warehouses,balances,productTotals,receipts,adjustments};
+  const movements=canManageOps?MN_DB.all('StockMovements').slice().sort((a,b)=>
+    Date.parse(b.movement_at||0)-Date.parse(a.movement_at||0)
+  ).slice(0,80).map(m=>{
+    const wh=warehousesById[String(m.warehouse_id)]||{};
+    const pr=productsById[String(m.product_id)]||{};
+    const actor=usersById[String(m.performed_by)]||{};
+    return {
+      movementId:m.movement_id,warehouseId:m.warehouse_id,
+      warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      productId:m.product_id,sku:pr.sku||'',productName:pr.product_name||'',
+      movementType:m.movement_type,quantityChange:Number(m.quantity_change||0),
+      quantityBefore:Number(m.quantity_before||0),quantityAfter:Number(m.quantity_after||0),
+      referenceType:m.reference_type||'',referenceId:m.reference_id||'',
+      movementAt:m.movement_at||'',performedByName:actor.full_name||actor.username||'',
+      reason:m.reason||''
+    };
+  }):[];
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements};
 }
