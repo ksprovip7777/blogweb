@@ -496,30 +496,266 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
 
 
 const MN_PUBLIC_STOREFRONT_CACHE_TTL_SEC = 180;
+const MN_PUBLIC_I18N_TEXT_CACHE_TTL_SEC = 21600;
+const MN_PUBLIC_SUPPORTED_LANGS = Object.freeze(['vi', 'en', 'zh-TW', 'zh-CN']);
 
-function mnCatalogStorefrontCacheKey_() {
+function mnCatalogNormalizeLang_(rawLang) {
+  const s = String(rawLang || '').trim();
+  if (!s) return 'vi';
+  const low = s.toLowerCase();
+  if (low === 'vi' || low === 'vi-vn' || low === 'vn') return 'vi';
+  if (low === 'en' || low === 'en-us' || low === 'en-gb') return 'en';
+  if (low === 'zh-cn' || low === 'zh-hans' || low === 'zh-sg') return 'zh-CN';
+  if (low === 'zh' || low === 'zh-tw' || low === 'zh-hant' || low === 'zh-hk') return 'zh-TW';
+  return 'vi';
+}
+
+function mnCatalogStorefrontCacheKey_(lang) {
   let dbId = 'DEFAULT';
   try { dbId = typeof mnDbId_ === 'function' ? String(mnDbId_() || 'DEFAULT') : 'DEFAULT'; } catch (_) {}
-  return 'MN_PUBLIC_STOREFRONT_V1_' + dbId;
+  const normLang = mnCatalogNormalizeLang_(lang);
+  return 'MN_PUBLIC_STOREFRONT_V2_' + dbId + '_' + normLang;
 }
 
 function mnCatalogInvalidateStorefrontCache_() {
   try {
     if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
-      CacheService.getScriptCache().remove(mnCatalogStorefrontCacheKey_());
+      const cache = CacheService.getScriptCache();
+      const keys = MN_PUBLIC_SUPPORTED_LANGS.map(l => mnCatalogStorefrontCacheKey_(l));
+      if (typeof cache.removeAll === 'function') cache.removeAll(keys);
+      else keys.forEach(k => cache.remove(k));
     }
   } catch (_) {}
+}
+
+function mnCatalogTextCacheKey_(targetLang, text) {
+  const str = String(text || '');
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return 'MN_I18N_T1_' + targetLang + '_' + str.length + '_' + h.toString(36);
+}
+
+function mnCatalogParseI18nOverride_(rawJson, targetLang) {
+  if (!rawJson) return null;
+  try {
+    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    if (!parsed || typeof parsed !== 'object' || !parsed.i18n || typeof parsed.i18n !== 'object') return null;
+    const bag = parsed.i18n;
+    const shortCode = targetLang.indexOf('zh') === 0 ? 'zh' : targetLang;
+    const entry = bag[targetLang] || bag[targetLang.toLowerCase()] || bag[shortCode] || null;
+    return (entry && typeof entry === 'object') ? entry : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Translates an array of unique Vietnamese strings into targetLang via LanguageApp,
+ * backed by per-string ScriptCache (6h) and batched chunk calls for speed.
+ * Always falls back safely to original Vietnamese if LanguageApp is unavailable or rate-limited.
+ */
+function mnCatalogTranslateBatch_(texts, targetLang) {
+  const map = {};
+  const unique = [];
+  const seen = {};
+  (texts || []).forEach(t => {
+    const s = String(t || '').trim();
+    if (!s || seen[s]) return;
+    seen[s] = true;
+    unique.push(s);
+  });
+  if (!unique.length || targetLang === 'vi') return { map: map, status: 'SOURCE' };
+
+  const cache = (typeof CacheService !== 'undefined' && CacheService.getScriptCache)
+    ? CacheService.getScriptCache() : null;
+  const uncached = [];
+
+  if (cache) {
+    try {
+      const keyByText = {};
+      const keys = [];
+      unique.forEach(s => {
+        const k = mnCatalogTextCacheKey_(targetLang, s);
+        keyByText[s] = k;
+        keys.push(k);
+      });
+      if (typeof cache.getAll === 'function') {
+        const hits = cache.getAll(keys) || {};
+        unique.forEach(s => {
+          const v = hits[keyByText[s]];
+          if (typeof v === 'string' && v.length) map[s] = v;
+          else uncached.push(s);
+        });
+      } else {
+        unique.forEach(s => {
+          const v = cache.get(keyByText[s]);
+          if (typeof v === 'string' && v.length) map[s] = v;
+          else uncached.push(s);
+        });
+      }
+    } catch (_) {
+      unique.forEach(s => { if (!map[s]) uncached.push(s); });
+    }
+  } else {
+    unique.forEach(s => uncached.push(s));
+  }
+
+  if (!uncached.length) return { map: map, status: 'CACHED' };
+  if (typeof LanguageApp === 'undefined' || typeof LanguageApp.translate !== 'function') {
+    return { map: map, status: 'FALLBACK' };
+  }
+
+  const SEP = '\n[[MN_I18N_SEP_91]]\n';
+  const MAX_CHUNK_CHARS = 2200;
+  const chunks = [];
+  let cur = [];
+  let curLen = 0;
+  uncached.forEach(s => {
+    const addLen = s.length + SEP.length;
+    if (cur.length && (curLen + addLen) > MAX_CHUNK_CHARS) {
+      chunks.push(cur);
+      cur = [s];
+      curLen = s.length;
+    } else {
+      cur.push(s);
+      curLen += addLen;
+    }
+  });
+  if (cur.length) chunks.push(cur);
+
+  let translatedCount = 0;
+  let failedCount = 0;
+  const toCache = {};
+
+  chunks.forEach(batch => {
+    try {
+      const joined = batch.join(SEP);
+      const out = String(LanguageApp.translate(joined, 'vi', targetLang) || '');
+      const parts = out.split(/\s*\[\[\s*MN_I18N_SEP_91\s*\]\]\s*/);
+      if (parts.length === batch.length) {
+        for (let i = 0; i < batch.length; i++) {
+          const tr = String(parts[i] || '').trim();
+          if (tr) {
+            map[batch[i]] = tr;
+            toCache[mnCatalogTextCacheKey_(targetLang, batch[i])] = tr;
+            translatedCount++;
+          }
+        }
+      } else {
+        batch.forEach(item => {
+          try {
+            const single = String(LanguageApp.translate(item, 'vi', targetLang) || '').trim();
+            if (single) {
+              map[item] = single;
+              toCache[mnCatalogTextCacheKey_(targetLang, item)] = single;
+              translatedCount++;
+            }
+          } catch (_) { failedCount++; }
+        });
+      }
+    } catch (_) {
+      failedCount += batch.length;
+    }
+  });
+
+  if (cache && Object.keys(toCache).length) {
+    try {
+      if (typeof cache.putAll === 'function') cache.putAll(toCache, MN_PUBLIC_I18N_TEXT_CACHE_TTL_SEC);
+      else Object.keys(toCache).forEach(k => cache.put(k, toCache[k], MN_PUBLIC_I18N_TEXT_CACHE_TTL_SEC));
+    } catch (_) {}
+  }
+
+  const status = failedCount === 0
+    ? 'LIVE'
+    : (translatedCount > 0 ? 'PARTIAL' : 'FALLBACK');
+  return { map: map, status: status };
+}
+
+function mnCatalogLocalizeStorefront_(payload, targetLang, productSpecsById) {
+  if (targetLang === 'vi') {
+    payload.language = 'vi';
+    payload.availableLanguages = ['vi', 'en', 'zh-TW'];
+    payload.translationStatus = 'SOURCE';
+    return payload;
+  }
+
+  const textsToTranslate = [];
+  const productOverrides = {};
+  const allProducts = [];
+  const seenProd = {};
+  const collectProduct = p => {
+    if (!p || seenProd[p.productId]) return;
+    seenProd[p.productId] = true;
+    allProducts.push(p);
+    const ov = mnCatalogParseI18nOverride_(productSpecsById[p.productId], targetLang);
+    if (ov) productOverrides[p.productId] = ov;
+    if (!(ov && ov.productName) && p.productName) textsToTranslate.push(p.productName);
+    if (!(ov && ov.description) && p.description) textsToTranslate.push(p.description);
+    if (!(ov && ov.material) && p.material) textsToTranslate.push(p.material);
+    if (!(ov && ov.unitName) && p.unitName) textsToTranslate.push(p.unitName);
+    if (!(ov && ov.categoryName) && p.categoryName) textsToTranslate.push(p.categoryName);
+  };
+
+  (payload.products || []).forEach(collectProduct);
+  (payload.newProducts || []).forEach(collectProduct);
+  (payload.bestSellers || []).forEach(collectProduct);
+  (payload.categories || []).forEach(c => {
+    if (c.categoryName) textsToTranslate.push(c.categoryName);
+    if (c.description) textsToTranslate.push(c.description);
+  });
+  (payload.promotions || []).forEach(pr => {
+    if (pr.campaignName) textsToTranslate.push(pr.campaignName);
+    if (pr.description) textsToTranslate.push(pr.description);
+  });
+
+  const tr = mnCatalogTranslateBatch_(textsToTranslate, targetLang);
+  const pick = (src, overrideVal) => {
+    if (overrideVal && String(overrideVal).trim()) return String(overrideVal).trim();
+    const key = String(src || '').trim();
+    return (key && tr.map[key]) ? tr.map[key] : String(src || '');
+  };
+
+  const applyProduct = p => {
+    const ov = productOverrides[p.productId] || {};
+    return Object.assign({}, p, {
+      productName: pick(p.productName, ov.productName || ov.name),
+      categoryName: pick(p.categoryName, ov.categoryName),
+      unitName: pick(p.unitName, ov.unitName),
+      material: pick(p.material, ov.material),
+      description: pick(p.description, ov.description)
+    });
+  };
+
+  payload.categories = (payload.categories || []).map(c => Object.assign({}, c, {
+    categoryName: pick(c.categoryName),
+    description: pick(c.description)
+  }));
+  payload.products = (payload.products || []).map(applyProduct);
+  payload.newProducts = (payload.newProducts || []).map(applyProduct);
+  payload.bestSellers = (payload.bestSellers || []).map(applyProduct);
+  payload.promotions = (payload.promotions || []).map(pr => Object.assign({}, pr, {
+    campaignName: pick(pr.campaignName),
+    description: pick(pr.description)
+  }));
+  payload.language = targetLang;
+  payload.availableLanguages = ['vi', 'en', 'zh-TW'];
+  payload.translationStatus = tr.status;
+  return payload;
 }
 
 /**
  * Public, read-only storefront feed built directly from live Backend 2 tables:
  * Categories, Units, Products, public/RETAIL PriceLists/PriceListItems,
  * aggregated SalesOrderItems sold counts (zero PII), and active PromotionCampaigns.
- * Cached in ScriptCache for 3 minutes and auto-invalidated on any admin catalog/promo write.
+ * Supports Vietnamese (default) plus auto-translated English / Chinese cached per language.
  */
 function mnCatalogGetPublicStorefront_(filters) {
   filters = filters || {};
-  const cacheKey = mnCatalogStorefrontCacheKey_();
+  const targetLang = mnCatalogNormalizeLang_(filters.lang || filters.language || 'vi');
+  const cacheKey = mnCatalogStorefrontCacheKey_(targetLang);
   try {
     if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
       const cached = CacheService.getScriptCache().get(cacheKey);
@@ -592,14 +828,17 @@ function mnCatalogGetPublicStorefront_(filters) {
   }
 
   const productCountByCat = {};
+  const productSpecsById = {};
   const activeProducts = MN_DB.all('Products')
     .filter(p => mnCatalogActive_(p) && !!categoryById[String(p.category_id)] && !!unitById[String(p.unit_id)])
     .map(row => {
       const cat = categoryById[String(row.category_id)];
       const unit = unitById[String(row.unit_id)];
       const cid = String(row.category_id);
+      const pid = String(row.product_id);
       productCountByCat[cid] = (productCountByCat[cid] || 0) + 1;
-      const priceEntry = publicPriceByProduct[String(row.product_id)];
+      if (row.specifications_json) productSpecsById[pid] = row.specifications_json;
+      const priceEntry = publicPriceByProduct[pid];
       return {
         productId: String(row.product_id),
         sku: String(row.sku || ''),
@@ -676,7 +915,7 @@ function mnCatalogGetPublicStorefront_(filters) {
     };
   });
 
-  const payload = {
+  const payload = mnCatalogLocalizeStorefront_({
     success: true,
     generatedAt: new Date(now).toISOString(),
     stats: {
@@ -689,10 +928,11 @@ function mnCatalogGetPublicStorefront_(filters) {
     bestSellers: bestSellers,
     promotions: promotions,
     products: activeProducts.slice(0, 100)
-  };
+  }, targetLang, productSpecsById);
 
   try {
-    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache &&
+        payload.translationStatus !== 'FALLBACK') {
       const serialized = JSON.stringify(payload);
       if (serialized.length < 95000) {
         CacheService.getScriptCache().put(cacheKey, serialized, MN_PUBLIC_STOREFRONT_CACHE_TTL_SEC);

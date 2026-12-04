@@ -111,12 +111,29 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
     assert.equal(healthRes.status, 200);
     assert.equal((await healthRes.json()).status, 'READY');
 
-    // 1b. Public storefront GET route is also allowlisted
-    const sfRes = await worker.fetch(new Request('https://worker.test/?action=storefront', {
+    // 1b. Public storefront GET route is also allowlisted and forwards safe lang query parameter
+    let capturedUpstreamUrl = '';
+    global.fetch = async (url) => {
+      capturedUpstreamUrl = String(url);
+      return new Response(JSON.stringify({ success: true, status: 'READY', language: 'en' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    };
+    const sfRes = await worker.fetch(new Request('https://worker.test/?action=storefront&lang=zh-TW', {
       method: 'GET',
       headers: { Origin: 'https://customer-test.blogspot.com' }
     }), ENV);
     assert.equal(sfRes.status, 200);
+    assert.match(capturedUpstreamUrl, /action=storefront/);
+    assert.match(capturedUpstreamUrl, /lang=zh-TW/);
+
+    // Invalid lang value is dropped before forwarding upstream
+    await worker.fetch(new Request('https://worker.test/?action=storefront&lang=invalid_script', {
+      method: 'GET',
+      headers: { Origin: 'https://customer-test.blogspot.com' }
+    }), ENV);
+    assert.ok(!capturedUpstreamUrl.includes('lang=invalid_script'));
 
     // 2. Upstream returns HTML login/error page -> 502 BACKEND2_UPSTREAM_INVALID_RESPONSE
     global.fetch = async () => new Response('<html><body>Google Sign In</body></html>', {

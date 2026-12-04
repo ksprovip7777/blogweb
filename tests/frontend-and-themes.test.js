@@ -184,6 +184,54 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(customerTheme, /mn-mobile-bar/);
   assert.ok(portalJs.includes('cart-inc') && portalJs.includes('cart-dec') && portalJs.includes('voice-search'));
 
+  // 3-language support (VI default / EN / ZH-TW) & multi-language Blogger SEO checks
+  assert.match(customerTheme, /data-mn-lang="vi"/);
+  assert.match(customerTheme, /data-mn-lang="en"/);
+  assert.match(customerTheme, /data-mn-lang="zh"/);
+  assert.match(customerTheme, /property="og:locale:alternate"/);
+  assert.match(customerTheme, /hreflang="x-default"/);
+  assert.match(customerTheme, /"availableLanguage":\s*\["Vietnamese",\s*"English",\s*"Chinese"\]/);
+  assert.match(customerTheme, /function classifyLabels/);
+  assert.match(customerTheme, /function hideTechnicalLabels/);
+  assert.match(customerTheme, /function detectPostLanguage/);
+  assert.match(customerTheme, /function syncHeadHreflang/);
+  assert.match(customerTheme, /function syncStorefrontSchema/);
+  assert.match(customerTheme, /auto-i18n-language-nav/);
+  assert.match(portalJs, /PORTAL_I18N/);
+  assert.match(portalJs, /mn:lang-changed/);
+
+  // Verify EVERY data-i18n attribute in theme-customer.xml exists in ALL 3 language dictionaries (vi, en, zh)
+  const i18nBlockMatch = customerTheme.match(/var I18N = (\{[\s\S]*?\n    \});/);
+  assert.ok(i18nBlockMatch, 'I18N dictionary object not found in theme-customer.xml');
+  const i18nDict = vm.runInNewContext('(' + i18nBlockMatch[1] + ')');
+  const usedKeys = new Set();
+  for (const m of customerTheme.matchAll(/data-i18n="([A-Za-z0-9_]+)"/g)) usedKeys.add(m[1]);
+  assert.ok(usedKeys.size >= 40, 'Expected >= 40 data-i18n keys in theme-customer.xml, got ' + usedKeys.size);
+  for (const langCode of ['vi', 'en', 'zh']) {
+    for (const key of usedKeys) {
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(i18nDict[langCode], key) && String(i18nDict[langCode][key]).length > 0,
+        `Missing data-i18n key "${key}" in theme-customer.xml I18N.${langCode}`
+      );
+    }
+    const viKeys = Object.keys(i18nDict.vi);
+    for (const key of viKeys) {
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(i18nDict[langCode], key),
+        `Key parity mismatch: "${key}" missing in theme-customer.xml I18N.${langCode}`
+      );
+    }
+  }
+
+  // Standalone GAS Blogger Auto-Translate worker parses cleanly and supports BOTH Posts & Pages
+  const bloggerI18nGs = fs.readFileSync(path.join(ROOT, 'gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs'), 'utf8');
+  new vm.Script(bloggerI18nGs, { filename: 'gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs' });
+  assert.match(bloggerI18nGs, /function mnI18nRunBatch/);
+  assert.match(bloggerI18nGs, /function mnI18nProcessPosts_/);
+  assert.match(bloggerI18nGs, /function mnI18nProcessPages_/);
+  assert.match(bloggerI18nGs, /rel="alternate" hreflang="/);
+  assert.match(bloggerI18nGs, /MN-I18N-PAGE:/);
+
   // Internal staff theme: Blogger no-code skin/layout + strict search engine & AI crawler blocking
   assert.match(staffTheme, /data-portal-mode=['"]staff['"]/);
   assert.match(staffTheme, /MN_BACKEND2_API_URL/);

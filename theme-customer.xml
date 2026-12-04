@@ -27,24 +27,31 @@
 
   <!-- Dynamic Meta Description chuẩn SEO & AEO -->
   <b:if cond="data:blog.metaDescription">
-    <meta expr:content="data:blog.metaDescription" name="description" />
+    <meta expr:content="data:blog.metaDescription" id="mn-meta-desc" name="description" />
   <b:else/>
-    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Danh mục Catalogue, Sản phẩm mới, Sản phẩm bán chạy, Khuyến mãi đồng bộ trực tiếp từ hệ thống dữ liệu và Tin tức. Đổi mới 100% bể vỡ, hỗ trợ xuất VAT điện tử." name="description" />
+    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Danh mục Catalogue, Sản phẩm mới, Sản phẩm bán chạy, Khuyến mãi đồng bộ trực tiếp từ hệ thống dữ liệu và Tin tức. Đổi mới 100% bể vỡ, hỗ trợ xuất VAT điện tử." id="mn-meta-desc" name="description" />
   </b:if>
 
-  <!-- Canonical & Robots chuẩn Google Search + AI Search (tránh trùng lặp index ở trang tìm kiếm/nhãn/lưu trữ) -->
+  <!-- Canonical, Hreflang & Robots chuẩn Google Search + AI Search (không noindex bài viết/trang dịch) -->
   <b:if cond="data:view.isSearch or data:view.isArchive or data:view.isLabelSearch or data:view.isError">
-    <link expr:href="data:blog.homepageUrl" rel="canonical" />
+    <link expr:href="data:blog.canonicalHomepageUrl" rel="canonical" />
     <meta content="noindex, follow" name="robots" />
   <b:else/>
     <link expr:href="data:blog.canonicalUrl" rel="canonical" />
     <meta content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" name="robots" />
     <meta content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" name="googlebot" />
   </b:if>
+  <b:if cond="data:view.isHomepage">
+    <link expr:href="data:blog.canonicalHomepageUrl" hreflang="vi" rel="alternate" />
+    <link expr:href="data:blog.canonicalHomepageUrl" hreflang="x-default" rel="alternate" />
+  </b:if>
 
-  <!-- Open Graph & Social Card -->
+  <!-- Open Graph & Social Card (đa ngôn ngữ VI / EN / ZH-TW) -->
   <meta expr:content="data:blog.title" property="og:site_name" />
-  <meta content="vi_VN" property="og:locale" />
+  <meta content="vi_VN" id="mn-og-locale" property="og:locale" />
+  <meta content="en_US" property="og:locale:alternate" />
+  <meta content="zh_TW" property="og:locale:alternate" />
+  <meta content="vi_VN" property="og:locale:alternate" />
   <meta expr:content="data:blog.canonicalUrl" property="og:url" />
   <b:if cond="data:view.isPost">
     <meta content="article" property="og:type" />
@@ -96,6 +103,12 @@
           "@type": "Country",
           "name": "Vietnam"
         },
+        "contactPoint": {
+          "@type": "ContactPoint",
+          "telephone": "+84-981-500-400",
+          "contactType": "customer service",
+          "availableLanguage": ["Vietnamese", "English", "Chinese"]
+        },
         "knowsAbout": [
           "Thủy tinh gia dụng Lotus Glass (Việt Tiệp, công nghệ Cộng hòa Czech từ 2008)",
           "Đồ uống thủy tinh: cốc giải khát, ly trà cà phê, cốc bia, ly rượu",
@@ -109,7 +122,7 @@
         "@id": "<data:blog.homepageUrl.jsonEscaped/>#website",
         "url": "<data:blog.homepageUrl.jsonEscaped/>",
         "name": "<data:blog.title.jsonEscaped/>",
-        "inLanguage": "vi-VN",
+        "inLanguage": ["vi-VN", "en", "zh-TW"],
         "publisher": {
           "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
         },
@@ -288,6 +301,70 @@ button, input, select, textarea { font-family: inherit; }
 .mn-font-btn:hover {
   background: $(brand.primary);
   color: #ffffff;
+}
+.mn-topbar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mn-lang-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.mn-lang-tools span { font-size: 13px; font-weight: 700; }
+.mn-lang-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid $(brand.primary);
+  background: #ffffff;
+  color: $(brand.primary);
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.mn-lang-btn.is-active,
+.mn-lang-btn:hover {
+  background: $(brand.primary);
+  color: #ffffff;
+}
+/* Đa ngôn ngữ Blogger SEO: thanh chuyển ngôn ngữ bài viết & ẩn triệt để nhãn kỹ thuật */
+.auto-i18n-language-nav {
+  margin: 18px 0 6px;
+  padding: 12px 16px;
+  background: $(pill.background);
+  border: 1.5px solid #99f6e4;
+  border-radius: 12px;
+  font-size: 14.5px;
+  font-weight: 700;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.auto-i18n-language-nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid $(border.color);
+  color: $(brand.primary);
+  text-decoration: none;
+}
+.auto-i18n-language-nav a:hover,
+.auto-i18n-language-nav a[aria-current="page"] {
+  background: $(brand.primary);
+  border-color: $(brand.primary);
+  color: #ffffff;
+}
+.mn-label-pill[href*="auto-i18n"], .mn-label-pill[href*="i18n-"], .mn-label-pill[href*="id-"],
+.mn-breadcrumb a[href*="auto-i18n"], .mn-breadcrumb a[href*="i18n-"], .mn-breadcrumb a[href*="id-"],
+.Label a[href*="auto-i18n"], .Label a[href*="i18n-"], .Label a[href*="id-"] {
+  display: none !important;
 }
 
 /* 2. Sticky Header */
@@ -600,11 +677,20 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         </b:widget>
       </b:section>
 
-      <div class="mn-font-tools" role="group" aria-label="Chỉnh cỡ chữ dễ đọc">
-        <span>Cỡ chữ:</span>
-        <button class="mn-font-btn is-active" data-mn-font="md" type="button">Vừa</button>
-        <button class="mn-font-btn" data-mn-font="lg" type="button">Lớn</button>
-        <button class="mn-font-btn" data-mn-font="xl" type="button">Rất lớn</button>
+      <div class="mn-topbar-controls">
+        <div class="mn-lang-tools" role="group" aria-label="Chọn ngôn ngữ hiển thị">
+          <span data-i18n="langLabel">Ngôn ngữ:</span>
+          <button class="mn-lang-btn is-active" data-mn-lang="vi" type="button">🇻🇳 VI</button>
+          <button class="mn-lang-btn" data-mn-lang="en" type="button">🇬🇧 EN</button>
+          <button class="mn-lang-btn" data-mn-lang="zh" type="button">🇹🇼 中文</button>
+        </div>
+
+        <div class="mn-font-tools" role="group" aria-label="Chỉnh cỡ chữ dễ đọc">
+          <span data-i18n="fontLabel">Cỡ chữ:</span>
+          <button class="mn-font-btn is-active" data-i18n="fontMd" data-mn-font="md" type="button">Vừa</button>
+          <button class="mn-font-btn" data-i18n="fontLg" data-mn-font="lg" type="button">Lớn</button>
+          <button class="mn-font-btn" data-i18n="fontXl" data-mn-font="xl" type="button">Rất lớn</button>
+        </div>
       </div>
     </div>
   </div>
@@ -624,7 +710,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 </b:if>
                 <div>
                   <p class="mn-brand-title"><data:title/></p>
-                  <p class="mn-brand-desc">Thủy Tinh Gia Dụng Việt Tiệp</p>
+                  <p class="mn-brand-desc" data-i18n="brandSubtitle">Thủy Tinh Gia Dụng Việt Tiệp</p>
                 </div>
               </a>
             </b:includable>
@@ -634,14 +720,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <form action="/search" class="mn-header-search" method="get" role="search">
           <input aria-label="Tìm kiếm sản phẩm thủy tinh" id="mn-site-search-input" name="q" placeholder="Tìm sản phẩm hoặc bấm 🎤 nói tên món…" type="search" />
           <button aria-label="Xóa từ tìm kiếm" class="mn-search-clear" id="mn-site-search-clear" type="button">&#10005;</button>
-          <button class="mn-header-voice" id="mn-site-voice-btn" title="Tìm bằng giọng nói tiếng Việt" type="button">🎤 Nói</button>
-          <button class="mn-header-submit" type="submit">Tìm</button>
+          <button class="mn-header-voice" data-i18n="voiceBtn" id="mn-site-voice-btn" title="Tìm bằng giọng nói" type="button">🎤 Nói</button>
+          <button class="mn-header-submit" data-i18n="searchBtn" type="submit">Tìm</button>
         </form>
 
         <div class="mn-header-actions">
-          <a class="mn-header-account-btn" href="#mn-portal-order">👤 Tài khoản</a>
+          <a class="mn-header-account-btn" data-i18n="accountBtn" href="#mn-portal-order">👤 Tài khoản</a>
           <button class="mn-header-cart-btn" id="mn-header-cart-btn" type="button">
-            <span>🛒 Giỏ hàng</span>
+            <span data-i18n="cartBtn">🛒 Giỏ hàng</span>
             <span class="mn-header-cart-badge" id="mn-header-cart-count">0</span>
           </button>
         </div>
@@ -653,16 +739,16 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <b:includable id="main">
               <ul class="mn-nav-list">
                 <li expr:class="data:view.isHomepage ? &quot;selected&quot; : &quot;&quot;">
-                  <a expr:href="data:blog.homepageUrl">🏠 Trang chủ</a>
+                  <a data-i18n="navHome" expr:href="data:blog.homepageUrl">🏠 Trang chủ</a>
                 </li>
-                <li><a href="#section-catalogue">Danh mục Catalogue</a></li>
-                <li><a href="#section-new-products">Sản phẩm mới</a></li>
-                <li><a href="#section-best-sellers">Bán chạy</a></li>
-                <li><a href="#section-promotions">Khuyến mãi</a></li>
-                <li><a href="#section-news">Tin tức</a></li>
+                <li><a data-i18n="navCatalogue" href="#section-catalogue">Danh mục Catalogue</a></li>
+                <li><a data-i18n="navNew" href="#section-new-products">Sản phẩm mới</a></li>
+                <li><a data-i18n="navBest" href="#section-best-sellers">Bán chạy</a></li>
+                <li><a data-i18n="navPromo" href="#section-promotions">Khuyến mãi</a></li>
+                <li><a data-i18n="navNews" href="#section-news">Tin tức</a></li>
                 <b:loop values="data:links" var="link">
                   <li expr:class="data:link.isCurrentPage ? &quot;selected&quot; : &quot;&quot;">
-                    <a expr:href="data:link.href"><data:link.title/></a>
+                    <a class="mn-i18n-term" expr:href="data:link.href"><data:link.title/></a>
                   </li>
                 </b:loop>
               </ul>
@@ -683,41 +769,41 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           <div class="mn-slider" id="mn-hero-slider">
             <div class="mn-slide mn-slide-1 is-active">
               <div>
-                <span class="mn-slide-tag">LOTUS GLASS · THỦY TINH PHA LÊ VIỆT TIỆP TỪ 2008</span>
-                <h1>Bền Đẹp — Trong Sáng Luôn Bên Bạn</h1>
-                <p>Sản xuất theo công nghệ Cộng hòa Czech. Danh mục sản phẩm, thông số và khuyến mãi đồng bộ trực tiếp từ hệ thống kho hàng MN_PPTANSAIGON.</p>
-                <a class="mn-slide-cta" href="#section-catalogue">📂 Xem Danh mục Catalogue</a>
+                <span class="mn-slide-tag" data-i18n="slide1Tag">LOTUS GLASS · THỦY TINH PHA LÊ VIỆT TIỆP TỪ 2008</span>
+                <h1 data-i18n="slide1Title">Bền Đẹp — Trong Sáng Luôn Bên Bạn</h1>
+                <p data-i18n="slide1Desc">Sản xuất theo công nghệ Cộng hòa Czech. Danh mục sản phẩm, thông số và khuyến mãi đồng bộ trực tiếp từ hệ thống kho hàng MN_PPTANSAIGON.</p>
+                <a class="mn-slide-cta" data-i18n="slide1Cta" href="#section-catalogue">📂 Xem Danh mục Catalogue</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong id="mn-stat-cats">--</strong><span>Danh mục đang bán</span></div>
-                <div class="mn-slide-stat"><strong id="mn-stat-products">--</strong><span>Sản phẩm thật trong kho</span></div>
-                <div class="mn-slide-stat"><strong id="mn-stat-promos">--</strong><span>Khuyến mãi đang chạy</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-cats">--</strong><span data-i18n="statCats">Danh mục đang bán</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-products">--</strong><span data-i18n="statProducts">Sản phẩm thật trong kho</span></div>
+                <div class="mn-slide-stat"><strong id="mn-stat-promos">--</strong><span data-i18n="statPromos">Khuyến mãi đang chạy</span></div>
               </div>
             </div>
 
             <div class="mn-slide mn-slide-2">
               <div>
-                <span class="mn-slide-tag">ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP</span>
-                <h2>Phong Cách Châu Âu Trong Gia Đình Việt</h2>
-                <p>Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
-                <a class="mn-slide-cta" href="#section-promotions">🏷️ Xem Khuyến mãi đang chạy</a>
+                <span class="mn-slide-tag" data-i18n="slide2Tag">ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP</span>
+                <h2 data-i18n="slide2Title">Phong Cách Châu Âu Trong Gia Đình Việt</h2>
+                <p data-i18n="slide2Desc">Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
+                <a class="mn-slide-cta" data-i18n="slide2Cta" href="#section-promotions">🏷️ Xem Khuyến mãi đang chạy</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong>100%</strong><span>Đổi mới bể vỡ</span></div>
-                <div class="mn-slide-stat"><strong>0981 500 400</strong><span>Hỗ trợ lên đơn</span></div>
+                <div class="mn-slide-stat"><strong>100%</strong><span data-i18n="statBreakage">Đổi mới bể vỡ</span></div>
+                <div class="mn-slide-stat"><strong>0981 500 400</strong><span data-i18n="statHotline">Hỗ trợ lên đơn</span></div>
               </div>
             </div>
 
             <div class="mn-slide mn-slide-3">
               <div>
-                <span class="mn-slide-tag">THÂN THIỆN NGƯỜI LỚN TUỔI · KHÔNG CẦN GÕ PHÍM</span>
-                <h2>Chọn Theo Hình · Nói Để Tìm · Đặt Hàng 1 Chạm</h2>
-                <p>Bấm nút Cỡ chữ Lớn ở đầu trang, bấm nút 🎤 Nói để đọc tên sản phẩm hoặc dùng nút − / + để chọn số lượng cực dễ trên điện thoại.</p>
-                <a class="mn-slide-cta" href="#mn-portal-order">🛍️ Mở Cổng Đặt Hàng</a>
+                <span class="mn-slide-tag" data-i18n="slide3Tag">THÂN THIỆN NGƯỜI LỚN TUỔI · KHÔNG CẦN GÕ PHÍM</span>
+                <h2 data-i18n="slide3Title">Chọn Theo Hình · Nói Để Tìm · Đặt Hàng 1 Chạm</h2>
+                <p data-i18n="slide3Desc">Bấm nút Cỡ chữ Lớn ở đầu trang, bấm nút 🎤 Nói để đọc tên sản phẩm hoặc dùng nút − / + để chọn số lượng cực dễ trên điện thoại.</p>
+                <a class="mn-slide-cta" data-i18n="slide3Cta" href="#mn-portal-order">🛍️ Mở Cổng Đặt Hàng</a>
               </div>
               <div class="mn-slide-badges">
-                <div class="mn-slide-stat"><strong>🎤 Nói</strong><span>Tìm bằng giọng nói</span></div>
-                <div class="mn-slide-stat"><strong>VAT</strong><span>Hóa đơn điện tử</span></div>
+                <div class="mn-slide-stat"><strong data-i18n="voiceBtn">🎤 Nói</strong><span data-i18n="statVoice">Tìm bằng giọng nói</span></div>
+                <div class="mn-slide-stat"><strong>VAT</strong><span data-i18n="statVat">Hóa đơn điện tử</span></div>
               </div>
             </div>
 
@@ -742,20 +828,20 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <section aria-label="Danh mục Catalogue từ hệ thống dữ liệu" class="mn-home-section" id="section-catalogue">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Danh Mục Catalogue</h2>
-            <p>Hiển thị trực tiếp danh mục đang hoạt động trong hệ thống — chạm vào danh mục để xem ngay sản phẩm bên dưới</p>
+            <h2 data-i18n="secCatTitle">Danh Mục Catalogue</h2>
+            <p data-i18n="secCatDesc">Hiển thị trực tiếp danh mục đang hoạt động trong hệ thống — chạm vào danh mục để xem ngay sản phẩm bên dưới</p>
             <div class="mn-heading-line"></div>
           </div>
 
           <div class="mn-catalogue-4grid" id="mn-db-catalogue">
-            <div class="mn-feed-empty">Đang đồng bộ danh mục Catalogue từ hệ thống dữ liệu…</div>
+            <div class="mn-feed-empty" data-i18n="loadingCats">Đang đồng bộ danh mục Catalogue từ hệ thống dữ liệu…</div>
           </div>
 
           <!-- Khu lọc sản phẩm tức thì khi chạm vào 1 Danh mục Catalogue -->
           <div class="mn-cat-filter-panel" hidden="hidden" id="mn-cat-filter-panel">
             <div class="mn-cat-filter-head">
               <h3 id="mn-cat-filter-title">Sản phẩm trong danh mục</h3>
-              <button class="mn-btn-big is-outline" data-mn-act="clear-cat-filter" type="button">✕ Đóng bộ lọc</button>
+              <button class="mn-btn-big is-outline" data-i18n="closeFilter" data-mn-act="clear-cat-filter" type="button">✕ Đóng bộ lọc</button>
             </div>
             <div class="mn-feed-grid" id="mn-cat-filter-grid"></div>
           </div>
@@ -771,12 +857,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <section aria-label="Sản phẩm mới từ hệ thống dữ liệu" class="mn-home-section is-alt" id="section-new-products">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Sản Phẩm Mới</h2>
-            <p>Cập nhật tự động những sản phẩm mới nhất từ cơ sở dữ liệu Lotus Glass</p>
+            <h2 data-i18n="secNewTitle">Sản Phẩm Mới</h2>
+            <p data-i18n="secNewDesc">Cập nhật tự động những sản phẩm mới nhất từ cơ sở dữ liệu Lotus Glass</p>
             <div class="mn-heading-line"></div>
           </div>
           <div class="mn-feed-grid" id="mn-grid-new-products">
-            <div class="mn-feed-empty">Đang tải Sản phẩm mới từ hệ thống…</div>
+            <div class="mn-feed-empty" data-i18n="loadingNew">Đang tải Sản phẩm mới từ hệ thống…</div>
           </div>
         </div>
       </section>
@@ -785,12 +871,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <section aria-label="Sản phẩm bán chạy từ hệ thống dữ liệu" class="mn-home-section" id="section-best-sellers">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Sản Phẩm Bán Chạy</h2>
-            <p>Những sản phẩm có lượt đặt mua cao nhất và sản phẩm nổi bật của Lotus Glass</p>
+            <h2 data-i18n="secBestTitle">Sản Phẩm Bán Chạy</h2>
+            <p data-i18n="secBestDesc">Những sản phẩm có lượt đặt mua cao nhất và sản phẩm nổi bật của Lotus Glass</p>
             <div class="mn-heading-line"></div>
           </div>
           <div class="mn-feed-grid" id="mn-grid-best-sellers">
-            <div class="mn-feed-empty">Đang tải Sản phẩm bán chạy từ hệ thống…</div>
+            <div class="mn-feed-empty" data-i18n="loadingBest">Đang tải Sản phẩm bán chạy từ hệ thống…</div>
           </div>
         </div>
       </section>
@@ -799,12 +885,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <section aria-label="Khuyến mãi đang chạy từ hệ thống dữ liệu" class="mn-home-section is-alt" id="section-promotions">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Sản Phẩm Đang Khuyến Mãi</h2>
-            <p>Các chương trình ưu đãi đang còn hiệu lực trực tiếp từ hệ thống MN_PPTANSAIGON</p>
+            <h2 data-i18n="secPromoTitle">Sản Phẩm Đang Khuyến Mãi</h2>
+            <p data-i18n="secPromoDesc">Các chương trình ưu đãi đang còn hiệu lực trực tiếp từ hệ thống MN_PPTANSAIGON</p>
             <div class="mn-heading-line"></div>
           </div>
           <div class="mn-promo-cards" id="mn-grid-promotions">
-            <div class="mn-feed-empty">Đang tải chương trình khuyến mãi đang hiệu lực…</div>
+            <div class="mn-feed-empty" data-i18n="loadingPromos">Đang tải chương trình khuyến mãi đang hiệu lực…</div>
           </div>
         </div>
       </section>
@@ -818,8 +904,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       <section aria-label="Cổng đặt hàng trực tuyến Lotus Glass" class="mn-home-section" id="mn-portal-order">
         <div class="mn-wrap">
           <div class="mn-heading-center">
-            <h2>Đặt Hàng Trực Tuyến &amp; Tài Khoản Khách Hàng</h2>
-            <p>Đăng nhập bằng số điện thoại để nhận báo giá theo bảng giá áp dụng, theo dõi tiến trình đơn hàng, tích điểm và xuất hóa đơn VAT</p>
+            <h2 data-i18n="secPortalTitle">Đặt Hàng Trực Tuyến &amp; Tài Khoản Khách Hàng</h2>
+            <p data-i18n="secPortalDesc">Đăng nhập bằng số điện thoại để nhận báo giá theo bảng giá áp dụng, theo dõi tiến trình đơn hàng, tích điểm và xuất hóa đơn VAT</p>
             <div class="mn-heading-line"></div>
           </div>
         </div>
@@ -834,11 +920,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           <b:widget id="Blog1" locked="false" title="Tin tức, Bài viết và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
             <b:includable id="mnBreadcrumb" var="post">
               <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
-                <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
+                <a data-i18n="breadcrumbHome" expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
                 <b:if cond="data:post.labels">
-                  <b:loop index="idx" values="data:post.labels" var="label">
-                    <b:if cond="data:idx == 0">
-                      <a expr:href="data:label.url"><data:label.name/></a> &#8250;
+                  <b:loop values="data:post.labels" var="label">
+                    <b:if cond="data:label.name != &quot;auto-i18n&quot; and data:label.name != &quot;i18n-en&quot; and data:label.name != &quot;i18n-zh-TW&quot; and data:label.name != &quot;i18n-zh-CN&quot; and data:label.name != &quot;i18n-zh&quot;">
+                      <a class="mn-i18n-term mn-bc-label" expr:href="data:label.url"><data:label.name/></a>
                     </b:if>
                   </b:loop>
                 </b:if>
@@ -848,6 +934,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
             <b:includable id="mnPostCard" var="post">
               <article class="mn-news-card">
+                <span class="mn-post-i18n-labels" hidden="hidden">
+                  <b:if cond="data:post.labels">
+                    <b:loop values="data:post.labels" var="lbl"><span><data:lbl.name/></span></b:loop>
+                  </b:if>
+                </span>
                 <b:if cond="data:post.featuredImage">
                   <a class="mn-news-thumb-wrap" expr:href="data:post.url">
                     <img class="mn-news-thumb" expr:alt="data:post.title" expr:src="resizeImage(data:post.featuredImage, 640, &quot;3:2&quot;)" loading="lazy" />
@@ -856,19 +947,17 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 <div class="mn-news-body">
                   <b:if cond="data:post.labels">
                     <div class="mn-label-row">
-                      <b:loop index="idx" values="data:post.labels" var="label">
-                        <b:if cond="data:idx lt 2">
-                          <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
-                        </b:if>
+                      <b:loop values="data:post.labels" var="label">
+                        <a class="mn-label-pill mn-i18n-term" expr:href="data:label.url"><data:label.name/></a>
                       </b:loop>
                     </div>
                   </b:if>
                   <h3 class="mn-post-title"><a expr:href="data:post.url"><data:post.title/></a></h3>
                   <div class="mn-post-meta">
-                    <b:if cond="data:post.date"><time expr:datetime="data:post.date.iso8601"><data:post.date/></time></b:if>
+                    <b:if cond="data:post.date"><time class="mn-i18n-date" expr:data-iso="data:post.date.iso8601" expr:datetime="data:post.date.iso8601"><data:post.date/></time></b:if>
                   </div>
                   <p class="mn-post-excerpt"><data:post.snippets.short/></p>
-                  <a class="mn-read-more" expr:href="data:post.url">Xem thêm &#8594;</a>
+                  <a class="mn-read-more" data-i18n="readMore" expr:href="data:post.url">Xem thêm &#8594;</a>
                 </div>
               </article>
             </b:includable>
@@ -877,17 +966,46 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <script type="application/ld+json">
               {
                 "@context": "https://schema.org",
-                "@type": "BlogPosting",
-                "headline": "<data:post.title.jsonEscaped/>",
-                "url": "<data:post.url.jsonEscaped/>",
-                "inLanguage": "vi-VN",
-                "mainEntityOfPage": {
-                  "@type": "WebPage",
-                  "@id": "<data:post.url.jsonEscaped/>"
-                },
-                "publisher": {
-                  "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
-                }
+                "@graph": [
+                  {
+                    "@type": "BlogPosting",
+                    "@id": "<data:post.url.jsonEscaped/>#article",
+                    "headline": "<data:post.title.jsonEscaped/>",
+                    "url": "<data:post.url.jsonEscaped/>",
+                    <b:if cond="data:post.featuredImage">
+                    "image": "<data:post.featuredImage.jsonEscaped/>",
+                    </b:if>
+                    <b:if cond="data:post.date">
+                    "datePublished": "<data:post.date.iso8601.jsonEscaped/>",
+                    </b:if>
+                    <b:if cond="data:post.labels any (l =&gt; l.name == &quot;i18n-en&quot;)">
+                    "inLanguage": "en",
+                    <b:elseif cond="data:post.labels any (l =&gt; l.name == &quot;i18n-zh-TW&quot; or l.name == &quot;i18n-zh&quot;)"/>
+                    "inLanguage": "zh-TW",
+                    <b:elseif cond="data:post.labels any (l =&gt; l.name == &quot;i18n-zh-CN&quot;)"/>
+                    "inLanguage": "zh-CN",
+                    <b:else/>
+                    "inLanguage": "vi-VN",
+                    </b:if>
+                    <b:if cond="data:post.author">
+                    "author": { "@type": "Person", "name": "<data:post.author.name.jsonEscaped/>" },
+                    </b:if>
+                    "mainEntityOfPage": {
+                      "@type": "WebPage",
+                      "@id": "<data:post.url.jsonEscaped/>"
+                    },
+                    "publisher": {
+                      "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
+                    }
+                  },
+                  {
+                    "@type": "BreadcrumbList",
+                    "itemListElement": [
+                      { "@type": "ListItem", "position": 1, "name": "<data:blog.title.jsonEscaped/>", "item": "<data:blog.homepageUrl.jsonEscaped/>" },
+                      { "@type": "ListItem", "position": 2, "name": "<data:post.title.jsonEscaped/>", "item": "<data:post.url.jsonEscaped/>" }
+                    ]
+                  }
+                ]
               }
               </script>
             </b:includable>
@@ -895,11 +1013,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <b:includable id="main">
               <b:if cond="data:view.isError">
                 <div class="mn-error-box">
-                  <h1 class="mn-post-title">Không tìm thấy trang Cô/Chú đang mở</h1>
-                  <p>Đường dẫn này có thể đã thay đổi. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.</p>
+                  <h1 class="mn-post-title" data-i18n="err404Title">Không tìm thấy trang Cô/Chú đang mở</h1>
+                  <p data-i18n="err404Desc">Đường dẫn này có thể đã thay đổi. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.</p>
                   <div class="mn-article-actions">
-                    <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ Lotus Glass</a>
-                    <a class="mn-btn-big is-outline" href="#mn-portal-order">🛍️ Mở cổng đặt hàng</a>
+                    <a class="mn-btn-big" data-i18n="btnBackHome" expr:href="data:blog.homepageUrl">🏠 Về trang chủ Lotus Glass</a>
+                    <a class="mn-btn-big is-outline" data-i18n="btnOpenPortal" href="#mn-portal-order">🛍️ Mở cổng đặt hàng</a>
                   </div>
                 </div>
 
@@ -910,8 +1028,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                     <h1 class="mn-post-title"><data:post.title/></h1>
                     <div class="mn-post-body"><data:post.body/></div>
                     <div class="mn-article-actions">
-                      <a class="mn-btn-big" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a>
-                      <a class="mn-btn-big is-accent" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến</a>
+                      <a class="mn-btn-big" data-i18n="btnBackHomeArrow" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a>
+                      <a class="mn-btn-big is-accent" data-i18n="btnOrderOnline" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến</a>
                     </div>
                   </article>
                 </b:loop>
@@ -919,32 +1037,37 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <b:elseif cond="data:view.isPost"/>
                 <b:loop values="data:posts" var="post">
                   <article class="mn-article-full">
+                    <span class="mn-post-i18n-labels" hidden="hidden">
+                      <b:if cond="data:post.labels">
+                        <b:loop values="data:post.labels" var="lbl"><span><data:lbl.name/></span></b:loop>
+                      </b:if>
+                    </span>
                     <b:include data="post" name="mnBreadcrumb" />
                     <h1 class="mn-post-title"><data:post.title/></h1>
                     <div class="mn-post-meta">
                       <b:if cond="data:post.author">
-                        <span>Người đăng: <strong><data:post.author.name/></strong></span>
+                        <span><span data-i18n="metaAuthor">Người đăng: </span><strong><data:post.author.name/></strong></span>
                       </b:if>
                       <b:if cond="data:post.date">
-                        <time expr:datetime="data:post.date.iso8601">Cập nhật: <data:post.date/></time>
+                        <span><span data-i18n="metaUpdated">Cập nhật: </span><time class="mn-i18n-date" expr:data-iso="data:post.date.iso8601" expr:datetime="data:post.date.iso8601"><data:post.date/></time></span>
                       </b:if>
                       <span id="mn-read-time"></span>
                     </div>
                     <b:if cond="data:post.labels">
                       <div class="mn-label-row">
                         <b:loop values="data:post.labels" var="label">
-                          <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
+                          <a class="mn-label-pill mn-i18n-term" expr:href="data:label.url"><data:label.name/></a>
                         </b:loop>
                       </div>
                     </b:if>
                     <div class="mn-article-actions">
-                      <a class="mn-btn-big is-accent" href="#mn-portal-order">🛒 Xuống đặt mua ngay</a>
-                      <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">🏠 Xem thêm sản phẩm khác</a>
+                      <a class="mn-btn-big is-accent" data-i18n="btnBuyNow" href="#mn-portal-order">🛒 Xuống đặt mua ngay</a>
+                      <a class="mn-btn-big is-outline" data-i18n="btnMoreProducts" expr:href="data:blog.homepageUrl">🏠 Xem thêm sản phẩm khác</a>
                     </div>
                     <div class="mn-post-body" id="mn-article-body"><data:post.body/></div>
                     <div class="mn-share-row">
-                      <button class="mn-card-btn" data-mn-act="copy-link" type="button">🔗 Sao chép link bài viết</button>
-                      <a class="mn-card-btn" expr:href="&quot;https://www.facebook.com/sharer/sharer.php?u=&quot; + data:post.url" rel="noopener" target="_blank">Chia sẻ Facebook</a>
+                      <button class="mn-card-btn" data-i18n="btnCopyLink" data-mn-act="copy-link" type="button">🔗 Sao chép link bài viết</button>
+                      <a class="mn-card-btn" data-i18n="btnShareFb" expr:href="&quot;https://www.facebook.com/sharer/sharer.php?u=&quot; + data:post.url" rel="noopener" target="_blank">Chia sẻ Facebook</a>
                     </div>
                     <b:include data="post" name="mnPostSchema" />
                   </article>
@@ -953,14 +1076,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <b:else/>
                 <div class="mn-heading-center">
                   <b:if cond="data:view.isLabelSearch">
-                    <h1>Chủ đề: <data:blog.searchLabel/></h1>
-                    <p><a expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
+                    <h1><span data-i18n="topicPrefix">Chủ đề: </span><span class="mn-i18n-term"><data:blog.searchLabel/></span></h1>
+                    <p><a data-i18n="btnBackHomeArrow" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
                   <b:elseif cond="data:view.isSearch"/>
-                    <h1>Kết quả tìm bài viết: “<data:blog.searchQuery/>”</h1>
-                    <p><a expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
+                    <h1><span data-i18n="searchResultPrefix">Kết quả tìm bài viết: </span>“<data:blog.searchQuery/>”</h1>
+                    <p><a data-i18n="btnClearSearch" expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
                   <b:else/>
-                    <h2>Tin Tức</h2>
-                    <p>Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
+                    <h2 data-i18n="secNewsTitle">Tin Tức</h2>
+                    <p data-i18n="secNewsDesc">Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
                   </b:if>
                   <div class="mn-heading-line"></div>
                 </div>
@@ -973,14 +1096,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                   </div>
                   <b:if cond="data:newerPageUrl or data:olderPageUrl">
                     <nav aria-label="Chuyển trang bài viết" class="mn-pager">
-                      <b:if cond="data:newerPageUrl"><a class="mn-btn-big is-outline" expr:href="data:newerPageUrl">&#8592; Trang mới hơn</a></b:if>
-                      <b:if cond="data:olderPageUrl"><a class="mn-btn-big" expr:href="data:olderPageUrl">Xem thêm bài cũ hơn &#8594;</a></b:if>
+                      <b:if cond="data:newerPageUrl"><a class="mn-btn-big is-outline" data-i18n="pagerNewer" expr:href="data:newerPageUrl">&#8592; Trang mới hơn</a></b:if>
+                      <b:if cond="data:olderPageUrl"><a class="mn-btn-big" data-i18n="pagerOlder" expr:href="data:olderPageUrl">Xem thêm bài cũ hơn &#8594;</a></b:if>
                     </nav>
                   </b:if>
                 <b:else/>
                   <div class="mn-error-box">
-                    <p>Chưa có bài viết tin tức nào. Bạn có thể đăng bài mới trực tiếp trong trang quản trị Blogger.</p>
-                    <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
+                    <p data-i18n="noNewsYet">Chưa có bài viết tin tức nào. Bạn có thể đăng bài mới trực tiếp trong trang quản trị Blogger.</p>
+                    <a class="mn-btn-big" data-i18n="btnBackHome" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
                   </div>
                 </b:if>
               </b:if>
@@ -1008,20 +1131,20 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <b:widget-settings>
               <b:widget-setting name="content"><![CDATA[
 <div class="mn-ai-card">
-  <h2 class="mn-post-title">Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass</h2>
-  <p class="mn-ai-summary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Dữ liệu danh mục, sản phẩm mới, bán chạy và khuyến mãi được đồng bộ trực tiếp từ hệ thống vận hành.</p>
+  <h2 class="mn-post-title" data-i18n="faqTitle">Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass</h2>
+  <p class="mn-ai-summary" data-i18n="faqSummary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Dữ liệu danh mục, sản phẩm mới, bán chạy và khuyến mãi được đồng bộ trực tiếp từ hệ thống vận hành.</p>
   <div class="mn-faq-list">
     <details>
-      <summary>Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?</summary>
-      <p>Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.</p>
+      <summary data-i18n="faqQ1">Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?</summary>
+      <p data-i18n="faqA1">Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.</p>
     </details>
     <details>
-      <summary>Thủy tinh giao đi xa có sợ bể vỡ không?</summary>
-      <p>Mọi sản phẩm đều được bọc chống sốc nhiều lớp. Nếu không may bể vỡ khi giao tới nơi, Lotus Glass cam kết đổi mới 100% miễn phí.</p>
+      <summary data-i18n="faqQ2">Thủy tinh giao đi xa có sợ bể vỡ không?</summary>
+      <p data-i18n="faqA2">Mọi sản phẩm đều được bọc chống sốc nhiều lớp. Nếu không may bể vỡ khi giao tới nơi, Lotus Glass cam kết đổi mới 100% miễn phí.</p>
     </details>
     <details>
-      <summary>Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?</summary>
-      <p>Có. Hệ thống hỗ trợ đặt sỉ/lẻ theo bảng giá minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.</p>
+      <summary data-i18n="faqQ3">Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?</summary>
+      <p data-i18n="faqA3">Có. Hệ thống hỗ trợ đặt sỉ/lẻ theo bảng giá minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.</p>
     </details>
   </div>
 </div>
@@ -1058,14 +1181,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           <table class="mn-modal-specs-table" id="mn-modal-specs"><tbody></tbody></table>
           <p class="mn-post-excerpt" id="mn-modal-desc"></p>
           <div class="mn-modal-qty-row">
-            <strong>Số lượng đặt:</strong>
+            <strong data-i18n="modalQtyLabel">Số lượng đặt:</strong>
             <div class="mn-modal-qty-ctrl">
               <button aria-label="Giảm số lượng" class="mn-modal-qty-btn" data-mn-act="modal-dec" type="button">−</button>
               <input class="mn-modal-qty-input" id="mn-modal-qty" inputmode="numeric" max="999" min="1" type="number" value="1" />
               <button aria-label="Tăng số lượng" class="mn-modal-qty-btn" data-mn-act="modal-inc" type="button">+</button>
             </div>
           </div>
-          <button class="mn-btn-big is-accent" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
+          <button class="mn-btn-big is-accent" data-i18n="modalAddCart" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
         </div>
       </div>
     </div>
@@ -1078,7 +1201,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol1" showaddelement="yes">
           <b:widget id="HTML3" locked="false" title="Footer Cột 1 - Giới thiệu" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3>Giới thiệu Lotus Glass</h3><p>Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3 data-i18n="ftAboutTitle">Giới thiệu Lotus Glass</h3><p data-i18n="ftAboutDesc">Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1087,7 +1210,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol2" showaddelement="yes">
           <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết nhanh" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3>Liên kết nhanh</h3><ul><li><a href="/">Trang chủ</a></li><li><a href="#section-catalogue">Danh mục Catalogue</a></li><li><a href="#section-new-products">Sản phẩm mới</a></li><li><a href="#section-best-sellers">Sản phẩm bán chạy</a></li><li><a href="#section-promotions">Sản phẩm khuyến mãi</a></li><li><a href="#section-news">Tin tức</a></li></ul>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftLinksTitle">Liên kết nhanh</h3><ul><li><a data-i18n="breadcrumbHome" href="/">Trang chủ</a></li><li><a data-i18n="navCatalogue" href="#section-catalogue">Danh mục Catalogue</a></li><li><a data-i18n="navNew" href="#section-new-products">Sản phẩm mới</a></li><li><a data-i18n="navBest" href="#section-best-sellers">Sản phẩm bán chạy</a></li><li><a data-i18n="navPromo" href="#section-promotions">Sản phẩm khuyến mãi</a></li><li><a data-i18n="navNews" href="#section-news">Tin tức</a></li></ul>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1096,7 +1219,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol3" showaddelement="yes">
           <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Thông tin liên hệ" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3>Thông tin liên hệ</h3><p>Hotline / Zalo: <a href="tel:0981500400">0981 500 400</a><br/>Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a><br/>Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftContactTitle">Thông tin liên hệ</h3><p>Hotline / Zalo: <a href="tel:0981500400">0981 500 400</a><br/>Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a><br/><span data-i18n="ftArea">Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc</span></p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1105,7 +1228,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol4" showaddelement="yes">
           <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Cam kết khách hàng" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3>Cam kết khách hàng</h3><p>Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftPromiseTitle">Cam kết khách hàng</h3><p data-i18n="ftPromiseDesc">Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1113,7 +1236,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       </div>
       <div class="mn-footer-bottom">
         <span>&#169; 2026 <data:blog.title/> — Lotus Glass · MN_PPTANSAIGON</span>
-        <span>Đồng bộ dữ liệu thực tế · Thân thiện người lớn tuổi · Chuẩn SEO &amp; AI Search</span>
+        <span data-i18n="ftTagline">Đồng bộ dữ liệu thực tế · Đa ngôn ngữ VI/EN/ZH · Chuẩn SEO &amp; AI Search</span>
       </div>
     </div>
   </footer>
@@ -1132,9 +1255,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[
 <div class="mn-mobile-bar-grid">
-  <a href="/"><span class="ico">🏠</span><span>Trang chủ</span></a>
-  <a href="#mn-portal-order"><span class="ico">🛍️</span><span>Đặt hàng</span></a>
-  <a class="is-call" href="tel:0981500400"><span class="ico">📞</span><span>Gọi ngay</span></a>
+  <a href="/"><span class="ico">🏠</span><span data-i18n="mobHome">Trang chủ</span></a>
+  <a href="#mn-portal-order"><span class="ico">🛍️</span><span data-i18n="mobOrder">Đặt hàng</span></a>
+  <a class="is-call" href="tel:0981500400"><span class="ico">📞</span><span data-i18n="mobCall">Gọi ngay</span></a>
   <a class="is-zalo" href="https://zalo.me/0981500400" rel="noopener" target="_blank"><span class="ico">💬</span><span>Zalo</span></a>
 </div>
 ]]></b:widget-setting>
@@ -1167,7 +1290,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   //]]>
   </script>
 
-  <!-- Script Storefront thuần Vanilla JS: Đồng bộ 100% dữ liệu thật từ Backend 2 Database + Slider + Cỡ chữ + Giọng nói + Modal thông số -->
+  <!-- Script Storefront thuần Vanilla JS: Đa ngôn ngữ VI/EN/ZH + SEO 3 ngôn ngữ + Đồng bộ 100% Database + Slider + Cỡ chữ + Giọng nói + Modal thông số -->
   <script>
   //<![CDATA[
   (function() {
@@ -1178,6 +1301,451 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     var sfData = { categories: [], products: [], newProducts: [], bestSellers: [], promotions: [] };
     var productMap = {};
     var activeModalProduct = null;
+    var activeFilterCatId = '';
+    var LANG_KEY = 'mn_lang_v1';
+    var LANG_MANUAL_KEY = 'mn_lang_manual_v1';
+    var currentLang = 'vi';
+
+    var I18N = {
+      vi: {
+        bcp47: 'vi-VN',
+        htmlLang: 'vi',
+        ogLocale: 'vi_VN',
+        homeTitle: 'Lotus Glass — Thủy Tinh Gia Dụng Chính Hãng · Việt Tiệp (MN_PPTANSAIGON)',
+        homeDesc: 'Thủy tinh gia dụng Lotus Glass chính hãng từ Việt Tiệp (công nghệ Cộng hòa Czech từ 2008). Đồng bộ trực tiếp danh mục, sản phẩm mới, bán chạy, khuyến mãi và tin tức.',
+        langLabel: 'Ngôn ngữ:',
+        fontLabel: 'Cỡ chữ:',
+        fontMd: 'Vừa',
+        fontLg: 'Lớn',
+        fontXl: 'Rất lớn',
+        brandSubtitle: 'Thủy Tinh Gia Dụng Việt Tiệp',
+        searchPlaceholder: 'Tìm sản phẩm hoặc bấm 🎤 nói tên món…',
+        voiceBtn: '🎤 Nói',
+        voiceListening: '🔴 Đang nghe',
+        searchBtn: 'Tìm',
+        accountBtn: '👤 Tài khoản',
+        cartBtn: '🛒 Giỏ hàng',
+        navHome: '🏠 Trang chủ',
+        navCatalogue: 'Danh mục Catalogue',
+        navNew: 'Sản phẩm mới',
+        navBest: 'Bán chạy',
+        navPromo: 'Khuyến mãi',
+        navNews: 'Tin tức',
+        slide1Tag: 'LOTUS GLASS · THỦY TINH PHA LÊ VIỆT TIỆP TỪ 2008',
+        slide1Title: 'Bền Đẹp — Trong Sáng Luôn Bên Bạn',
+        slide1Desc: 'Sản xuất theo công nghệ Cộng hòa Czech. Danh mục sản phẩm, thông số và khuyến mãi đồng bộ trực tiếp từ hệ thống kho hàng MN_PPTANSAIGON.',
+        slide1Cta: '📂 Xem Danh mục Catalogue',
+        statCats: 'Danh mục đang bán',
+        statProducts: 'Sản phẩm thật trong kho',
+        statPromos: 'Khuyến mãi đang chạy',
+        slide2Tag: 'ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP',
+        slide2Title: 'Phong Cách Châu Âu Trong Gia Đình Việt',
+        slide2Desc: 'Đóng gói chống sốc nhiều lớp, cam kết đổi mới 100% nếu bể vỡ khi giao. Cô/Chú cần tư vấn gọi ngay 0981 500 400.',
+        slide2Cta: '🏷️ Xem Khuyến mãi đang chạy',
+        statBreakage: 'Đổi mới bể vỡ',
+        statHotline: 'Hỗ trợ lên đơn',
+        slide3Tag: 'THÂN THIỆN NGƯỜI LỚN TUỔI · KHÔNG CẦN GÕ PHÍM',
+        slide3Title: 'Chọn Theo Hình · Nói Để Tìm · Đặt Hàng 1 Chạm',
+        slide3Desc: 'Bấm nút Cỡ chữ Lớn ở đầu trang, bấm nút 🎤 Nói để đọc tên sản phẩm hoặc dùng nút − / + để chọn số lượng cực dễ trên điện thoại.',
+        slide3Cta: '🛍️ Mở Cổng Đặt Hàng',
+        statVoice: 'Tìm bằng giọng nói',
+        statVat: 'Hóa đơn điện tử',
+        secCatTitle: 'Danh Mục Catalogue',
+        secCatDesc: 'Hiển thị trực tiếp danh mục đang hoạt động trong hệ thống — chạm vào danh mục để xem ngay sản phẩm bên dưới',
+        loadingCats: 'Đang đồng bộ danh mục Catalogue từ hệ thống dữ liệu…',
+        closeFilter: '✕ Đóng bộ lọc',
+        secNewTitle: 'Sản Phẩm Mới',
+        secNewDesc: 'Cập nhật tự động những sản phẩm mới nhất từ cơ sở dữ liệu Lotus Glass',
+        loadingNew: 'Đang tải Sản phẩm mới từ hệ thống…',
+        secBestTitle: 'Sản Phẩm Bán Chạy',
+        secBestDesc: 'Những sản phẩm có lượt đặt mua cao nhất và sản phẩm nổi bật của Lotus Glass',
+        loadingBest: 'Đang tải Sản phẩm bán chạy từ hệ thống…',
+        secPromoTitle: 'Sản Phẩm Đang Khuyến Mãi',
+        secPromoDesc: 'Các chương trình ưu đãi đang còn hiệu lực trực tiếp từ hệ thống MN_PPTANSAIGON',
+        loadingPromos: 'Đang tải chương trình khuyến mãi đang hiệu lực…',
+        secPortalTitle: 'Đặt Hàng Trực Tuyến &amp; Tài Khoản Khách Hàng',
+        secPortalDesc: 'Đăng nhập bằng số điện thoại để nhận báo giá theo bảng giá áp dụng, theo dõi tiến trình đơn hàng, tích điểm và xuất hóa đơn VAT',
+        breadcrumbHome: 'Trang chủ',
+        readMore: 'Xem thêm &#8594;',
+        err404Title: 'Không tìm thấy trang Cô/Chú đang mở',
+        err404Desc: 'Đường dẫn này có thể đã thay đổi. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.',
+        btnBackHome: '🏠 Về trang chủ Lotus Glass',
+        btnOpenPortal: '🛍️ Mở cổng đặt hàng',
+        btnBackHomeArrow: '← Quay lại trang chủ Lotus Glass',
+        btnOrderOnline: '🛍️ Đặt hàng trực tuyến',
+        metaAuthor: 'Người đăng: ',
+        metaUpdated: 'Cập nhật: ',
+        readTimeUnit: 'phút đọc',
+        btnBuyNow: '🛒 Xuống đặt mua ngay',
+        btnMoreProducts: '🏠 Xem thêm sản phẩm khác',
+        btnCopyLink: '🔗 Sao chép link bài viết',
+        btnCopiedLink: '✓ Đã sao chép link',
+        btnShareFb: 'Chia sẻ Facebook',
+        topicPrefix: 'Chủ đề: ',
+        searchResultPrefix: 'Kết quả tìm bài viết: ',
+        btnClearSearch: '← Xóa từ tìm kiếm',
+        secNewsTitle: 'Tin Tức',
+        secNewsDesc: 'Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass',
+        pagerNewer: '&#8592; Trang mới hơn',
+        pagerOlder: 'Xem thêm bài cũ hơn &#8594;',
+        noNewsYet: 'Chưa có bài viết tin tức nào. Bạn có thể đăng bài mới trực tiếp trong trang quản trị Blogger.',
+        noLangNewsTitle: 'Chưa có bài viết tiếng Việt trong danh sách này',
+        noLangNewsDesc: 'Các bài viết tiếng Việt đã xuất bản sẽ tự động hiển thị tại đây.',
+        faqTitle: 'Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass',
+        faqSummary: '<strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Dữ liệu danh mục, sản phẩm mới, bán chạy và khuyến mãi được đồng bộ trực tiếp từ hệ thống vận hành.',
+        faqQ1: 'Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?',
+        faqA1: 'Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, dùng nút <strong>− / +</strong> chọn số lượng hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo.',
+        faqQ2: 'Thủy tinh giao đi xa có sợ bể vỡ không?',
+        faqA2: 'Mọi sản phẩm đều được bọc chống sốc nhiều lớp. Nếu không may bể vỡ khi giao tới nơi, Lotus Glass cam kết đổi mới 100% miễn phí.',
+        faqQ3: 'Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?',
+        faqA3: 'Có. Hệ thống hỗ trợ đặt sỉ/lẻ theo bảng giá minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.',
+        modalQtyLabel: 'Số lượng đặt:',
+        modalAddCart: '🛒 THÊM VÀO GIỎ HÀNG',
+        ftAboutTitle: 'Giới thiệu Lotus Glass',
+        ftAboutDesc: 'Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): ly cốc, đồ dùng bàn ăn, bình nước, hũ hộp và bộ quà tặng.',
+        ftLinksTitle: 'Liên kết nhanh',
+        ftContactTitle: 'Thông tin liên hệ',
+        ftArea: 'Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc',
+        ftPromiseTitle: 'Cam kết khách hàng',
+        ftPromiseDesc: 'Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.',
+        ftTagline: 'Đồng bộ dữ liệu thực tế · Đa ngôn ngữ VI/EN/ZH · Chuẩn SEO &amp; AI Search',
+        mobHome: 'Trang chủ',
+        mobOrder: 'Đặt hàng',
+        mobCall: 'Gọi ngay',
+        specBtn: 'Thông số',
+        quickAddBtn: '+ Giỏ hàng',
+        loginQuoteHint: 'Đăng nhập xem báo giá',
+        loginQuoteModalHint: 'Báo giá chi tiết theo bảng giá sau khi đăng nhập',
+        badgeNew: 'Mới',
+        badgeSoldPrefix: '🔥 Đã bán ',
+        badgeFeatured: '⭐ Nổi bật',
+        badgeBest: '🔥 Bán chạy',
+        unitProducts: 'sản phẩm',
+        cartonUnit: 'cái/thùng',
+        emptyCats: 'Chưa có danh mục nào trong cơ sở dữ liệu.',
+        emptyNew: 'Chưa có sản phẩm nào đang mở bán trong cơ sở dữ liệu.',
+        emptyBest: 'Chưa có dữ liệu sản phẩm bán chạy trong cơ sở dữ liệu.',
+        emptyPromos: 'Hiện chưa có chương trình khuyến mãi nào đang kích hoạt trong hệ thống.',
+        emptyCatItems: 'Danh mục này chưa có sản phẩm đang hoạt động.',
+        promoDefaultDesc: 'Chương trình ưu đãi đang áp dụng trực tiếp cho đơn hàng trên hệ thống.',
+        promoValidPrefix: 'Hiệu lực: ',
+        promoCta: 'Đặt hàng nhận ưu đãi',
+        catFilterPrefix: 'Danh mục: ',
+        specSku: 'Mã SKU',
+        specUnit: 'Đơn vị tính',
+        specBrand: 'Thương hiệu',
+        specMaterial: 'Chất liệu',
+        specVolume: 'Dung tích',
+        specSize: 'Kích thước',
+        specWeight: 'Trọng lượng',
+        specCarton: 'Quy cách thùng',
+        specSold: 'Đã đặt mua',
+        terms: {
+          'Trang chủ': 'Trang chủ', 'Home': 'Trang chủ',
+          'Giới thiệu': 'Giới thiệu', 'Liên hệ': 'Liên hệ',
+          'Chính sách bảo mật': 'Chính sách bảo mật', 'Điều khoản dịch vụ': 'Điều khoản dịch vụ',
+          'Chính sách đổi trả': 'Chính sách đổi trả', 'Hướng dẫn mua hàng': 'Hướng dẫn mua hàng',
+          'Tin tức': 'Tin tức', 'Khuyến mãi': 'Khuyến mãi', 'Sản phẩm': 'Sản phẩm'
+        }
+      },
+      en: {
+        bcp47: 'en-US',
+        htmlLang: 'en',
+        ogLocale: 'en_US',
+        homeTitle: 'Lotus Glass — Official Household Glassware · Viet Tiep (MN_PPTANSAIGON)',
+        homeDesc: 'Authentic Lotus Glass household glassware by Viet Tiep (Czech technology since 2008). Live catalog, new arrivals, best sellers, promotions, and news synced directly from Backend 2.',
+        langLabel: 'Language:',
+        fontLabel: 'Text size:',
+        fontMd: 'Normal',
+        fontLg: 'Large',
+        fontXl: 'Extra Large',
+        brandSubtitle: 'Viet Tiep Household Glassware',
+        searchPlaceholder: 'Search glassware or tap 🎤 to speak…',
+        voiceBtn: '🎤 Speak',
+        voiceListening: '🔴 Listening',
+        searchBtn: 'Search',
+        accountBtn: '👤 Account',
+        cartBtn: '🛒 Cart',
+        navHome: '🏠 Home',
+        navCatalogue: 'Catalogue',
+        navNew: 'New Arrivals',
+        navBest: 'Best Sellers',
+        navPromo: 'Promotions',
+        navNews: 'News',
+        slide1Tag: 'LOTUS GLASS · VIET TIEP CRYSTAL GLASS SINCE 2008',
+        slide1Title: 'Durable Beauty — Crystal Clarity Always With You',
+        slide1Desc: 'Crafted with Czech Republic technology. Categories, specifications, and promotions are synced live from the MN_PPTANSAIGON inventory system.',
+        slide1Cta: '📂 Explore Catalogue',
+        statCats: 'Active categories',
+        statProducts: 'Live products in stock',
+        statPromos: 'Active promotions',
+        slide2Tag: 'SPECIAL OFFERS · DIRECT WHOLESALE &amp; RETAIL PRICING',
+        slide2Title: 'European Elegance For Every Home',
+        slide2Desc: 'Multi-layer shockproof packaging with 100% free breakage replacement guarantee. Need ordering help? Call 0981 500 400.',
+        slide2Cta: '🏷️ View Active Promotions',
+        statBreakage: 'Breakage replacement',
+        statHotline: 'Order hotline',
+        slide3Tag: 'SENIOR-FRIENDLY DESIGN · EFFORTLESS ORDERING',
+        slide3Title: 'Tap By Image · Voice Search · 1-Touch Checkout',
+        slide3Desc: 'Switch to Large text at the top, press 🎤 Speak to search by voice, or use − / + buttons to choose quantities effortlessly.',
+        slide3Cta: '🛍️ Open Order Portal',
+        statVoice: 'Voice search',
+        statVat: 'Electronic VAT invoice',
+        secCatTitle: 'Product Catalogue',
+        secCatDesc: 'Live categories synced directly from our database — tap any category to filter products instantly',
+        loadingCats: 'Syncing live catalogue categories…',
+        closeFilter: '✕ Close filter',
+        secNewTitle: 'New Arrivals',
+        secNewDesc: 'Automatically updated with the latest Lotus Glass glassware releases',
+        loadingNew: 'Loading latest products…',
+        secBestTitle: 'Best Sellers',
+        secBestDesc: 'Top-ordered and featured Lotus Glass collections',
+        loadingBest: 'Loading best-selling products…',
+        secPromoTitle: 'Active Promotions',
+        secPromoDesc: 'Live discount campaigns currently active in MN_PPTANSAIGON',
+        loadingPromos: 'Loading active promotions…',
+        secPortalTitle: 'Online Ordering &amp; Customer Portal',
+        secPortalDesc: 'Sign in with your phone number for verified price-list quotes, live delivery tracking, loyalty points, and e-VAT invoices',
+        breadcrumbHome: 'Home',
+        readMore: 'Read more &#8594;',
+        err404Title: 'Page Not Found (404)',
+        err404Desc: 'This link may have moved or expired. Tap below to return to the Lotus Glass homepage.',
+        btnBackHome: '🏠 Back to Lotus Glass Home',
+        btnOpenPortal: '🛍️ Open Order Portal',
+        btnBackHomeArrow: '← Back to Lotus Glass Home',
+        btnOrderOnline: '🛍️ Order Online',
+        metaAuthor: 'Author: ',
+        metaUpdated: 'Updated: ',
+        readTimeUnit: 'min read',
+        btnBuyNow: '🛒 Order Now',
+        btnMoreProducts: '🏠 Browse More Products',
+        btnCopyLink: '🔗 Copy article link',
+        btnCopiedLink: '✓ Link copied',
+        btnShareFb: 'Share on Facebook',
+        topicPrefix: 'Topic: ',
+        searchResultPrefix: 'Article search results: ',
+        btnClearSearch: '← Clear search',
+        secNewsTitle: 'News &amp; Glassware Guides',
+        secNewsDesc: 'Latest news, buying guides, and glassware care tips from Lotus Glass',
+        pagerNewer: '&#8592; Newer posts',
+        pagerOlder: 'Older posts &#8594;',
+        noNewsYet: 'No news articles published yet.',
+        noLangNewsTitle: 'No English articles published yet',
+        noLangNewsDesc: 'Auto-translated English posts will appear here as soon as they are published.',
+        faqTitle: 'Frequently Asked Questions — Lotus Glass',
+        faqSummary: '<strong>Lotus Glass</strong> is the household glassware brand of <strong>Viet Tiep Crystal Glass Co., Ltd.</strong> (since 2008, Czech technology), distributed by <strong>MN_PPTANSAIGON</strong>. Catalog, pricing, and promotions sync directly from our live operations database.',
+        faqQ1: 'How can seniors or non-technical shoppers place an order easily?',
+        faqA1: 'Tap <strong>Large / Extra Large</strong> text at the top bar, select product categories by image, tap <strong>🎤 Speak</strong> for voice search, use <strong>− / +</strong> steppers, or call <strong>0981 500 400</strong> / Zalo for guided ordering.',
+        faqQ2: 'Is glassware protected against breakage during long-distance shipping?',
+        faqA2: 'Yes. Every order is packed in multi-layer shockproof protection with a 100% free replacement guarantee for any transit breakage.',
+        faqQ3: 'Do you support wholesale carton orders and electronic VAT invoices?',
+        faqA3: 'Yes. Both retail and wholesale pricing tiers, loyalty rewards, and electronic VAT invoice requests are built directly into your order history.',
+        modalQtyLabel: 'Order quantity:',
+        modalAddCart: '🛒 ADD TO CART',
+        ftAboutTitle: 'About Lotus Glass',
+        ftAboutDesc: 'Official distributor of Viet Tiep household glassware (Czech technology since 2008): tumblers, tableware, pitchers, jars, vases, and corporate gift sets.',
+        ftLinksTitle: 'Quick Links',
+        ftContactTitle: 'Contact Information',
+        ftArea: 'Region: Ho Chi Minh City &amp; Nationwide Delivery',
+        ftPromiseTitle: 'Customer Guarantees',
+        ftPromiseDesc: '100% free breakage replacement · Free shipping from 500,000 VND per policy · Electronic VAT invoices supported.',
+        ftTagline: 'Live DB Sync · Multilingual VI/EN/ZH · SEO &amp; AI Search Ready',
+        mobHome: 'Home',
+        mobOrder: 'Order',
+        mobCall: 'Call Now',
+        specBtn: 'Specs',
+        quickAddBtn: '+ Cart',
+        loginQuoteHint: 'Sign in for price quote',
+        loginQuoteModalHint: 'Sign in to view your verified price-list quote',
+        badgeNew: 'New',
+        badgeSoldPrefix: '🔥 Sold ',
+        badgeFeatured: '⭐ Featured',
+        badgeBest: '🔥 Best Seller',
+        unitProducts: 'products',
+        cartonUnit: 'pcs/carton',
+        emptyCats: 'No active categories available in the database yet.',
+        emptyNew: 'No active products available yet.',
+        emptyBest: 'No best-seller records available yet.',
+        emptyPromos: 'No active promotional campaigns right now.',
+        emptyCatItems: 'No active products in this category yet.',
+        promoDefaultDesc: 'Active promotional offer applied automatically to eligible orders.',
+        promoValidPrefix: 'Valid: ',
+        promoCta: 'Order with this offer',
+        catFilterPrefix: 'Category: ',
+        specSku: 'SKU',
+        specUnit: 'Unit',
+        specBrand: 'Brand',
+        specMaterial: 'Material',
+        specVolume: 'Capacity',
+        specSize: 'Dimensions',
+        specWeight: 'Weight',
+        specCarton: 'Carton packing',
+        specSold: 'Total ordered',
+        terms: {
+          'Trang chủ': 'Home', 'Home': 'Home',
+          'Giới thiệu': 'About Us', 'Liên hệ': 'Contact',
+          'Chính sách bảo mật': 'Privacy Policy', 'Điều khoản dịch vụ': 'Terms of Service',
+          'Chính sách đổi trả': 'Return Policy', 'Hướng dẫn mua hàng': 'Shopping Guide',
+          'Tin tức': 'News', 'Khuyến mãi': 'Promotions', 'Sản phẩm': 'Products'
+        }
+      },
+      zh: {
+        bcp47: 'zh-TW',
+        htmlLang: 'zh-TW',
+        ogLocale: 'zh_TW',
+        homeTitle: 'Lotus Glass — 越南越捷官方家用玻璃器皿 · 捷克工藝 (MN_PPTANSAIGON)',
+        homeDesc: 'Lotus Glass（越捷水晶玻璃，2008 年起採用捷克工藝）由 MN_PPTANSAIGON 官方經銷。商品目錄、新品、熱銷、優惠與最新消息即時同步。',
+        langLabel: '語言：',
+        fontLabel: '字體大小：',
+        fontMd: '標準',
+        fontLg: '大字',
+        fontXl: '特大',
+        brandSubtitle: '越捷家用玻璃器皿',
+        searchPlaceholder: '搜尋玻璃商品或按 🎤 語音輸入…',
+        voiceBtn: '🎤 語音',
+        voiceListening: '🔴 聆聽中',
+        searchBtn: '搜尋',
+        accountBtn: '👤 會員',
+        cartBtn: '🛒 購物車',
+        navHome: '🏠 首頁',
+        navCatalogue: '商品目錄',
+        navNew: '最新商品',
+        navBest: '熱銷排行',
+        navPromo: '優惠活動',
+        navNews: '最新消息',
+        slide1Tag: 'LOTUS GLASS · 2008 年越捷水晶玻璃工藝',
+        slide1Title: '堅固雅緻 — 晶瑩剔透常伴左右',
+        slide1Desc: '採用捷克共和國先進技術製造。商品分類、規格與優惠活動直接由 MN_PPTANSAIGON 倉儲系統即時同步。',
+        slide1Cta: '📂 瀏覽商品目錄',
+        statCats: '熱銷分類',
+        statProducts: '現貨正品',
+        statPromos: '進行中優惠',
+        slide2Tag: '限時優惠 · 批發與零售直營價格',
+        slide2Title: '歐式優雅融入居家餐桌',
+        slide2Desc: '多層防震包裝，運送破損 100% 免費換新。如需專人協助下單，請致電 0981 500 400。',
+        slide2Cta: '🏷️ 查看優惠活動',
+        statBreakage: '破損包換',
+        statHotline: '專人下單熱線',
+        slide3Tag: '長輩友善介面 · 免打字輕鬆購',
+        slide3Title: '看圖挑選 · 語音搜尋 · 一鍵下單',
+        slide3Desc: '點擊上方「大字 / 特大」放大字體、點擊 🎤 語音說出商品名稱，或用 − / + 按鈕輕鬆調整數量。',
+        slide3Cta: '🛍️ 開啟線上訂購',
+        statVoice: '語音搜尋',
+        statVat: '電子增值稅發票',
+        secCatTitle: '商品目錄 Catalogue',
+        secCatDesc: '直接同步系統中啟用的商品分類 — 點選分類立即瀏覽下方商品',
+        loadingCats: '正在同步即時商品目錄…',
+        closeFilter: '✕ 關閉篩選',
+        secNewTitle: '最新上架商品',
+        secNewDesc: '自動更新 Lotus Glass 最新推出的家用玻璃器皿',
+        loadingNew: '正在載入最新商品…',
+        secBestTitle: '熱銷商品排行',
+        secBestDesc: 'Lotus Glass 最受歡迎與精選推薦商品',
+        loadingBest: '正在載入熱銷商品…',
+        secPromoTitle: '優惠促銷活動',
+        secPromoDesc: 'MN_PPTANSAIGON 系統即時生效的優惠方案',
+        loadingPromos: '正在載入優惠活動…',
+        secPortalTitle: '線上訂購 &amp; 會員專區',
+        secPortalDesc: '使用手機號碼登入即可依價目表取得精準報價、追蹤物流進度、累積點數與申請電子增值稅發票',
+        breadcrumbHome: '首頁',
+        readMore: '閱讀更多 &#8594;',
+        err404Title: '找不到您開啟的頁面 (404)',
+        err404Desc: '此連結可能已移動或失效，請點擊下方按鈕返回 Lotus Glass 首頁。',
+        btnBackHome: '🏠 返回 Lotus Glass 首頁',
+        btnOpenPortal: '🛍️ 開啟線上訂購',
+        btnBackHomeArrow: '← 返回 Lotus Glass 首頁',
+        btnOrderOnline: '🛍️ 立即線上訂購',
+        metaAuthor: '作者：',
+        metaUpdated: '更新日期：',
+        readTimeUnit: '分鐘閱讀',
+        btnBuyNow: '🛒 立即前往下單',
+        btnMoreProducts: '🏠 瀏覽更多商品',
+        btnCopyLink: '🔗 複製文章連結',
+        btnCopiedLink: '✓ 已複製連結',
+        btnShareFb: '分享至 Facebook',
+        topicPrefix: '主題：',
+        searchResultPrefix: '文章搜尋結果：',
+        btnClearSearch: '← 清除搜尋',
+        secNewsTitle: '最新消息與保養指南',
+        secNewsDesc: '掌握 Lotus Glass 最新動態、玻璃挑選與保養實用知識',
+        pagerNewer: '&#8592; 較新文章',
+        pagerOlder: '查看更多文章 &#8594;',
+        noNewsYet: '目前尚未發布任何文章。',
+        noLangNewsTitle: '目前尚未有繁體中文文章',
+        noLangNewsDesc: '已發布的繁體中文譯文將自動顯示於此。',
+        faqTitle: 'Lotus Glass 家用玻璃常見問題',
+        faqSummary: '<strong>Lotus Glass</strong> 為 <strong>越捷水晶玻璃有限公司</strong> 旗下品牌（創立於 2008 年，採用捷克工藝），由 <strong>MN_PPTANSAIGON</strong> 官方經銷。所有目錄、新品、熱銷與優惠皆與後台即時同步。',
+        faqQ1: '不習慣手機打字的長輩要如何輕鬆訂購？',
+        faqA1: '點擊頂端 <strong>大字 / 特大</strong> 按鈕放大字體，直接點選商品圖片分類、按 <strong>🎤 語音</strong> 搜尋，使用 <strong>− / +</strong> 調整數量，或直撥 <strong>0981 500 400</strong> / Zalo 由專人代為下單。',
+        faqQ2: '玻璃製品長途運送會不會破損？',
+        faqA2: '每筆訂單皆採用多層防震保護包裝。若運送途中不慎破損，Lotus Glass 承諾 100% 免費換新。',
+        faqQ3: '是否提供整箱批發與開立電子增值稅發票 (VAT)？',
+        faqA3: '提供。系統支援批發與零售透明價目表、會員點數回饋，並可於訂單詳情頁直接申請電子 VAT 發票。',
+        modalQtyLabel: '訂購數量：',
+        modalAddCart: '🛒 加入購物車',
+        ftAboutTitle: '關於 Lotus Glass',
+        ftAboutDesc: '越南越捷家用玻璃官方經銷（2008 年捷克工藝）：水杯、餐具、玻璃壺、密封罐、花瓶與企業禮盒。',
+        ftLinksTitle: '快速連結',
+        ftContactTitle: '聯絡資訊',
+        ftArea: '服務範圍：胡志明市及全越南配送',
+        ftPromiseTitle: '顧客保障',
+        ftPromiseDesc: '運送破損 100% 換新 · 滿 500,000 越盾享免運優惠 · 支援開立電子增值稅發票。',
+        ftTagline: '即時資料庫同步 · 越/英/中三語支援 · SEO 與 AI 搜尋最佳化',
+        mobHome: '首頁',
+        mobOrder: '訂購',
+        mobCall: '立即通話',
+        specBtn: '規格',
+        quickAddBtn: '+ 購物車',
+        loginQuoteHint: '登入查看報價',
+        loginQuoteModalHint: '登入後查看專屬價目表報價',
+        badgeNew: '新品',
+        badgeSoldPrefix: '🔥 已售 ',
+        badgeFeatured: '⭐ 精選',
+        badgeBest: '🔥 熱銷',
+        unitProducts: '項商品',
+        cartonUnit: '個/箱',
+        emptyCats: '資料庫目前尚無啟用的商品分類。',
+        emptyNew: '目前尚無上架商品。',
+        emptyBest: '目前尚無熱銷商品資料。',
+        emptyPromos: '目前尚無進行中的優惠活動。',
+        emptyCatItems: '此分類目前尚無啟用商品。',
+        promoDefaultDesc: '適用於本系統符合條件之訂單。',
+        promoValidPrefix: '有效期間：',
+        promoCta: '使用優惠下單',
+        catFilterPrefix: '分類：',
+        specSku: '商品編號 SKU',
+        specUnit: '計量單位',
+        specBrand: '品牌',
+        specMaterial: '材質',
+        specVolume: '容量',
+        specSize: '尺寸',
+        specWeight: '重量',
+        specCarton: '裝箱規格',
+        specSold: '已訂購數量',
+        terms: {
+          'Trang chủ': '首頁', 'Home': '首頁',
+          'Giới thiệu': '關於我們', 'Liên hệ': '聯絡我們',
+          'Chính sách bảo mật': '隱私權政策', 'Điều khoản dịch vụ': '服務條款',
+          'Chính sách đổi trả': '退換貨政策', 'Hướng dẫn mua hàng': '購物指南',
+          'Tin tức': '最新消息', 'Khuyến mãi': '優惠活動', 'Sản phẩm': '商品'
+        }
+      }
+    };
+
+    function normalizeLang(raw) {
+      var s = String(raw || '').trim().toLowerCase();
+      if (s === 'en' || s === 'en-us' || s === 'en-gb') return 'en';
+      if (s === 'zh' || s === 'zh-tw' || s === 'zh-cn' || s === 'zh-hant' || s === 'zh-hans') return 'zh';
+      return 'vi';
+    }
+    function toApiLang(lang) {
+      var n = normalizeLang(lang);
+      return n === 'zh' ? 'zh-TW' : n;
+    }
+    function d(key) {
+      var bag = I18N[currentLang] || I18N.vi;
+      return Object.prototype.hasOwnProperty.call(bag, key) ? bag[key] : (I18N.vi[key] || '');
+    }
 
     function esc(s) {
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1191,8 +1759,239 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     }
     function fmtDate(iso) {
       if (!iso) return '';
-      var d = new Date(iso);
-      return isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('vi-VN');
+      var dt = new Date(iso);
+      return isNaN(dt.getTime()) ? String(iso) : dt.toLocaleDateString(d('bcp47'));
+    }
+
+    // 0. Đa ngôn ngữ Blogger SEO (kế thừa & nâng cấp từ kiến trúc 2falive)
+    function classifyLabels(labelTexts) {
+      var set = {};
+      (labelTexts || []).forEach(function(x) { set[String(x || '').trim().toLowerCase()] = true; });
+      var isEn = Boolean(set['i18n-en'] || set['lang-en'] || set['en']);
+      var isZh = Boolean(set['i18n-zh-tw'] || set['i18n-zh-cn'] || set['i18n-zh'] || set['lang-zh-tw'] || set['lang-zh'] || set['zh-tw'] || set['zh-cn']);
+      var hasSrc = Object.keys(set).some(function(x) { return x.indexOf('i18n-src-') === 0; });
+      var isGenerated = Boolean(set['auto-i18n'] || isEn || isZh || hasSrc);
+      if (isEn) return { lang: 'en', generated: true };
+      if (isZh) return { lang: 'zh', generated: true };
+      if (isGenerated) return { lang: 'unknown', generated: true };
+      return { lang: 'vi', generated: false };
+    }
+
+    function hideTechnicalLabels() {
+      document.querySelectorAll('.mn-label-pill, .mn-bc-label, .Label a, .label-size a').forEach(function(a) {
+        var name = String(a.textContent || '').trim().toLowerCase();
+        if (name === 'auto-i18n' || name === 'i18n-en' || name === 'i18n-zh-tw' || name === 'i18n-zh-cn' ||
+            name === 'i18n-zh' || name.indexOf('i18n-src-') === 0 || name.indexOf('id-') === 0 || name.indexOf('#id-') === 0) {
+          var wrap = a.closest('li, .label-size') || a;
+          wrap.hidden = true;
+          wrap.style.display = 'none';
+        }
+      });
+    }
+
+    function detectPostLanguage() {
+      var links = document.querySelectorAll('.auto-i18n-language-nav [data-auto-i18n-link]');
+      if (links.length) {
+        var selfPath = window.location.pathname.replace(/\/+$/, '');
+        for (var i = 0; i < links.length; i++) {
+          var a = links[i];
+          var aPath = (a.pathname || '').replace(/\/+$/, '');
+          if (aPath && aPath === selfPath) {
+            a.setAttribute('aria-current', 'page');
+            return normalizeLang(a.getAttribute('data-auto-i18n-link'));
+          }
+        }
+      }
+      var singleLabels = document.querySelector('.mn-article-full > .mn-post-i18n-labels');
+      if (singleLabels) {
+        var arr = Array.prototype.map.call(singleLabels.querySelectorAll('span'), function(n) { return n.textContent; });
+        var info = classifyLabels(arr);
+        if (info.lang !== 'unknown') return info.lang;
+      }
+      var pageArticle = document.querySelector('.mn-page-full .mn-post-body');
+      if (pageArticle) {
+        var rawHtml = pageArticle.innerHTML || '';
+        var m = rawHtml.match(/MN-I18N-PAGE:lang=([a-zA-Z-]+)/);
+        if (m && m[1]) return normalizeLang(m[1]);
+      }
+      return null;
+    }
+
+    function syncHeadHreflang() {
+      document.querySelectorAll('link[data-mn-dyn-hreflang="1"]').forEach(function(n) { n.remove(); });
+      var navLinks = document.querySelectorAll('.auto-i18n-language-nav [data-auto-i18n-link]');
+      var viHref = '';
+      if (navLinks.length) {
+        navLinks.forEach(function(a) {
+          if (!a.hasAttribute('rel')) a.setAttribute('rel', 'alternate');
+          var href = a.getAttribute('href');
+          var hl = a.getAttribute('hreflang') || toApiLang(a.getAttribute('data-auto-i18n-link'));
+          if (!href) return;
+          if (hl === 'vi' || hl === 'vi-VN') viHref = href;
+          var link = document.createElement('link');
+          link.setAttribute('rel', 'alternate');
+          link.setAttribute('hreflang', hl);
+          link.setAttribute('href', href);
+          link.setAttribute('data-mn-dyn-hreflang', '1');
+          document.head.appendChild(link);
+        });
+        if (viHref) {
+          var xdef = document.createElement('link');
+          xdef.setAttribute('rel', 'alternate');
+          xdef.setAttribute('hreflang', 'x-default');
+          xdef.setAttribute('href', viHref);
+          xdef.setAttribute('data-mn-dyn-hreflang', '1');
+          document.head.appendChild(xdef);
+        }
+      }
+    }
+
+    function translateStaticTerms(lang) {
+      var bag = (I18N[lang] || I18N.vi).terms || {};
+      var lowerMap = {};
+      Object.keys(bag).forEach(function(k) { lowerMap[k.toLowerCase()] = bag[k]; });
+      document.querySelectorAll('.mn-i18n-term').forEach(function(el) {
+        if (!el.getAttribute('data-raw-term')) el.setAttribute('data-raw-term', el.textContent.trim());
+        var raw = el.getAttribute('data-raw-term') || '';
+        var tr = bag[raw] || lowerMap[raw.toLowerCase()];
+        if (tr) el.textContent = tr;
+        else el.textContent = raw;
+      });
+      var localeStr = d('bcp47');
+      document.querySelectorAll('.mn-i18n-date').forEach(function(el) {
+        var iso = el.getAttribute('data-iso') || el.getAttribute('datetime');
+        if (!iso) return;
+        var dt = new Date(iso);
+        if (!isNaN(dt.getTime())) {
+          el.textContent = dt.toLocaleDateString(localeStr, { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+      });
+    }
+
+    // SEO: client-side filter only — Blogger HTML preserves all languages for crawlers (no cloaking)
+    function filterNewsPostsByLanguage(lang) {
+      hideTechnicalLabels();
+      var grid = document.querySelector('.mn-news-grid');
+      if (!grid) return;
+      var selected = normalizeLang(lang);
+      var visibleCount = 0;
+      grid.querySelectorAll('.mn-news-card').forEach(function(card) {
+        var box = card.querySelector('.mn-post-i18n-labels');
+        var labels = box ? Array.prototype.map.call(box.querySelectorAll('span'), function(n) { return n.textContent; }) : [];
+        var info = classifyLabels(labels);
+        card.setAttribute('data-post-lang', info.lang);
+        card.setAttribute('lang', info.lang === 'zh' ? 'zh-TW' : (info.lang === 'unknown' ? 'vi' : info.lang));
+        var visible = selected === info.lang;
+        card.hidden = !visible;
+        card.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        if (visible) visibleCount++;
+      });
+      var empty = document.getElementById('mn-lang-posts-empty');
+      if (!empty) {
+        empty = document.createElement('div');
+        empty.id = 'mn-lang-posts-empty';
+        empty.className = 'mn-feed-empty';
+        empty.setAttribute('role', 'status');
+        grid.insertAdjacentElement('afterend', empty);
+      }
+      empty.innerHTML = '<strong>' + esc(d('noLangNewsTitle')) + '</strong><br/><span>' + esc(d('noLangNewsDesc')) + '</span>';
+      empty.hidden = visibleCount > 0;
+    }
+
+    function syncArticleLanguage() {
+      var article = document.querySelector('.mn-article-full, .mn-page-full');
+      if (!article) return;
+      var postLang = detectPostLanguage() || currentLang;
+      var htmlLang = postLang === 'zh' ? 'zh-TW' : postLang;
+      article.setAttribute('lang', htmlLang);
+      article.setAttribute('data-post-lang', postLang);
+      syncHeadHreflang();
+    }
+
+    function syncStorefrontSchema(data) {
+      var old = document.getElementById('mn-storefront-jsonld');
+      if (old) old.remove();
+      var prods = (data && data.products) ? data.products.slice(0, 20) : [];
+      if (!prods.length) return;
+      var script = document.createElement('script');
+      script.id = 'mn-storefront-jsonld';
+      script.type = 'application/ld+json';
+      script.textContent = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        'name': d('secCatTitle') + ' — Lotus Glass',
+        'inLanguage': d('bcp47'),
+        'numberOfItems': prods.length,
+        'itemListElement': prods.map(function(p, idx) {
+          var item = {
+            '@type': 'Product',
+            'name': p.productName,
+            'sku': p.sku || undefined,
+            'category': p.categoryName || undefined,
+            'description': p.description || undefined,
+            'image': safeUrl(p.mainImageUrl) || undefined,
+            'brand': { '@type': 'Brand', 'name': p.brand || 'Lotus Glass' }
+          };
+          if (p.publicUnitPrice) {
+            item.offers = {
+              '@type': 'Offer',
+              'priceCurrency': 'VND',
+              'price': Math.round(Number(p.publicUnitPrice)),
+              'availability': 'https://schema.org/InStock'
+            };
+          }
+          return { '@type': 'ListItem', 'position': idx + 1, 'item': item };
+        })
+      });
+      document.head.appendChild(script);
+    }
+
+    function applyI18n(lang) {
+      currentLang = normalizeLang(lang);
+      window.MN_CURRENT_LANG = currentLang;
+      var htmlLang = d('htmlLang');
+      document.documentElement.setAttribute('lang', htmlLang);
+      try { localStorage.setItem(LANG_KEY, htmlLang); } catch (e) {}
+
+      document.querySelectorAll('[data-mn-lang]').forEach(function(btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-mn-lang') === currentLang);
+      });
+      document.querySelectorAll('[data-i18n]').forEach(function(el) {
+        var key = el.getAttribute('data-i18n');
+        var val = d(key);
+        if (val) el.innerHTML = val;
+      });
+      var sInput = document.getElementById('mn-site-search-input');
+      if (sInput) sInput.setAttribute('placeholder', d('searchPlaceholder'));
+      var ogLoc = document.getElementById('mn-og-locale');
+      if (ogLoc) ogLoc.setAttribute('content', d('ogLocale'));
+      if (document.getElementById('mn-db-catalogue')) {
+        document.title = d('homeTitle');
+        var md = document.getElementById('mn-meta-desc');
+        if (md) md.setAttribute('content', d('homeDesc'));
+      }
+      translateStaticTerms(currentLang);
+      filterNewsPostsByLanguage(currentLang);
+      syncArticleLanguage();
+      updateReadTime();
+      try { window.dispatchEvent(new CustomEvent('mn:lang-changed', { detail: { lang: currentLang, apiLang: toApiLang(currentLang) } })); } catch (e) {}
+    }
+
+    function setLanguage(lang, isManual) {
+      var normalized = normalizeLang(lang);
+      if (isManual) {
+        try { sessionStorage.setItem(LANG_MANUAL_KEY, normalized); } catch (e) {}
+      }
+      var navLink = document.querySelector('.auto-i18n-language-nav [data-auto-i18n-link="' + normalized + '"]');
+      if (isManual && navLink && navLink.href && navLink.pathname !== window.location.pathname) {
+        try { localStorage.setItem(LANG_KEY, toApiLang(normalized)); } catch (e) {}
+        window.location.href = navLink.href;
+        return;
+      }
+      applyI18n(normalized);
+      if (document.getElementById('mn-db-catalogue')) {
+        loadPublicStorefront(normalized);
+      }
     }
 
     // 1. Chỉnh cỡ chữ 1 chạm
@@ -1221,35 +2020,37 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         if (!slides.length) return;
         cur = (idx + slides.length) % slides.length;
         slides.forEach(function(s, i) { s.classList.toggle('is-active', i === cur); });
-        dots.forEach(function(d, i) { d.classList.toggle('is-active', i === cur); });
+        dots.forEach(function(dot, i) { dot.classList.toggle('is-active', i === cur); });
       }
       var prevBtn = document.getElementById('mn-slide-prev');
       var nextBtn = document.getElementById('mn-slide-next');
       if (prevBtn) prevBtn.addEventListener('click', function() { showSlide(cur - 1); });
       if (nextBtn) nextBtn.addEventListener('click', function() { showSlide(cur + 1); });
-      dots.forEach(function(d) {
-        d.addEventListener('click', function() { showSlide(Number(d.getAttribute('data-slide') || 0)); });
+      dots.forEach(function(dot) {
+        dot.addEventListener('click', function() { showSlide(Number(dot.getAttribute('data-slide') || 0)); });
       });
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!reduced) setInterval(function() { showSlide(cur + 1); }, 6500);
     }
 
     // 3. Thời gian đọc ước tính trên trang bài viết
-    var artBody = document.getElementById('mn-article-body');
-    var readTimeEl = document.getElementById('mn-read-time');
-    if (artBody && readTimeEl) {
-      var words = String(artBody.textContent || '').trim().split(/\s+/).filter(Boolean).length;
-      if (words > 0) readTimeEl.textContent = '⏱ ' + Math.max(1, Math.ceil(words / 200)) + ' phút đọc';
+    function updateReadTime() {
+      var artBody = document.getElementById('mn-article-body');
+      var readTimeEl = document.getElementById('mn-read-time');
+      if (artBody && readTimeEl) {
+        var words = String(artBody.textContent || '').trim().split(/\s+/).filter(Boolean).length;
+        if (words > 0) readTimeEl.textContent = '⏱ ' + Math.max(1, Math.ceil(words / 200)) + ' ' + d('readTimeUnit');
+      }
     }
 
-    // 4. Đồng bộ số lượng giỏ hàng Header
+    // 4. Đồng bộ số lượng giỏ hàng Header (đồng bộ đúng key mn_customer_cart_v1 của mn-portal.js)
     var cartBadge = document.getElementById('mn-header-cart-count');
     var cartBtn = document.getElementById('mn-header-cart-btn');
     function syncHeaderCart(count) {
       if (cartBadge) cartBadge.textContent = String(Number(count || 0));
     }
     try {
-      var storedCart = JSON.parse(localStorage.getItem('mn_portal_cart_v1') || '[]');
+      var storedCart = JSON.parse(localStorage.getItem('mn_customer_cart_v1') || '[]');
       if (Array.isArray(storedCart)) {
         syncHeaderCart(storedCart.reduce(function(s, i) { return s + (Number(i && i.quantity) || 0); }, 0));
       }
@@ -1263,7 +2064,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       });
     }
 
-    // 5. Tìm kiếm & Giọng nói tiếng Việt trên Header
+    // 5. Tìm kiếm & Giọng nói đa ngôn ngữ (vi-VN / en-US / zh-TW) trên Header
     var searchInput = document.getElementById('mn-site-search-input');
     var clearBtn = document.getElementById('mn-site-search-clear');
     var voiceBtn = document.getElementById('mn-site-voice-btn');
@@ -1284,9 +2085,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       } else {
         voiceBtn.addEventListener('click', function() {
           var rec = new SR();
-          rec.lang = 'vi-VN';
+          rec.lang = d('bcp47');
           rec.interimResults = false;
-          voiceBtn.textContent = '🔴 Đang nghe';
+          voiceBtn.textContent = d('voiceListening');
           rec.onresult = function(e) {
             var txt = (e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript) || '';
             if (txt) {
@@ -1295,7 +2096,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               window.dispatchEvent(new CustomEvent('mn:filter-catalog', { detail: { query: txt.trim() } }));
             }
           };
-          rec.onend = function() { voiceBtn.textContent = '🎤 Nói'; };
+          rec.onend = function() { voiceBtn.textContent = d('voiceBtn'); };
           rec.start();
         });
       }
@@ -1306,11 +2107,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
       var specs = [];
       if (p.volumeMl) specs.push(p.volumeMl + ' ml');
-      if (p.cartonQuantity) specs.push(p.cartonQuantity + ' cái/thùng');
+      if (p.cartonQuantity) specs.push(p.cartonQuantity + ' ' + d('cartonUnit'));
       if (p.brand) specs.push(p.brand);
       var priceHtml = p.publicUnitPrice
         ? (fmtVnd(p.publicUnitPrice) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + '</small>') : ''))
-        : '<small>Đăng nhập xem báo giá</small>';
+        : '<small>' + esc(d('loginQuoteHint')) + '</small>';
       return '<article class="mn-shop-card">' +
         '<button type="button" class="mn-shop-media" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' +
           (badgeText ? '<span class="mn-badge-tag ' + esc(badgeClass) + '">' + esc(badgeText) + '</span>' : '') +
@@ -1323,8 +2124,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           (specs.length ? '<div class="mn-shop-specs">' + specs.slice(0, 3).map(function(s) { return '<span class="mn-shop-spec">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
           '<div class="mn-shop-price">' + priceHtml + '</div>' +
           '<div class="mn-shop-actions">' +
-            '<button type="button" class="mn-card-btn" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">Thông số</button>' +
-            '<button type="button" class="mn-card-btn is-buy" data-mn-act="quick-add" data-mn-id="' + esc(p.productId) + '">+ Giỏ hàng</button>' +
+            '<button type="button" class="mn-card-btn" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' + esc(d('specBtn')) + '</button>' +
+            '<button type="button" class="mn-card-btn is-buy" data-mn-act="quick-add" data-mn-id="' + esc(p.productId) + '">' + esc(d('quickAddBtn')) + '</button>' +
           '</div>' +
         '</div>' +
       '</article>';
@@ -1339,17 +2140,17 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       document.getElementById('mn-modal-cat').textContent = (p.categoryName || 'Lotus Glass') + ' · SKU: ' + (p.sku || '');
       document.getElementById('mn-modal-price').innerHTML = p.publicUnitPrice
         ? (fmtVnd(p.publicUnitPrice) + (p.unitName ? (' <small>/ ' + esc(p.unitName) + '</small>') : ''))
-        : '<small>Báo giá chi tiết theo bảng giá sau khi đăng nhập</small>';
+        : '<small>' + esc(d('loginQuoteModalHint')) + '</small>';
       var rows = [
-        ['Mã SKU', p.sku],
-        ['Đơn vị tính', p.unitName],
-        ['Thương hiệu', p.brand],
-        ['Chất liệu', p.material],
-        ['Dung tích', p.volumeMl ? (p.volumeMl + ' ml') : ''],
-        ['Kích thước', (p.lengthMm || p.widthMm || p.heightMm) ? ([p.lengthMm || '-', p.widthMm || '-', p.heightMm || '-'].join(' × ') + ' mm') : ''],
-        ['Trọng lượng', p.weightGram ? (p.weightGram + ' g') : ''],
-        ['Quy cách thùng', p.cartonQuantity ? (p.cartonQuantity + ' cái/thùng' + (p.cartonWeightKg ? (' · ' + p.cartonWeightKg + ' kg') : '')) : ''],
-        ['Đã đặt mua', p.soldCount > 0 ? (p.soldCount + ' ' + (p.unitName || 'sản phẩm')) : '']
+        [d('specSku'), p.sku],
+        [d('specUnit'), p.unitName],
+        [d('specBrand'), p.brand],
+        [d('specMaterial'), p.material],
+        [d('specVolume'), p.volumeMl ? (p.volumeMl + ' ml') : ''],
+        [d('specSize'), (p.lengthMm || p.widthMm || p.heightMm) ? ([p.lengthMm || '-', p.widthMm || '-', p.heightMm || '-'].join(' × ') + ' mm') : ''],
+        [d('specWeight'), p.weightGram ? (p.weightGram + ' g') : ''],
+        [d('specCarton'), p.cartonQuantity ? (p.cartonQuantity + ' ' + d('cartonUnit') + (p.cartonWeightKg ? (' · ' + p.cartonWeightKg + ' kg') : '')) : ''],
+        [d('specSold'), p.soldCount > 0 ? (p.soldCount + ' ' + (p.unitName || d('unitProducts'))) : '']
       ].filter(function(r) { return r[1]; });
       document.querySelector('#mn-modal-specs tbody').innerHTML = rows.map(function(r) {
         return '<tr><th>' + esc(r[0]) + '</th><td><strong>' + esc(r[1]) + '</strong></td></tr>';
@@ -1377,6 +2178,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }));
     }
 
+    function renderCategoryFilter(catId) {
+      var cat = (sfData.categories || []).find(function(c) { return String(c.categoryId) === catId; });
+      var panel = document.getElementById('mn-cat-filter-panel');
+      var grid = document.getElementById('mn-cat-filter-grid');
+      var title = document.getElementById('mn-cat-filter-title');
+      document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) {
+        el.classList.toggle('is-selected', el.getAttribute('data-mn-id') === catId);
+      });
+      if (panel && grid && title && cat) {
+        activeFilterCatId = catId;
+        var matches = (sfData.products || []).filter(function(p) { return String(p.categoryId) === catId; });
+        title.textContent = d('catFilterPrefix') + cat.categoryName + ' (' + matches.length + ' ' + d('unitProducts') + ')';
+        grid.innerHTML = matches.length
+          ? matches.map(function(p) { return renderProductCard(p, p.isFeatured ? d('badgeFeatured') : '', 'mn-badge-best'); }).join('')
+          : '<div class="mn-feed-empty">' + esc(d('emptyCatItems')) + '</div>';
+        panel.hidden = false;
+      }
+    }
+
     function renderStorefront(data) {
       sfData = data || {};
       productMap = {};
@@ -1397,7 +2217,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (catBox) {
         var cats = sfData.categories || [];
         if (!cats.length) {
-          catBox.innerHTML = '<div class="mn-feed-empty">Chưa có danh mục nào trong cơ sở dữ liệu. Quản trị viên có thể tạo Danh mục ngay trong Cổng Nội Bộ (tab Danh mục &amp; Giá).</div>';
+          catBox.innerHTML = '<div class="mn-feed-empty">' + esc(d('emptyCats')) + '</div>';
         } else {
           catBox.innerHTML = cats.map(function(c, idx) {
             var img = safeUrl(c.imageUrl);
@@ -1407,7 +2227,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               '<div class="mn-catalogue-info">' +
                 '<h3>' + esc(c.categoryName) + '</h3>' +
                 (c.description ? '<p>' + esc(c.description) + '</p>' : '') +
-                '<span class="mn-cat-count-pill">' + Number(c.productCount || 0) + ' sản phẩm</span>' +
+                '<span class="mn-cat-count-pill">' + Number(c.productCount || 0) + ' ' + esc(d('unitProducts')) + '</span>' +
               '</div>' +
             '</button>';
           }).join('');
@@ -1419,8 +2239,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (newBox) {
         var listNew = sfData.newProducts || [];
         newBox.innerHTML = listNew.length
-          ? listNew.map(function(p) { return renderProductCard(p, 'Mới', 'mn-badge-new'); }).join('')
-          : '<div class="mn-feed-empty">Chưa có sản phẩm nào đang mở bán trong cơ sở dữ liệu.</div>';
+          ? listNew.map(function(p) { return renderProductCard(p, d('badgeNew'), 'mn-badge-new'); }).join('')
+          : '<div class="mn-feed-empty">' + esc(d('emptyNew')) + '</div>';
       }
 
       // Khu 3: Sản phẩm bán chạy từ Database
@@ -1429,10 +2249,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         var listBest = sfData.bestSellers || [];
         bestBox.innerHTML = listBest.length
           ? listBest.map(function(p) {
-              var badge = p.soldCount > 0 ? ('🔥 Đã bán ' + p.soldCount) : (p.isFeatured ? '⭐ Nổi bật' : '🔥 Bán chạy');
+              var badge = p.soldCount > 0 ? (d('badgeSoldPrefix') + p.soldCount) : (p.isFeatured ? d('badgeFeatured') : d('badgeBest'));
               return renderProductCard(p, badge, 'mn-badge-best');
             }).join('')
-          : '<div class="mn-feed-empty">Chưa có dữ liệu sản phẩm bán chạy trong cơ sở dữ liệu.</div>';
+          : '<div class="mn-feed-empty">' + esc(d('emptyBest')) + '</div>';
       }
 
       // Khu 4: Khuyến mãi đang hiệu lực từ Database
@@ -1442,19 +2262,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         promoBox.innerHTML = promos.length
           ? promos.map(function(c) {
               return '<article class="mn-promo-card">' +
-                '<span class="mn-promo-pill">🏷️ ' + esc(c.campaignType || 'KHUYẾN MÃI') + '</span>' +
+                '<span class="mn-promo-pill">🏷️ ' + esc(c.campaignType || 'PROMO') + '</span>' +
                 '<h3>' + esc(c.campaignName) + '</h3>' +
-                '<p>' + esc(c.description || 'Chương trình ưu đãi đang áp dụng trực tiếp cho đơn hàng trên hệ thống.') + '</p>' +
-                '<div class="mn-promo-dates">Hiệu lực: ' + esc(fmtDate(c.startsAt)) + ' – ' + esc(fmtDate(c.endsAt)) + '</div>' +
-                '<a class="mn-btn-big is-accent" href="#mn-portal-order">Đặt hàng nhận ưu đãi</a>' +
+                '<p>' + esc(c.description || d('promoDefaultDesc')) + '</p>' +
+                '<div class="mn-promo-dates">' + esc(d('promoValidPrefix')) + esc(fmtDate(c.startsAt)) + ' – ' + esc(fmtDate(c.endsAt)) + '</div>' +
+                '<a class="mn-btn-big is-accent" href="#mn-portal-order">' + esc(d('promoCta')) + '</a>' +
               '</article>';
             }).join('')
-          : '<div class="mn-feed-empty">Hiện chưa có chương trình khuyến mãi nào đang kích hoạt trong hệ thống.</div>';
+          : '<div class="mn-feed-empty">' + esc(d('emptyPromos')) + '</div>';
       }
+
+      if (activeFilterCatId) renderCategoryFilter(activeFilterCatId);
+      syncStorefrontSchema(sfData);
     }
 
     // Delegated click handler duy nhất (an toàn XSS)
     document.addEventListener('click', function(ev) {
+      var lb = ev.target.closest('[data-mn-lang]');
+      if (lb) { setLanguage(lb.getAttribute('data-mn-lang') || 'vi', true); return; }
+
       var fb = ev.target.closest('[data-mn-font]');
       if (fb) { applyFont(fb.getAttribute('data-mn-font') || 'md'); return; }
 
@@ -1482,25 +2308,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         return;
       }
       if (act === 'filter-cat') {
-        var cat = (sfData.categories || []).find(function(c) { return String(c.categoryId) === id; });
+        renderCategoryFilter(id);
         var panel = document.getElementById('mn-cat-filter-panel');
-        var grid = document.getElementById('mn-cat-filter-grid');
-        var title = document.getElementById('mn-cat-filter-title');
-        document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) {
-          el.classList.toggle('is-selected', el.getAttribute('data-mn-id') === id);
-        });
-        if (panel && grid && title && cat) {
-          var matches = (sfData.products || []).filter(function(p) { return String(p.categoryId) === id; });
-          title.textContent = 'Danh mục: ' + cat.categoryName + ' (' + matches.length + ' sản phẩm)';
-          grid.innerHTML = matches.length
-            ? matches.map(function(p) { return renderProductCard(p, p.isFeatured ? '⭐ Nổi bật' : '', 'mn-badge-best'); }).join('')
-            : '<div class="mn-feed-empty">Danh mục này chưa có sản phẩm đang hoạt động.</div>';
-          panel.hidden = false;
-          panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
+        if (panel && !panel.hidden) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         return;
       }
       if (act === 'clear-cat-filter') {
+        activeFilterCatId = '';
         var pEl = document.getElementById('mn-cat-filter-panel');
         if (pEl) pEl.hidden = true;
         document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) { el.classList.remove('is-selected'); });
@@ -1509,8 +2323,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (act === 'copy-link') {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(window.location.href).then(function() {
-            actEl.textContent = '✓ Đã sao chép link';
-            setTimeout(function() { actEl.textContent = '🔗 Sao chép link bài viết'; }, 2500);
+            actEl.textContent = d('btnCopiedLink');
+            setTimeout(function() { actEl.textContent = d('btnCopyLink'); }, 2500);
           });
         }
         return;
@@ -1521,8 +2335,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (ev.key === 'Escape') closeProductModal();
     });
 
-    // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront qua Worker proxy, 0 preflight, cache 3 phút)
-    function loadPublicStorefront() {
+    // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront&lang=... qua Worker proxy, 0 preflight, cache theo ngôn ngữ)
+    function loadPublicStorefront(langOverride) {
       if (!document.getElementById('mn-db-catalogue')) return;
       var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
       if (!baseUrl || baseUrl.indexOf('example.workers.dev') !== -1) {
@@ -1533,16 +2347,18 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         });
         return;
       }
+      var reqLang = toApiLang(langOverride || currentLang);
       var url = new URL(baseUrl);
       url.searchParams.set('action', 'storefront');
+      if (reqLang && reqLang !== 'vi') url.searchParams.set('lang', reqLang);
       fetch(url.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' })
         .then(function(r) { return r.json(); })
         .then(function(json) {
-          if (!json || json.success === false) throw new Error((json && json.message) || 'Không tải được dữ liệu cửa hàng.');
+          if (!json || json.success === false) throw new Error((json && json.message) || 'Storefront error');
           renderStorefront(json);
         })
         .catch(function(err) {
-          var errHtml = '<div class="mn-feed-empty">Không thể đồng bộ dữ liệu cửa hàng: ' + esc((err && err.message) || 'Lỗi kết nối') + '</div>';
+          var errHtml = '<div class="mn-feed-empty">' + esc((err && err.message) || 'Connection error') + '</div>';
           ['mn-db-catalogue', 'mn-grid-new-products', 'mn-grid-best-sellers', 'mn-grid-promotions'].forEach(function(id) {
             var el = document.getElementById(id);
             if (el) el.innerHTML = errHtml;
@@ -1550,8 +2366,25 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         });
     }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadPublicStorefront, { once: true });
-    else loadPublicStorefront();
+    // Khởi tạo ngôn ngữ mặc định: ưu tiên ?lang= > lựa chọn thủ công trong phiên > ngôn ngữ thật của bài/trang > localStorage > 'vi'
+    function bootStorefrontAndI18n() {
+      var initialLang = 'vi';
+      try {
+        var qp = new URLSearchParams(window.location.search).get('lang');
+        var manual = sessionStorage.getItem(LANG_MANUAL_KEY);
+        var postLang = detectPostLanguage();
+        var stored = localStorage.getItem(LANG_KEY);
+        if (qp) initialLang = normalizeLang(qp);
+        else if (postLang && (!manual || postLang !== 'vi')) initialLang = postLang;
+        else if (manual) initialLang = normalizeLang(manual);
+        else if (stored) initialLang = normalizeLang(stored);
+      } catch (e) {}
+      applyI18n(initialLang);
+      loadPublicStorefront(initialLang);
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootStorefrontAndI18n, { once: true });
+    else bootStorefrontAndI18n();
   })();
   //]]>
   </script>

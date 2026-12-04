@@ -137,7 +137,8 @@ function doGet(e) {
     try {
       if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
       mnRegisterAllSchemas();
-      const res=mnCatalogGetPublicStorefront_();
+      const lang = String((e&&e.parameter&&e.parameter.lang)||'vi');
+      const res=mnCatalogGetPublicStorefront_({ lang: lang });
       res.requestId=requestId;
       return mnApiJson_(res);
     } catch(error) {
@@ -153,7 +154,11 @@ function doGet(e) {
 function mnApiPublicDispatch_(body) {
   mnRegisterAllSchemas();
   const action=String(body.action||'');
-  if(action==='mnPublicStorefront') return mnCatalogGetPublicStorefront_(body.filters||{});
+  if(action==='mnPublicStorefront') {
+    const filters = Object.assign({}, body.filters || {});
+    if (body.lang && !filters.lang) filters.lang = body.lang;
+    return mnCatalogGetPublicStorefront_(filters);
+  }
   throw mnFail_('ROUTE_NOT_FOUND','API action công khai không được hỗ trợ.');
 }
 

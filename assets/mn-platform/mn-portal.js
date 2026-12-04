@@ -16,6 +16,266 @@
 
   const ROOT_ID = 'mn-platform-root';
   const CART_KEY = 'mn_customer_cart_v1';
+  const LANG_KEY = 'mn_lang_v1';
+
+  const PORTAL_I18N = {
+    vi: {
+      locale: 'vi-VN',
+      storeTitle: 'Cửa hàng trực tuyến',
+      storeDesc: 'Mua sắm, báo giá trực tuyến và theo dõi đơn hàng của bạn',
+      checkingConn: 'Đang kiểm tra kết nối…',
+      customerAccess: 'TÀI KHOẢN KHÁCH HÀNG',
+      customerTitle: 'Tài khoản khách hàng',
+      phone: 'Số điện thoại',
+      password: 'Mật khẩu',
+      loginBtn: 'Đăng nhập',
+      registerSummary: 'Chưa có tài khoản? Đăng ký ngay',
+      fullName: 'Họ tên',
+      emailOpt: 'Email (không bắt buộc)',
+      pwdMin: 'Mật khẩu (tối thiểu 8 ký tự)',
+      createAccount: 'Tạo tài khoản',
+      asideDesc: 'Lưu địa chỉ giao hàng, nhận báo giá chính xác theo bảng giá, theo dõi tiến trình giao vận và yêu cầu hóa đơn VAT.',
+      customerKicker: 'KHÁCH HÀNG',
+      hello: 'Xin chào, ',
+      guest: 'Quý khách',
+      logout: 'Đăng xuất',
+      tabCatalog: 'Sản phẩm',
+      tabPromotions: 'Ưu đãi',
+      tabCart: 'Giỏ hàng',
+      tabOrders: 'Đơn hàng',
+      tabPoints: 'Điểm thưởng',
+      tabAddresses: 'Địa chỉ',
+      tabProfile: 'Hồ sơ',
+      loading: 'Đang tải…',
+      loadingData: 'Đang tải dữ liệu…',
+      processing: 'Đang xử lý…',
+      catalogHeading: 'Danh mục Thủy Tinh Gia Dụng Lotus Glass',
+      catalogSub: 'sản phẩm chính hãng · Chạm nhóm sản phẩm hoặc bấm 🎤 để nói',
+      searchPh: 'Gõ không dấu (vd: coc quai, binh) hoặc bấm 🎤…',
+      voiceBtn: '🎤 Nói',
+      voiceTitle: 'Tìm bằng giọng nói',
+      sortDefault: 'Sắp xếp: Mặc định',
+      sortAsc: 'Tên sản phẩm: A → Z',
+      sortDesc: 'Tên sản phẩm: Z → A',
+      showing: 'Hiển thị',
+      productsUnit: 'sản phẩm',
+      emptySearch: 'Không tìm thấy sản phẩm phù hợp. Cô/Chú thử bấm nút "Tất cả" hoặc tìm bằng từ ngắn hơn.',
+      priceAuto: 'Giá tính tự động theo bảng giá áp dụng',
+      addCart: '+ Thêm vào giỏ',
+      loadMore: 'Xem thêm sản phẩm',
+      remainingSuffix: 'sản phẩm còn lại',
+      promoHeading: 'Ưu đãi đang diễn ra',
+      promoActive: 'Đang diễn ra',
+      promoEmpty: 'Hiện chưa có chương trình khuyến mãi đang áp dụng.',
+      cartHeading: 'Giỏ hàng',
+      colProduct: 'Sản phẩm',
+      colQty: 'Số lượng',
+      remove: 'Xóa',
+      cartHint: 'Giá, VAT và phí giao hàng sẽ được máy chủ tính chính xác ở bước tiếp theo.',
+      checkoutStart: 'Tiếp tục đặt hàng',
+      cartEmpty: 'Giỏ hàng đang trống.',
+      ordersHeading: 'Lịch sử đơn hàng',
+      colOrderCode: 'Mã đơn',
+      colOrderDate: 'Ngày đặt',
+      colStatus: 'Trạng thái',
+      colPayment: 'Thanh toán',
+      colTotal: 'Tổng tiền',
+      ordersEmpty: 'Bạn chưa có đơn hàng nào.',
+      sessionExpired: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.',
+      cartLoginHint: 'sản phẩm. Vui lòng đăng nhập bằng số điện thoại bên dưới để xem báo giá và đặt hàng.',
+      addedToCartPrefix: 'Đã thêm',
+      addedToCartQty: 'SL',
+      addedToCartSuffix: 'vào giỏ hàng.',
+      quickAll: 'Tất cả',
+      quickCups: '🥃 Ly / Cốc',
+      quickTea: '☕ Trà & Cà phê',
+      quickBeer: '🍺 Bia & Rượu',
+      quickPitcher: '🏺 Bình nước',
+      quickJar: '🍱 Hũ / Hộp',
+      quickBowl: '🥣 Chén / Tô / Đĩa',
+      quickVase: '💐 Lọ hoa',
+      quickGift: '🎁 Bộ quà tặng'
+    },
+    en: {
+      locale: 'en-US',
+      storeTitle: 'Online Storefront',
+      storeDesc: 'Shop Lotus Glass glassware, get live server quotes and track orders',
+      checkingConn: 'Checking connection…',
+      customerAccess: 'CUSTOMER ACCESS',
+      customerTitle: 'Customer Account',
+      phone: 'Phone number',
+      password: 'Password',
+      loginBtn: 'Sign in',
+      registerSummary: 'New here? Create an account',
+      fullName: 'Full name',
+      emailOpt: 'Email (optional)',
+      pwdMin: 'Password (min 8 characters)',
+      createAccount: 'Create account',
+      asideDesc: 'Save delivery addresses, receive verified price-list quotes, track deliveries, and request e-VAT invoices.',
+      customerKicker: 'CUSTOMER',
+      hello: 'Welcome, ',
+      guest: 'Valued Customer',
+      logout: 'Sign out',
+      tabCatalog: 'Products',
+      tabPromotions: 'Promotions',
+      tabCart: 'Cart',
+      tabOrders: 'Orders',
+      tabPoints: 'Rewards',
+      tabAddresses: 'Addresses',
+      tabProfile: 'Profile',
+      loading: 'Loading…',
+      loadingData: 'Loading data…',
+      processing: 'Processing…',
+      catalogHeading: 'Lotus Glass Household Glassware Catalog',
+      catalogSub: 'authentic items · Tap a category or press 🎤 to speak',
+      searchPh: 'Search glassware (e.g., mug, pitcher, vase) or tap 🎤…',
+      voiceBtn: '🎤 Speak',
+      voiceTitle: 'Voice search',
+      sortDefault: 'Sort: Default',
+      sortAsc: 'Name: A → Z',
+      sortDesc: 'Name: Z → A',
+      showing: 'Showing',
+      productsUnit: 'products',
+      emptySearch: 'No matching products found. Try "All" or a shorter keyword.',
+      priceAuto: 'Live pricing calculated automatically by active price list',
+      addCart: '+ Add to cart',
+      loadMore: 'Load more products',
+      remainingSuffix: 'more products',
+      promoHeading: 'Active Promotions',
+      promoActive: 'Active',
+      promoEmpty: 'No active promotional campaigns right now.',
+      cartHeading: 'Shopping Cart',
+      colProduct: 'Product',
+      colQty: 'Quantity',
+      remove: 'Remove',
+      cartHint: 'Prices, VAT, and delivery fees are verified by the server at checkout.',
+      checkoutStart: 'Proceed to checkout',
+      cartEmpty: 'Your cart is empty.',
+      ordersHeading: 'Order History',
+      colOrderCode: 'Order #',
+      colOrderDate: 'Date',
+      colStatus: 'Status',
+      colPayment: 'Payment',
+      colTotal: 'Total',
+      ordersEmpty: 'You have no orders yet.',
+      sessionExpired: 'Your session has expired. Please sign in again.',
+      cartLoginHint: 'item(s) in cart. Please sign in with your phone number below for live quotes and checkout.',
+      addedToCartPrefix: 'Added',
+      addedToCartQty: 'Qty',
+      addedToCartSuffix: 'to cart.',
+      quickAll: 'All',
+      quickCups: '🥃 Cups & Tumblers',
+      quickTea: '☕ Tea & Coffee',
+      quickBeer: '🍺 Beer & Wine',
+      quickPitcher: '🏺 Pitchers',
+      quickJar: '🍱 Jars & Containers',
+      quickBowl: '🥣 Bowls & Plates',
+      quickVase: '💐 Vases',
+      quickGift: '🎁 Gift Sets'
+    },
+    zh: {
+      locale: 'zh-TW',
+      storeTitle: '線上官方商店',
+      storeDesc: '選購 Lotus Glass 玻璃器皿、即時報價並追蹤訂單進度',
+      checkingConn: '正在檢查連線…',
+      customerAccess: '會員登入',
+      customerTitle: '會員帳號',
+      phone: '手機號碼',
+      password: '密碼',
+      loginBtn: '登入',
+      registerSummary: '還沒有帳號？立即註冊',
+      fullName: '姓名',
+      emailOpt: '電子郵件（選填）',
+      pwdMin: '密碼（至少 8 個字元）',
+      createAccount: '建立帳號',
+      asideDesc: '儲存收件地址、依價目表取得精準報價、追蹤物流進度並申請電子增值稅發票。',
+      customerKicker: '尊貴會員',
+      hello: '您好，',
+      guest: '貴賓',
+      logout: '登出',
+      tabCatalog: '商品目錄',
+      tabPromotions: '優惠活動',
+      tabCart: '購物車',
+      tabOrders: '我的訂單',
+      tabPoints: '會員點數',
+      tabAddresses: '收件地址',
+      tabProfile: '個人資料',
+      loading: '載入中…',
+      loadingData: '正在載入資料…',
+      processing: '處理中…',
+      catalogHeading: 'Lotus Glass 家用玻璃商品目錄',
+      catalogSub: '款正品 · 點選分類或按 🎤 語音搜尋',
+      searchPh: '輸入商品關鍵字或按 🎤 語音搜尋…',
+      voiceBtn: '🎤 語音',
+      voiceTitle: '語音搜尋',
+      sortDefault: '排序：預設',
+      sortAsc: '名稱：A → Z',
+      sortDesc: '名稱：Z → A',
+      showing: '顯示',
+      productsUnit: '項商品',
+      emptySearch: '找不到符合的商品。請點擊「全部」或嘗試較短的關鍵字。',
+      priceAuto: '價格由系統依適用價目表自動計算',
+      addCart: '+ 加入購物車',
+      loadMore: '載入更多商品',
+      remainingSuffix: '項商品',
+      promoHeading: '進行中的優惠活動',
+      promoActive: '進行中',
+      promoEmpty: '目前尚無進行中的促銷活動。',
+      cartHeading: '購物車',
+      colProduct: '商品',
+      colQty: '數量',
+      remove: '移除',
+      cartHint: '價格、增值稅與運費將於結帳步驟由伺服器精準計算。',
+      checkoutStart: '前往結帳',
+      cartEmpty: '購物車目前是空的。',
+      ordersHeading: '訂單紀錄',
+      colOrderCode: '訂單編號',
+      colOrderDate: '下單日期',
+      colStatus: '狀態',
+      colPayment: '付款狀態',
+      colTotal: '總金額',
+      ordersEmpty: '您目前沒有任何訂單。',
+      sessionExpired: '登入階段已過期，請重新登入。',
+      cartLoginHint: '件商品。請於下方使用手機號碼登入以查看報價並結帳。',
+      addedToCartPrefix: '已加入',
+      addedToCartQty: '數量',
+      addedToCartSuffix: '至購物車。',
+      quickAll: '全部',
+      quickCups: '🥃 水杯 / 玻璃杯',
+      quickTea: '☕ 茶具與咖啡杯',
+      quickBeer: '🍺 啤酒與酒杯',
+      quickPitcher: '🏺 玻璃水壺',
+      quickJar: '🍱 密封罐 / 保鮮盒',
+      quickBowl: '🥣 碗盤餐具',
+      quickVase: '💐 玻璃花瓶',
+      quickGift: '🎁 禮盒組'
+    }
+  };
+
+  function normalizePortalLang(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'en' || s === 'en-us' || s === 'en-gb') return 'en';
+    if (s === 'zh' || s === 'zh-tw' || s === 'zh-cn' || s === 'zh-hant' || s === 'zh-hans') return 'zh';
+    return 'vi';
+  }
+
+  function currentPortalLang() {
+    if (portalMode() === 'staff') return 'vi';
+    if (typeof window !== 'undefined' && window.MN_CURRENT_LANG) {
+      return normalizePortalLang(window.MN_CURRENT_LANG);
+    }
+    try {
+      const stored = localStorage.getItem(LANG_KEY);
+      if (stored) return normalizePortalLang(stored);
+    } catch (_) {}
+    return 'vi';
+  }
+
+  function t(key) {
+    const lang = currentPortalLang();
+    const dict = PORTAL_I18N[lang] || PORTAL_I18N.vi;
+    return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : (PORTAL_I18N.vi[key] || key);
+  }
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const host = () => document.getElementById(ROOT_ID);
@@ -45,7 +305,7 @@
     if (!value) return '—';
     const d = new Date(value);
     if (isNaN(d.getTime())) return String(value);
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(t('locale'), {
       year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit'
     }).format(d);
@@ -161,11 +421,11 @@
     const total = list.length;
     const shown = Math.min(state.catalogVisible, total);
     if (info) {
-      info.innerHTML = 'Hiển thị <strong>' + shown + '</strong> / <strong>' + total + '</strong> sản phẩm';
+      info.innerHTML = esc(t('showing')) + ' <strong>' + shown + '</strong> / <strong>' + total + '</strong> ' + esc(t('productsUnit'));
     }
 
     if (!total) {
-      grid.innerHTML = '<p class="mn-empty">Không tìm thấy sản phẩm phù hợp. Cô/Chú thử bấm nút "Tất cả" hoặc tìm bằng từ ngắn hơn.</p>';
+      grid.innerHTML = '<p class="mn-empty">' + esc(t('emptySearch')) + '</p>';
       if (moreWrap) moreWrap.hidden = true;
       return;
     }
@@ -179,8 +439,8 @@
           '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span></div>' +
           '<h4>' + esc(x.productName) + '</h4>' +
           (specs ? '<div class="mn-spec-row">' + specs + '</div>' : '') +
-          '<span class="mn-muted">Giá tính tự động theo bảng giá áp dụng</span>' +
-          '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">+ Thêm vào giỏ</button>' +
+          '<span class="mn-muted">' + esc(t('priceAuto')) + '</span>' +
+          '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">' + esc(t('addCart')) + '</button>' +
         '</div></article>';
     }).join('');
 
@@ -188,7 +448,7 @@
       if (total > shown) {
         moreWrap.hidden = false;
         const btn = $('#mn-loadmore-btn');
-        if (btn) btn.textContent = 'Xem thêm (' + (total - shown) + ' sản phẩm còn lại)';
+        if (btn) btn.textContent = t('loadMore') + ' (' + (total - shown) + ' ' + t('remainingSuffix') + ')';
       } else {
         moreWrap.hidden = true;
       }
@@ -211,7 +471,7 @@
     if (busy) {
       btn.dataset.old = btn.textContent;
       btn.disabled = true;
-      btn.textContent = 'Đang xử lý…';
+      btn.textContent = t('processing');
     } else {
       btn.disabled = false;
       if (btn.dataset.old) btn.textContent = btn.dataset.old;
@@ -229,7 +489,7 @@
       state.customer = null;
     }
     render();
-    note('Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.', true);
+    note(t('sessionExpired'), true);
     return true;
   }
 
@@ -283,12 +543,12 @@
         '<header class="mn-head">' +
           '<div>' +
             '<span class="mn-kicker">MN · PPTANSAIGON</span>' +
-            '<h1>' + (isStaff ? 'Cổng vận hành nội bộ' : 'Cửa hàng trực tuyến') + '</h1>' +
-            '<p>' + (isStaff
+            '<h1 id="mn-shell-title">' + esc(isStaff ? 'Cổng vận hành nội bộ' : t('storeTitle')) + '</h1>' +
+            '<p id="mn-shell-desc">' + esc(isStaff
               ? 'Quản trị đơn hàng, kho, giao vận, công nợ, hóa đơn VAT và hệ thống'
-              : 'Mua sắm, báo giá trực tuyến và theo dõi đơn hàng của bạn') + '</p>' +
+              : t('storeDesc')) + '</p>' +
           '</div>' +
-          '<span id="mn-api-status" class="mn-status" role="status">Đang kiểm tra kết nối…</span>' +
+          '<span id="mn-api-status" class="mn-status" role="status">' + esc(isStaff ? 'Đang kiểm tra kết nối…' : t('checkingConn')) + '</span>' +
         '</header>' +
         '<div id="mn-toast" class="mn-toast" role="alert" hidden></div>' +
         '<main id="mn-view"></main>' +
@@ -305,29 +565,29 @@
     return (
       '<div class="mn-auth-grid">' +
         '<section class="mn-panel">' +
-          '<span class="mn-kicker">' + (isStaff ? 'STAFF ACCESS' : 'CUSTOMER ACCESS') + '</span>' +
-          '<h2>' + (isStaff ? 'Đăng nhập nhân viên / Quản trị' : 'Tài khoản khách hàng') + '</h2>' +
+          '<span class="mn-kicker">' + esc(isStaff ? 'STAFF ACCESS' : t('customerAccess')) + '</span>' +
+          '<h2>' + esc(isStaff ? 'Đăng nhập nhân viên / Quản trị' : t('customerTitle')) + '</h2>' +
           '<form data-form="' + (isStaff ? 'staff-login' : 'customer-login') + '">' +
-            '<label>Số điện thoại<input name="phone" inputmode="tel" required autocomplete="username" placeholder="09xx xxx xxx"></label>' +
-            '<label>Mật khẩu<input name="password" type="password" required autocomplete="current-password"></label>' +
-            '<button class="mn-btn mn-primary" type="submit">Đăng nhập</button>' +
+            '<label>' + esc(isStaff ? 'Số điện thoại' : t('phone')) + '<input name="phone" inputmode="tel" required autocomplete="username" placeholder="09xx xxx xxx"></label>' +
+            '<label>' + esc(isStaff ? 'Mật khẩu' : t('password')) + '<input name="password" type="password" required autocomplete="current-password"></label>' +
+            '<button class="mn-btn mn-primary" type="submit">' + esc(isStaff ? 'Đăng nhập' : t('loginBtn')) + '</button>' +
           '</form>' +
           (isStaff
             ? '<p class="mn-muted mn-mt">Tài khoản nhân viên do Admin cấp và phân quyền trên máy chủ Backend 2.</p>'
-            : '<details class="mn-register-box"><summary>Chưa có tài khoản? Đăng ký ngay</summary>' +
+            : '<details class="mn-register-box"><summary>' + esc(t('registerSummary')) + '</summary>' +
                 '<form data-form="register">' +
-                  '<label>Họ tên<input name="fullName" minlength="2" maxlength="120" required></label>' +
-                  '<label>Số điện thoại<input name="phone" inputmode="tel" required></label>' +
-                  '<label>Email (không bắt buộc)<input name="email" type="email"></label>' +
-                  '<label>Mật khẩu (tối thiểu 8 ký tự)<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>' +
-                  '<button class="mn-btn mn-primary" type="submit">Tạo tài khoản</button>' +
+                  '<label>' + esc(t('fullName')) + '<input name="fullName" minlength="2" maxlength="120" required></label>' +
+                  '<label>' + esc(t('phone')) + '<input name="phone" inputmode="tel" required></label>' +
+                  '<label>' + esc(t('emailOpt')) + '<input name="email" type="email"></label>' +
+                  '<label>' + esc(t('pwdMin')) + '<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>' +
+                  '<button class="mn-btn mn-primary" type="submit">' + esc(t('createAccount')) + '</button>' +
                 '</form></details>') +
         '</section>' +
         '<aside class="mn-panel mn-aside">' +
-          '<h3>' + (isStaff ? 'Quyền và bảo mật' : 'Tài khoản khách hàng') + '</h3>' +
-          '<p>' + (isStaff
+          '<h3>' + esc(isStaff ? 'Quyền và bảo mật' : t('customerTitle')) + '</h3>' +
+          '<p>' + esc(isStaff
             ? 'Mọi nghiệp vụ đều được kiểm tra phiên đăng nhập, phân quyền RBAC và phạm vi dữ liệu ngay tại Backend 2.'
-            : 'Lưu địa chỉ giao hàng, nhận báo giá chính xác theo bảng giá, theo dõi tiến trình giao vận và yêu cầu hóa đơn VAT.') + '</p>' +
+            : t('asideDesc')) + '</p>' +
         '</aside>' +
       '</div>'
     );
@@ -338,22 +598,22 @@
     return (
       '<section class="mn-welcome">' +
         '<div>' +
-          '<span class="mn-kicker">KHÁCH HÀNG</span>' +
-          '<h2>Xin chào, ' + esc(u.fullName || 'Quý khách') + '</h2>' +
+          '<span class="mn-kicker">' + esc(t('customerKicker')) + '</span>' +
+          '<h2>' + esc(t('hello')) + esc(u.fullName || t('guest')) + '</h2>' +
           '<p>' + esc(u.phone || '') + (u.email ? ' · ' + esc(u.email) : '') + '</p>' +
         '</div>' +
-        '<button type="button" class="mn-btn mn-outline" data-action="logout-customer">Đăng xuất</button>' +
+        '<button type="button" class="mn-btn mn-outline" data-action="logout-customer">' + esc(t('logout')) + '</button>' +
       '</section>' +
       '<nav class="mn-subtabs" aria-label="Menu khách hàng">' +
-        '<button type="button" data-customer="catalog">Sản phẩm</button>' +
-        '<button type="button" data-customer="promotions">Ưu đãi</button>' +
-        '<button type="button" data-customer="cart">Giỏ hàng <span id="mn-cart-badge" class="mn-pill">' + cartCount() + '</span></button>' +
-        '<button type="button" data-customer="orders">Đơn hàng</button>' +
-        '<button type="button" data-customer="points">Điểm thưởng</button>' +
-        '<button type="button" data-customer="addresses">Địa chỉ</button>' +
-        '<button type="button" data-customer="profile">Hồ sơ</button>' +
+        '<button type="button" data-customer="catalog">' + esc(t('tabCatalog')) + '</button>' +
+        '<button type="button" data-customer="promotions">' + esc(t('tabPromotions')) + '</button>' +
+        '<button type="button" data-customer="cart">' + esc(t('tabCart')) + ' <span id="mn-cart-badge" class="mn-pill">' + cartCount() + '</span></button>' +
+        '<button type="button" data-customer="orders">' + esc(t('tabOrders')) + '</button>' +
+        '<button type="button" data-customer="points">' + esc(t('tabPoints')) + '</button>' +
+        '<button type="button" data-customer="addresses">' + esc(t('tabAddresses')) + '</button>' +
+        '<button type="button" data-customer="profile">' + esc(t('tabProfile')) + '</button>' +
       '</nav>' +
-      '<section id="mn-customer-panel" class="mn-panel">Đang tải…</section>'
+      '<section id="mn-customer-panel" class="mn-panel">' + esc(t('loading')) + '</section>'
     );
   }
 
@@ -422,21 +682,21 @@
         state.products = r.items || [];
         state.catalogVisible = 24;
         const quickCats = [
-          { label: 'Tất cả', q: '' },
-          { label: '🥃 Ly / Cốc', q: 'Ly' },
-          { label: '☕ Trà & Cà phê', q: 'Tra' },
-          { label: '🍺 Bia & Rượu', q: 'Bia' },
-          { label: '🏺 Bình nước', q: 'Binh' },
-          { label: '🍱 Hũ / Hộp', q: 'Hop' },
-          { label: '🥣 Chén / Tô / Đĩa', q: 'Chen' },
-          { label: '💐 Lọ hoa', q: 'Hoa' },
-          { label: '🎁 Bộ quà tặng', q: 'Bo' }
+          { label: t('quickAll'), q: '' },
+          { label: t('quickCups'), q: 'Ly' },
+          { label: t('quickTea'), q: 'Tra' },
+          { label: t('quickBeer'), q: 'Bia' },
+          { label: t('quickPitcher'), q: 'Binh' },
+          { label: t('quickJar'), q: 'Hop' },
+          { label: t('quickBowl'), q: 'Chen' },
+          { label: t('quickVase'), q: 'Hoa' },
+          { label: t('quickGift'), q: 'Bo' }
         ];
         p.innerHTML =
-          '<div class="mn-panel-title"><div><h3>Danh mục Thủy Tinh Gia Dụng Lotus Glass</h3><p>' + Number(r.total || 0) + ' sản phẩm chính hãng · Chạm nhóm sản phẩm hoặc bấm 🎤 để nói</p></div>' +
+          '<div class="mn-panel-title"><div><h3>' + esc(t('catalogHeading')) + '</h3><p>' + Number(r.total || 0) + ' ' + esc(t('catalogSub')) + '</p></div>' +
           '<div class="mn-search-wrap">' +
-            '<input id="mn-search" class="mn-search" type="search" value="' + esc(state.catalogQuery || '') + '" placeholder="Gõ không dấu (vd: coc quai, binh) hoặc bấm 🎤…">' +
-            '<button type="button" class="mn-btn mn-outline mn-voice-btn" data-action="voice-search" title="Tìm bằng giọng nói tiếng Việt">🎤 Nói</button>' +
+            '<input id="mn-search" class="mn-search" type="search" value="' + esc(state.catalogQuery || '') + '" placeholder="' + esc(t('searchPh')) + '">' +
+            '<button type="button" class="mn-btn mn-outline mn-voice-btn" data-action="voice-search" title="' + esc(t('voiceTitle')) + '">' + esc(t('voiceBtn')) + '</button>' +
           '</div></div>' +
           '<div class="mn-quick-chips" role="group" aria-label="Lọc nhanh loại thủy tinh">' +
             quickCats.map((item, idx) =>
@@ -446,27 +706,27 @@
           '<div class="mn-catalog-toolbar">' +
             '<div id="mn-catalog-info" class="mn-muted"></div>' +
             '<select id="mn-catalog-sort" class="mn-sort-select" aria-label="Sắp xếp sản phẩm">' +
-              '<option value="default"' + (state.catalogSort === 'default' ? ' selected' : '') + '>Sắp xếp: Mặc định</option>' +
-              '<option value="name_asc"' + (state.catalogSort === 'name_asc' ? ' selected' : '') + '>Tên sản phẩm: A → Z</option>' +
-              '<option value="name_desc"' + (state.catalogSort === 'name_desc' ? ' selected' : '') + '>Tên sản phẩm: Z → A</option>' +
+              '<option value="default"' + (state.catalogSort === 'default' ? ' selected' : '') + '>' + esc(t('sortDefault')) + '</option>' +
+              '<option value="name_asc"' + (state.catalogSort === 'name_asc' ? ' selected' : '') + '>' + esc(t('sortAsc')) + '</option>' +
+              '<option value="name_desc"' + (state.catalogSort === 'name_desc' ? ' selected' : '') + '>' + esc(t('sortDesc')) + '</option>' +
             '</select>' +
           '</div>' +
           '<div id="mn-product-grid" class="mn-product-grid"></div>' +
-          '<div id="mn-loadmore-wrap" class="mn-loadmore-wrap" hidden><button id="mn-loadmore-btn" type="button" class="mn-btn mn-outline" data-action="catalog-loadmore">Xem thêm sản phẩm</button></div>';
+          '<div id="mn-loadmore-wrap" class="mn-loadmore-wrap" hidden><button id="mn-loadmore-btn" type="button" class="mn-btn mn-outline" data-action="catalog-loadmore">' + esc(t('loadMore')) + '</button></div>';
         renderCatalogGridOnly();
       } else if (tab === 'promotions') {
         const r = await mnBackend2Request('mnPromotionListCustomerCampaigns', { filters: { limit: 50, offset: 0 } });
         const a = r.items || [];
-        p.innerHTML = '<h3>Ưu đãi đang diễn ra</h3>' + (a.length
+        p.innerHTML = '<h3>' + esc(t('promoHeading')) + '</h3>' + (a.length
           ? '<div class="mn-promo-grid">' + a.map(x =>
-              '<article class="mn-address"><span class="mn-pill">Đang diễn ra</span><h4>' + esc(x.campaignName) + '</h4>' +
+              '<article class="mn-address"><span class="mn-pill">' + esc(t('promoActive')) + '</span><h4>' + esc(x.campaignName) + '</h4>' +
               '<p>' + esc(x.description || '') + '</p><small>' + esc(shortDate(x.startsAt)) + ' – ' + esc(shortDate(x.endsAt)) + '</small></article>'
             ).join('') + '</div>'
-          : '<p class="mn-empty">Hiện chưa có chương trình khuyến mãi đang áp dụng.</p>');
+          : '<p class="mn-empty">' + esc(t('promoEmpty')) + '</p>');
       } else if (tab === 'cart') {
         const rows = state.cart;
-        p.innerHTML = '<h3>Giỏ hàng (' + cartCount() + ')</h3>' + (rows.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số lượng</th><th></th></tr></thead><tbody>' +
+        p.innerHTML = '<h3>' + esc(t('cartHeading')) + ' (' + cartCount() + ')</h3>' + (rows.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU</th><th>' + esc(t('colQty')) + '</th><th></th></tr></thead><tbody>' +
             rows.map((x, i) =>
               '<tr><td><strong>' + esc(x.productName) + '</strong></td><td>' + esc(x.sku || '') + '</td>' +
               '<td><div class="mn-qty-stepper">' +
@@ -474,11 +734,11 @@
                 '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
                 '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
               '</div></td>' +
-              '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">Xóa</button></td></tr>'
+              '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>'
             ).join('') + '</tbody></table></div>' +
-            '<p class="mn-muted mn-mt-sm">Giá, VAT và phí giao hàng sẽ được máy chủ tính chính xác ở bước tiếp theo.</p>' +
-            '<button type="button" class="mn-btn mn-primary mn-mt-sm" data-action="checkout-start">Tiếp tục đặt hàng</button>'
-          : '<p class="mn-empty">Giỏ hàng đang trống.</p>');
+            '<p class="mn-muted mn-mt-sm">' + esc(t('cartHint')) + '</p>' +
+            '<button type="button" class="mn-btn mn-primary mn-mt-sm" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>'
+          : '<p class="mn-empty">' + esc(t('cartEmpty')) + '</p>');
       } else if (tab === 'checkout') {
         const ar = await listCustomerAddresses();
         const addresses = ar.items || [];
@@ -507,8 +767,8 @@
       } else if (tab === 'orders') {
         const r = await listMyOrders({ limit: 50, offset: 0 });
         const a = r.items || [];
-        p.innerHTML = '<h3>Lịch sử đơn hàng (' + Number(r.total || 0) + ')</h3>' + (a.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Trạng thái</th><th>Thanh toán</th><th>Tổng tiền</th></tr></thead><tbody>' +
+        p.innerHTML = '<h3>' + esc(t('ordersHeading')) + ' (' + Number(r.total || 0) + ')</h3>' + (a.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + '</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th></tr></thead><tbody>' +
             a.map(x =>
               '<tr><td><button type="button" class="mn-link" data-action="customer-order-detail" data-id="' + esc(x.sales_order_id) + '">' + esc(x.order_code) + '</button></td>' +
               '<td>' + esc(shortDate(x.order_date)) + '</td>' +
@@ -516,7 +776,7 @@
               '<td>' + statusBadge(x.payment_status) + '</td>' +
               '<td><strong>' + money(x.grand_total) + '</strong></td></tr>'
             ).join('') + '</tbody></table></div>'
-          : '<p class="mn-empty">Bạn chưa có đơn hàng nào.</p>');
+          : '<p class="mn-empty">' + esc(t('ordersEmpty')) + '</p>');
       } else if (tab === 'points') {
         const r = await mnBackend2Request('mnFinanceGetLoyaltyBalance', {});
         p.innerHTML =
@@ -1585,21 +1845,21 @@
         return;
       }
       const rec = new SR();
-      rec.lang = 'vi-VN';
+      rec.lang = t('locale');
       rec.interimResults = false;
       rec.maxAlternatives = 1;
-      a.textContent = '🔴 Đang nghe…';
+      a.textContent = '🔴 …';
       rec.onresult = ev => {
         const spoken = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
         const input = $('#mn-search');
         if (input && spoken) {
           input.value = spoken.trim();
           input.dispatchEvent(new Event('input', { bubbles: true }));
-          note('Đang tìm: "' + spoken.trim() + '"');
+          note('"' + spoken.trim() + '"');
         }
       };
-      rec.onerror = () => note('Chưa nghe rõ giọng nói, Cô/Chú bấm thử lại hoặc chọn danh mục bên dưới.', true);
-      rec.onend = () => { a.textContent = '🎤 Nói'; };
+      rec.onerror = () => note(t('emptySearch'), true);
+      rec.onend = () => { a.textContent = t('voiceBtn'); };
       rec.start();
       return;
     }
@@ -2227,7 +2487,7 @@
     if (state.view === 'customer' && state.customer) {
       loadCustomer('cart');
     } else {
-      note('Giỏ hàng hiện có ' + cartCount() + ' sản phẩm. Cô/Chú vui lòng đăng nhập bằng số điện thoại bên dưới để xem báo giá và đặt hàng.');
+      note(t('cartHeading') + ': ' + cartCount() + ' ' + t('cartLoginHint'));
     }
   });
 
@@ -2247,9 +2507,18 @@
     });
     saveCart();
     refreshCartBadge();
-    note('Đã thêm "' + (item.productName || 'sản phẩm') + '" (SL: ' + qty + ') vào giỏ hàng.');
+    note(t('addedToCartPrefix') + ' "' + (item.productName || t('tabCatalog')) + '" (' + t('addedToCartQty') + ': ' + qty + ') ' + t('addedToCartSuffix'));
     if (state.view === 'customer' && state.customer && state.activeCustomerTab === 'cart') {
       loadCustomer('cart');
     }
+  });
+
+  window.addEventListener('mn:lang-changed', () => {
+    if (state.view !== 'customer' || !host()) return;
+    const titleEl = $('#mn-shell-title');
+    const descEl = $('#mn-shell-desc');
+    if (titleEl) titleEl.textContent = t('storeTitle');
+    if (descEl) descEl.textContent = t('storeDesc');
+    render();
   });
 })();

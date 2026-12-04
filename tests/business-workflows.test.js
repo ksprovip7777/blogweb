@@ -656,7 +656,7 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.equal(sfPostCached.success, true);
   assert.equal(gas.stats.sheetReads, 0);
 
-  // Creating a new Product automatically invalidates storefront cache immediately
+  // Creating a new Product with optional manual i18n override automatically invalidates ALL language storefront caches
   const prod2 = gas.post({
     action: 'mnCatalogCreateProduct',
     sessionToken: admin,
@@ -667,11 +667,51 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
       unit_id: unit.id,
       brand: 'LotusGlass',
       volume_ml: 1500,
-      is_featured: false
+      is_featured: false,
+      specifications_json: JSON.stringify({
+        i18n: {
+          en: { productName: 'Lotus Glass Pitcher 1.5L' },
+          'zh-TW': { productName: 'Lotus Glass 1.5L 玻璃水壺' }
+        }
+      })
     }
   });
   assert.equal(prod2.success, true);
   const sfAfterCreate = gas.get({ action: 'storefront' });
   assert.equal(sfAfterCreate.stats.totalProducts, 2);
   assert.equal(sfAfterCreate.categories[0].productCount, 2);
+  assert.equal(sfAfterCreate.language, 'vi');
+
+  // 13. Multi-language storefront (EN / ZH-TW): respects specifications_json.i18n override + auto-translates Vietnamese DB text via LanguageApp with per-language caching
+  gas.ctx.LanguageApp = {
+    calls: 0,
+    translate(text, src, dst) {
+      this.calls++;
+      return String(text).split('\n[[MN_I18N_SEP_91]]\n').map(part => '[' + dst + '] ' + part).join('\n[[MN_I18N_SEP_91]]\n');
+    }
+  };
+  const sfEn = gas.get({ action: 'storefront', lang: 'en' });
+  assert.equal(sfEn.success, true);
+  assert.equal(sfEn.language, 'en');
+  assert.equal(sfEn.translationStatus, 'LIVE');
+  assert.equal(sfEn.categories[0].categoryName, '[en] Ly thủy tinh');
+  const enJug = sfEn.products.find(p => p.sku === 'LG-JUG-02');
+  assert.equal(enJug.productName, 'Lotus Glass Pitcher 1.5L'); // Manual i18n override wins
+  const enCup = sfEn.products.find(p => p.sku === 'LG-CUP-350');
+  assert.equal(enCup.productName, '[en] Ly thủy tinh Lotus 350ml');
+  assert.ok(gas.ctx.LanguageApp.calls >= 1 && gas.ctx.LanguageApp.calls <= 3);
+
+  // Second EN call hits per-language ScriptCache with 0 LanguageApp calls & 0 sheet reads
+  const callsBeforeEnCache = gas.ctx.LanguageApp.calls;
+  gas.stats.sheetReads = 0;
+  const sfEnCached = gas.post({ action: 'mnPublicStorefront', filters: { lang: 'en' } });
+  assert.equal(sfEnCached.language, 'en');
+  assert.equal(gas.ctx.LanguageApp.calls, callsBeforeEnCache);
+  assert.equal(gas.stats.sheetReads, 0);
+
+  // ZH-TW call works independently and respects zh-TW manual override
+  const sfZh = gas.get({ action: 'storefront', lang: 'zh-TW' });
+  assert.equal(sfZh.success, true);
+  assert.equal(sfZh.language, 'zh-TW');
+  assert.equal(sfZh.products.find(p => p.sku === 'LG-JUG-02').productName, 'Lotus Glass 1.5L 玻璃水壺');
 });

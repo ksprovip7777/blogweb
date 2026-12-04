@@ -126,6 +126,21 @@ Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô
      - Áp dụng `noindex, follow` + canonical về trang chủ cho trang tìm kiếm/nhãn/lưu trữ để tránh loãng SEO; thêm `prefers-reduced-motion`, modal xem chi tiết thông số kỹ thuật sản phẩm dùng **100% delegated click (`data-mn-act`) không có inline `onclick`**, thời gian đọc ước tính và nút chia sẻ bài viết.
      - Cho phép khách chưa đăng nhập bấm **`+ Giỏ hàng`** ngay trên thẻ sản phẩm hoặc Modal thông số (đồng bộ thẳng vào `mn-portal.js` qua `mn:external-cart-add`) trước khi đăng nhập SĐT để chốt đơn.
 
+### Bài học #12 — Đa ngôn ngữ VI (mặc định) / EN / ZH-TW & SEO 3 ngôn ngữ chuẩn Blogger (Nghiên cứu & Nâng cấp từ `2falive`)
+- **Bài toán thực tế:** Người vận hành Lotus Glass đăng bài viết, tạo trang tĩnh và nhập sản phẩm **100% bằng Tiếng Việt**, nhưng website bán hàng cần phục vụ song song khách Việt (mặc định), khách nói Tiếng Anh và khách nói Tiếng Trung — đồng thời phải **chuẩn SEO quốc tế cho cả 3 ngôn ngữ** (không bị lỗi cloaking, không trùng lặp nội dung, không rò rỉ nhãn kỹ thuật `auto-i18n` / `i18n-*`).
+- **Kiến trúc 3 tầng đã triển khai (tiến hóa từ `2falive` trong `E:\Project\Aloading\giaodienblog`):**
+  1. **Tầng Database Storefront tự động dịch (`20_CatalogPricingService.gs`, `06_ApiGateway.gs`, `workers/backend2-proxy.js`):**
+     - `GET ?action=storefront&lang=vi|en|zh-TW` (và `POST mnPublicStorefront` kèm `filters.lang`): mặc định `vi` không tốn chi phí dịch; khi gọi `en` hoặc `zh-TW`, ưu tiên bản dịch chỉnh tay trong `specifications_json.i18n[lang]` nếu có, còn lại tự động gom chuỗi tiếng Việt theo batch (`<= 2.200` ký tự/lần gọi `LanguageApp.translate`) và cache từng chuỗi 6 giờ + cache payload storefront theo từng ngôn ngữ trong `CacheService`. Mọi ghi mới/cập nhật danh mục/sản phẩm/giá/khuyến mãi tự hủy sạch cache cả 3 ngôn ngữ.
+  2. **Tầng Giao diện & SEO 3 ngôn ngữ (`theme-customer.xml`, `mn-portal.js`):**
+     - Thanh chuyển ngôn ngữ 1 chạm (`🇻🇳 VI | 🇬🇧 EN | 🇹🇼 中文`) đặt cạnh nút cỡ chữ ở đầu trang, mặc định `vi`, đồng bộ hai chiều với `mn-portal.js` qua sự kiện `mn:lang-changed` (riêng Cổng Nội Bộ `staff` giữ nguyên 100% Tiếng Việt).
+     - **Chuẩn SEO đa ngôn ngữ Blogger:**
+       - Khai báo `og:locale` + `og:locale:alternate` (`vi_VN`, `en_US`, `zh_TW`), `Organization.contactPoint.availableLanguage`, `WebSite.inLanguage`, và `BlogPosting.inLanguage` tự động khớp nhãn `i18n-en` / `i18n-zh-TW` / `vi-VN` bằng biểu thức Blogger v3.
+       - Tự nhận diện ngôn ngữ bài viết/trang qua `detectPostLanguage()` (khớp pathname trong `.auto-i18n-language-nav`, nhãn `i18n-*`, hoặc marker trang `MN-I18N-PAGE`), gắn `lang` & `data-post-lang` lên `<article>`, và tự đồng bộ `<link rel="alternate" hreflang="vi|en|zh-TW|x-default">` vào `<head>`.
+       - Ẩn triệt để nhãn kỹ thuật (`auto-i18n`, `i18n-*`, `id-*`) bằng cả CSS và `hideTechnicalLabels()` trên **mọi view**; bài viết trên lưới Tin tức lọc phía client (HTML gốc giữ đủ 3 ngôn ngữ cho crawler, tuyệt đối không cloaking, không `noindex` bài dịch).
+       - Test tự động `tests/frontend-and-themes.test.js` kiểm tra **100% key `data-i18n`** tồn tại đầy đủ ở cả 3 bộ từ điển `vi` / `en` / `zh`.
+  3. **Tầng Tự động dịch Bài viết & Trang tĩnh Blogger (`gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs` + `gas/MN_BLOGGER_I18N_APPSSCRIPT.json`):**
+     - Script GAS độc lập (tách khỏi Backend 2 Web App để không phải xin thêm OAuth Blogger trên hệ thống vận hành), nâng cấp so với `2falive`: dịch tự động **cả Bài viết (`/posts`) LẪN Trang tĩnh (`/pages`)**, bảo vệ tên thương hiệu (`Lotus Glass`, `MN_PPTANSAIGON`, `Zalo`, `VAT`, `0981 500 400`), không ghi đè bài đã chỉnh tay, và gắn thanh điều hướng `rel="alternate" hreflang` 2 chiều cho cả 3 bản.
+
 ---
 
 ## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao

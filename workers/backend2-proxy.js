@@ -192,11 +192,18 @@ export default {
     const url = new URL(upstream);
 
     if (request.method === 'GET') {
-      const action = new URL(request.url).searchParams.get('action') || 'health';
+      const reqParams = new URL(request.url).searchParams;
+      const action = reqParams.get('action') || 'health';
       if (action !== 'health' && action !== 'storefront') {
         return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED', requestId }, 405, headers);
       }
       url.searchParams.set('action', action);
+      if (action === 'storefront') {
+        const lang = String(reqParams.get('lang') || '').trim();
+        if (/^(vi|en|zh|zh-TW|zh-CN|zh-Hant|zh-Hans)$/i.test(lang)) {
+          url.searchParams.set('lang', lang);
+        }
+      }
       return fetchUpstreamJson(
         url.toString(),
         { method: 'GET', redirect: 'follow', headers: { 'Accept': 'application/json' } },
