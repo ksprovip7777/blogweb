@@ -23,7 +23,7 @@ function mnFinanceCustomerBalance_(customerId) {
     .reduce((sum,row)=>sum+Number(row.balance_effect||0),0);
 }
 
-function mnFinancePostOrderDebit_(orderId,actorId) {
+function mnFinancePostOrderDebitUnlocked_(orderId,actorId) {
   const order=MN_DB.byId('SalesOrders',orderId);
   mnAssert_(order,'Không tìm thấy đơn hàng để ghi nhận công nợ.');
   const entryId='ORDER:'+String(orderId)+':DEBIT';
@@ -35,7 +35,7 @@ function mnFinancePostOrderDebit_(orderId,actorId) {
       'Bút toán công nợ đơn hàng đã tồn tại nhưng không khớp.');
     return {success:true,existing:true,entryId};
   }
-  return MN_DB.insert('CustomerLedger',{
+  return MN_DB.insertUnlocked_('CustomerLedger',{
     customer_ledger_id:entryId,customer_id:order.customer_id,
     sales_order_id:orderId,receipt_id:'',entry_type:'DEBIT',
     amount:Number(order.grand_total),balance_effect:Number(order.grand_total),
@@ -43,6 +43,10 @@ function mnFinancePostOrderDebit_(orderId,actorId) {
     reference_id:String(orderId),description:'Ghi nhận phải thu đơn '+order.order_code,
     created_by:actorId||''
   },actorId||null);
+}
+
+function mnFinancePostOrderDebit_(orderId,actorId) {
+  return MN_DB.withLock(()=>mnFinancePostOrderDebitUnlocked_(orderId,actorId));
 }
 
 /** Create a receipt in PENDING state; it does not reduce receivables until allocated. */
@@ -229,7 +233,7 @@ function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
 }
 
 /** Reverse the single order-debit entry after all other order financial events are neutralized. */
-function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
+function mnFinanceReverseOrderDebitUnlocked_(orderId,actorId,reason) {
   const order=MN_DB.byId('SalesOrders',orderId);
   mnAssert_(order,'Không tìm thấy đơn hàng để đảo công nợ.');
   const entries=MN_DB.all('CustomerLedger').filter(row=>String(row.sales_order_id)===String(orderId));
@@ -260,7 +264,7 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
   const netBefore=entries.reduce((sum,row)=>sum+Number(row.balance_effect||0),0);
   mnAssert_(netBefore===Number(debit.balance_effect),
     'Công nợ đơn hàng chưa được trung hòa; cần đảo các khoản thu/điều chỉnh trước khi hủy.');
-  return MN_DB.insert('CustomerLedger',{
+  return MN_DB.insertUnlocked_('CustomerLedger',{
     customer_ledger_id:reversalId,customer_id:order.customer_id,
     sales_order_id:orderId,receipt_id:'',entry_type:'REVERSAL',
     amount:Number(debit.amount),balance_effect:-Number(debit.balance_effect),
@@ -268,6 +272,10 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
     description:'Đảo phải thu do hủy đơn '+order.order_code+': '+String(reason||''),
     created_by:actorId||''
   },actorId||null);
+}
+
+function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
+  return MN_DB.withLock(()=>mnFinanceReverseOrderDebitUnlocked_(orderId,actorId,reason));
 }
 
 /** SupplierLedger is NPP ↔ upstream company only; never mix with CustomerLedger. */
@@ -525,4 +533,120 @@ function mnFinanceRedeemReward_(input,principal) {
     },principal.userId);
     return {success:true,redemptionId:id,pointsUsed:points,balanceAfter:after,status:'PENDING'};
   });
+}
+
+function mnFinanceGetStaffWorkspace_(principal) {
+  mnFinanceRequire_(principal,'RECEIPT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được xem không gian tài chính.');
+  const customersById={};
+  MN_DB.all('Customers').forEach(c=>{customersById[String(c.customer_id)]=c;});
+  const ordersById={};
+  const openOrders=[];
+  MN_DB.all('SalesOrders').forEach(o=>{
+    ordersById[String(o.sales_order_id)]=o;
+    if(String(o.order_status)!=='CANCELLED' && String(o.payment_status)!=='PAID') {
+      const cust=customersById[String(o.customer_id)]||{};
+      const grand=Number(o.grand_total||0),paid=Number(o.paid_amount_cache||0);
+      openOrders.push({
+        orderId:o.sales_order_id,orderCode:o.order_code,
+        customerId:o.customer_id,customerName:cust.customer_name||'',
+        grandTotal:grand,paidAmount:paid,
+        remainingAmount:Math.max(0,grand-paid),
+        paymentStatus:o.payment_status||'UNPAID',
+        fulfillmentStatus:o.fulfillment_status||''
+      });
+    }
+  });
+  openOrders.sort((a,b)=>b.remainingAmount-a.remainingAmount||String(b.orderCode).localeCompare(String(a.orderCode)));
+
+  const activeAllocByReceipt={};
+  const allocRows=MN_DB.all('ReceiptAllocations').slice();
+  allocRows.forEach(a=>{
+    if(String(a.status)==='ACTIVE') {
+      const rid=String(a.receipt_id);
+      activeAllocByReceipt[rid]=(activeAllocByReceipt[rid]||0)+Number(a.allocated_amount||0);
+    }
+  });
+
+  const receiptsRaw=MN_DB.all('Receipts').slice();
+  const receiptsById={};
+  receiptsRaw.forEach(r=>{receiptsById[String(r.receipt_id)]=r;});
+
+  const receipts=receiptsRaw.sort((a,b)=>
+    Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
+  ).slice(0,100).map(r=>{
+    const cust=customersById[String(r.customer_id)]||{};
+    const amt=Number(r.amount||0),alloc=activeAllocByReceipt[String(r.receipt_id)]||0;
+    return {
+      receiptId:r.receipt_id,receiptCode:r.receipt_code,
+      customerId:r.customer_id,customerName:cust.customer_name||'',
+      customerCode:cust.customer_code||'',paymentMethod:r.payment_method,
+      amount:amt,allocatedAmount:alloc,remainingAmount:Math.max(0,amt-alloc),
+      receiptStatus:r.receipt_status,receivedAt:r.received_at||'',
+      transactionReference:r.transaction_reference||'',notes:r.notes||''
+    };
+  });
+
+  const allocations=allocRows.sort((a,b)=>
+    Date.parse(b.allocated_at||0)-Date.parse(a.allocated_at||0)
+  ).slice(0,100).map(a=>{
+    const r=receiptsById[String(a.receipt_id)]||{};
+    const o=ordersById[String(a.sales_order_id)]||{};
+    const cust=customersById[String(o.customer_id||r.customer_id)]||{};
+    return {
+      allocationId:a.receipt_allocation_id,receiptId:a.receipt_id,
+      receiptCode:r.receipt_code||'',orderId:a.sales_order_id,
+      orderCode:o.order_code||'',customerId:o.customer_id||r.customer_id||'',
+      customerName:cust.customer_name||'',allocatedAmount:Number(a.allocated_amount||0),
+      allocatedAt:a.allocated_at||'',status:a.status||'ACTIVE'
+    };
+  });
+
+  const einvoiceByVatId={};
+  MN_DB.all('EInvoices').forEach(ev=>{einvoiceByVatId[String(ev.vat_request_id)]=ev;});
+  const vatRequests=MN_DB.all('VATRequests').slice().sort((a,b)=>
+    Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0)
+  ).slice(0,100).map(v=>{
+    const o=ordersById[String(v.sales_order_id)]||{};
+    const cust=customersById[String(v.customer_id)]||{};
+    const ev=einvoiceByVatId[String(v.vat_request_id)]||null;
+    return {
+      vatRequestId:v.vat_request_id,requestCode:v.request_code,
+      salesOrderId:v.sales_order_id,orderCode:o.order_code||'',
+      customerId:v.customer_id,customerName:cust.customer_name||'',
+      taxName:v.tax_name,taxCode:v.tax_code,taxAddress:v.tax_address,taxEmail:v.tax_email,
+      invoiceAmount:Number(v.invoice_amount||0),requestStatus:v.request_status,
+      requestedAt:v.requested_at||'',rejectionReason:v.rejection_reason||'',
+      eInvoice:ev?{
+        eInvoiceId:ev.e_invoice_id,providerCode:ev.provider_code,
+        invoiceNumber:ev.invoice_number,invoiceSeries:ev.invoice_series,
+        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||''
+      }:null
+    };
+  });
+
+  const supMap={};
+  const supEntries=MN_DB.all('SupplierLedger').slice().sort((a,b)=>
+    Date.parse(b.entry_at||0)-Date.parse(a.entry_at||0)
+  );
+  supEntries.forEach(s=>{
+    const cp=String(s.counterparty_code||'');
+    if(!supMap[cp]) supMap[cp]={counterpartyCode:cp,balance:0,entryCount:0};
+    supMap[cp].balance+=Number(s.balance_effect||0);
+    supMap[cp].entryCount+=1;
+  });
+
+  const rewards=MN_DB.all('RewardCatalog').map(r=>({
+    rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
+    pointsRequired:Number(r.points_required||0),status:r.status
+  }));
+
+  return {
+    success:true,receipts,allocations,vatRequests,
+    openOrders:openOrders.slice(0,150),
+    supplierSummaries:Object.values(supMap),
+    supplierEntries:supEntries.slice(0,80),
+    rewards
+  };
 }

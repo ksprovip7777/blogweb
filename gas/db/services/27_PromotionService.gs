@@ -344,3 +344,53 @@ function mnPromotionListCustomerCampaigns_(filters,principal) {
   return {success:true,total:rows.length,offset,limit,items};
 }
 
+function mnPromotionGetAdminWorkspace_(principal) {
+  mnPromotionRequire_(principal,'PROMOTION.READ');
+  const isAdmin=mnAuthzHasRole_(principal,'ADMIN');
+  const isSales=mnAuthzHasRole_(principal,'SALES');
+  mnAssert_(isAdmin||isSales,'Chỉ Admin/Kinh doanh được xem dữ liệu khuyến mãi.');
+  const notices=isAdmin?MN_DB.all('PromotionNotices').slice().sort((a,b)=>
+    Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
+  ).slice(0,60).map(n=>({
+    noticeId:n.notice_id,noticeCode:n.notice_code,noticeVersion:Number(n.notice_version||1),
+    issuerName:n.issuer_name,brandName:n.brand_name||'',noticeTitle:n.notice_title,
+    noticeDate:n.notice_date||'',sourceFormat:n.source_format,
+    transcriptionText:n.transcription_text||'',reviewStatus:n.review_status,
+    reviewNotes:n.review_notes||'',receivedAt:n.received_at||''
+  })):[];
+  const campaigns=MN_DB.all('PromotionCampaigns').filter(c=>
+    isAdmin||['APPROVED','SCHEDULED','ACTIVE'].includes(String(c.campaign_status))
+  ).slice().sort((a,b)=>
+    Date.parse(b.updated_at||b.created_at||0)-Date.parse(a.updated_at||a.created_at||0)
+  ).slice(0,80).map(c=>({
+    campaignId:c.campaign_id,noticeId:c.notice_id,campaignCode:c.campaign_code,
+    campaignVersion:Number(c.campaign_version||1),campaignName:c.campaign_name,
+    campaignType:c.campaign_type,campaignDescription:c.campaign_description||'',
+    audienceSummary:c.audience_summary||'',stackingMode:c.stacking_mode,
+    campaignPriority:Number(c.campaign_priority||0),campaignStatus:c.campaign_status,
+    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||''
+  }));
+  const campIds=new Set(campaigns.map(c=>String(c.campaignId)));
+  const windows=MN_DB.all('PromotionWindows').filter(w=>campIds.has(String(w.campaign_id))).map(w=>({
+    windowId:w.promotion_window_id,campaignId:w.campaign_id,windowType:w.window_type,
+    startsAt:w.starts_at,endsAt:w.ends_at,timezone:w.timezone,
+    isHardDeadline:!!w.is_hard_deadline,windowStatus:w.window_status
+  }));
+  const rules=isAdmin?MN_DB.all('PromotionRules').filter(r=>campIds.has(String(r.campaign_id))).map(r=>({
+    ruleId:r.promotion_rule_id,campaignId:r.campaign_id,ruleCode:r.rule_code,
+    ruleName:r.rule_name,ruleType:r.rule_type,ruleGroup:r.rule_group,
+    priority:Number(r.priority||0),ruleStatus:r.rule_status,
+    requiresManualConfirmation:r.requires_manual_confirmation!==false,
+    sourceClause:r.source_clause||''
+  })):[];
+  const ruleIds=new Set(rules.map(r=>String(r.ruleId)));
+  const benefits=isAdmin?MN_DB.all('PromotionBenefits').filter(b=>ruleIds.has(String(b.promotion_rule_id))).map(b=>({
+    benefitId:b.promotion_benefit_id,ruleId:b.promotion_rule_id,benefitType:b.benefit_type,
+    benefitValue:b.benefit_value,benefitAmount:b.benefit_amount,
+    giftProductId:b.gift_product_id||'',giftQuantity:b.gift_quantity,
+    giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
+    fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
+  })):[];
+  return {success:true,notices,campaigns,windows,rules,benefits};
+}
+

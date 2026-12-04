@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 20d4dca933f9abfeec5cfb6c8d9d4f7fa192fd0fb274cab49608d53c91b97f7c
+ * Source SHA-256: 4e36c00340a81b5f1540b164495f039241f4cdc17361b3ccd255e838d2c529b6
  */
 
 
@@ -55,14 +55,28 @@ function mnAssert_(condition, message, code) {
   if (!condition) throw mnFail_(code || 'VALIDATION_ERROR', message || 'Điều kiện nghiệp vụ không hợp lệ.');
 }
 
-const MN_DB_CONN_ = { id: '', ss: null };
+const MN_DB_CONN_ = { id: '', ss: null, resolved: false };
 
-function mnDbId_() {
+function mnDbId_(forceRefresh) {
+  if (!forceRefresh && MN_DB_CONN_.resolved && MN_DB_CONN_.id) return MN_DB_CONN_.id;
   const id = PropertiesService.getScriptProperties().getProperty(MN.PROPERTY_DB_ID);
-  if (id) return id;
+  if (id) {
+    if (MN_DB_CONN_.id !== id) {
+      MN_DB_CONN_.id = id;
+      MN_DB_CONN_.ss = null;
+    }
+    MN_DB_CONN_.resolved = true;
+    return id;
+  }
   const active = SpreadsheetApp.getActiveSpreadsheet();
   mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.', 'INTERNAL_ERROR');
-  return active.getId();
+  const activeId = active.getId();
+  if (MN_DB_CONN_.id !== activeId) {
+    MN_DB_CONN_.id = activeId;
+    MN_DB_CONN_.ss = active;
+  }
+  MN_DB_CONN_.resolved = true;
+  return activeId;
 }
 
 function mnDb_() {
@@ -77,6 +91,7 @@ function mnDb_() {
 function mnDbResetConnection_() {
   MN_DB_CONN_.id = '';
   MN_DB_CONN_.ss = null;
+  MN_DB_CONN_.resolved = false;
 }
 
 function mnWithLock_(callback) {
@@ -191,7 +206,8 @@ function UK() {
  * Business services must use this API, never SpreadsheetApp directly.
  *
  * Note: Sheets has no native transaction/foreign key/unique constraints.
- * This adapter validates under ScriptLock and writes a recovery journal.
+ * This adapter validates under ScriptLock, writes a recovery journal, and
+ * flushes pending Sheets writes before releasing the lock.
  */
 const MN_DB = {
   _cache: {},
@@ -199,8 +215,14 @@ const MN_DB = {
   _rowIndexCache: {},
   _headerCache: {},
   _sheetCache: {},
+  _lastRowCache: {},
+  _maxRowsCache: {},
+  _formattedMaxRows: {},
+  _idempotencyCache: null,
+  _fkSetCache: {},
   _cacheDbId: '',
   _journalRows: {},
+  _dirtyInLock: false,
 
   _ensureCacheScope_() {
     const id = mnDbId_();
@@ -210,9 +232,28 @@ const MN_DB = {
       this._rowIndexCache = {};
       this._headerCache = {};
       this._sheetCache = {};
+      this._lastRowCache = {};
+      this._maxRowsCache = {};
+      this._formattedMaxRows = {};
+      this._idempotencyCache = null;
+      this._fkSetCache = {};
       this._journalRows = {};
+      this._dirtyInLock = false;
       this._cacheDbId = id;
     }
+  },
+
+  beginRequest_() {
+    mnDbId_(true);
+    this._ensureCacheScope_();
+    this.clearDataCache();
+  },
+
+  _clearFkSetsForTable_(table) {
+    const prefix = String(table) + ':';
+    Object.keys(this._fkSetCache).forEach(k => {
+      if (k.indexOf(prefix) === 0) delete this._fkSetCache[k];
+    });
   },
 
   clearDataCache(table) {
@@ -220,11 +261,17 @@ const MN_DB = {
       delete this._cache[table];
       delete this._pkCache[table];
       delete this._rowIndexCache[table];
+      delete this._lastRowCache[table];
+      this._clearFkSetsForTable_(table);
       return;
     }
     this._cache = {};
     this._pkCache = {};
     this._rowIndexCache = {};
+    this._lastRowCache = {};
+    this._idempotencyCache = null;
+    this._fkSetCache = {};
+    this._journalRows = {};
   },
 
   clearCache(table) {
@@ -232,12 +279,12 @@ const MN_DB = {
       this.clearDataCache(table);
       return;
     }
-    this._cache = {};
-    this._pkCache = {};
-    this._rowIndexCache = {};
+    this.clearDataCache();
     this._headerCache = {};
     this._sheetCache = {};
-    this._journalRows = {};
+    this._maxRowsCache = {};
+    this._formattedMaxRows = {};
+    this._dirtyInLock = false;
     this._cacheDbId = '';
     if (typeof mnDbResetConnection_ === 'function') mnDbResetConnection_();
   },
@@ -261,14 +308,25 @@ const MN_DB = {
     return hdrs.slice();
   },
 
-  all(table) {
+  _headersRef_(table) {
+    this._ensureCacheScope_();
+    if (this._headerCache[table]) return this._headerCache[table];
+    const sh = this.sheet(table);
+    mnAssert_(sh.getLastColumn() > 0, 'Bảng chưa có header: ' + table, 'INTERNAL_ERROR');
+    const hdrs = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    this._headerCache[table] = hdrs;
+    return hdrs;
+  },
+
+  _allRaw_(table) {
     this._ensureCacheScope_();
     if (!this._cache[table]) {
-      const sh = this.sheet(table), headers = this.headers(table);
+      const sh = this.sheet(table), headers = this._headersRef_(table);
       const d = MN_SCHEMA._tables[table] || null;
       const pkColIdx = d ? headers.indexOf(d.pk) : -1;
       const rowIdx = Object.create(null);
       const lastRow = sh.getLastRow();
+      this._lastRowCache[table] = lastRow;
       if (lastRow <= 1) {
         this._cache[table] = [];
       } else {
@@ -276,7 +334,11 @@ const MN_DB = {
         const rows = [];
         for (let i = 0; i < raw.length; i++) {
           const r = raw[i];
-          if (!r.some(v => v !== '' && v !== null)) continue;
+          let hasData = false;
+          for (let c = 0; c < r.length; c++) {
+            if (r[c] !== '' && r[c] !== null) { hasData = true; break; }
+          }
+          if (!hasData) continue;
           const o = {};
           for (let c = 0; c < headers.length; c++) o[headers[c]] = r[c];
           rows.push(o);
@@ -288,45 +350,74 @@ const MN_DB = {
       }
       this._rowIndexCache[table] = rowIdx;
       delete this._pkCache[table];
+      this._clearFkSetsForTable_(table);
     }
-    return this._cache[table].map(r => Object.assign({}, r));
+    return this._cache[table];
+  },
+
+  all(table) {
+    return this._allRaw_(table).map(r => Object.assign({}, r));
   },
 
   /** Bounded read page for archive/export jobs; offset counts physical data rows. */
   page(table, offset, limit) {
-    const sh=this.sheet(table),headers=this.headers(table);
-    const totalRows=Math.max(0,sh.getLastRow()-1);
-    const start=Math.max(0,Math.floor(Number(offset)||0));
-    const size=Math.max(1,Math.min(2000,Math.floor(Number(limit)||1000)));
-    const count=Math.max(0,Math.min(size,totalRows-start));
-    if(!count) return {rows:[],offset:start,nextOffset:start,totalRows,hasMore:false};
-    const values=sh.getRange(start+2,1,count,headers.length).getValues();
-    const rows=values.filter(r=>r.some(v=>v!==''&&v!==null)).map(r=>{
-      const o={};headers.forEach((h,i)=>o[h]=r[i]);return o;
+    const sh = this.sheet(table), headers = this._headersRef_(table);
+    const totalRows = Math.max(0, sh.getLastRow() - 1);
+    const start = Math.max(0, Math.floor(Number(offset) || 0));
+    const size = Math.max(1, Math.min(2000, Math.floor(Number(limit) || 1000)));
+    const count = Math.max(0, Math.min(size, totalRows - start));
+    if (!count) return { rows: [], offset: start, nextOffset: start, totalRows, hasMore: false };
+    const values = sh.getRange(start + 2, 1, count, headers.length).getValues();
+    const rows = values.filter(r => r.some(v => v !== '' && v !== null)).map(r => {
+      const o = {};
+      for (let i = 0; i < headers.length; i++) o[headers[i]] = r[i];
+      return o;
     });
-    const nextOffset=start+count;
-    return {rows,offset:start,nextOffset,totalRows,hasMore:nextOffset<totalRows};
+    const nextOffset = start + count;
+    return { rows, offset: start, nextOffset, totalRows, hasMore: nextOffset < totalRows };
   },
 
-  byId(table, id) {
-    if (id === '' || id === null || id === undefined) return null;
+  _ensurePkCache_(table) {
     this._ensureCacheScope_();
     const d = MN_SCHEMA.table(table);
-    if (!this._cache[table]) this.all(table);
+    const rows = this._allRaw_(table);
     if (!this._pkCache[table]) {
       const idx = Object.create(null);
-      const rows = this._cache[table];
       for (let i = 0; i < rows.length; i++) {
         idx[String(rows[i][d.pk])] = rows[i];
       }
       this._pkCache[table] = idx;
     }
-    const hit = this._pkCache[table][String(id)];
+    return this._pkCache[table];
+  },
+
+  byId(table, id) {
+    if (id === '' || id === null || id === undefined) return null;
+    const hit = this._ensurePkCache_(table)[String(id)];
     return hit ? Object.assign({}, hit) : null;
   },
 
-  validate(table, row, excludeId) {
+  _pkSet_(table, refCol) {
+    const cacheKey = table + ':' + refCol;
+    if (this._fkSetCache[cacheKey]) return this._fkSetCache[cacheKey];
     const d = MN_SCHEMA.table(table);
+    if (refCol === d.pk) {
+      const pkMap = this._ensurePkCache_(table);
+      const set = new Set(Object.keys(pkMap));
+      this._fkSetCache[cacheKey] = set;
+      return set;
+    }
+    const rows = this._allRaw_(table);
+    const set = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const v = rows[i][refCol];
+      if (v !== '' && v !== null && v !== undefined) set.add(String(v));
+    }
+    this._fkSetCache[cacheKey] = set;
+    return set;
+  },
+
+  _validateRowValues_(table, d, row) {
     const allowed = d.columns.map(c => c.name);
     Object.keys(row).forEach(k => mnAssert_(allowed.includes(k), 'Cột không có trong schema: ' + table + '.' + k));
 
@@ -375,22 +466,42 @@ const MN_DB = {
       if (c.enum) mnAssert_(c.enum.includes(value),
         'Giá trị không thuộc enum ' + table + '.' + c.name + ': ' + value);
     });
+  },
 
-    // Read the current table once for PK and in-table UNIQUE checks. This also
-    // keeps all checks in this validation pass on one consistent snapshot.
-    const existingRows = this.all(table);
+  _validateRowRelations_(table, d, row, excludeId, existingRows, pkMap, extraRows) {
     const pkValue = row[d.pk];
-    const duplicatePk = existingRows.some(old =>
-      !(excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) &&
-      String(old[d.pk]) === String(pkValue)
-    );
-    mnAssert_(!duplicatePk, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+    const pkStr = String(pkValue);
+    const hasExclude = excludeId !== undefined && excludeId !== null;
+    const excludeStr = hasExclude ? String(excludeId) : '';
+
+    if (pkMap) {
+      const pkHit = pkMap[pkStr];
+      if (pkHit && !(hasExclude && String(pkHit[d.pk]) === excludeStr)) {
+        mnAssert_(false, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+      }
+    } else {
+      const duplicatePk = existingRows.some(old =>
+        !(hasExclude && String(old[d.pk]) === excludeStr) &&
+        String(old[d.pk]) === pkStr
+      );
+      mnAssert_(!duplicatePk, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+    }
+    if (extraRows && extraRows.length) {
+      const dupExtraPk = extraRows.some(old =>
+        !(hasExclude && String(old[d.pk]) === excludeStr) &&
+        String(old[d.pk]) === pkStr
+      );
+      mnAssert_(!dupExtraPk, 'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + pkValue);
+    }
+
+    const matchExistingOrExtra = predicate =>
+      existingRows.some(predicate) || (extraRows && extraRows.length ? extraRows.some(predicate) : false);
 
     (d.unique || []).forEach(fields => {
       // SQL-like nullable UNIQUE semantics: a tuple containing any blank value is not constrained.
       if (fields.some(f => row[f] === '' || row[f] === null || row[f] === undefined)) return;
-      const duplicate = existingRows.some(old => {
-        if (excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) return false;
+      const duplicate = matchExistingOrExtra(old => {
+        if (hasExclude && String(old[d.pk]) === excludeStr) return false;
         if (fields.some(f => old[f] === '' || old[f] === null || old[f] === undefined)) return false;
         return fields.every(f => String(old[f]) === String(row[f]));
       });
@@ -399,15 +510,14 @@ const MN_DB = {
 
     (d.uniqueActive || []).forEach(rule => {
       if (row[rule.activeColumn] !== rule.activeValue) return;
-      const duplicate = existingRows.some(old => {
-        if (excludeId !== undefined && excludeId !== null && String(old[d.pk]) === String(excludeId)) return false;
+      const duplicate = matchExistingOrExtra(old => {
+        if (hasExclude && String(old[d.pk]) === excludeStr) return false;
         return old[rule.activeColumn] === rule.activeValue &&
           rule.columns.every(f => String(old[f] ?? '') === String(row[f] ?? ''));
       });
       mnAssert_(!duplicate, 'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
     });
 
-    const foreignRowsCache = {};
     (d.foreignKeys || []).forEach(fk => {
       const value = row[fk.column];
       if (value === '' || value === null || value === undefined) {
@@ -415,12 +525,22 @@ const MN_DB = {
         return;
       }
       const parentDef = MN_SCHEMA.table(fk.table);
-      if (!foreignRowsCache[fk.table]) foreignRowsCache[fk.table] = this.all(fk.table);
-      mnAssert_(foreignRowsCache[fk.table].some(p => String(p[fk.ref]) === String(value)),
-        'FK không tồn tại: ' + table + '.' + fk.column + ' → ' + fk.table + '.' + fk.ref);
       mnAssert_(parentDef.columns.some(c => c.name === fk.ref), 'FK đích không có trong schema.');
+      const targetSet = this._pkSet_(fk.table, fk.ref);
+      mnAssert_(targetSet.has(String(value)),
+        'FK không tồn tại: ' + table + '.' + fk.column + ' → ' + fk.table + '.' + fk.ref);
     });
     if (typeof d.validate === 'function') d.validate(row, this);
+  },
+
+  validate(table, row, excludeId, extraRows) {
+    const d = MN_SCHEMA.table(table);
+    this._validateRowValues_(table, d, row);
+    // Read the current table once for PK and in-table UNIQUE checks. This also
+    // keeps all checks in this validation pass on one consistent snapshot.
+    const existingRows = this._allRaw_(table);
+    const pkMap = this._ensurePkCache_(table);
+    this._validateRowRelations_(table, d, row, excludeId, existingRows, pkMap, extraRows);
     return true;
   },
 
@@ -453,34 +573,113 @@ const MN_DB = {
     });
   },
 
-  /**
-   * Force identifier/text columns to Plain text in contiguous spans before writing.
-   * Reduces per-cell RPC overhead while preserving non-text column number formats.
-   */
-  formatTextColumns_(table, rowNumber) {
-    const d = MN_SCHEMA.table(table), sh = this.sheet(table);
-    const cols = d.columns;
-    const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+  _sheetMaxRows_(cacheKey, sh) {
+    if (this._maxRowsCache[cacheKey] !== undefined) return this._maxRowsCache[cacheKey];
+    const maxRows = sh.getMaxRows();
+    this._maxRowsCache[cacheKey] = maxRows;
+    return maxRows;
+  },
+
+  _tableLastRow_(table, sh) {
+    if (this._lastRowCache[table] !== undefined) return this._lastRowCache[table];
+    const lastRow = sh.getLastRow();
+    this._lastRowCache[table] = lastRow;
+    return lastRow;
+  },
+
+  _applyTextSpans_(sh, cols, isText, startRow, numRows) {
+    if (numRows <= 0) return;
     let start = 0;
     while (start < cols.length) {
       if (!isText(cols[start])) { start++; continue; }
       let end = start + 1;
       while (end < cols.length && isText(cols[end])) end++;
-      sh.getRange(rowNumber, start + 1, 1, end - start).setNumberFormat('@');
+      sh.getRange(startRow, start + 1, numRows, end - start).setNumberFormat('@');
       start = end;
     }
+  },
+
+  _ensureSheetCapacityAndFormat_(table, startRow, numRows) {
+    const d = MN_SCHEMA.table(table), sh = this.sheet(table);
+    const cols = d.columns;
+    const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+    const neededLastRow = startRow + numRows - 1;
+    let maxRows = this._sheetMaxRows_(table, sh);
+
+    if (neededLastRow > maxRows) {
+      const growBy = Math.max(200, neededLastRow - maxRows);
+      sh.insertRowsAfter(maxRows, growBy);
+      const newMaxRows = maxRows + growBy;
+      this._maxRowsCache[table] = newMaxRows;
+      this._applyTextSpans_(sh, cols, isText, maxRows + 1, growBy);
+      if (this._formattedMaxRows[table] && this._formattedMaxRows[table] >= maxRows) {
+        this._formattedMaxRows[table] = newMaxRows;
+      }
+      maxRows = newMaxRows;
+    }
+
+    if ((this._formattedMaxRows[table] || 0) >= neededLastRow) return;
+
+    if (!this._formattedMaxRows[table]) {
+      const probe = sh.getRange(2, 1, 1, cols.length);
+      if (typeof probe.getNumberFormats === 'function') {
+        const fmts = probe.getNumberFormats()[0];
+        let allTextOk = true;
+        for (let i = 0; i < cols.length; i++) {
+          if (isText(cols[i]) && fmts[i] !== '@') {
+            allTextOk = false;
+            break;
+          }
+        }
+        if (allTextOk) {
+          this._formattedMaxRows[table] = maxRows;
+          if (neededLastRow <= maxRows) return;
+        }
+      }
+    }
+
+    const formatFrom = Math.max(2, (this._formattedMaxRows[table] || 1) + 1);
+    const formatCount = Math.max(numRows, maxRows - formatFrom + 1);
+    this._applyTextSpans_(sh, cols, isText, formatFrom, formatCount);
+    this._formattedMaxRows[table] = Math.max(maxRows, formatFrom + formatCount - 1);
+  },
+
+  /**
+   * Ensure identifier/text columns in target row(s) are Plain text (@).
+   * Pre-formatted business tabs are verified once per session to avoid repeated RPCs.
+   */
+  formatTextColumns_(table, rowNumber) {
+    this._ensureTextFormat_(table, rowNumber, 1);
+  },
+
+  _ensureTextFormat_(table, startRow, numRows) {
+    this._ensureSheetCapacityAndFormat_(table, startRow, numRows);
   },
 
   /**
    * Execute a compound domain operation under the ScriptLock.
    * Clears only row-data caches upon acquiring the lock (keeping Spreadsheet
-   * connection, sheet handles, and row-1 headers warm across lock acquisitions).
-   * Call only insertUnlocked_/updateUnlocked_ from inside this callback.
+   * connection, sheet handles, and row-1 headers warm across lock acquisitions),
+   * and flushes pending SpreadsheetApp writes before releasing the lock.
    */
   withLock(callback) {
     return mnWithLock_(() => {
       this.clearDataCache();
-      return callback();
+      this._dirtyInLock = false;
+      let succeeded = false;
+      try {
+        const res = callback();
+        succeeded = true;
+        return res;
+      } finally {
+        if (this._dirtyInLock) {
+          SpreadsheetApp.flush();
+          this._dirtyInLock = false;
+        }
+        if (!succeeded) {
+          this.clearDataCache();
+        }
+      }
     });
   },
 
@@ -496,7 +695,13 @@ const MN_DB = {
       this._pkCache[table][pkKey] = copy;
     }
     if (!this._rowIndexCache[table]) this._rowIndexCache[table] = Object.create(null);
-    if (physicalRowNumber >= 2) this._rowIndexCache[table][pkKey] = physicalRowNumber;
+    if (physicalRowNumber >= 2) {
+      this._rowIndexCache[table][pkKey] = physicalRowNumber;
+      if (this._lastRowCache[table] === undefined || physicalRowNumber > this._lastRowCache[table]) {
+        this._lastRowCache[table] = physicalRowNumber;
+      }
+    }
+    this._clearFkSetsForTable_(table);
     if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
         typeof mnAuthzInvalidateCatalogCache_ === 'function') {
       mnAuthzInvalidateCatalogCache_();
@@ -524,60 +729,213 @@ const MN_DB = {
 
     this.normalizeTextColumns_(table, row);
     this.validate(table, row);
-    const headers = this.headers(table);
+    const headers = this._headersRef_(table);
     mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
       'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.', 'INTERNAL_ERROR');
 
     const journalId = this.journalStart_('INSERT', table, row[d.pk], row);
     const targetSheet = this.sheet(table);
-    const targetRow = targetSheet.getLastRow() + 1;
-    if (targetRow > targetSheet.getMaxRows()) {
-      targetSheet.insertRowsAfter(targetSheet.getMaxRows(), targetRow - targetSheet.getMaxRows());
-    }
-    this.formatTextColumns_(table, targetRow);
+    const targetRow = Math.max(1, this._tableLastRow_(table, targetSheet)) + 1;
+    this._ensureSheetCapacityAndFormat_(table, targetRow, 1);
     targetSheet.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] === undefined ? '' : row[h])]);
+    this._dirtyInLock = true;
     this._cacheUpsertRow_(table, d.pk, row, targetRow);
     this.journalFinish_(journalId, 'COMMITTED');
 
-    const result = {success:true,id:row[d.pk],data:row};
-    if (requestKey) this.idempotencyPut_(requestKey,result);
-    this.audit_(actorId,table,row[d.pk],'INSERT',null,row);
+    const result = { success: true, id: row[d.pk], data: row };
+    if (requestKey) this.idempotencyPut_(requestKey, result);
+    this.audit_(actorId, table, row[d.pk], 'INSERT', null, row);
     return result;
+  },
+
+  /**
+   * Batch insert multiple validated rows into one table inside an active withLock().
+   * Reduces N individual sheet/journal/audit writes into contiguous setValues() calls.
+   */
+  batchInsertUnlocked_(table, inputs, actorId) {
+    if (!Array.isArray(inputs) || !inputs.length) return [];
+    if (inputs.length === 1) return [this.insertUnlocked_(table, inputs[0], actorId)];
+
+    const d = MN_SCHEMA.table(table);
+    const cols = d.columns.map(c => c.name);
+    const headers = this._headersRef_(table);
+    mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
+      'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.', 'INTERNAL_ERROR');
+
+    const now = mnNow_();
+    const hasCreatedAt = cols.includes('created_at');
+    const hasUpdatedAt = cols.includes('updated_at');
+    const hasCreatedBy = cols.includes('created_by');
+    const hasUpdatedBy = cols.includes('updated_by');
+
+    const existingRows = this._allRaw_(table);
+    const pkMap = this._ensurePkCache_(table);
+    const prepared = [];
+    for (let i = 0; i < inputs.length; i++) {
+      const row = Object.assign({}, inputs[i] || {});
+      row[d.pk] = row[d.pk] || mnId_();
+      if (hasCreatedAt && !row.created_at) row.created_at = now;
+      if (hasUpdatedAt) row.updated_at = now;
+      if (hasCreatedBy && actorId && !row.created_by) row.created_by = actorId;
+      if (hasUpdatedBy && actorId) row.updated_by = actorId;
+      this.normalizeTextColumns_(table, row);
+      this._validateRowValues_(table, d, row);
+      this._validateRowRelations_(table, d, row, null, existingRows, pkMap, prepared);
+      prepared.push(row);
+    }
+
+    const journalEntries = prepared.map(row => ({
+      operation: 'INSERT',
+      table: table,
+      entityId: row[d.pk],
+      payload: row
+    }));
+    const journalBatch = this._journalBatchStart_(journalEntries);
+
+    const targetSheet = this.sheet(table);
+    const startRow = Math.max(1, this._tableLastRow_(table, targetSheet)) + 1;
+    this._ensureSheetCapacityAndFormat_(table, startRow, prepared.length);
+    const matrix = prepared.map(row => headers.map(h => row[h] === undefined ? '' : row[h]));
+    targetSheet.getRange(startRow, 1, prepared.length, headers.length).setValues(matrix);
+    this._dirtyInLock = true;
+
+    for (let i = 0; i < prepared.length; i++) {
+      this._cacheUpsertRow_(table, d.pk, prepared[i], startRow + i);
+    }
+    this._journalBatchFinish_(journalBatch, 'COMMITTED');
+    this._auditBatch_(prepared.map(row => ({
+      actorId,
+      entityType: table,
+      entityId: row[d.pk],
+      action: 'INSERT',
+      before: null,
+      after: row,
+      reason: ''
+    })));
+    return prepared.map(row => ({ success: true, id: row[d.pk], data: row }));
   },
 
   updateUnlocked_(table, id, changes, actorId, reason) {
     const d = MN_SCHEMA.table(table);
-    mnAssert_(!d.appendOnly,'Bảng append-only không cho update: '+table, 'CONFLICT');
-    const sh=this.sheet(table),headers=this.headers(table);
-    const old=this.byId(table,id);
-    mnAssert_(old,'Không tìm thấy '+table+' ID='+id, 'NOT_FOUND');
-    const next=Object.assign({},old,changes||{});
-    next[d.pk]=old[d.pk];
-    if(headers.includes('updated_at')) next.updated_at=mnNow_();
-    if(headers.includes('updated_by') && actorId) next.updated_by=actorId;
-    this.normalizeTextColumns_(table,next);
-    this.validate(table,next,id);
-    const pkIndex=headers.indexOf(d.pk);
-    const lastRow=sh.getLastRow();
-    let physicalRow=-1;
-    const hintRow=this._rowIndexCache[table]?this._rowIndexCache[table][String(id)]:0;
-    if(hintRow>=2&&hintRow<=lastRow){
-      if(String(sh.getRange(hintRow,pkIndex+1).getValue())===String(id)) physicalRow=hintRow;
+    mnAssert_(!d.appendOnly, 'Bảng append-only không cho update: ' + table, 'CONFLICT');
+    const sh = this.sheet(table), headers = this._headersRef_(table);
+    const old = this.byId(table, id);
+    mnAssert_(old, 'Không tìm thấy ' + table + ' ID=' + id, 'NOT_FOUND');
+    const next = Object.assign({}, old, changes || {});
+    next[d.pk] = old[d.pk];
+    if (headers.includes('updated_at')) next.updated_at = mnNow_();
+    if (headers.includes('updated_by') && actorId) next.updated_by = actorId;
+    this.normalizeTextColumns_(table, next);
+    this.validate(table, next, id);
+
+    const pkIndex = headers.indexOf(d.pk);
+    let physicalRow = -1;
+    const hintRow = this._rowIndexCache[table] ? this._rowIndexCache[table][String(id)] : 0;
+    if (hintRow >= 2 && this._cache[table]) {
+      physicalRow = hintRow;
+    } else {
+      const lastRow = this._tableLastRow_(table, sh);
+      if (hintRow >= 2 && hintRow <= lastRow) {
+        if (String(sh.getRange(hintRow, pkIndex + 1).getValue()) === String(id)) physicalRow = hintRow;
+      }
+      if (physicalRow < 0 && lastRow >= 2) {
+        const pkCol = sh.getRange(2, pkIndex + 1, lastRow - 1, 1).getValues();
+        const idx = pkCol.findIndex(r => String(r[0]) === String(id));
+        if (idx >= 0) physicalRow = idx + 2;
+      }
     }
-    if(physicalRow<0&&lastRow>=2){
-      const pkCol=sh.getRange(2,pkIndex+1,lastRow-1,1).getValues();
-      const idx=pkCol.findIndex(r=>String(r[0])===String(id));
-      if(idx>=0) physicalRow=idx+2;
+    mnAssert_(physicalRow >= 2, 'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
+    const journalId = this.journalStart_('UPDATE', table, id, { before: old, after: next });
+    this._ensureSheetCapacityAndFormat_(table, physicalRow, 1);
+    sh.getRange(physicalRow, 1, 1, headers.length).setValues([headers.map(h => next[h] ?? '')]);
+    this._dirtyInLock = true;
+    this._cacheUpsertRow_(table, d.pk, next, physicalRow);
+    this.journalFinish_(journalId, 'COMMITTED');
+    this.audit_(actorId, table, id, 'UPDATE', old, next, reason);
+    return { success: true, id, data: next };
+  },
+
+  /**
+   * Batch update multiple rows in one table inside an active withLock().
+   * Each entry is { id, changes, reason? }.
+   */
+  batchUpdateUnlocked_(table, updates, actorId, defaultReason) {
+    if (!Array.isArray(updates) || !updates.length) return [];
+    if (updates.length === 1) {
+      const u = updates[0];
+      return [this.updateUnlocked_(table, u.id, u.changes, actorId, u.reason !== undefined ? u.reason : defaultReason)];
     }
-    mnAssert_(physicalRow>=2,'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
-    const journalId=this.journalStart_('UPDATE',table,id,{before:old,after:next});
-    this.formatTextColumns_(table,physicalRow);
-    sh.getRange(physicalRow,1,1,headers.length).setValues([headers.map(h=>next[h]??'')]);
-    this._cacheUpsertRow_(table,d.pk,next,physicalRow);
-    this.journalFinish_(journalId,'COMMITTED');
-    this.audit_(actorId,table,id,'UPDATE',old,next,reason);
-    return {success:true,id,data:next};
+    const d = MN_SCHEMA.table(table);
+    mnAssert_(!d.appendOnly, 'Bảng append-only không cho update: ' + table, 'CONFLICT');
+    const sh = this.sheet(table), headers = this._headersRef_(table);
+    const hasUpdatedAt = headers.includes('updated_at');
+    const hasUpdatedBy = headers.includes('updated_by');
+    const now = mnNow_();
+
+    const baseRows = this._allRaw_(table);
+    const pkMap = this._ensurePkCache_(table);
+    const stagedMap = Object.create(null);
+    const stagedList = [];
+    let maxPhysicalRow = 2;
+
+    for (let i = 0; i < updates.length; i++) {
+      const entry = updates[i] || {};
+      const idStr = String(entry.id);
+      const base = stagedMap[idStr] || pkMap[idStr];
+      mnAssert_(base, 'Không tìm thấy ' + table + ' ID=' + entry.id, 'NOT_FOUND');
+      const old = Object.assign({}, base);
+      const next = Object.assign({}, old, entry.changes || {});
+      next[d.pk] = old[d.pk];
+      if (hasUpdatedAt) next.updated_at = now;
+      if (hasUpdatedBy && actorId) next.updated_by = actorId;
+      this.normalizeTextColumns_(table, next);
+      this._validateRowValues_(table, d, next);
+
+      // Build current snapshot reflecting earlier staged updates in this batch.
+      const effectiveRows = baseRows.map(r => stagedMap[String(r[d.pk])] || r);
+      const effectivePkMap = Object.assign(Object.create(null), pkMap, stagedMap);
+      this._validateRowRelations_(table, d, next, old[d.pk], effectiveRows, effectivePkMap, null);
+
+      const physicalRow = this._rowIndexCache[table] ? this._rowIndexCache[table][idStr] : 0;
+      mnAssert_(physicalRow >= 2, 'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
+      if (physicalRow > maxPhysicalRow) maxPhysicalRow = physicalRow;
+      stagedMap[idStr] = next;
+      stagedList.push({
+        id: entry.id,
+        old,
+        next,
+        physicalRow,
+        reason: entry.reason !== undefined ? entry.reason : (defaultReason || '')
+      });
+    }
+
+    const journalBatch = this._journalBatchStart_(stagedList.map(item => ({
+      operation: 'UPDATE',
+      table: table,
+      entityId: item.id,
+      payload: { before: item.old, after: item.next }
+    })));
+    this._ensureSheetCapacityAndFormat_(table, maxPhysicalRow, 1);
+
+    for (let i = 0; i < stagedList.length; i++) {
+      const item = stagedList[i];
+      sh.getRange(item.physicalRow, 1, 1, headers.length)
+        .setValues([headers.map(h => item.next[h] ?? '')]);
+      this._cacheUpsertRow_(table, d.pk, item.next, item.physicalRow);
+    }
+    this._dirtyInLock = true;
+    this._journalBatchFinish_(journalBatch, 'COMMITTED');
+    this._auditBatch_(stagedList.map(item => ({
+      actorId,
+      entityType: table,
+      entityId: item.id,
+      action: 'UPDATE',
+      before: item.old,
+      after: item.next,
+      reason: item.reason
+    })));
+    return stagedList.map(item => ({ success: true, id: item.id, data: item.next }));
   },
 
   /** Infrastructure tables are append/update controlled internally. */
@@ -591,25 +949,51 @@ const MN_DB = {
     return sh;
   },
 
+  _infraReserveRows_(name, sh, count) {
+    const cacheKey = '__INFRA__:' + name;
+    const prev = this._lastRowCache[cacheKey];
+    const lastRow = prev !== undefined ? prev : Math.max(1, sh.getLastRow());
+    const startRow = lastRow + 1;
+    const neededLastRow = startRow + count - 1;
+    const maxRows = this._sheetMaxRows_(cacheKey, sh);
+    if (neededLastRow > maxRows) {
+      const growBy = Math.max(200, neededLastRow - maxRows);
+      sh.insertRowsAfter(maxRows, growBy);
+      this._maxRowsCache[cacheKey] = maxRows + growBy;
+    }
+    this._lastRowCache[cacheKey] = neededLastRow;
+    return startRow;
+  },
+
   journalStart_(operation, table, entityId, payload) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL), id = mnId_();
-    const targetRow = sh.getLastRow() + 1;
-    sh.appendRow([id, operation, table, String(entityId), 'PREPARED',
-      JSON.stringify(payload), mnNow_(), '']);
-    this._journalRows[id] = targetRow;
+    const targetRow = this._infraReserveRows_(MN.INFRA.TX_JOURNAL, sh, 1);
+    const payloadJson = JSON.stringify(payload);
+    const startedAt = mnNow_();
+    sh.getRange(targetRow, 1, 1, 8).setValues([[
+      id, operation, table, String(entityId), 'PREPARED', payloadJson, startedAt, ''
+    ]]);
+    this._dirtyInLock = true;
+    this._journalRows[id] = { row: targetRow, payloadJson, startedAt };
     return id;
   },
 
   journalFinish_(id, status) {
     const sh = this.infra(MN.INFRA.TX_JOURNAL);
-    const hintRow = this._journalRows[id];
-    let rowNumber = -1;
-    if (hintRow && hintRow >= 2 && hintRow <= sh.getLastRow()) {
-      const checkId = sh.getRange(hintRow, 1).getValue();
-      if (String(checkId) === String(id)) rowNumber = hintRow;
+    const hint = this._journalRows[id];
+    if (hint && typeof hint === 'object' && hint.row >= 2) {
+      sh.getRange(hint.row, 5, 1, 4).setValues([[status, hint.payloadJson, hint.startedAt, mnNow_()]]);
+      this._dirtyInLock = true;
+      delete this._journalRows[id];
+      return;
     }
-    if (rowNumber < 0) {
-      const rows = sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 1).getValues();
+    let rowNumber = -1;
+    const lastRow = sh.getLastRow();
+    if (typeof hint === 'number' && hint >= 2 && hint <= lastRow) {
+      if (String(sh.getRange(hint, 1).getValue()) === String(id)) rowNumber = hint;
+    }
+    if (rowNumber < 0 && lastRow >= 2) {
+      const rows = sh.getRange(2, 1, lastRow - 1, 1).getValues();
       for (let i = rows.length - 1; i >= 0; i--) {
         if (String(rows[i][0]) === String(id)) {
           rowNumber = i + 2;
@@ -620,19 +1004,81 @@ const MN_DB = {
     mnAssert_(rowNumber >= 2, 'Không tìm thấy transaction journal: ' + id, 'INTERNAL_ERROR');
     sh.getRange(rowNumber, 5).setValue(status);
     sh.getRange(rowNumber, 8).setValue(mnNow_());
+    this._dirtyInLock = true;
     delete this._journalRows[id];
   },
 
+  _journalBatchStart_(entries) {
+    if (!entries.length) return null;
+    const sh = this.infra(MN.INFRA.TX_JOURNAL);
+    const startRow = this._infraReserveRows_(MN.INFRA.TX_JOURNAL, sh, entries.length);
+    const startedAt = mnNow_();
+    const matrix = [];
+    const payloadJsons = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const payloadJson = JSON.stringify(e.payload);
+      payloadJsons.push(payloadJson);
+      matrix.push([
+        mnId_(), e.operation, e.table, String(e.entityId), 'PREPARED',
+        payloadJson, startedAt, ''
+      ]);
+    }
+    sh.getRange(startRow, 1, entries.length, 8).setValues(matrix);
+    this._dirtyInLock = true;
+    return { startRow, count: entries.length, payloadJsons, startedAt };
+  },
+
+  _journalBatchFinish_(batch, status) {
+    if (!batch || !batch.count) return;
+    const sh = this.infra(MN.INFRA.TX_JOURNAL);
+    const finishedAt = mnNow_();
+    const matrix = [];
+    for (let i = 0; i < batch.count; i++) {
+      matrix.push([status, batch.payloadJsons[i], batch.startedAt, finishedAt]);
+    }
+    sh.getRange(batch.startRow, 5, batch.count, 4).setValues(matrix);
+    this._dirtyInLock = true;
+  },
+
   idempotencyGet_(key) {
-    const sh = this.infra(MN.INFRA.IDEMPOTENCY);
-    if (sh.getLastRow() <= 1) return null;
-    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
-    const r = rows.find(x => String(x[0]) === String(key));
-    return r ? {success: true, replayed: true, result: JSON.parse(r[2])} : null;
+    if (!key) return null;
+    if (!this._idempotencyCache) {
+      const sh = this.infra(MN.INFRA.IDEMPOTENCY);
+      const lastRow = sh.getLastRow();
+      this._lastRowCache['__INFRA__:' + MN.INFRA.IDEMPOTENCY] = lastRow;
+      const map = Object.create(null);
+      if (lastRow > 1) {
+        const rows = sh.getRange(2, 1, lastRow - 1, 4).getValues();
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          if (r[0] !== '' && r[0] !== null) map[String(r[0])] = r[2];
+        }
+      }
+      this._idempotencyCache = map;
+    }
+    const raw = this._idempotencyCache[String(key)];
+    return raw ? { success: true, replayed: true, result: JSON.parse(raw) } : null;
   },
 
   idempotencyPut_(key, result) {
-    this.infra(MN.INFRA.IDEMPOTENCY).appendRow([key, 'DONE', JSON.stringify(result), mnNow_()]);
+    const sh = this.infra(MN.INFRA.IDEMPOTENCY);
+    const targetRow = this._infraReserveRows_(MN.INFRA.IDEMPOTENCY, sh, 1);
+    const serialized = JSON.stringify(result);
+    sh.getRange(targetRow, 1, 1, 4).setValues([[String(key), 'DONE', serialized, mnNow_()]]);
+    if (this._idempotencyCache) this._idempotencyCache[String(key)] = serialized;
+    this._dirtyInLock = true;
+  },
+
+  _redactAuditPayload_(entityType, obj) {
+    if (!obj) return '';
+    if (entityType === 'Users' && (obj.password_hash !== undefined || obj.password_salt !== undefined)) {
+      const sanitized = Object.assign({}, obj);
+      if (sanitized.password_hash !== undefined) sanitized.password_hash = '[REDACTED]';
+      if (sanitized.password_salt !== undefined) sanitized.password_salt = '[REDACTED]';
+      return JSON.stringify(sanitized);
+    }
+    return JSON.stringify(obj);
   },
 
   audit_(actorId, entityType, entityId, action, before, after, reason) {
@@ -643,19 +1089,49 @@ const MN_DB = {
     const row = {
       audit_log_id: mnId_(), actor_user_id: actorId || '',
       module_code: moduleCode, entity_type: entityType, entity_id: String(entityId),
-      action_code: action, before_json: before ? JSON.stringify(before) : '',
-      after_json: after ? JSON.stringify(after) : '',
+      action_code: action,
+      before_json: this._redactAuditPayload_(entityType, before),
+      after_json: this._redactAuditPayload_(entityType, after),
       occurred_at: mnNow_(), reason: reason || ''
     };
-    const headers = this.headers('AuditLogs');
-    const targetRow = sh.getLastRow() + 1;
-    if (targetRow > sh.getMaxRows()) {
-      sh.insertRowsAfter(sh.getMaxRows(), targetRow - sh.getMaxRows());
-    }
-    this.formatTextColumns_('AuditLogs', targetRow);
+    const headers = this._headersRef_('AuditLogs');
+    const targetRow = Math.max(1, this._tableLastRow_('AuditLogs', sh)) + 1;
+    this._ensureSheetCapacityAndFormat_('AuditLogs', targetRow, 1);
     sh.getRange(targetRow, 1, 1, headers.length)
       .setValues([headers.map(h => row[h] ?? '')]);
+    this._dirtyInLock = true;
     this._cacheUpsertRow_('AuditLogs', d.pk, row, targetRow);
+  },
+
+  _auditBatch_(entries) {
+    if (!entries || !entries.length || !MN_SCHEMA._tables.AuditLogs) return;
+    const d = MN_SCHEMA.table('AuditLogs'), sh = this.sheet('AuditLogs');
+    const headers = this._headersRef_('AuditLogs');
+    const now = mnNow_();
+    const startRow = Math.max(1, this._tableLastRow_('AuditLogs', sh)) + 1;
+    this._ensureSheetCapacityAndFormat_('AuditLogs', startRow, entries.length);
+    const rows = [];
+    const matrix = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const entityDef = MN_SCHEMA._tables[e.entityType];
+      const moduleCode = entityDef ? entityDef.module : d.module;
+      const row = {
+        audit_log_id: mnId_(), actor_user_id: e.actorId || '',
+        module_code: moduleCode, entity_type: e.entityType, entity_id: String(e.entityId),
+        action_code: e.action,
+        before_json: this._redactAuditPayload_(e.entityType, e.before),
+        after_json: this._redactAuditPayload_(e.entityType, e.after),
+        occurred_at: now, reason: e.reason || ''
+      };
+      rows.push(row);
+      matrix.push(headers.map(h => row[h] ?? ''));
+    }
+    sh.getRange(startRow, 1, rows.length, headers.length).setValues(matrix);
+    this._dirtyInLock = true;
+    for (let i = 0; i < rows.length; i++) {
+      this._cacheUpsertRow_('AuditLogs', d.pk, rows[i], startRow + i);
+    }
   }
 };
 
@@ -800,7 +1276,7 @@ const MN_SCHEMA_PLATFORM = {
       C('created_at','TS',true), C('created_by','ID',false),
       C('updated_at','TS',true), C('updated_by','ID',false)
     ],
-    unique:[UK('username')],
+    unique:[UK('username'),UK('phone'),UK('email')],
     foreignKeys:[FK('created_by','Users','user_id',true),FK('updated_by','Users','user_id',true)]
   },
   Roles: {
@@ -2820,6 +3296,8 @@ function mnCreateIsolatedTestWorkbook() {
   if(current)props.setProperty('MN_PREVIOUS_DB_SPREADSHEET_ID',current);
   else props.deleteProperty('MN_PREVIOUS_DB_SPREADSHEET_ID');
   props.setProperty(MN.PROPERTY_DB_ID,ss.getId());
+  if(typeof MN_DB!=='undefined'&&MN_DB&&typeof MN_DB.clearCache==='function') MN_DB.clearCache();
+  else if(typeof mnDbResetConnection_==='function') mnDbResetConnection_();
   return {success:true,spreadsheetId:ss.getId(),spreadsheetUrl:ss.getUrl(),spreadsheetName:ss.getName(),previousDatabaseSaved:!!current};
 }
 
@@ -2829,6 +3307,8 @@ function mnRestorePreviousDatabaseWorkbook() {
   if(previous)props.setProperty(MN.PROPERTY_DB_ID,previous);
   else props.deleteProperty(MN.PROPERTY_DB_ID);
   props.deleteProperty('MN_PREVIOUS_DB_SPREADSHEET_ID');
+  if(typeof MN_DB!=='undefined'&&MN_DB&&typeof MN_DB.clearCache==='function') MN_DB.clearCache();
+  else if(typeof mnDbResetConnection_==='function') mnDbResetConnection_();
   return {success:true,restored:!!previous,databaseId:previous||'ACTIVE_SPREADSHEET'};
 }
 
@@ -2884,11 +3364,16 @@ const MN_API = Object.freeze({
     mnAuthMe:{method:'POST',handler:'AUTH'},
     mnAuthUpdateProfile:{method:'POST',handler:'BUSINESS'},
     mnAuthCreateStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthListStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthUpdateStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthSetStaffStatus:{method:'POST',handler:'BUSINESS'},
     mnAuthLogout:{method:'POST',handler:'AUTH'},
 
     mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
+    mnCrmUpdateCustomer:{method:'POST',handler:'BUSINESS'},
     mnCrmAssignSalesOwner:{method:'POST',handler:'BUSINESS'},
     mnCrmAddCustomerAddress:{method:'POST',handler:'BUSINESS'},
+    mnCrmUpdateCustomerAddress:{method:'POST',handler:'BUSINESS'},
     mnCrmListCustomerAddresses:{method:'POST',handler:'BUSINESS'},
     mnCrmSearchCustomers:{method:'POST',handler:'BUSINESS'},
     mnCrmSetDefaultCustomerAddress:{method:'POST',handler:'BUSINESS'},
@@ -2918,6 +3403,9 @@ const MN_API = Object.freeze({
     mnCatalogQuotePrice:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteTax:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
+    mnCatalogQuoteOrder:{method:'POST',handler:'BUSINESS'},
+    mnCatalogGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnCatalogUpdatePriceListItem:{method:'POST',handler:'BUSINESS'},
     mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
     mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
@@ -2940,6 +3428,7 @@ const MN_API = Object.freeze({
     mnInventoryReleaseOrderReservations:{method:'POST',handler:'BUSINESS'},
     mnInventoryRequestStockAdjustment:{method:'POST',handler:'BUSINESS'},
     mnInventoryReviewStockAdjustment:{method:'POST',handler:'BUSINESS'},
+    mnInventoryGetStaffWorkspace:{method:'POST',handler:'BUSINESS'},
 
     mnDeliveryCreateVehicle:{method:'POST',handler:'BUSINESS'},
     mnDeliveryPlanShipment:{method:'POST',handler:'BUSINESS'},
@@ -2957,6 +3446,7 @@ const MN_API = Object.freeze({
     mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCloseShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryListStaffResources:{method:'POST',handler:'BUSINESS'},
 
     mnFinanceCreateReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
@@ -2972,6 +3462,7 @@ const MN_API = Object.freeze({
     mnFinanceGetLoyaltyBalance:{method:'POST',handler:'BUSINESS'},
     mnFinanceAdjustLoyalty:{method:'POST',handler:'BUSINESS'},
     mnFinanceRedeemReward:{method:'POST',handler:'BUSINESS'},
+    mnFinanceGetStaffWorkspace:{method:'POST',handler:'BUSINESS'},
 
     mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
     mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'},
@@ -2988,6 +3479,7 @@ const MN_API = Object.freeze({
     mnPromotionRecordEvaluation:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCampaigns:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCustomerCampaigns:{method:'POST',handler:'BUSINESS'},
+    mnPromotionGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
@@ -3006,7 +3498,8 @@ function doGet(e) {
   if(action==='storefront') {
     const requestId=mnId_();
     try {
-      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
+      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.beginRequest_ === 'function') MN_DB.beginRequest_();
+      else if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
       mnRegisterAllSchemas();
       const lang = String((e&&e.parameter&&e.parameter.lang)||'vi');
       const res=mnCatalogGetPublicStorefront_({ lang: lang });
@@ -3036,7 +3529,9 @@ function mnApiPublicDispatch_(body) {
 /** Independent POST dispatcher for Backend 2. */
 function doPost(e) {
   const requestId=mnId_();
-  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
+  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.beginRequest_ === 'function') {
+    MN_DB.beginRequest_();
+  } else if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
     MN_DB.clearCache();
   }
   try {
@@ -3081,12 +3576,22 @@ function mnApiBusinessDispatch_(body) {
       return mnAuthUpdateProfile_(input,principal);
     case 'mnAuthCreateStaff':
       return mnAuthCreateStaffUser_(input,principal);
+    case 'mnAuthListStaff':
+      return mnAuthListStaff_(body.filters,principal);
+    case 'mnAuthUpdateStaff':
+      return mnAuthUpdateStaff_(body.userId,body.changes,body.reason,principal);
+    case 'mnAuthSetStaffStatus':
+      return mnAuthSetStaffStatus_(body.userId,body.status,body.reason,principal);
     case 'mnCrmCreateCustomer':
       return mnCrmCreateCustomerForPrincipal_(input,principal);
+    case 'mnCrmUpdateCustomer':
+      return mnCrmUpdateCustomerForPrincipal_(body.customerId,body.changes,body.reason,principal);
     case 'mnCrmAssignSalesOwner':
       return mnCrmAssignSalesOwnerForPrincipal_(body.customerId,body.salesUserId,body.reason,principal);
     case 'mnCrmAddCustomerAddress':
       return mnCrmAddCustomerAddressForPrincipal_(input,principal);
+    case 'mnCrmUpdateCustomerAddress':
+      return mnCrmUpdateCustomerAddressForPrincipal_(body.addressId,body.changes,body.reason,principal);
     case 'mnCrmListCustomerAddresses':
       return mnCrmListCustomerAddressesForPrincipal_(body.customerId,principal);
     case 'mnCrmSearchCustomers':
@@ -3145,6 +3650,12 @@ function mnApiBusinessDispatch_(body) {
       return mnCatalogQuoteTax_(input,principal);
     case 'mnCatalogQuoteDeliveryFee':
       return mnCatalogQuoteDeliveryFee_(input,principal);
+    case 'mnCatalogQuoteOrder':
+      return mnCatalogQuoteOrder_(input,principal);
+    case 'mnCatalogGetAdminWorkspace':
+      return mnCatalogGetAdminWorkspace_(principal);
+    case 'mnCatalogUpdatePriceListItem':
+      return mnCatalogUpdatePriceListItem_(body.priceItemId,body.changes,body.reason,principal);
     case 'mnCatalogListCustomerDeliveryOptions':
       return mnCatalogListCustomerDeliveryOptions_(input,principal);
     case 'mnCatalogSetStatus':
@@ -3185,6 +3696,8 @@ function mnApiBusinessDispatch_(body) {
       return mnInventoryRequestStockAdjustment_(input,principal);
     case 'mnInventoryReviewStockAdjustment':
       return mnInventoryReviewStockAdjustment_(body.adjustmentRequestId,body.decision,body.reviewNote,principal);
+    case 'mnInventoryGetStaffWorkspace':
+      return mnInventoryGetStaffWorkspace_(principal);
 
     case 'mnDeliveryCreateVehicle':
       return mnDeliveryCreateVehicle_(input,principal);
@@ -3218,6 +3731,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryCancelShipment_(body.shipmentId,body.reason,principal);
     case 'mnDeliveryCloseShipment':
       return mnDeliveryCloseShipment_(body.shipmentId,body.reason,principal);
+    case 'mnDeliveryListStaffResources':
+      return mnDeliveryListStaffResources_(principal);
 
     case 'mnFinanceCreateReceipt':
       return mnFinanceCreateReceipt_(input,principal);
@@ -3247,6 +3762,8 @@ function mnApiBusinessDispatch_(body) {
       return mnFinanceAdjustLoyalty_(input,principal);
     case 'mnFinanceRedeemReward':
       return mnFinanceRedeemReward_(input,principal);
+    case 'mnFinanceGetStaffWorkspace':
+      return mnFinanceGetStaffWorkspace_(principal);
 
     case 'mnAuthzAssignRole':
       return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);
@@ -3277,6 +3794,8 @@ function mnApiBusinessDispatch_(body) {
       return mnPromotionListCampaigns_(body.filters,principal);
     case 'mnPromotionListCustomerCampaigns':
       return mnPromotionListCustomerCampaigns_(body.filters,principal);
+    case 'mnPromotionGetAdminWorkspace':
+      return mnPromotionGetAdminWorkspace_(principal);
     case 'mnSnapshotStartTableExport':
       return mnSnapshotCreateTableExport_(input,principal);
     case 'mnSnapshotContinueTableExport':
@@ -3730,72 +4249,74 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
       const payload=JSON.parse(r[index.normalized_json]);
       const hash=String(r[index.payload_hash]);
       const sourceCode=String(payload.source_customer_code);
-      let current=MN_DB.all('KVSourceCustomers').find(x=>
-        x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
-        String(x.source_customer_code)===sourceCode);
-      const now=mnNow_(),sourceFileId=r[index.source_file_id]||'';
-      if(!current){
-        const kvCustomerId=mnId_();
-        const base={
-          kv_customer_id:kvCustomerId,source_system:'KIOTVIET',
-          source_scope_code:'MN_PPTANSAIGON',source_customer_id:'',
-          source_customer_code:sourceCode,source_customer_type:payload.source_customer_type,
-          source_created_branch:payload.source_created_branch,
-          source_customer_name:payload.source_customer_name,source_phone:payload.source_phone,
-          source_address:payload.source_address,source_delivery_area:payload.source_delivery_area,
-          source_ward:payload.source_ward,source_birth_date:payload.source_birth_date,
-          source_gender:payload.source_gender,source_email:payload.source_email,
-          source_facebook:payload.source_facebook,source_customer_group:payload.source_customer_group,
-          source_note:payload.source_note,source_invoice_data_json:payload.source_invoice_data_json,
-          source_assigned_staff_name:payload.source_assigned_staff_name,
-          source_creator_name:payload.source_creator_name,source_created_at_raw:payload.source_created_at_raw,
-          source_last_transaction_at_raw:payload.source_last_transaction_at_raw,
-          source_current_receivable:payload.source_current_receivable,
-          source_total_sales:payload.source_total_sales,
-          source_net_sales_after_returns:payload.source_net_sales_after_returns,
-          source_status:payload.source_status,current_payload_json:JSON.stringify(payload),
-          current_payload_hash:hash,current_version_id:'',first_imported_at:now,last_imported_at:now,
-          last_seen_batch_id:batchId,source_file_id:sourceFileId,source_row_number:r[index.source_row_number]
-        };
-        MN_DB.insert('KVSourceCustomers',base,actorId||null);
-        const versionId=mnKvAppendCustomerVersion_(kvCustomerId,1,payload,hash,batchId,sourceFileId,'FIRST_IMPORT',actorId);
-        MN_DB.update('KVSourceCustomers',kvCustomerId,{current_version_id:versionId},actorId||null,'Set first source version');
-        current=MN_DB.byId('KVSourceCustomers',kvCustomerId);created++;
-        r[index.result_entity_id]=kvCustomerId;r[index.result_action]='CREATED';
-      }else if(String(current.current_payload_hash)===hash){
-        const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
-          String(v.kv_customer_id)===String(current.kv_customer_id));
-        let linkedVersion=current.current_version_id;
-        if(!linkedVersion){
-          const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
-          linkedVersion=latest&&String(latest.payload_hash)===hash
-            ?latest.version_id
-            :mnKvAppendCustomerVersion_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
-              payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
+      const sourceFileId=r[index.source_file_id]||'';
+      const commitResult=MN_DB.withLock(()=>{
+        let current=MN_DB.all('KVSourceCustomers').find(x=>
+          x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
+          String(x.source_customer_code)===sourceCode);
+        const now=mnNow_();
+        if(!current){
+          const kvCustomerId=mnId_();
+          const base={
+            kv_customer_id:kvCustomerId,source_system:'KIOTVIET',
+            source_scope_code:'MN_PPTANSAIGON',source_customer_id:'',
+            source_customer_code:sourceCode,source_customer_type:payload.source_customer_type,
+            source_created_branch:payload.source_created_branch,
+            source_customer_name:payload.source_customer_name,source_phone:payload.source_phone,
+            source_address:payload.source_address,source_delivery_area:payload.source_delivery_area,
+            source_ward:payload.source_ward,source_birth_date:payload.source_birth_date,
+            source_gender:payload.source_gender,source_email:payload.source_email,
+            source_facebook:payload.source_facebook,source_customer_group:payload.source_customer_group,
+            source_note:payload.source_note,source_invoice_data_json:payload.source_invoice_data_json,
+            source_assigned_staff_name:payload.source_assigned_staff_name,
+            source_creator_name:payload.source_creator_name,source_created_at_raw:payload.source_created_at_raw,
+            source_last_transaction_at_raw:payload.source_last_transaction_at_raw,
+            source_current_receivable:payload.source_current_receivable,
+            source_total_sales:payload.source_total_sales,
+            source_net_sales_after_returns:payload.source_net_sales_after_returns,
+            source_status:payload.source_status,current_payload_json:JSON.stringify(payload),
+            current_payload_hash:hash,current_version_id:'',first_imported_at:now,last_imported_at:now,
+            last_seen_batch_id:batchId,source_file_id:sourceFileId,source_row_number:r[index.source_row_number]
+          };
+          MN_DB.insertUnlocked_('KVSourceCustomers',base,actorId||null);
+          const versionId=mnKvAppendCustomerVersionUnlocked_(kvCustomerId,1,payload,hash,batchId,sourceFileId,'FIRST_IMPORT',actorId);
+          MN_DB.updateUnlocked_('KVSourceCustomers',kvCustomerId,{current_version_id:versionId},actorId||null,'Set first source version');
+          return {entityId:kvCustomerId,action:'CREATED'};
         }
-        // Re-apply canonical source fields even when the hash is unchanged.
-        // This repairs legacy cell types (e.g. numeric phone / Date in TEXT columns)
-        // without creating a new source version.
-        const canonicalRepair={};
-        Object.keys(payload).forEach(k=>{if(k!=='raw_source')canonicalRepair[k]=payload[k];});
-        Object.assign(canonicalRepair,{
-          current_version_id:linkedVersion,
-          current_payload_json:JSON.stringify(payload),current_payload_hash:hash,
-          last_imported_at:now,last_seen_batch_id:batchId,
-          source_file_id:sourceFileId||current.source_file_id,
-          source_row_number:r[index.source_row_number]
-        });
-        MN_DB.update('KVSourceCustomers',current.kv_customer_id,canonicalRepair,
-          actorId||null,'Unchanged source payload seen again / canonical type repair');
-        unchanged++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='UNCHANGED';
-      }else{
+        if(String(current.current_payload_hash)===hash){
+          const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
+            String(v.kv_customer_id)===String(current.kv_customer_id));
+          let linkedVersion=current.current_version_id;
+          if(!linkedVersion){
+            const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
+            linkedVersion=latest&&String(latest.payload_hash)===hash
+              ?latest.version_id
+              :mnKvAppendCustomerVersionUnlocked_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
+                payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
+          }
+          // Re-apply canonical source fields even when the hash is unchanged.
+          // This repairs legacy cell types (e.g. numeric phone / Date in TEXT columns)
+          // without creating a new source version.
+          const canonicalRepair={};
+          Object.keys(payload).forEach(k=>{if(k!=='raw_source')canonicalRepair[k]=payload[k];});
+          Object.assign(canonicalRepair,{
+            current_version_id:linkedVersion,
+            current_payload_json:JSON.stringify(payload),current_payload_hash:hash,
+            last_imported_at:now,last_seen_batch_id:batchId,
+            source_file_id:sourceFileId||current.source_file_id,
+            source_row_number:r[index.source_row_number]
+          });
+          MN_DB.updateUnlocked_('KVSourceCustomers',current.kv_customer_id,canonicalRepair,
+            actorId||null,'Unchanged source payload seen again / canonical type repair');
+          return {entityId:current.kv_customer_id,action:'UNCHANGED'};
+        }
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
           String(v.kv_customer_id)===String(current.kv_customer_id));
         const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
         const nextVersion=versions.reduce((m,v)=>Math.max(m,Number(v.version_number)||0),0)+1;
         const versionId=latest&&String(latest.payload_hash)===hash
           ?latest.version_id
-          :mnKvAppendCustomerVersion_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
+          :mnKvAppendCustomerVersionUnlocked_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
         const changes={};
         Object.keys(payload).forEach(k=>{if(k!=='raw_source')changes[k]=payload[k];});
         Object.assign(changes,{
@@ -3805,9 +4326,13 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
           source_file_id:sourceFileId||current.source_file_id,
           source_row_number:r[index.source_row_number]
         });
-        MN_DB.update('KVSourceCustomers',current.kv_customer_id,changes,actorId||null,'Source payload changed');
-        changed++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='CHANGED';
-      }
+        MN_DB.updateUnlocked_('KVSourceCustomers',current.kv_customer_id,changes,actorId||null,'Source payload changed');
+        return {entityId:current.kv_customer_id,action:'CHANGED'};
+      });
+      if(commitResult.action==='CREATED') created++;
+      else if(commitResult.action==='UNCHANGED') unchanged++;
+      else changed++;
+      r[index.result_entity_id]=commitResult.entityId;r[index.result_action]=commitResult.action;
       r[index.stage_status]='COMMITTED';r[index.processed_at]=mnNow_();processed++;
     }catch(e){
       r[index.stage_status]='ERROR';r[index.error_message]=String(e.message||e);
@@ -3839,7 +4364,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
     errors:totalErrors,filteredOutOfScope:filtered,status:finalStatus};
 }
 
-function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
+function mnKvAppendCustomerVersionUnlocked_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
   const existing=MN_DB.all('KVSourceCustomerVersions').find(v=>
     String(v.kv_customer_id)===String(kvCustomerId)&&Number(v.version_number)===Number(versionNumber));
   if(existing){
@@ -3848,13 +4373,19 @@ function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batc
     return existing.version_id;
   }
   const id=mnId_();
-  MN_DB.insert('KVSourceCustomerVersions',{
+  MN_DB.insertUnlocked_('KVSourceCustomerVersions',{
     version_id:id,kv_customer_id:kvCustomerId,version_number:versionNumber,
     payload_json:JSON.stringify(payload),payload_hash:hash,captured_at:mnNow_(),
     change_type:changeType,import_batch_id:batchId,source_file_id:sourceFileId||'',
     captured_by:actorId||''
   },actorId||null);
   return id;
+}
+
+function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
+  return MN_DB.withLock(()=>mnKvAppendCustomerVersionUnlocked_(
+    kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId
+  ));
 }
 
 /** Requeue failed processing rows after an Admin has reviewed their error. */
@@ -4004,76 +4535,85 @@ function mnCrmCreateCustomer(input,actorId) {
     'Loại khách nội bộ không hợp lệ.');
   const source=input.customer_source||'SALES';
   mnAssert_(['WEBSITE','SALES','ADMIN','IMPORT'].includes(source),'Nguồn tạo khách không hợp lệ.');
-  const customerId=mnId_(),now=mnNow_();
-  const code=input.customer_code||('CUS-'+Utilities.formatDate(new Date(),MN.DEFAULT_TIMEZONE,'yyMMdd')+'-'+customerId.slice(0,8).toUpperCase());
-  const customer=MN_DB.insert('Customers',{
-    customer_id:customerId,customer_code:code,customer_name:String(input.customer_name).trim(),
-    customer_type:input.customer_type,user_id:input.user_id||'',
-    tax_code:input.tax_code||'',company_name:input.company_name||'',
-    default_address_id:'',customer_source:source,tier_code:'',
-    tier_approved_at:'',total_eligible_purchase:0,status:'ACTIVE',
-    notes:input.notes||'',created_at:now,created_by:actorId||'',
-    updated_at:now,updated_by:actorId||''
-  },actorId||null);
-  let contactId='',addressId='';
-  if(input.contact&&input.contact.phone){
-    contactId=mnId_();
-    MN_DB.insert('CustomerContacts',{
-      contact_id:contactId,customer_id:customerId,
-      contact_name:input.contact.contact_name||input.customer_name,
-      phone:String(input.contact.phone),email:input.contact.email||'',
-      contact_role:input.contact.contact_role||'',
-      is_primary:input.contact.is_primary!==false,verified_at:'',
-      status:'ACTIVE',created_at:now,created_by:actorId||'',
-      updated_at:now,updated_by:actorId||''
-    },actorId||null);
-  }
   if(input.address&&input.address.address_line&&input.address.province){
     mnAssert_(!!(input.address.recipient_phone||(input.contact&&input.contact.phone)),
       'Địa chỉ giao hàng cần có số điện thoại người nhận.');
-    addressId=mnId_();
-    MN_DB.insert('CustomerAddresses',{
-      address_id:addressId,customer_id:customerId,
-      recipient_name:input.address.recipient_name||input.customer_name,
-      recipient_phone:input.address.recipient_phone||(input.contact&&input.contact.phone)||'',
-      province:String(input.address.province),district:input.address.district||'',
-      ward:input.address.ward||'',address_line:String(input.address.address_line),
-      latitude:input.address.latitude==null?'':Number(input.address.latitude),
-      longitude:input.address.longitude==null?'':Number(input.address.longitude),
-      access_instructions:input.address.access_instructions||'',
-      truck_access:input.address.truck_access==null?'':Boolean(input.address.truck_access),
-      parking_notes:input.address.parking_notes||'',
-      delivery_time_note:input.address.delivery_time_note||'',
-      fragile_handling_note:input.address.fragile_handling_note||'',
-      is_default:true,status:'ACTIVE',created_at:now,created_by:actorId||'',
+  }
+  return MN_DB.withLock(()=>{
+    const customerId=mnId_(),now=mnNow_();
+    const code=input.customer_code||('CUS-'+Utilities.formatDate(new Date(),MN.DEFAULT_TIMEZONE,'yyMMdd')+'-'+customerId.slice(0,8).toUpperCase());
+    MN_DB.insertUnlocked_('Customers',{
+      customer_id:customerId,customer_code:code,customer_name:String(input.customer_name).trim(),
+      customer_type:input.customer_type,user_id:input.user_id||'',
+      tax_code:input.tax_code||'',company_name:input.company_name||'',
+      default_address_id:'',customer_source:source,tier_code:'',
+      tier_approved_at:'',total_eligible_purchase:0,status:'ACTIVE',
+      notes:input.notes||'',created_at:now,created_by:actorId||'',
       updated_at:now,updated_by:actorId||''
     },actorId||null);
-    MN_DB.update('Customers',customerId,{default_address_id:addressId},actorId||null,'Set default customer address');
-  }
-  if(input.salesUserId){
-    mnCrmAssignSalesOwner(customerId,input.salesUserId,actorId,'Initial customer assignment');
-  }
-  return {success:true,customerId:customerId,customerCode:code,contactId:contactId,addressId:addressId};
+    let contactId='',addressId='';
+    if(input.contact&&input.contact.phone){
+      contactId=mnId_();
+      MN_DB.insertUnlocked_('CustomerContacts',{
+        contact_id:contactId,customer_id:customerId,
+        contact_name:input.contact.contact_name||input.customer_name,
+        phone:String(input.contact.phone),email:input.contact.email||'',
+        contact_role:input.contact.contact_role||'',
+        is_primary:input.contact.is_primary!==false,verified_at:'',
+        status:'ACTIVE',created_at:now,created_by:actorId||'',
+        updated_at:now,updated_by:actorId||''
+      },actorId||null);
+    }
+    if(input.address&&input.address.address_line&&input.address.province){
+      addressId=mnId_();
+      MN_DB.insertUnlocked_('CustomerAddresses',{
+        address_id:addressId,customer_id:customerId,
+        recipient_name:input.address.recipient_name||input.customer_name,
+        recipient_phone:input.address.recipient_phone||(input.contact&&input.contact.phone)||'',
+        province:String(input.address.province),district:input.address.district||'',
+        ward:input.address.ward||'',address_line:String(input.address.address_line),
+        latitude:input.address.latitude==null?'':Number(input.address.latitude),
+        longitude:input.address.longitude==null?'':Number(input.address.longitude),
+        access_instructions:input.address.access_instructions||'',
+        truck_access:input.address.truck_access==null?'':Boolean(input.address.truck_access),
+        parking_notes:input.address.parking_notes||'',
+        delivery_time_note:input.address.delivery_time_note||'',
+        fragile_handling_note:input.address.fragile_handling_note||'',
+        is_default:true,status:'ACTIVE',created_at:now,created_by:actorId||'',
+        updated_at:now,updated_by:actorId||''
+      },actorId||null);
+      MN_DB.updateUnlocked_('Customers',customerId,{default_address_id:addressId},actorId||null,'Set default customer address');
+    }
+    if(input.salesUserId){
+      mnCrmAssignSalesOwnerUnlocked_(customerId,input.salesUserId,actorId,'Initial customer assignment');
+    }
+    return {success:true,customerId:customerId,customerCode:code,contactId:contactId,addressId:addressId};
+  });
 }
 
-function mnCrmAssignSalesOwner(customerId,salesUserId,actorId,reason) {
+function mnCrmAssignSalesOwnerUnlocked_(customerId,salesUserId,actorId,reason) {
   mnAssert_(!!reason,'Bắt buộc ghi lý do phân công Sales.');
   const current=MN_DB.all('SalesAssignments').find(a=>
     String(a.customer_id)===String(customerId)&&a.is_current===true);
   if(current&&String(current.sales_user_id)===String(salesUserId))
     return {success:true,unchanged:true,assignmentId:current.assignment_id};
   if(current){
-    MN_DB.update('SalesAssignments',current.assignment_id,{
+    MN_DB.updateUnlocked_('SalesAssignments',current.assignment_id,{
       is_current:false,ended_at:mnNow_(),ended_by:actorId||''
     },actorId||null,'End previous Sales assignment');
   }
   const id=mnId_();
-  MN_DB.insert('SalesAssignments',{
+  MN_DB.insertUnlocked_('SalesAssignments',{
     assignment_id:id,customer_id:customerId,sales_user_id:salesUserId,
     assigned_at:mnNow_(),assigned_by:actorId||'',ended_at:'',ended_by:'',
     reason:String(reason),is_current:true
   },actorId||null);
   return {success:true,assignmentId:id};
+}
+
+function mnCrmAssignSalesOwner(customerId,salesUserId,actorId,reason) {
+  mnAssert_(!!reason,'Bắt buộc ghi lý do phân công Sales.');
+  return MN_DB.withLock(()=>mnCrmAssignSalesOwnerUnlocked_(customerId,salesUserId,actorId,reason));
 }
 
 function mnCrmFindPossibleDuplicates(input) {
@@ -6193,10 +6733,13 @@ function mnSyntheticGetStageRecoveryStatusAndLog() {
  */
 const MN_AUTH = Object.freeze({
   SESSION_DAYS: 30,
+  SESSION_CACHE_TTL_SEC: 21600,
   PBKDF2_ITERATIONS: 10000,
   PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1',
   SESSION_PREFIX: 'MN_AUTH_SESSION_',
   RATE_PREFIX: 'MN_AUTH_FAIL_',
+  PRUNE_COOLDOWN_KEY: 'MN_AUTH_PRUNE_COOLDOWN_V1',
+  PRUNE_COOLDOWN_SEC: 600,
   MAX_FAILED_ATTEMPTS: 5,
   LOCKOUT_SECONDS: 900,
   MAX_PRUNE_PER_CREATE: 25
@@ -6214,15 +6757,16 @@ function mnAuthGetCache_() {
 
 function mnAuthCheckRateLimit_(scope, phone) {
   const cache = mnAuthGetCache_();
-  if (!cache || !phone) return;
+  if (!cache || !phone) return false;
   const raw = cache.get(mnAuthRateKey_(scope, phone));
-  if (!raw) return;
+  if (!raw) return false;
   let state;
-  try { state = JSON.parse(raw); } catch (_) { return; }
+  try { state = JSON.parse(raw); } catch (_) { return false; }
   if (state && Number(state.count || 0) >= MN_AUTH.MAX_FAILED_ATTEMPTS &&
       Number(state.lockedUntil || 0) > Date.now()) {
     throw mnFail_('RATE_LIMITED', 'Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.');
   }
+  return true;
 }
 
 function mnAuthRecordLoginFailure_(scope, phone) {
@@ -6251,6 +6795,8 @@ function mnAuthClearLoginFailures_(scope, phone) {
 }
 
 function mnAuthPruneExpiredSessions_(maxPrune) {
+  const cache = mnAuthGetCache_();
+  if (cache && cache.get(MN_AUTH.PRUNE_COOLDOWN_KEY)) return 0;
   const props = PropertiesService.getScriptProperties();
   if (typeof props.getProperties !== 'function') return 0;
   const all = props.getProperties();
@@ -6265,8 +6811,12 @@ function mnAuthPruneExpiredSessions_(maxPrune) {
     try { data = JSON.parse(all[k]); } catch (_) { data = null; }
     if (!data || !data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= now) {
       props.deleteProperty(k);
+      if (cache) { try { cache.remove(k); } catch (_) {} }
       pruned++;
     }
+  }
+  if (cache) {
+    try { cache.put(MN_AUTH.PRUNE_COOLDOWN_KEY, '1', MN_AUTH.PRUNE_COOLDOWN_SEC); } catch (_) {}
   }
   return pruned;
 }
@@ -6292,13 +6842,32 @@ function mnAuthRegisterCustomer_(input) {
   mnAssert_(fullName.length >= 2 && fullName.length <= 120, 'Vui lòng nhập họ tên.');
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
+  const rawIdemKey = input.idempotency_key === undefined || input.idempotency_key === null
+    ? '' : String(input.idempotency_key).trim();
+  if (rawIdemKey) {
+    mnAssert_(rawIdemKey.length >= 8 && rawIdemKey.length <= 128, 'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  }
+  const requestHash = rawIdemKey
+    ? mnAuthSha256Hex_(JSON.stringify({ phone: phone, fullName: fullName, email: email }))
+    : '';
+  const idemStorageKey = rawIdemKey ? ('REGISTER_CUST:' + mnAuthSha256Hex_(rawIdemKey)) : '';
+
   mnRegisterAllSchemas();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
   const created = MN_DB.withLock(() => {
-    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+    if (idemStorageKey) {
+      const idem = MN_DB.idempotencyGet_(idemStorageKey);
+      if (idem && idem.result) {
+        mnAssert_(idem.result.requestHash === requestHash,
+          'idempotency_key đã được dùng cho yêu cầu đăng ký khác.', 'CONFLICT');
+        return { userId: idem.result.userId, customerId: idem.result.customerId, replayed: true };
+      }
+    }
+    const users = MN_DB.all('Users');
+    const existing = users.find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
     mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.', 'CONFLICT');
-    const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
-    mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+    const duplicateEmail = email && users.find(u => String(u.email || '').trim().toLowerCase() === email);
+    mnAssert_(!duplicateEmail, 'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
     mnAuthzAssertCustomerRoleCatalogReady_();
     const userId = mnId_(), customerId = mnId_(), now = mnNow_();
     MN_DB.insertUnlocked_('Users', {
@@ -6327,6 +6896,9 @@ function mnAuthRegisterCustomer_(input) {
       } catch (_) {}
       throw childError;
     }
+    if (idemStorageKey) {
+      MN_DB.idempotencyPut_(idemStorageKey, { requestHash, userId, customerId });
+    }
     return { userId, customerId };
   });
   const session = mnAuthCreateSession_(created.userId);
@@ -6346,7 +6918,7 @@ function mnAuthLoginStaff_(input) {
   const phone = mnAuthNormalizePhone_(input.phone);
   const password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
-  mnAuthCheckRateLimit_('STAFF', phone);
+  const hasFailureState = mnAuthCheckRateLimit_('STAFF', phone);
 
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(row =>
@@ -6367,7 +6939,7 @@ function mnAuthLoginStaff_(input) {
   const roleCodes = mnAuthzGetUserActiveRoleCodes_(user.user_id);
   mnAssert_(roleCodes.length > 0, 'Tài khoản chưa được phân quyền hoạt động.', 'FORBIDDEN');
 
-  mnAuthClearLoginFailures_('STAFF', phone);
+  if (hasFailureState) mnAuthClearLoginFailures_('STAFF', phone);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Staff login');
   const session = mnAuthCreateSession_(user.user_id);
@@ -6391,7 +6963,7 @@ function mnAuthLoginCustomer_(input) {
   input = input || {};
   const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
-  mnAuthCheckRateLimit_('CUSTOMER', phone);
+  const hasFailureState = mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
@@ -6406,8 +6978,16 @@ function mnAuthLoginCustomer_(input) {
   }
   const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
   mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.', 'FORBIDDEN');
-  mnAuthClearLoginFailures_('CUSTOMER', phone);
-  mnAuthzEnsureCustomerRole_(user.user_id);
+  if (hasFailureState) mnAuthClearLoginFailures_('CUSTOMER', phone);
+  const custRole = mnAuthzAssertCustomerRoleCatalogReady_();
+  const hasActiveCustRole = MN_DB.all('UserRoles').some(row =>
+    String(row.user_id) === String(user.user_id) &&
+    String(row.role_id) === String(custRole.role_id) &&
+    String(row.status) === 'ACTIVE' && !row.revoked_at
+  );
+  if (!hasActiveCustRole) {
+    mnAuthzEnsureCustomerRole_(user.user_id);
+  }
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const session = mnAuthCreateSession_(user.user_id);
@@ -6548,38 +7128,85 @@ function mnAuthCreateStaffUser_(input,principal) {
   mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
   mnAssert_(roleCodes.length>0&&roleCodes.every(code=>allowedRoles.includes(code)),
     'Chọn ít nhất một vai trò nhân viên hợp lệ; ADMIN chỉ được bootstrap/phân quyền riêng.');
-  mnAssert_(!MN_DB.all('Users').some(row=>
-    mnAuthNormalizePhone_(row.phone||row.username)===phone
-  ),'Số điện thoại đã được đăng ký.');
-  mnAssert_(!email||!MN_DB.all('Users').some(row=>
-    String(row.email||'').trim().toLowerCase()===email
-  ),'Email đã được sử dụng bởi tài khoản khác.');
-  const roles=MN_DB.all('Roles');
-  const selected=roleCodes.map(code=>{
-    const role=roles.find(row=>String(row.role_code)===code&&String(row.status)==='ACTIVE');
-    mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động: '+code);
-    return role;
-  });
-  const userId=mnId_(),now=mnNow_(),salt=mnAuthRandomSalt_();
-  MN_DB.insert('Users',{
-    user_id:userId,username:phone,phone:phone,email:email,
-    password_hash:mnAuthPasswordHash_(password,salt),password_salt:salt,
-    user_type:'STAFF',full_name:fullName,avatar_url:'',
-    phone_verified_at:'',email_verified_at:'',last_login_at:'',
-    status:'ACTIVE',created_at:now,created_by:principal.userId,
-    updated_at:now,updated_by:principal.userId
-  },principal.userId);
-  const assigned=[];
-  selected.forEach(role=>{
-    const result=MN_DB.insert('UserRoles',{
-      user_role_id:mnId_(),user_id:userId,role_id:role.role_id,
-      assigned_at:mnNow_(),assigned_by:principal.userId,
-      revoked_at:'',revoked_by:'',status:'ACTIVE'
+
+  const rawIdemKey=input.idempotency_key===undefined||input.idempotency_key===null
+    ?'':String(input.idempotency_key).trim();
+  if(rawIdemKey) {
+    mnAssert_(rawIdemKey.length>=8&&rawIdemKey.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  }
+  const requestHash=rawIdemKey
+    ?mnAuthSha256Hex_(JSON.stringify({phone:phone,fullName:fullName,email:email,roleCodes:roleCodes.slice().sort()}))
+    :'';
+  const idemStorageKey=rawIdemKey?('CREATE_STAFF:'+mnAuthSha256Hex_(rawIdemKey)):'';
+
+  const salt=mnAuthRandomSalt_();
+  const passwordHash=mnAuthPasswordHash_(password,salt);
+
+  mnRegisterAllSchemas();
+  return MN_DB.withLock(()=>{
+    if(idemStorageKey) {
+      const idem=MN_DB.idempotencyGet_(idemStorageKey);
+      if(idem&&idem.result) {
+        mnAssert_(idem.result.requestHash===requestHash,
+          'idempotency_key đã được sử dụng cho yêu cầu tạo nhân viên khác.','CONFLICT');
+        const replayed=Object.assign({},idem.result,{replayed:true});
+        delete replayed.requestHash;
+        return replayed;
+      }
+    }
+
+    const users=MN_DB.all('Users');
+    mnAssert_(!users.some(row=>
+      mnAuthNormalizePhone_(row.phone||row.username)===phone
+    ),'Số điện thoại đã được đăng ký.','CONFLICT');
+    mnAssert_(!email||!users.some(row=>
+      String(row.email||'').trim().toLowerCase()===email
+    ),'Email đã được sử dụng bởi tài khoản khác.','CONFLICT');
+
+    const roles=MN_DB.all('Roles');
+    const selected=roleCodes.map(code=>{
+      const role=roles.find(row=>String(row.role_code)===code&&String(row.status)==='ACTIVE');
+      mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động: '+code);
+      return role;
+    });
+
+    const userId=mnId_(),now=mnNow_();
+    MN_DB.insertUnlocked_('Users',{
+      user_id:userId,username:phone,phone:phone,email:email,
+      password_hash:passwordHash,password_salt:salt,
+      user_type:'STAFF',full_name:fullName,avatar_url:'',
+      phone_verified_at:'',email_verified_at:'',last_login_at:'',
+      status:'ACTIVE',created_at:now,created_by:principal.userId,
+      updated_at:now,updated_by:principal.userId
     },principal.userId);
-    assigned.push(String(role.role_code));
+
+    const assigned=[];
+    try {
+      const roleRows=selected.map(role=>{
+        assigned.push(String(role.role_code));
+        return {
+          user_role_id:mnId_(),user_id:userId,role_id:role.role_id,
+          assigned_at:now,assigned_by:principal.userId,
+          revoked_at:'',revoked_by:'',status:'ACTIVE'
+        };
+      });
+      MN_DB.batchInsertUnlocked_('UserRoles',roleRows,principal.userId);
+    } catch(childError) {
+      try {
+        MN_DB.updateUnlocked_('Users',userId,{
+          status:'DISABLED',username:'FAILED_'+userId,phone:'',email:''
+        },principal.userId,'Compensate failed staff creation');
+      } catch(_) {}
+      throw childError;
+    }
+
+    const out={success:true,userId:userId,userType:'STAFF',phone:phone,
+      fullName:fullName,email:email,roleCodes:assigned};
+    if(idemStorageKey) {
+      MN_DB.idempotencyPut_(idemStorageKey,Object.assign({requestHash:requestHash},out));
+    }
+    return out;
   });
-  return {success:true,userId:userId,userType:'STAFF',phone:phone,
-    fullName:fullName,email:email,roleCodes:assigned};
 }
 
 /** Allow a signed-in customer to add/update optional email after registration. */
@@ -6631,8 +7258,11 @@ function mnAuthCreateSession_(userId) {
   try { mnAuthPruneExpiredSessions_(MN_AUTH.MAX_PRUNE_PER_CREATE); } catch (_) {}
   const token = mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
   const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
-  PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),
-    JSON.stringify({userId:String(userId),expiresAt:expiresAt}));
+  const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
+  const serialized = JSON.stringify({userId:String(userId),expiresAt:expiresAt});
+  PropertiesService.getScriptProperties().setProperty(key, serialized);
+  const cache = mnAuthGetCache_();
+  if (cache) { try { cache.put(key, serialized, MN_AUTH.SESSION_CACHE_TTL_SEC); } catch (_) {} }
   return {token:token,expiresAt:expiresAt};
 }
 
@@ -6640,12 +7270,28 @@ function mnAuthReadSession_(token) {
   token = String(token || '');
   if (!/^[a-f0-9]{64}$/i.test(token)) return null;
   const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
-  const raw = PropertiesService.getScriptProperties().getProperty(key);
+  const cache = mnAuthGetCache_();
+  let raw = null;
+  let fromCache = false;
+  if (cache) {
+    try {
+      raw = cache.get(key);
+      fromCache = !!raw;
+    } catch (_) {}
+  }
+  if (!raw) raw = PropertiesService.getScriptProperties().getProperty(key);
   if (!raw) return null;
   let data;
   try { data = JSON.parse(raw); } catch (e) { return null; }
-  if (!data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= Date.now()) {
-    PropertiesService.getScriptProperties().deleteProperty(key); return null;
+  const expMs = data && data.expiresAt ? Date.parse(data.expiresAt) : NaN;
+  if (!data || !data.userId || !Number.isFinite(expMs) || expMs <= Date.now()) {
+    PropertiesService.getScriptProperties().deleteProperty(key);
+    if (cache) { try { cache.remove(key); } catch (_) {} }
+    return null;
+  }
+  if (cache && !fromCache) {
+    const ttl = Math.max(1, Math.min(MN_AUTH.SESSION_CACHE_TTL_SEC, Math.floor((expMs - Date.now()) / 1000)));
+    try { cache.put(key, raw, ttl); } catch (_) {}
   }
   return data;
 }
@@ -6653,7 +7299,10 @@ function mnAuthReadSession_(token) {
 function mnAuthDeleteSession_(token) {
   token = String(token || '');
   if (!/^[a-f0-9]{64}$/i.test(token)) return;
-  PropertiesService.getScriptProperties().deleteProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token));
+  const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
+  PropertiesService.getScriptProperties().deleteProperty(key);
+  const cache = mnAuthGetCache_();
+  if (cache) { try { cache.remove(key); } catch (_) {} }
 }
 
 function mnAuthNormalizePhone_(value) {
@@ -6860,6 +7509,151 @@ function mnAuthConstantTimeEqual_(a,b) {
   return diff===0;
 }
 
+/** Admin-only staff directory read; never returns password_hash or password_salt. */
+function mnAuthListStaff_(filters, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.READ');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được xem danh sách nhân sự.');
+  filters = filters || {};
+  const query = String(filters.query || '').trim().toLocaleLowerCase('vi');
+  const statusFilter = String(filters.status || '').trim().toUpperCase();
+  const roleFilter = String(filters.roleCode || '').trim().toUpperCase();
+  const catalog = mnAuthzLoadCatalog_();
+
+  const rolesByUser = {};
+  MN_DB.all('UserRoles').forEach(ur => {
+    if (String(ur.status) !== 'ACTIVE' || ur.revoked_at) return;
+    const role = catalog.roleById[String(ur.role_id)];
+    if (!role) return;
+    const uid = String(ur.user_id);
+    if (!rolesByUser[uid]) rolesByUser[uid] = [];
+    if (!rolesByUser[uid].includes(role.role_code)) rolesByUser[uid].push(role.role_code);
+  });
+
+  const rows = MN_DB.all('Users').filter(u =>
+    ['ADMIN', 'STAFF'].includes(String(u.user_type))
+  ).map(u => {
+    const uid = String(u.user_id);
+    return {
+      userId: uid,
+      username: String(u.username || ''),
+      phone: String(u.phone || ''),
+      email: String(u.email || ''),
+      userType: String(u.user_type || ''),
+      fullName: String(u.full_name || ''),
+      status: String(u.status || ''),
+      roleCodes: rolesByUser[uid] || [],
+      lastLoginAt: String(u.last_login_at || ''),
+      createdAt: String(u.created_at || ''),
+      updatedAt: String(u.updated_at || '')
+    };
+  }).filter(item => {
+    if (statusFilter && item.status !== statusFilter) return false;
+    if (roleFilter && !item.roleCodes.includes(roleFilter)) return false;
+    if (query) {
+      const hay = [item.fullName, item.phone, item.email, item.username, item.userId].join(' ').toLocaleLowerCase('vi');
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  }).sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0) ||
+    a.fullName.localeCompare(b.fullName, 'vi'));
+
+  return { success: true, total: rows.length, items: rows };
+}
+
+/** Admin-only update of staff/admin display profile & contact details. */
+function mnAuthUpdateStaff_(userId, changes, reason, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.UPDATE');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được cập nhật tài khoản nhân sự.');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do cập nhật tài khoản.');
+  changes = changes || {};
+  const allowed = ['full_name', 'phone', 'email'];
+  Object.keys(changes).forEach(k => mnAssert_(allowed.includes(k), 'Không được phép cập nhật trường Users.' + k));
+
+  return MN_DB.withLock(() => {
+    const target = MN_DB.byId('Users', userId);
+    mnAssert_(target && ['ADMIN', 'STAFF'].includes(String(target.user_type)),
+      'Không tìm thấy tài khoản nhân sự cần cập nhật.', 'NOT_FOUND');
+
+    const users = MN_DB.all('Users');
+    const patch = {};
+
+    if (changes.full_name !== undefined) {
+      const name = String(changes.full_name || '').trim();
+      mnAssert_(name.length >= 2 && name.length <= 120, 'Họ tên phải từ 2 đến 120 ký tự.');
+      patch.full_name = name;
+    }
+    if (changes.phone !== undefined) {
+      const phone = mnAuthNormalizePhone_(changes.phone);
+      mnAssert_(phone.length >= 9 && phone.length <= 15 && /^\+?[0-9]+$/.test(phone),
+        'Số điện thoại chưa hợp lệ.');
+      const dupPhone = users.find(row =>
+        String(row.user_id) !== String(userId) &&
+        mnAuthNormalizePhone_(row.phone || row.username) === phone
+      );
+      mnAssert_(!dupPhone, 'Số điện thoại đã được đăng ký bởi tài khoản khác.', 'CONFLICT');
+      patch.phone = phone;
+      patch.username = phone;
+    }
+    if (changes.email !== undefined) {
+      const email = String(changes.email || '').trim().toLowerCase();
+      mnAssert_(!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Email không hợp lệ.');
+      const dupEmail = email && users.find(row =>
+        String(row.user_id) !== String(userId) &&
+        String(row.email || '').trim().toLowerCase() === email
+      );
+      mnAssert_(!dupEmail, 'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+      patch.email = email;
+    }
+
+    mnAssert_(Object.keys(patch).length > 0, 'Không có thông tin cần cập nhật.');
+    const updated = MN_DB.updateUnlocked_('Users', userId, patch, principal.userId, String(reason).trim()).data;
+    return {
+      success: true,
+      user: {
+        userId: updated.user_id,
+        fullName: updated.full_name,
+        phone: updated.phone,
+        email: updated.email || '',
+        userType: updated.user_type,
+        status: updated.status
+      }
+    };
+  });
+}
+
+/** Admin-only status toggle (ACTIVE / LOCKED / DISABLED); protects against self-lockout and last-admin lockout. */
+function mnAuthSetStaffStatus_(userId, nextStatus, reason, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.DISABLE');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được thay đổi trạng thái tài khoản.');
+  nextStatus = String(nextStatus || '').trim().toUpperCase();
+  mnAssert_(['ACTIVE', 'LOCKED', 'DISABLED'].includes(nextStatus), 'Trạng thái tài khoản không hợp lệ.');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do thay đổi trạng thái tài khoản.');
+
+  return MN_DB.withLock(() => {
+    const target = MN_DB.byId('Users', userId);
+    mnAssert_(target && ['ADMIN', 'STAFF'].includes(String(target.user_type)),
+      'Không tìm thấy tài khoản nhân sự.', 'NOT_FOUND');
+    if (String(target.status) === nextStatus) {
+      return { success: true, unchanged: true, userId: String(userId), status: nextStatus };
+    }
+    if (nextStatus !== 'ACTIVE') {
+      mnAssert_(String(userId) !== String(principal.userId),
+        'Không thể tự khóa hoặc vô hiệu hóa tài khoản đang đăng nhập.', 'CONFLICT');
+      const activeAdmins = MN_DB.all('Users').filter(u =>
+        String(u.user_type) === 'ADMIN' && String(u.status) === 'ACTIVE' && String(u.user_id) !== String(userId)
+      );
+      if (String(target.user_type) === 'ADMIN') {
+        mnAssert_(activeAdmins.length > 0, 'Không thể khóa tài khoản ADMIN hoạt động cuối cùng.', 'CONFLICT');
+      }
+    }
+    MN_DB.updateUnlocked_('Users', userId, { status: nextStatus }, principal.userId, String(reason).trim());
+    return { success: true, userId: String(userId), status: nextStatus };
+  });
+}
+
 /* ================= SOURCE: gas/db/services/17_AuthorizationService.gs ================= */
 
 /**
@@ -6932,7 +7726,7 @@ function mnAuthzLoadCatalog_() {
 
   const catalog = { roleById: roleById, permsByRoleId: permsByRoleId };
   try {
-    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+    if (Object.keys(roleById).length > 0 && typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
       const serialized = JSON.stringify(catalog);
       if (serialized.length < 95000) {
         CacheService.getScriptCache().put(key, serialized, MN_AUTHZ_CATALOG_CACHE_TTL_SEC);
@@ -7144,18 +7938,14 @@ function mnAuthzRequireRequest_(body, permissionCode) {
  */
 
 function mnAuthzAssertCustomerRoleCatalogReady_() {
-  const role=MN_DB.all('Roles').find(row=>
-    String(row.role_code)==='CUSTOMER' && String(row.status)==='ACTIVE'
+  const catalog = mnAuthzLoadCatalog_();
+  const role = Object.keys(catalog.roleById).map(id => catalog.roleById[id]).find(r =>
+    String(r.role_code) === 'CUSTOMER'
   );
-  mnAssert_(role,'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
-  const permissionIds=MN_DB.all('RolePermissions').filter(row=>
-    String(row.role_id)===String(role.role_id) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_id));
-  const granted=MN_DB.all('Permissions').filter(row=>
-    permissionIds.includes(String(row.permission_id)) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_code));
-  const required=['PRODUCT.READ','PRICE.READ','ORDER.CREATE','LOYALTY.READ_OWN'];
-  mnAssert_(required.every(code=>granted.includes(code)),
+  mnAssert_(role, 'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
+  const granted = catalog.permsByRoleId[String(role.role_id)] || [];
+  const required = ['PRODUCT.READ', 'PRICE.READ', 'ORDER.CREATE', 'LOYALTY.READ_OWN'];
+  mnAssert_(required.every(code => granted.includes(code)),
     'Vai trò CUSTOMER thiếu quyền nền tảng; Admin cần kiểm tra seed phân quyền.');
   return role;
 }
@@ -7262,6 +8052,13 @@ function mnCrmCreateCustomerForPrincipal_(input, principal) {
   // A caller cannot link an arbitrary login account or assign a Sales owner
   // by supplying user_id / salesUserId in the request.
   delete input.user_id;
+  if (!input.contact && (input.phone || input.email)) {
+    input.contact = {
+      phone: String(input.phone || '').trim(),
+      email: String(input.email || '').trim(),
+      contact_name: String(input.customer_name || '').trim()
+    };
+  }
   const requestedSalesUserId=String(input.salesUserId||'');
   delete input.salesUserId;
   if (mnAuthzHasRole_(principal,'SALES')) {
@@ -7352,32 +8149,42 @@ function mnCrmAddCustomerAddressForPrincipal_(input,principal) {
     delivery_time_note:String(input.delivery_time_note||''),
     fragile_handling_note:String(input.fragile_handling_note||'')
   };
-  const existing=MN_DB.byId('CustomerAddresses',addressId);
-  if(existing) {
-    mnAssert_(String(existing.status)==='ACTIVE','Địa chỉ đã ngừng hoạt động; không tự khôi phục bằng idempotency key.');
-    Object.keys(payload).forEach(k=>mnAssert_(String(existing[k]??'')===String(payload[k]??''),
-      'Idempotency key địa chỉ đã được dùng cho payload khác.'));
-  }
-  const hasDefault=MN_DB.all('CustomerAddresses').some(row=>
-    String(row.customer_id)===customerId&&row.status==='ACTIVE'&&row.is_default===true&&
-    String(row.address_id)!==addressId
-  );
-  const makeDefault=input.is_default===true||!hasDefault;
-  if(!existing) MN_DB.insert('CustomerAddresses',{
-    address_id:addressId,...payload,is_default:makeDefault,status:'ACTIVE',
-    created_at:mnNow_(),created_by:principal.userId,
-    updated_at:mnNow_(),updated_by:principal.userId
-  },principal.userId);
-  if(makeDefault) {
-    MN_DB.all('CustomerAddresses').filter(row=>
-      String(row.customer_id)===customerId&&String(row.address_id)!==addressId&&row.is_default===true
-    ).forEach(row=>MN_DB.update('CustomerAddresses',row.address_id,{is_default:false},
-      principal.userId,'Set another address as default'));
-    MN_DB.update('CustomerAddresses',addressId,{is_default:true,updated_at:mnNow_(),updated_by:principal.userId},principal.userId,'Set default delivery address');
-    MN_DB.update('Customers',customerId,{default_address_id:addressId,updated_at:mnNow_(),updated_by:principal.userId},
-      principal.userId,'Set default delivery address');
-  }
-  return {success:true,addressId,customerId,isDefault:makeDefault,recovered:!!existing};
+  return MN_DB.withLock(()=>{
+    const existing=MN_DB.byId('CustomerAddresses',addressId);
+    if(existing) {
+      mnAssert_(String(existing.status)==='ACTIVE','Địa chỉ đã ngừng hoạt động; không tự khôi phục bằng idempotency key.');
+      Object.keys(payload).forEach(k=>mnAssert_(String(existing[k]??'')===String(payload[k]??''),
+        'Idempotency key địa chỉ đã được dùng cho payload khác.'));
+    }
+    const allAddrs=MN_DB.all('CustomerAddresses');
+    const hasDefault=allAddrs.some(row=>
+      String(row.customer_id)===customerId&&row.status==='ACTIVE'&&row.is_default===true&&
+      String(row.address_id)!==addressId
+    );
+    const makeDefault=input.is_default===true||!hasDefault;
+    const now=mnNow_();
+    if(!existing) MN_DB.insertUnlocked_('CustomerAddresses',{
+      address_id:addressId,...payload,is_default:makeDefault,status:'ACTIVE',
+      created_at:now,created_by:principal.userId,
+      updated_at:now,updated_by:principal.userId
+    },principal.userId);
+    if(makeDefault) {
+      const addrUpdates=allAddrs.filter(row=>
+        String(row.customer_id)===customerId&&String(row.address_id)!==addressId&&row.is_default===true
+      ).map(row=>({id:row.address_id,changes:{is_default:false},reason:'Set another address as default'}));
+      if(existing && existing.is_default!==true) {
+        addrUpdates.push({
+          id:addressId,
+          changes:{is_default:true,updated_at:now,updated_by:principal.userId},
+          reason:'Set default delivery address'
+        });
+      }
+      if(addrUpdates.length) MN_DB.batchUpdateUnlocked_('CustomerAddresses',addrUpdates,principal.userId,'Set default delivery address');
+      MN_DB.updateUnlocked_('Customers',customerId,{default_address_id:addressId,updated_at:now,updated_by:principal.userId},
+        principal.userId,'Set default delivery address');
+    }
+    return {success:true,addressId,customerId,isDefault:makeDefault,recovered:!!existing};
+  });
 }
 
 function mnCrmListCustomerAddressesForPrincipal_(requestedCustomerId,principal) {
@@ -7411,38 +8218,197 @@ function mnCrmSetDefaultCustomerAddressForPrincipal_(addressId,principal) {
   if(!customerId) customerId=String(address.customer_id);
   mnAuthzRequireCustomerScope_(principal,customerId);
   mnAssert_(String(address.customer_id)===customerId,'Địa chỉ không thuộc khách hàng.');
-  MN_DB.all('CustomerAddresses').filter(row=>
-    String(row.customer_id)===customerId&&String(row.address_id)!==String(addressId)&&row.is_default===true
-  ).forEach(row=>MN_DB.update('CustomerAddresses',row.address_id,{is_default:false},
-    principal.userId,'Change default delivery address'));
-  MN_DB.update('CustomerAddresses',addressId,{is_default:true,updated_at:mnNow_(),updated_by:principal.userId},principal.userId,'Set default delivery address');
-  MN_DB.update('Customers',customerId,{default_address_id:addressId,updated_at:mnNow_(),updated_by:principal.userId},
-    principal.userId,'Set default delivery address');
-  return {success:true,customerId,addressId};
+  return MN_DB.withLock(()=>{
+    const now=mnNow_();
+    const addrUpdates=MN_DB.all('CustomerAddresses').filter(row=>
+      String(row.customer_id)===customerId&&String(row.address_id)!==String(addressId)&&row.is_default===true
+    ).map(row=>({id:row.address_id,changes:{is_default:false},reason:'Change default delivery address'}));
+    addrUpdates.push({
+      id:addressId,
+      changes:{is_default:true,updated_at:now,updated_by:principal.userId},
+      reason:'Set default delivery address'
+    });
+    MN_DB.batchUpdateUnlocked_('CustomerAddresses',addrUpdates,principal.userId,'Set default delivery address');
+    MN_DB.updateUnlocked_('Customers',customerId,{default_address_id:addressId,updated_at:now,updated_by:principal.userId},
+      principal.userId,'Set default delivery address');
+    return {success:true,customerId,addressId};
+  });
 }
 
 
-/** Search active customers within the authenticated staff member's record scope. */
+/** Search customers within scope; joins CustomerContacts & Users so phone search works accurately. */
 function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   mnAuthzRequirePermission_(principal,'CUSTOMER.READ');
-  mnAssert_(principal.userType==='STAFF','Chức năng chỉ dành cho nhân viên.');
+  mnAssert_(['ADMIN','STAFF'].includes(principal.userType),'Chức năng chỉ dành cho nhân viên nội bộ.');
   filters=filters||{};
   const query=String(filters.query||'').trim().toLocaleLowerCase('vi');
-  mnAssert_(query.length>=2,'Nhập ít nhất 2 ký tự để tìm khách hàng.');
-  const rows=MN_DB.all('Customers').filter(row=>
-    String(row.status)==='ACTIVE' &&
-    (mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT')) &&
-    (!query || [
-      row.customer_code,row.customer_name,row.phone,row.tax_code
-    ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
-  ).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
+  const includeInactive=filters.includeInactive===true && mnAuthzHasRole_(principal,'ADMIN');
+
+  const phoneByCustomer={};
+  const emailByCustomer={};
+  MN_DB.all('CustomerContacts').forEach(ct=>{
+    if(String(ct.status)!=='ACTIVE') return;
+    const cid=String(ct.customer_id);
+    if(!phoneByCustomer[cid] || ct.is_primary===true) {
+      if(ct.phone) phoneByCustomer[cid]=String(ct.phone);
+      if(ct.email) emailByCustomer[cid]=String(ct.email);
+    }
+  });
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{ usersById[String(u.user_id)]=u; });
+  const salesByCustomer={};
+  MN_DB.all('SalesAssignments').forEach(sa=>{
+    if(sa.is_current===true) salesByCustomer[String(sa.customer_id)]=String(sa.sales_user_id);
+  });
+
+  const rows=MN_DB.all('Customers').filter(row=>{
+    if(!includeInactive && String(row.status)!=='ACTIVE') return false;
+    if(!(mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT'))) return false;
+    if(!query) return true;
+    const cid=String(row.customer_id);
+    const linked=row.user_id?usersById[String(row.user_id)]:null;
+    const phone=phoneByCustomer[cid]||(linked&&linked.phone)||'';
+    const email=emailByCustomer[cid]||(linked&&linked.email)||'';
+    return [
+      row.customer_code,row.customer_name,phone,email,row.tax_code,row.company_name
+    ].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query));
+  }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
-  const limit=Math.min(50,Math.max(1,Math.floor(Number(filters.limit)||20)));
-  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>({
-    customerId:row.customer_id,customerCode:row.customer_code,
-    customerName:row.customer_name,phone:row.phone,
-    customerType:row.customer_type
-  }))};
+  const limit=Math.min(100,Math.max(1,Math.floor(Number(filters.limit)||25)));
+  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>{
+    const cid=String(row.customer_id);
+    const linked=row.user_id?usersById[String(row.user_id)]:null;
+    return {
+      customerId:cid,customerCode:row.customer_code,
+      customerName:row.customer_name,
+      phone:phoneByCustomer[cid]||(linked&&linked.phone)||'',
+      email:emailByCustomer[cid]||(linked&&linked.email)||'',
+      customerType:row.customer_type,
+      taxCode:row.tax_code||'',
+      companyName:row.company_name||'',
+      notes:row.notes||'',
+      status:row.status,
+      salesUserId:salesByCustomer[cid]||''
+    };
+  })};
+}
+
+function mnCrmUpdateCustomerForPrincipal_(customerId,changes,reason,principal) {
+  mnAuthzRequirePermission_(principal,'CUSTOMER.UPDATE');
+  mnAuthzRequireCustomerScope_(principal,customerId);
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật khách hàng.');
+  changes=changes||{};
+  const allowed=['customer_name','customer_type','tax_code','company_name','notes','status','phone','email'];
+  Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật Customers.'+k));
+  return MN_DB.withLock(()=>{
+    const existing=MN_DB.byId('Customers',customerId);
+    mnAssert_(existing,'Không tìm thấy khách hàng.','NOT_FOUND');
+    const patch={};
+    if(changes.customer_name!==undefined) {
+      const name=String(changes.customer_name||'').trim();
+      mnAssert_(name.length>=2&&name.length<=120,'Tên khách hàng không hợp lệ.');
+      patch.customer_name=name;
+    }
+    if(changes.customer_type!==undefined) {
+      const ct=String(changes.customer_type||'').trim().toUpperCase();
+      mnAssert_(['AGENT','WHOLESALE','RETAIL','COLLABORATOR','HORECA','MEMBER'].includes(ct),
+        'Loại khách hàng không hợp lệ.');
+      patch.customer_type=ct;
+    }
+    if(changes.tax_code!==undefined) patch.tax_code=String(changes.tax_code||'').trim();
+    if(changes.company_name!==undefined) patch.company_name=String(changes.company_name||'').trim();
+    if(changes.notes!==undefined) patch.notes=String(changes.notes||'').trim();
+    if(changes.status!==undefined) {
+      const st=String(changes.status||'').trim().toUpperCase();
+      mnAssert_(['ACTIVE','INACTIVE'].includes(st),'Trạng thái khách hàng chỉ cho phép ACTIVE hoặc INACTIVE.');
+      patch.status=st;
+    }
+    const hasContactChange=changes.phone!==undefined||changes.email!==undefined;
+    mnAssert_(Object.keys(patch).length>0||hasContactChange,'Không có thông tin cần cập nhật.');
+    let updated=existing;
+    if(Object.keys(patch).length>0) {
+      updated=MN_DB.updateUnlocked_('Customers',customerId,patch,principal.userId,String(reason).trim()).data;
+    }
+    if(hasContactChange) {
+      const contacts=MN_DB.all('CustomerContacts').filter(ct=>
+        String(ct.customer_id)===String(customerId)&&String(ct.status)==='ACTIVE'
+      );
+      const primary=contacts.find(ct=>ct.is_primary===true)||contacts[0]||null;
+      const contactPatch={updated_at:mnNow_(),updated_by:principal.userId};
+      if(changes.phone!==undefined) {
+        const phone=mnAuthNormalizePhone_(changes.phone);
+        mnAssert_(!phone||/^0\d{8,11}$/.test(phone),'Số điện thoại liên hệ không hợp lệ.');
+        contactPatch.phone=phone;
+      }
+      if(changes.email!==undefined) {
+        const email=String(changes.email||'').trim().toLowerCase();
+        mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email liên hệ không hợp lệ.');
+        contactPatch.email=email;
+      }
+      if(primary) {
+        MN_DB.updateUnlocked_('CustomerContacts',primary.contact_id,contactPatch,principal.userId,String(reason).trim());
+      } else {
+        MN_DB.insertUnlocked_('CustomerContacts',{
+          contact_id:mnId_(),customer_id:customerId,
+          contact_name:updated.customer_name,
+          phone:contactPatch.phone||'',email:contactPatch.email||'',
+          contact_role:'',is_primary:true,verified_at:'',
+          status:'ACTIVE',created_at:mnNow_(),created_by:principal.userId,
+          updated_at:mnNow_(),updated_by:principal.userId
+        },principal.userId);
+      }
+    }
+    return {success:true,customerId:updated.customer_id,status:updated.status,customerName:updated.customer_name,customerType:updated.customer_type};
+  });
+}
+
+function mnCrmUpdateCustomerAddressForPrincipal_(addressId,changes,reason,principal) {
+  mnAuthzRequirePrincipal_(principal);
+  if(principal.userType==='CUSTOMER') mnAuthzRequirePermission_(principal,'ORDER.CREATE');
+  else mnAuthzRequirePermission_(principal,'CUSTOMER_ADDRESS.MANAGE');
+  mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do cập nhật địa chỉ.');
+  changes=changes||{};
+  const allowed=['recipient_name','recipient_phone','province','district','ward','address_line','access_instructions','status'];
+  Object.keys(changes).forEach(k=>mnAssert_(allowed.includes(k),'Không được phép cập nhật CustomerAddresses.'+k));
+  return MN_DB.withLock(()=>{
+    const addr=MN_DB.byId('CustomerAddresses',addressId);
+    mnAssert_(addr,'Không tìm thấy địa chỉ giao hàng.','NOT_FOUND');
+    mnAuthzRequireCustomerScope_(principal,addr.customer_id);
+    const patch={};
+    if(changes.recipient_name!==undefined) patch.recipient_name=mnCatalogText_(changes.recipient_name,'tên người nhận');
+    if(changes.recipient_phone!==undefined) {
+      const phone=mnAuthNormalizePhone_(changes.recipient_phone);
+      mnAssert_(/^0\d{9,10}$/.test(phone),'Số điện thoại người nhận không hợp lệ.');
+      patch.recipient_phone=phone;
+    }
+    if(changes.province!==undefined) patch.province=mnCatalogText_(changes.province,'tỉnh/thành');
+    if(changes.district!==undefined) patch.district=String(changes.district||'').trim();
+    if(changes.ward!==undefined) patch.ward=String(changes.ward||'').trim();
+    if(changes.address_line!==undefined) patch.address_line=mnCatalogText_(changes.address_line,'địa chỉ chi tiết');
+    if(changes.access_instructions!==undefined) patch.access_instructions=String(changes.access_instructions||'').trim();
+    if(changes.status!==undefined) {
+      const st=String(changes.status||'').trim().toUpperCase();
+      mnAssert_(['ACTIVE','INACTIVE'].includes(st),'Trạng thái địa chỉ không hợp lệ.');
+      patch.status=st;
+      if(st==='INACTIVE') patch.is_default=false;
+    }
+    mnAssert_(Object.keys(patch).length>0,'Không có thông tin địa chỉ cần cập nhật.');
+    const updated=MN_DB.updateUnlocked_('CustomerAddresses',addressId,patch,principal.userId,String(reason).trim()).data;
+    if(patch.status==='INACTIVE' && addr.is_default===true) {
+      const fallback=MN_DB.all('CustomerAddresses').find(row=>
+        String(row.customer_id)===String(addr.customer_id) &&
+        String(row.address_id)!==String(addressId) &&
+        String(row.status)==='ACTIVE'
+      );
+      if(fallback) {
+        MN_DB.updateUnlocked_('CustomerAddresses',fallback.address_id,{is_default:true},principal.userId,'Promote fallback default address');
+        MN_DB.updateUnlocked_('Customers',addr.customer_id,{default_address_id:fallback.address_id},principal.userId,'Update fallback default address');
+      } else {
+        MN_DB.updateUnlocked_('Customers',addr.customer_id,{default_address_id:''},principal.userId,'Clear default address');
+      }
+    }
+    return {success:true,addressId:updated.address_id,customerId:updated.customer_id,status:updated.status};
+  });
 }
 
 /* ================= SOURCE: gas/db/services/19_AuthorizationSeed.gs ================= */
@@ -8807,6 +9773,246 @@ function mnCatalogListCustomerDeliveryOptions_(input,principal) {
   return {success:true,zoneCode:zone,items:types.map(type=>({deliveryType:type}))};
 }
 
+/** Single-request batch quote for customer checkout and Staff POS. */
+function mnCatalogQuoteOrder_(input, principal) {
+  mnCatalogRequireAny_(principal, ['PRICE.READ', 'ORDER.CREATE']);
+  input = input || {};
+  const customer = mnCatalogResolveCustomer_(input, principal);
+  mnAssert_(Array.isArray(input.items) && input.items.length > 0 && input.items.length <= 100,
+    'Đơn hàng cần từ 1 đến 100 dòng sản phẩm để báo giá.');
+  const at = input.at || mnNow_();
+  let subtotal = 0, taxTotal = 0, merchandiseTotal = 0;
+  const lines = input.items.map((raw, index) => {
+    const qty = Number(raw && raw.quantity);
+    mnAssert_(Number.isFinite(qty) && qty > 0, 'Số lượng dòng ' + (index + 1) + ' phải lớn hơn 0.');
+    const price = mnCatalogQuotePrice_({
+      customer_id: customer.customer_id,
+      product_id: raw.product_id,
+      unit_id: raw.unit_id,
+      quantity: qty,
+      at: at
+    }, principal);
+    const gross = Math.round(Number(price.unitPrice) * qty);
+    const tax = mnCatalogQuoteTax_({
+      customer_id: customer.customer_id,
+      product_id: price.productId,
+      amount: gross,
+      at: at
+    }, principal);
+    const net = tax.taxIncluded ? gross - Number(tax.taxAmount) : gross;
+    const taxAmount = Number(tax.taxAmount);
+    const lineTotal = net + taxAmount;
+    subtotal += net;
+    taxTotal += taxAmount;
+    merchandiseTotal += lineTotal;
+    return {
+      productId: price.productId,
+      unitId: price.unitId,
+      sku: price.sku,
+      productName: price.productName,
+      unitCode: price.unitCode,
+      quantity: qty,
+      unitPrice: Number(price.unitPrice),
+      priceListId: price.priceListId,
+      priceListCode: price.priceListCode,
+      taxRate: Number(tax.taxRatePercent),
+      taxIncluded: !!tax.taxIncluded,
+      taxAmount: taxAmount,
+      lineTotal: lineTotal
+    };
+  });
+
+  let delivery = null;
+  let deliveryFee = 0;
+  if (input.address_id && input.delivery_type) {
+    delivery = mnCatalogQuoteDeliveryFee_({
+      customer_id: customer.customer_id,
+      address_id: input.address_id,
+      delivery_type: input.delivery_type,
+      merchandise_subtotal: subtotal,
+      at: at
+    }, principal);
+    deliveryFee = Number(delivery.deliveryFee || 0);
+  }
+  return {
+    success: true,
+    customerId: customer.customer_id,
+    customerType: customer.customer_type,
+    lines: lines,
+    subtotal: subtotal,
+    taxTotal: taxTotal,
+    merchandiseTotal: merchandiseTotal,
+    deliveryFee: deliveryFee,
+    grandTotal: merchandiseTotal + deliveryFee,
+    delivery: delivery
+  };
+}
+
+/** Consolidated catalog/pricing/rules read endpoint for Staff POS & Catalog Admin. */
+function mnCatalogGetAdminWorkspace_(principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnCatalogRequire_(principal, 'PRODUCT.READ');
+  mnAssert_(['ADMIN', 'STAFF'].includes(principal.userType), 'Chỉ nhân viên nội bộ được truy cập.');
+  const canManage = mnAuthzHasPermission_(principal, 'PRODUCT.MANAGE') || mnAuthzHasRole_(principal, 'ADMIN');
+  const canPrice = mnAuthzHasPermission_(principal, 'PRICE.READ') || mnAuthzHasRole_(principal, 'ADMIN');
+  const isAdmin = mnAuthzHasRole_(principal, 'ADMIN');
+
+  const categories = MN_DB.all('Categories')
+    .filter(c => canManage || mnCatalogActive_(c))
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) ||
+      String(a.category_name || '').localeCompare(String(b.category_name || ''), 'vi'))
+    .map(c => ({
+      categoryId: String(c.category_id), categoryCode: String(c.category_code || ''),
+      categoryName: String(c.category_name || ''), parentCategoryId: String(c.parent_category_id || ''),
+      description: String(c.description || ''), sortOrder: Number(c.sort_order) || 0,
+      imageUrl: String(c.image_url || ''), status: String(c.status || '')
+    }));
+
+  const units = MN_DB.all('Units')
+    .filter(u => canManage || mnCatalogActive_(u))
+    .sort((a, b) => String(a.unit_name || '').localeCompare(String(b.unit_name || ''), 'vi'))
+    .map(u => ({
+      unitId: String(u.unit_id), unitCode: String(u.unit_code || ''),
+      unitName: String(u.unit_name || ''), description: String(u.description || ''),
+      status: String(u.status || '')
+    }));
+
+  const priceLists = canPrice ? MN_DB.all('PriceLists').map(pl => ({
+    priceListId: String(pl.price_list_id), priceListCode: String(pl.price_list_code || ''),
+    priceListName: String(pl.price_list_name || ''), customerType: String(pl.customer_type || ''),
+    currency: String(pl.currency || 'VND'), validFrom: String(pl.valid_from || ''),
+    validTo: String(pl.valid_to || ''), priority: Number(pl.priority) || 0, status: String(pl.status || '')
+  })) : [];
+
+  const priceListItems = canPrice ? MN_DB.all('PriceListItems').map(it => ({
+    priceItemId: String(it.price_item_id), priceListId: String(it.price_list_id),
+    productId: String(it.product_id), unitId: String(it.unit_id),
+    unitPrice: Number(it.unit_price || 0),
+    minQuantity: it.min_quantity === '' || it.min_quantity == null ? '' : Number(it.min_quantity),
+    maxQuantity: it.max_quantity === '' || it.max_quantity == null ? '' : Number(it.max_quantity),
+    validFrom: String(it.valid_from || ''), validTo: String(it.valid_to || ''), status: String(it.status || '')
+  })) : [];
+
+  // Map a quick reference retail/base price per product for POS display
+  const refPriceByProduct = {};
+  if (canPrice) {
+    const activePlRank = {};
+    priceLists.filter(pl => pl.status === 'ACTIVE').sort((a, b) =>
+      Number(!b.customerType || b.customerType === 'RETAIL') - Number(!a.customerType || a.customerType === 'RETAIL') ||
+      b.priority - a.priority
+    ).forEach((pl, i) => { activePlRank[pl.priceListId] = i; });
+    priceListItems.filter(it => it.status === 'ACTIVE' && activePlRank[it.priceListId] !== undefined).forEach(it => {
+      const rank = activePlRank[it.priceListId];
+      const prev = refPriceByProduct[it.productId];
+      if (!prev || rank < prev.rank) refPriceByProduct[it.productId] = { rank, price: it.unitPrice };
+    });
+  }
+
+  const products = MN_DB.all('Products')
+    .filter(p => canManage || mnCatalogActive_(p))
+    .sort((a, b) => String(a.product_name || '').localeCompare(String(b.product_name || ''), 'vi'))
+    .map(p => ({
+      productId: String(p.product_id), sku: String(p.sku || ''), barcode: String(p.barcode || ''),
+      productName: String(p.product_name || ''), categoryId: String(p.category_id || ''),
+      unitId: String(p.unit_id || ''), brand: String(p.brand || ''), material: String(p.material || ''),
+      volumeMl: p.volume_ml === '' || p.volume_ml == null ? '' : Number(p.volume_ml),
+      lengthMm: p.length_mm === '' || p.length_mm == null ? '' : Number(p.length_mm),
+      widthMm: p.width_mm === '' || p.width_mm == null ? '' : Number(p.width_mm),
+      heightMm: p.height_mm === '' || p.height_mm == null ? '' : Number(p.height_mm),
+      weightGram: p.weight_gram === '' || p.weight_gram == null ? '' : Number(p.weight_gram),
+      description: String(p.description || ''), mainImageUrl: String(p.main_image_url || ''),
+      isFeatured: p.is_featured === true, status: String(p.status || ''),
+      refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
+    }));
+
+  let taxRules = [], deliveryFeeRules = [], zoneMap = [];
+  if (isAdmin) {
+    taxRules = MN_DB.all('TaxRules').map(t => ({
+      taxRuleId: String(t.tax_rule_id), ruleName: String(t.rule_name || ''),
+      customerType: String(t.customer_type || ''), productId: String(t.product_id || ''),
+      taxRate: Number(t.tax_rate || 0), taxIncluded: t.tax_included === true,
+      priority: Number(t.priority) || 0, validFrom: String(t.valid_from || ''),
+      validTo: String(t.valid_to || ''), status: String(t.status || '')
+    }));
+    deliveryFeeRules = MN_DB.all('DeliveryFeeRules').map(f => ({
+      feeRuleId: String(f.fee_rule_id), ruleName: String(f.rule_name || ''),
+      deliveryType: String(f.delivery_type || ''), zoneCode: String(f.zone_code || ''),
+      baseFee: Number(f.base_fee || 0),
+      freeShippingThreshold: f.free_shipping_threshold === '' || f.free_shipping_threshold == null ? '' : Number(f.free_shipping_threshold),
+      validFrom: String(f.valid_from || ''), validTo: String(f.valid_to || ''), status: String(f.status || '')
+    }));
+    const zmSetting = MN_DB.all('SystemSettings').find(r => r.setting_key === 'DELIVERY_ZONE_MAP');
+    if (zmSetting && zmSetting.setting_value) {
+      try { zoneMap = (JSON.parse(zmSetting.setting_value).rules || []); } catch (_) { zoneMap = []; }
+    }
+  }
+
+  return {
+    success: true,
+    categories,
+    units,
+    products,
+    priceLists,
+    priceListItems,
+    taxRules,
+    deliveryFeeRules,
+    zoneMap
+  };
+}
+
+function mnCatalogUpdatePriceListItem_(priceItemId, changes, reason, principal) {
+  mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do cập nhật đơn giá.');
+  const old = MN_DB.byId('PriceListItems', priceItemId);
+  mnAssert_(old, 'Không tìm thấy dòng đơn giá.', 'NOT_FOUND');
+  const list = MN_DB.byId('PriceLists', old.price_list_id);
+  mnAssert_(mnCatalogActive_(list), 'Bảng giá không hoạt động.');
+  changes = changes || {};
+  const allowed = ['unit_price', 'min_quantity', 'max_quantity', 'valid_from', 'valid_to'];
+  Object.keys(changes).forEach(k => mnAssert_(allowed.includes(k), 'Không được phép cập nhật PriceListItems.' + k));
+  const patch = {};
+  if (changes.unit_price !== undefined) patch.unit_price = mnCatalogMoney_(changes.unit_price, 'Đơn giá', true);
+  if (changes.min_quantity !== undefined) {
+    patch.min_quantity = changes.min_quantity === '' || changes.min_quantity == null ? '' : Number(changes.min_quantity);
+    if (patch.min_quantity !== '') mnAssert_(Number.isFinite(patch.min_quantity) && patch.min_quantity > 0, 'Số lượng tối thiểu phải lớn hơn 0.');
+  }
+  if (changes.max_quantity !== undefined) {
+    patch.max_quantity = changes.max_quantity === '' || changes.max_quantity == null ? '' : Number(changes.max_quantity);
+    if (patch.max_quantity !== '') mnAssert_(Number.isFinite(patch.max_quantity) && patch.max_quantity > 0, 'Số lượng tối đa phải lớn hơn 0.');
+  }
+  const effMin = patch.min_quantity !== undefined ? patch.min_quantity : old.min_quantity;
+  const effMax = patch.max_quantity !== undefined ? patch.max_quantity : old.max_quantity;
+  if (effMin !== '' && effMax !== '' && effMin != null && effMax != null) {
+    mnAssert_(Number(effMin) <= Number(effMax), 'Số lượng tối thiểu không được lớn hơn tối đa.');
+  }
+  if (changes.valid_from !== undefined) patch.valid_from = changes.valid_from || list.valid_from;
+  if (changes.valid_to !== undefined) patch.valid_to = changes.valid_to || '';
+  const effFrom = patch.valid_from !== undefined ? patch.valid_from : (old.valid_from || list.valid_from);
+  const effTo = patch.valid_to !== undefined ? patch.valid_to : (old.valid_to || list.valid_to || '');
+  mnAssert_(mnCatalogDateMs_(effFrom, null) >= mnCatalogDateMs_(list.valid_from, null),
+    'Ngày hiệu lực chi tiết giá không được trước bảng giá.');
+  if (list.valid_to && effTo) {
+    mnAssert_(mnCatalogDateMs_(effTo, null) <= mnCatalogDateMs_(list.valid_to, null),
+      'Ngày kết thúc chi tiết giá vượt thời hạn bảng giá.');
+  }
+  if (String(old.status) === 'ACTIVE') {
+    const candidate = { min_quantity: effMin, max_quantity: effMax, valid_from: effFrom, valid_to: effTo };
+    const conflicts = MN_DB.all('PriceListItems').filter(row =>
+      String(row.price_item_id) !== String(priceItemId) &&
+      String(row.price_list_id) === String(old.price_list_id) &&
+      String(row.product_id) === String(old.product_id) &&
+      String(row.unit_id) === String(old.unit_id) &&
+      String(row.status) === 'ACTIVE' &&
+      mnCatalogQuantityOverlap_(row, candidate) &&
+      mnCatalogRangeOverlap_(row.valid_from || list.valid_from, row.valid_to || list.valid_to,
+        candidate.valid_from, candidate.valid_to)
+    );
+    mnAssert_(!conflicts.length, 'Khoảng số lượng/thời gian bị chồng lấn với một mức giá đang hoạt động.');
+  }
+  mnAssert_(Object.keys(patch).length > 0, 'Không có trường nào cần cập nhật.');
+  return MN_DB.update('PriceListItems', priceItemId, patch, principal.userId, String(reason).trim());
+}
+
 /* ================= SOURCE: gas/db/services/21_SalesOrderService.gs ================= */
 
 /**
@@ -8832,7 +10038,7 @@ function mnOrderMoney_(value,label) {
   return value;
 }
 
-function mnOrderEvent_(orderId,eventType,actorId,reason,oldValue,newValue) {
+function mnOrderEventUnlocked_(orderId,eventType,actorId,reason,oldValue,newValue) {
   const eventId=String(orderId)+':'+String(eventType);
   const existing=MN_DB.byId('SalesOrderEvents',eventId);
   if (existing) {
@@ -8841,13 +10047,17 @@ function mnOrderEvent_(orderId,eventType,actorId,reason,oldValue,newValue) {
       'Event ID đã tồn tại nhưng không khớp nội dung đơn hàng.');
     return {success:true,existing:true,eventId};
   }
-  return MN_DB.insert('SalesOrderEvents',{
+  return MN_DB.insertUnlocked_('SalesOrderEvents',{
     order_event_id:eventId,sales_order_id:String(orderId),
     event_type:String(eventType),
     old_value_json:oldValue===undefined?'':JSON.stringify(oldValue),
     new_value_json:newValue===undefined?'':JSON.stringify(newValue),
     event_at:mnNow_(),event_by:actorId||'',reason:String(reason||'')
   },actorId||null);
+}
+
+function mnOrderEvent_(orderId,eventType,actorId,reason,oldValue,newValue) {
+  return MN_DB.withLock(()=>mnOrderEventUnlocked_(orderId,eventType,actorId,reason,oldValue,newValue));
 }
 
 function mnOrderResolveSalesOwner_(customerId,inputSalesUserId,principal) {
@@ -9045,63 +10255,69 @@ function mnOrderCreateDraft_(input,principal) {
   mnAssert_(Array.isArray(input.items),'Danh sách dòng hàng không hợp lệ.');
   const requestHash=mnOrderHash_(normalizedRequest);
   const orderCode='ORD-'+keyHash.slice(0,24).toUpperCase();
-  let order=MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode);
-  const wasExisting=!!order;
-  let itemRows=[];
-  if (order) {
-    const saved=JSON.parse(order.pricing_snapshot_json);
-    mnAssert_(saved.idempotency_key_hash===keyHash && saved.request_hash===requestHash,
-      'Idempotency key đã được dùng cho một yêu cầu khác.');
-    const savedTax=JSON.parse(order.tax_snapshot_json);
-    mnAssert_(Array.isArray(saved.lines) && Array.isArray(savedTax.lines) &&
-      saved.lines.length===savedTax.lines.length,'Snapshot đơn hàng không đầy đủ; cần đối soát thủ công.');
-    saved.lines.forEach((line,index)=>mnAssert_(
-      String(line.order_item_id)===String(savedTax.lines[index].order_item_id),
-      'Snapshot dòng hàng và VAT không đồng bộ; cần đối soát thủ công.'
-    ));
-    itemRows=saved.lines.map((line,index)=>({
-      order_item_id:line.order_item_id,sales_order_id:order.sales_order_id,
-      product_id:line.product_id,sku_snapshot:line.sku,
-      product_name_snapshot:line.product_name,unit_id:line.unit_id,
-      unit_snapshot:line.unit,quantity_ordered:line.quantity,
-      quantity_confirmed:0,quantity_delivered:0,quantity_returned:0,
-      unit_price:line.unit_price,discount_amount:0,
-      tax_rate:Number(savedTax.lines[index].tax_rate_percent),
-      tax_amount:Number(savedTax.lines[index].tax_amount),
-      line_total:line.line_total,kv_reference_sku:String(line.kv_reference_sku||''),line_status:'DRAFT'
-    }));
-  } else {
-    const orderId=mnId_();
-    const built=mnOrderBuildDraft_(Object.assign({},input,{customer_id:customer.customer_id}),
-      principal,orderId,orderCode,requestHash,keyHash);
-    order=built.order;
-    itemRows=built.items;
-    MN_DB.insert('SalesOrders',order,principal.userId);
-  }
-
-  // Recover missing child rows using deterministic IDs stored in the header snapshot.
-  itemRows.forEach(item=>{
-    const existingItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
-    if (existingItem) {
-      mnAssert_(String(existingItem.sales_order_id)===String(order.sales_order_id) &&
-        String(existingItem.product_id)===String(item.product_id) &&
-        Number(existingItem.quantity_ordered)===Number(item.quantity_ordered) &&
-        Number(existingItem.unit_price)===Number(item.unit_price) &&
-        Number(existingItem.line_total)===Number(item.line_total),
-        'Dòng đơn hiện có không khớp snapshot; dừng phục hồi để bảo toàn dữ liệu.');
+  return MN_DB.withLock(()=>{
+    let order=MN_DB.all('SalesOrders').find(row=>String(row.order_code)===orderCode);
+    const wasExisting=!!order;
+    let itemRows=[];
+    if (order) {
+      const saved=JSON.parse(order.pricing_snapshot_json);
+      mnAssert_(saved.idempotency_key_hash===keyHash && saved.request_hash===requestHash,
+        'Idempotency key đã được dùng cho một yêu cầu khác.');
+      const savedTax=JSON.parse(order.tax_snapshot_json);
+      mnAssert_(Array.isArray(saved.lines) && Array.isArray(savedTax.lines) &&
+        saved.lines.length===savedTax.lines.length,'Snapshot đơn hàng không đầy đủ; cần đối soát thủ công.');
+      saved.lines.forEach((line,index)=>mnAssert_(
+        String(line.order_item_id)===String(savedTax.lines[index].order_item_id),
+        'Snapshot dòng hàng và VAT không đồng bộ; cần đối soát thủ công.'
+      ));
+      itemRows=saved.lines.map((line,index)=>({
+        order_item_id:line.order_item_id,sales_order_id:order.sales_order_id,
+        product_id:line.product_id,sku_snapshot:line.sku,
+        product_name_snapshot:line.product_name,unit_id:line.unit_id,
+        unit_snapshot:line.unit,quantity_ordered:line.quantity,
+        quantity_confirmed:0,quantity_delivered:0,quantity_returned:0,
+        unit_price:line.unit_price,discount_amount:0,
+        tax_rate:Number(savedTax.lines[index].tax_rate_percent),
+        tax_amount:Number(savedTax.lines[index].tax_amount),
+        line_total:line.line_total,kv_reference_sku:String(line.kv_reference_sku||''),line_status:'DRAFT'
+      }));
     } else {
-      MN_DB.insert('SalesOrderItems',item,principal.userId);
+      const orderId=mnId_();
+      const built=mnOrderBuildDraft_(Object.assign({},input,{customer_id:customer.customer_id}),
+        principal,orderId,orderCode,requestHash,keyHash);
+      order=built.order;
+      itemRows=built.items;
+      MN_DB.insertUnlocked_('SalesOrders',order,principal.userId);
     }
+
+    // Recover missing child rows using deterministic IDs stored in the header snapshot.
+    const missingItems=[];
+    itemRows.forEach(item=>{
+      const existingItem=MN_DB.byId('SalesOrderItems',item.order_item_id);
+      if (existingItem) {
+        mnAssert_(String(existingItem.sales_order_id)===String(order.sales_order_id) &&
+          String(existingItem.product_id)===String(item.product_id) &&
+          Number(existingItem.quantity_ordered)===Number(item.quantity_ordered) &&
+          Number(existingItem.unit_price)===Number(item.unit_price) &&
+          Number(existingItem.line_total)===Number(item.line_total),
+          'Dòng đơn hiện có không khớp snapshot; dừng phục hồi để bảo toàn dữ liệu.');
+      } else {
+        missingItems.push(item);
+      }
+    });
+    if (missingItems.length) {
+      MN_DB.batchInsertUnlocked_('SalesOrderItems',missingItems,principal.userId);
+    }
+    mnOrderEventUnlocked_(order.sales_order_id,'CREATED',principal.userId,'Tạo đơn hàng',null,{
+      order_code:order.order_code,grand_total:order.grand_total
+    });
+    return {
+      success:true,recovered:wasExisting,
+      orderId:order.sales_order_id,orderCode:order.order_code,
+      itemCount:itemRows.length,grandTotal:order.grand_total,
+      fulfillmentStatus:order.fulfillment_status
+    };
   });
-  mnOrderEvent_(order.sales_order_id,'CREATED',principal.userId,'Tạo đơn hàng',null,{
-    order_code:order.order_code,grand_total:order.grand_total
-  });
-  return {
-    success:true,recovered:wasExisting,
-    orderId:order.sales_order_id,orderCode:order.order_code,
-    itemCount:itemRows.length,grandTotal:order.grand_total,
-    fulfillmentStatus:order.fulfillment_status
-  };
 }
 
 /** Scoped, paginated order list for customer, Sales, warehouse/dispatcher and Admin. */
@@ -9135,7 +10351,11 @@ function mnOrderList_(filters,principal) {
     if(fulfillment&&String(row.fulfillment_status)!==fulfillment) return false;
     if(payment&&String(row.payment_status)!==payment) return false;
     if(delivery&&String(row.delivery_status)!==delivery) return false;
-    if(search&&!String(row.order_code||'').toUpperCase().includes(search)) return false;
+    if(search) {
+      const hay=[row.order_code,row.customer_note,row.internal_note,row.recipient_snapshot_json,row.pricing_snapshot_json]
+        .join(' ').toUpperCase();
+      if(!hay.includes(search)) return false;
+    }
     const time=Date.parse(row.order_date);
     if(Number.isFinite(from)&&time<from) return false;
     if(Number.isFinite(to)&&time>to) return false;
@@ -9145,6 +10365,10 @@ function mnOrderList_(filters,principal) {
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
   const limit=Math.min(100,Math.max(1,Math.floor(Number(filters.limit)||20)));
   const items=rows.slice(offset,offset+limit).map(row=>{
+    let recipient={};
+    let pricing={};
+    try { if(row.recipient_snapshot_json) recipient=JSON.parse(row.recipient_snapshot_json); } catch(_) {}
+    try { if(row.pricing_snapshot_json) pricing=JSON.parse(row.pricing_snapshot_json); } catch(_) {}
     const summary={
       sales_order_id:row.sales_order_id,order_code:row.order_code,
       order_date:row.order_date,requested_delivery_at:row.requested_delivery_at,
@@ -9152,7 +10376,10 @@ function mnOrderList_(filters,principal) {
       tax_amount:row.tax_amount,delivery_fee:row.delivery_fee,
       grand_total:row.grand_total,paid_amount_cache:row.paid_amount_cache,
       payment_status:row.payment_status,fulfillment_status:row.fulfillment_status,
-      delivery_status:row.delivery_status,customer_note:row.customer_note
+      delivery_status:row.delivery_status,customer_note:row.customer_note,
+      customer_name:recipient.customer_name||recipient.recipient_name||'',
+      recipient_phone:recipient.recipient_phone||'',
+      item_count:Array.isArray(pricing.lines)?pricing.lines.length:0
     };
     if(principal.userType!=='CUSTOMER') {
       summary.customer_id=row.customer_id;
@@ -9203,103 +10430,108 @@ function mnOrderGetDetail_(orderId,principal) {
 function mnOrderConfirm_(orderId,reason,principal) {
   mnAuthzRequirePermission_(principal,'ORDER.CONFIRM');
   mnAuthzRequireOrderScope_(principal,orderId);
-  const order=MN_DB.byId('SalesOrders',orderId);
-  mnAssert_(order,'Không tìm thấy đơn hàng.');
-  mnAssert_(['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
-    'Chỉ xác nhận được đơn ở trạng thái DRAFT hoặc CONFIRMED.');
-  mnAssert_(!!MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED'),
-    'Đơn hàng chưa hoàn tất khởi tạo.');
-  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
-  mnAssert_(items.length>0,'Đơn hàng không có dòng hàng.');
-  if (String(order.fulfillment_status)==='DRAFT') {
-    MN_DB.update('SalesOrders',orderId,{
-      fulfillment_status:'CONFIRMED',confirmed_at:mnNow_()
-    },principal.userId,String(reason||'Confirm order'));
-  }
-  items.forEach(item=>{
-    if (String(item.line_status)!=='CONFIRMED') {
-      MN_DB.update('SalesOrderItems',item.order_item_id,{
-        quantity_confirmed:Number(item.quantity_ordered),line_status:'CONFIRMED'
-      },principal.userId,'Confirm order item');
+  return MN_DB.withLock(()=>{
+    const order=MN_DB.byId('SalesOrders',orderId);
+    mnAssert_(order,'Không tìm thấy đơn hàng.');
+    mnAssert_(['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
+      'Chỉ xác nhận được đơn ở trạng thái DRAFT hoặc CONFIRMED.');
+    mnAssert_(!!MN_DB.byId('SalesOrderEvents',String(orderId)+':CREATED'),
+      'Đơn hàng chưa hoàn tất khởi tạo.');
+    const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
+    mnAssert_(items.length>0,'Đơn hàng không có dòng hàng.');
+    if (String(order.fulfillment_status)==='DRAFT') {
+      MN_DB.updateUnlocked_('SalesOrders',orderId,{
+        fulfillment_status:'CONFIRMED',confirmed_at:mnNow_()
+      },principal.userId,String(reason||'Confirm order'));
     }
+    const itemUpdates=items.filter(item=>String(item.line_status)!=='CONFIRMED').map(item=>({
+      id:item.order_item_id,
+      changes:{quantity_confirmed:Number(item.quantity_ordered),line_status:'CONFIRMED'}
+    }));
+    if (itemUpdates.length) {
+      MN_DB.batchUpdateUnlocked_('SalesOrderItems',itemUpdates,principal.userId,'Confirm order item');
+    }
+    mnOrderEventUnlocked_(orderId,'CONFIRMED',principal.userId,String(reason||'Xác nhận đơn hàng'),{
+      fulfillment_status:'DRAFT'
+    },{fulfillment_status:'CONFIRMED'});
+    // Recoverable append-only receivable entry; deterministic ID prevents duplicates
+    // when a prior Sheets write partially completed and the caller retries.
+    mnFinancePostOrderDebitUnlocked_(orderId,principal.userId);
+    return {success:true,orderId,fulfillmentStatus:'CONFIRMED',confirmedItems:items.length};
   });
-  mnOrderEvent_(orderId,'CONFIRMED',principal.userId,String(reason||'Xác nhận đơn hàng'),{
-    fulfillment_status:'DRAFT'
-  },{fulfillment_status:'CONFIRMED'});
-  // Recoverable append-only receivable entry; deterministic ID prevents duplicates
-  // when a prior Sheets write partially completed and the caller retries.
-  mnFinancePostOrderDebit_(orderId,principal.userId);
-  return {success:true,orderId,fulfillmentStatus:'CONFIRMED',confirmedItems:items.length};
 }
 
 function mnOrderCancel_(orderId,reason,principal) {
   mnAuthzRequirePermission_(principal,'ORDER.CANCEL');
   mnAuthzRequireOrderScope_(principal,orderId);
   mnAssert_(String(reason||'').trim(),'Bắt buộc ghi lý do hủy đơn.');
-  const order=MN_DB.byId('SalesOrders',orderId);
-  mnAssert_(order,'Không tìm thấy đơn hàng.');
-  mnAssert_(String(order.fulfillment_status)!=='DELIVERED',
-    'Không thể hủy đơn đã giao; phải xử lý trả hàng/đảo nghiệp vụ.');
-  const orderItems=MN_DB.all('SalesOrderItems').filter(item=>String(item.sales_order_id)===String(orderId));
-  const orderItemIds=new Set(orderItems.map(item=>String(item.order_item_id)));
-  const activeReservations=MN_DB.all('StockReservations').filter(row=>
-    orderItemIds.has(String(row.order_item_id)) &&
-    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
-  );
-  const activeInbound=MN_DB.all('InboundReservations').filter(row=>
-    orderItemIds.has(String(row.order_item_id)) &&
-    ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
-  );
-  const allocations=MN_DB.all('Allocations').filter(row=>orderItemIds.has(String(row.order_item_id)));
-  const activeAllocations=allocations.filter(row=>
-    ['RESERVED','PARTIAL'].includes(String(row.allocation_status))
-  );
-  const fulfilledAllocations=allocations.filter(row=>Number(row.quantity_fulfilled||0)>0 ||
-    String(row.allocation_status)==='FULFILLED');
-  const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
-  const blockingShipmentItems=shipmentItems.filter(item=>{
-    const shipment=MN_DB.byId('Shipments',item.shipment_id);
-    if(shipment&&shipment.shipment_status==='CANCELLED') return false;
-    return !(shipment&&shipment.shipment_status==='RETURNED' &&
-      Number(item.quantity_delivered||0)===0 &&
-      Number(item.quantity_failed||0)===Number(item.quantity_returned||0));
-  });
-  const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(row=>
-    String(row.sales_order_id)===String(orderId) && String(row.status)==='ACTIVE' &&
-    Number(row.allocated_amount||0)>0
-  );
-  const vatRequests=MN_DB.all('VATRequests').filter(row=>
-    String(row.sales_order_id)===String(orderId) &&
-    !['REJECTED','CANCELLED'].includes(String(row.request_status))
-  );
-  const pointTransactions=MN_DB.all('PointTransactions').filter(row=>String(row.sales_order_id)===String(orderId));
-  mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
-    !fulfilledAllocations.length && !blockingShipmentItems.length && !receiptAllocations.length &&
-    !vatRequests.length && !pointTransactions.length &&
-    !['PLANNED','IN_TRANSIT','PARTIAL','DELIVERED'].includes(String(order.delivery_status)),
-    'Đơn còn giữ chỗ, phân bổ, giao hàng, khoản thu đang phân bổ, VAT hoặc điểm chưa được xử lý đảo.');
-  const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
-  mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
-    'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
-  // Reverse the original receivable only after payment allocations and all
-  // other order-side commitments have been neutralized.
-  mnFinanceReverseOrderDebit_(orderId,principal.userId,String(reason).trim());
-  if (!alreadyCancelled) {
-    MN_DB.update('SalesOrders',orderId,{
-      fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
-      cancelled_by:principal.userId,cancel_reason:String(reason).trim()
-    },principal.userId,String(reason).trim());
-  }
-  const items=MN_DB.all('SalesOrderItems').filter(row=>String(row.sales_order_id)===String(orderId));
-  items.forEach(item=>{
-    if (String(item.line_status)!=='CANCELLED') {
-      MN_DB.update('SalesOrderItems',item.order_item_id,{line_status:'CANCELLED'},
+  return MN_DB.withLock(()=>{
+    const order=MN_DB.byId('SalesOrders',orderId);
+    mnAssert_(order,'Không tìm thấy đơn hàng.');
+    mnAssert_(String(order.fulfillment_status)!=='DELIVERED',
+      'Không thể hủy đơn đã giao; phải xử lý trả hàng/đảo nghiệp vụ.');
+    const orderItems=MN_DB.all('SalesOrderItems').filter(item=>String(item.sales_order_id)===String(orderId));
+    const orderItemIds=new Set(orderItems.map(item=>String(item.order_item_id)));
+    const activeReservations=MN_DB.all('StockReservations').filter(row=>
+      orderItemIds.has(String(row.order_item_id)) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    );
+    const activeInbound=MN_DB.all('InboundReservations').filter(row=>
+      orderItemIds.has(String(row.order_item_id)) &&
+      ['ACTIVE','PARTIAL'].includes(String(row.reservation_status))
+    );
+    const allocations=MN_DB.all('Allocations').filter(row=>orderItemIds.has(String(row.order_item_id)));
+    const activeAllocations=allocations.filter(row=>
+      ['RESERVED','PARTIAL'].includes(String(row.allocation_status))
+    );
+    const fulfilledAllocations=allocations.filter(row=>Number(row.quantity_fulfilled||0)>0 ||
+      String(row.allocation_status)==='FULFILLED');
+    const shipmentItems=MN_DB.all('ShipmentItems').filter(row=>String(row.sales_order_id)===String(orderId));
+    const blockingShipmentItems=shipmentItems.filter(item=>{
+      const shipment=MN_DB.byId('Shipments',item.shipment_id);
+      if(shipment&&shipment.shipment_status==='CANCELLED') return false;
+      return !(shipment&&shipment.shipment_status==='RETURNED' &&
+        Number(item.quantity_delivered||0)===0 &&
+        Number(item.quantity_failed||0)===Number(item.quantity_returned||0));
+    });
+    const receiptAllocations=MN_DB.all('ReceiptAllocations').filter(row=>
+      String(row.sales_order_id)===String(orderId) && String(row.status)==='ACTIVE' &&
+      Number(row.allocated_amount||0)>0
+    );
+    const vatRequests=MN_DB.all('VATRequests').filter(row=>
+      String(row.sales_order_id)===String(orderId) &&
+      !['REJECTED','CANCELLED'].includes(String(row.request_status))
+    );
+    const pointTransactions=MN_DB.all('PointTransactions').filter(row=>String(row.sales_order_id)===String(orderId));
+    mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
+      !fulfilledAllocations.length && !blockingShipmentItems.length && !receiptAllocations.length &&
+      !vatRequests.length && !pointTransactions.length &&
+      !['PLANNED','IN_TRANSIT','PARTIAL','DELIVERED'].includes(String(order.delivery_status)),
+      'Đơn còn giữ chỗ, phân bổ, giao hàng, khoản thu đang phân bổ, VAT hoặc điểm chưa được xử lý đảo.');
+    const alreadyCancelled=String(order.fulfillment_status)==='CANCELLED';
+    mnAssert_(alreadyCancelled || ['DRAFT','CONFIRMED'].includes(String(order.fulfillment_status)),
+      'Trạng thái đơn hiện tại không cho phép hủy trực tiếp.');
+    // Reverse the original receivable only after payment allocations and all
+    // other order-side commitments have been neutralized.
+    mnFinanceReverseOrderDebitUnlocked_(orderId,principal.userId,String(reason).trim());
+    if (!alreadyCancelled) {
+      MN_DB.updateUnlocked_('SalesOrders',orderId,{
+        fulfillment_status:'CANCELLED',cancelled_at:mnNow_(),
+        cancelled_by:principal.userId,cancel_reason:String(reason).trim()
+      },principal.userId,String(reason).trim());
+    }
+    const itemUpdates=orderItems.filter(item=>String(item.line_status)!=='CANCELLED').map(item=>({
+      id:item.order_item_id,
+      changes:{line_status:'CANCELLED'}
+    }));
+    if (itemUpdates.length) {
+      MN_DB.batchUpdateUnlocked_('SalesOrderItems',itemUpdates,
         principal.userId,'Cancel order item: '+String(reason).trim());
     }
+    mnOrderEventUnlocked_(orderId,'CANCELLED',principal.userId,String(reason).trim(),
+      {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
+    return {success:true,recovered:alreadyCancelled,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:orderItems.length};
   });
-  mnOrderEvent_(orderId,'CANCELLED',principal.userId,String(reason).trim(),
-    {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
-  return {success:true,recovered:alreadyCancelled,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:items.length};
 }
 
 /* ================= SOURCE: gas/db/services/22_KiotVietOrderImport.gs ================= */
@@ -10550,9 +11782,10 @@ function mnInventoryCreateStockReceipt_(input,principal) {
       },principal.userId).data;
     }
     const receiptItems=[];
+    const missingItems=[];
     itemPayload.forEach((item,index)=>{
       const itemId=String(receipt.receipt_id)+'-I'+String(index+1).padStart(3,'0');
-      let existing=MN_DB.byId('StockReceiptItems',itemId);
+      const existing=MN_DB.byId('StockReceiptItems',itemId);
       const row=Object.assign({receipt_item_id:itemId,receipt_id:receipt.receipt_id},item);
       if (existing) {
         mnAssert_(String(existing.receipt_id)===String(receipt.receipt_id) &&
@@ -10564,12 +11797,16 @@ function mnInventoryCreateStockReceipt_(input,principal) {
           Number(existing.quantity_damaged)===Number(row.quantity_damaged) &&
           Number(existing.quantity_rejected)===Number(row.quantity_rejected),
           'Dòng phiếu nhập hiện có không khớp payload; dừng phục hồi.');
+        receiptItems.push(existing);
       } else {
         mnAssert_(!alreadyReceived,'Phiếu đã xác nhận nhưng thiếu dòng chi tiết; cần đối soát thủ công.');
-        existing=MN_DB.insertUnlocked_('StockReceiptItems',row,principal.userId).data;
+        missingItems.push(row);
       }
-      receiptItems.push(existing);
     });
+    if (missingItems.length) {
+      MN_DB.batchInsertUnlocked_('StockReceiptItems',missingItems,principal.userId)
+        .forEach(res=>receiptItems.push(res.data));
+    }
     const storedCount=MN_DB.all('StockReceiptItems').filter(row=>String(row.receipt_id)===String(receipt.receipt_id)).length;
     mnAssert_(storedCount===itemPayload.length,'Số dòng phiếu nhập không khớp payload; cần đối soát.');
     return {success:true,recovered:wasExisting,receiptId:receipt.receipt_id,
@@ -11231,6 +12468,153 @@ function mnInventoryReviewStockAdjustment_(adjustmentRequestId,decision,reviewNo
   });
 }
 
+function mnInventoryGetStaffWorkspace_(principal) {
+  mnInventoryRequire_(principal,'INVENTORY.READ');
+  const isAdmin=mnAuthzHasRole_(principal,'ADMIN');
+  const isWarehouse=mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH');
+  const isSales=mnAuthzHasRole_(principal,'SALES');
+  mnAssert_(isAdmin||isWarehouse||isSales,
+    'Chỉ nhân sự nội bộ được xem dữ liệu tồn kho.');
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const productsById={};
+  MN_DB.all('Products').forEach(p=>{productsById[String(p.product_id)]=p;});
+  const unitsById={};
+  MN_DB.all('Units').forEach(u=>{unitsById[String(u.unit_id)]=u;});
+  const warehousesRaw=MN_DB.all('Warehouses').slice().sort((a,b)=>
+    String(a.warehouse_code||'').localeCompare(String(b.warehouse_code||''))
+  );
+  const warehousesById={};
+  const warehouses=warehousesRaw.map(row=>{
+    warehousesById[String(row.warehouse_id)]=row;
+    const mgr=usersById[String(row.manager_user_id)]||{};
+    return {
+      warehouseId:row.warehouse_id,warehouseCode:row.warehouse_code,
+      warehouseName:row.warehouse_name||row.warehouse_code,
+      address:row.address_text||'',managerUserId:row.manager_user_id||'',
+      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE'
+    };
+  });
+
+  // Compute O(M+A) stock balance summary across warehouses & products.
+  const onHandMap={};
+  const reservedMap={};
+  MN_DB.all('StockMovements').forEach(m=>{
+    const key=String(m.warehouse_id)+'|'+String(m.product_id);
+    onHandMap[key]=(onHandMap[key]||0)+Number(m.quantity_change||0);
+  });
+  const receiptItems=MN_DB.all('StockReceiptItems');
+  const receiptsRaw=MN_DB.all('StockReceipts');
+  const receiptById={};
+  receiptsRaw.forEach(r=>{receiptById[String(r.receipt_id)]=r;});
+  const receiptItemById={};
+  const itemsByReceiptId={};
+  receiptItems.forEach(it=>{
+    receiptItemById[String(it.receipt_item_id)]=it;
+    const rid=String(it.receipt_id);
+    if(!itemsByReceiptId[rid]) itemsByReceiptId[rid]=[];
+    itemsByReceiptId[rid].push(it);
+  });
+  const allocResIds=new Set();
+  MN_DB.all('Allocations').forEach(a=>{
+    allocResIds.add(String(a.allocation_id)+':SR');
+    const ri=receiptItemById[String(a.receipt_item_id)];
+    const rc=ri?receiptById[String(ri.receipt_id)]:null;
+    if(!rc) return;
+    const out=Math.max(0,Number(a.quantity_allocated||0)-Number(a.quantity_fulfilled||0)-Number(a.quantity_released||0));
+    if(out<=0) return;
+    const key=String(rc.warehouse_id)+'|'+String(ri.product_id);
+    reservedMap[key]=(reservedMap[key]||0)+out;
+  });
+  MN_DB.all('StockReservations').forEach(sr=>{
+    if(allocResIds.has(String(sr.stock_reservation_id))) return;
+    const out=Math.max(0,Number(sr.quantity_reserved||0)-Number(sr.quantity_fulfilled||0)-Number(sr.quantity_released||0));
+    if(out<=0) return;
+    const key=String(sr.warehouse_id)+'|'+String(sr.product_id);
+    reservedMap[key]=(reservedMap[key]||0)+out;
+  });
+
+  const keySet=new Set(Object.keys(onHandMap).concat(Object.keys(reservedMap)));
+  const balances=[];
+  const productTotals={};
+  keySet.forEach(k=>{
+    const sep=k.indexOf('|');
+    const wid=k.slice(0,sep),pid=k.slice(sep+1);
+    const onHand=onHandMap[k]||0,reserved=reservedMap[k]||0;
+    const available=onHand-reserved;
+    if(!onHand&&!reserved) return;
+    const wh=warehousesById[wid]||{},pr=productsById[pid]||{};
+    balances.push({
+      warehouseId:wid,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      productId:pid,sku:pr.sku||'',productName:pr.product_name||'',
+      onHand,reserved,available
+    });
+    if(!productTotals[pid]) productTotals[pid]={onHand:0,reserved:0,available:0};
+    productTotals[pid].onHand+=onHand;
+    productTotals[pid].reserved+=reserved;
+    productTotals[pid].available+=available;
+  });
+  balances.sort((a,b)=>String(a.warehouseCode).localeCompare(String(b.warehouseCode))||String(a.sku).localeCompare(String(b.sku)));
+
+  const canManageOps=isAdmin||isWarehouse;
+  const receipts=canManageOps?receiptsRaw.slice().sort((a,b)=>
+    Date.parse(b.created_at||b.received_at||0)-Date.parse(a.created_at||a.received_at||0)
+  ).slice(0,80).map(r=>{
+    const wh=warehousesById[String(r.warehouse_id)]||{};
+    const rItems=itemsByReceiptId[String(r.receipt_id)]||[];
+    let userNote='';
+    try {
+      const parsed=JSON.parse(r.notes||'{}');
+      userNote=parsed&&parsed.user_note!=null?String(parsed.user_note):String(r.notes||'');
+    } catch(e) { userNote=String(r.notes||''); }
+    return {
+      receiptId:r.receipt_id,receiptCode:r.receipt_code,
+      warehouseId:r.warehouse_id,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      sourceType:r.source_type,sourceReferenceId:r.source_reference_id||'',
+      receiptStatus:r.receipt_status,receivedAt:r.received_at||'',createdAt:r.created_at||'',
+      notes:userNote,itemCount:rItems.length,
+      totalReceived:rItems.reduce((s,it)=>s+Number(it.quantity_received||0),0),
+      items:rItems.map(it=>{
+        const pr=productsById[String(it.product_id)]||{};
+        const un=unitsById[String(it.unit_id)]||{};
+        return {
+          receiptItemId:it.receipt_item_id,productId:it.product_id,
+          sku:pr.sku||'',productName:pr.product_name||'',
+          unitId:it.unit_id,unitCode:un.unit_code||'',unitName:un.unit_name||'',
+          quantityExpected:Number(it.quantity_expected||0),
+          quantityReceived:Number(it.quantity_received||0),
+          quantityDamaged:Number(it.quantity_damaged||0),
+          quantityRejected:Number(it.quantity_rejected||0),
+          notes:it.notes||''
+        };
+      })
+    };
+  }):[];
+
+  const adjustments=canManageOps?MN_DB.all('StockAdjustmentRequests').slice().sort((a,b)=>
+    Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0)
+  ).slice(0,80).map(adj=>{
+    const wh=warehousesById[String(adj.warehouse_id)]||{};
+    const pr=productsById[String(adj.product_id)]||{};
+    const un=unitsById[String(adj.unit_id)]||{};
+    const reqBy=usersById[String(adj.requested_by)]||{};
+    const revBy=usersById[String(adj.reviewed_by)]||{};
+    return {
+      adjustmentRequestId:adj.adjustment_request_id,adjustmentCode:adj.adjustment_code,
+      warehouseId:adj.warehouse_id,warehouseName:wh.warehouse_name||wh.warehouse_code||'',
+      productId:adj.product_id,sku:pr.sku||'',productName:pr.product_name||'',
+      unitId:adj.unit_id,unitName:un.unit_name||un.unit_code||'',
+      quantityChange:Number(adj.quantity_change||0),reason:adj.reason||'',
+      requestStatus:adj.request_status,requestedBy:adj.requested_by||'',
+      requestedByName:reqBy.full_name||reqBy.username||'',
+      requestedAt:adj.requested_at||'',reviewedByName:revBy.full_name||revBy.username||'',
+      reviewedAt:adj.reviewed_at||'',reviewNote:adj.review_note||''
+    };
+  }):[];
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments};
+}
+
 /* ================= SOURCE: gas/db/services/24_DeliveryService.gs ================= */
 
 /**
@@ -11512,7 +12896,9 @@ function mnDeliveryPlanShipment_(input, principal) {
       route_json:JSON.stringify({request_hash:requestHash,route:route?JSON.parse(route):null}),shipment_status:'PLANNED',
       gps_share_started_at:'',gps_share_ended_at:'',created_by:principal.userId
     },principal.userId).data;
-    prepared.forEach(row=>MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId));
+    if (prepared.length) {
+      MN_DB.batchInsertUnlocked_('ShipmentItems',prepared,principal.userId);
+    }
     mnDeliveryAppendEvent_(shipmentId+':CREATED',shipmentId,'','CREATED',
       {request_hash:requestHash,shipment_code:shipmentCode,item_count:prepared.length,
         driver_user_id:driver.user_id,vehicle_id:vehicle.vehicle_id},
@@ -11985,9 +13371,12 @@ function mnDeliveryCancelShipment_(shipmentId,reason,principal) {
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
       shipment_status:'CANCELLED',gps_share_ended_at:''
     },principal.userId,String(reason).trim());
-    items.forEach(item=>MN_DB.updateUnlocked_('ShipmentItems',item.shipment_item_id,{
-      delivery_status:'CANCELLED'
-    },principal.userId,'Cancel planned shipment item'));
+    if (items.length) {
+      MN_DB.batchUpdateUnlocked_('ShipmentItems',items.map(item=>({
+        id:item.shipment_item_id,
+        changes:{delivery_status:'CANCELLED'}
+      })),principal.userId,'Cancel planned shipment item');
+    }
     mnDeliveryAppendEvent_(String(shipmentId)+':CANCELLED',shipmentId,'',
       'CANCELLED',{reason:String(reason).trim()},principal.userId,String(reason).trim());
     const orderIds=Array.from(new Set(items.map(row=>String(row.sales_order_id))));
@@ -12214,6 +13603,62 @@ function mnDeliveryListOperationalShipments_(principal) {
   }))};
 }
 
+function mnDeliveryListStaffResources_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được xem danh mục xe và tài xế.');
+  const vehicles=MN_DB.all('Vehicles').slice().sort((a,b)=>
+    String(a.vehicle_code||'').localeCompare(String(b.vehicle_code||''))
+  ).map(x=>({
+    vehicleId:x.vehicle_id,vehicleCode:x.vehicle_code,
+    licensePlate:x.license_plate||'',vehicleType:x.vehicle_type,
+    payloadCapacityKg:Number(x.payload_capacity_kg||0),
+    volumeCapacityM3:x.volume_capacity_m3===''?'':Number(x.volume_capacity_m3),
+    status:x.status||'INACTIVE',notes:x.notes||''
+  }));
+  const driverRoleIds=new Set(MN_DB.all('Roles').filter(x=>
+    String(x.role_code)==='DRIVER'&&String(x.status)==='ACTIVE'
+  ).map(x=>String(x.role_id)));
+  const driverIds=new Set(MN_DB.all('UserRoles').filter(x=>
+    driverRoleIds.has(String(x.role_id))&&String(x.status)==='ACTIVE'&&!x.revoked_at
+  ).map(x=>String(x.user_id)));
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const drivers=MN_DB.all('Users').filter(x=>
+    driverIds.has(String(x.user_id))&&['STAFF','ADMIN'].includes(String(x.user_type))
+  ).map(x=>({
+    userId:x.user_id,username:x.username||'',fullName:x.full_name||'',
+    phone:x.phone||'',status:x.status||'INACTIVE'
+  }));
+  const vehicleById={};
+  vehicles.forEach(v=>{vehicleById[String(v.vehicleId)]=v;});
+  const whById={};
+  MN_DB.all('Warehouses').forEach(w=>{whById[String(w.warehouse_id)]=w;});
+  const itemCounts={};
+  MN_DB.all('ShipmentItems').forEach(it=>{
+    const sid=String(it.shipment_id);
+    itemCounts[sid]=(itemCounts[sid]||0)+1;
+  });
+  const shipments=MN_DB.all('Shipments').slice().sort((a,b)=>
+    Date.parse(b.created_at||b.planned_departure_at||0)-Date.parse(a.created_at||a.planned_departure_at||0)
+  ).slice(0,60).map(row=>{
+    const v=vehicleById[String(row.vehicle_id)]||{};
+    const d=usersById[String(row.driver_user_id)]||{};
+    const w=whById[String(row.warehouse_id)]||{};
+    return {
+      shipmentId:row.shipment_id,shipmentCode:row.shipment_code,
+      warehouseId:row.warehouse_id||'',warehouseName:w.warehouse_name||w.warehouse_code||'',
+      shipmentStatus:row.shipment_status,driverUserId:row.driver_user_id||'',
+      driverName:d.full_name||'',driverPhone:d.phone||'',
+      vehicleId:row.vehicle_id||'',vehicleCode:v.vehicleCode||'',licensePlate:v.licensePlate||'',
+      plannedDepartureAt:row.planned_departure_at||'',actualDepartureAt:row.actual_departure_at||'',
+      gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+      itemCount:itemCounts[String(row.shipment_id)]||0
+    };
+  });
+  return {success:true,vehicles,drivers,shipments};
+}
+
 /* ================= SOURCE: gas/db/services/25_FinanceLoyaltyService.gs ================= */
 
 /**
@@ -12241,7 +13686,7 @@ function mnFinanceCustomerBalance_(customerId) {
     .reduce((sum,row)=>sum+Number(row.balance_effect||0),0);
 }
 
-function mnFinancePostOrderDebit_(orderId,actorId) {
+function mnFinancePostOrderDebitUnlocked_(orderId,actorId) {
   const order=MN_DB.byId('SalesOrders',orderId);
   mnAssert_(order,'Không tìm thấy đơn hàng để ghi nhận công nợ.');
   const entryId='ORDER:'+String(orderId)+':DEBIT';
@@ -12253,7 +13698,7 @@ function mnFinancePostOrderDebit_(orderId,actorId) {
       'Bút toán công nợ đơn hàng đã tồn tại nhưng không khớp.');
     return {success:true,existing:true,entryId};
   }
-  return MN_DB.insert('CustomerLedger',{
+  return MN_DB.insertUnlocked_('CustomerLedger',{
     customer_ledger_id:entryId,customer_id:order.customer_id,
     sales_order_id:orderId,receipt_id:'',entry_type:'DEBIT',
     amount:Number(order.grand_total),balance_effect:Number(order.grand_total),
@@ -12261,6 +13706,10 @@ function mnFinancePostOrderDebit_(orderId,actorId) {
     reference_id:String(orderId),description:'Ghi nhận phải thu đơn '+order.order_code,
     created_by:actorId||''
   },actorId||null);
+}
+
+function mnFinancePostOrderDebit_(orderId,actorId) {
+  return MN_DB.withLock(()=>mnFinancePostOrderDebitUnlocked_(orderId,actorId));
 }
 
 /** Create a receipt in PENDING state; it does not reduce receivables until allocated. */
@@ -12447,7 +13896,7 @@ function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
 }
 
 /** Reverse the single order-debit entry after all other order financial events are neutralized. */
-function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
+function mnFinanceReverseOrderDebitUnlocked_(orderId,actorId,reason) {
   const order=MN_DB.byId('SalesOrders',orderId);
   mnAssert_(order,'Không tìm thấy đơn hàng để đảo công nợ.');
   const entries=MN_DB.all('CustomerLedger').filter(row=>String(row.sales_order_id)===String(orderId));
@@ -12478,7 +13927,7 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
   const netBefore=entries.reduce((sum,row)=>sum+Number(row.balance_effect||0),0);
   mnAssert_(netBefore===Number(debit.balance_effect),
     'Công nợ đơn hàng chưa được trung hòa; cần đảo các khoản thu/điều chỉnh trước khi hủy.');
-  return MN_DB.insert('CustomerLedger',{
+  return MN_DB.insertUnlocked_('CustomerLedger',{
     customer_ledger_id:reversalId,customer_id:order.customer_id,
     sales_order_id:orderId,receipt_id:'',entry_type:'REVERSAL',
     amount:Number(debit.amount),balance_effect:-Number(debit.balance_effect),
@@ -12486,6 +13935,10 @@ function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
     description:'Đảo phải thu do hủy đơn '+order.order_code+': '+String(reason||''),
     created_by:actorId||''
   },actorId||null);
+}
+
+function mnFinanceReverseOrderDebit_(orderId,actorId,reason) {
+  return MN_DB.withLock(()=>mnFinanceReverseOrderDebitUnlocked_(orderId,actorId,reason));
 }
 
 /** SupplierLedger is NPP ↔ upstream company only; never mix with CustomerLedger. */
@@ -12743,6 +14196,122 @@ function mnFinanceRedeemReward_(input,principal) {
     },principal.userId);
     return {success:true,redemptionId:id,pointsUsed:points,balanceAfter:after,status:'PENDING'};
   });
+}
+
+function mnFinanceGetStaffWorkspace_(principal) {
+  mnFinanceRequire_(principal,'RECEIPT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'ACCOUNTANT'),
+    'Chỉ Admin/Kế toán được xem không gian tài chính.');
+  const customersById={};
+  MN_DB.all('Customers').forEach(c=>{customersById[String(c.customer_id)]=c;});
+  const ordersById={};
+  const openOrders=[];
+  MN_DB.all('SalesOrders').forEach(o=>{
+    ordersById[String(o.sales_order_id)]=o;
+    if(String(o.order_status)!=='CANCELLED' && String(o.payment_status)!=='PAID') {
+      const cust=customersById[String(o.customer_id)]||{};
+      const grand=Number(o.grand_total||0),paid=Number(o.paid_amount_cache||0);
+      openOrders.push({
+        orderId:o.sales_order_id,orderCode:o.order_code,
+        customerId:o.customer_id,customerName:cust.customer_name||'',
+        grandTotal:grand,paidAmount:paid,
+        remainingAmount:Math.max(0,grand-paid),
+        paymentStatus:o.payment_status||'UNPAID',
+        fulfillmentStatus:o.fulfillment_status||''
+      });
+    }
+  });
+  openOrders.sort((a,b)=>b.remainingAmount-a.remainingAmount||String(b.orderCode).localeCompare(String(a.orderCode)));
+
+  const activeAllocByReceipt={};
+  const allocRows=MN_DB.all('ReceiptAllocations').slice();
+  allocRows.forEach(a=>{
+    if(String(a.status)==='ACTIVE') {
+      const rid=String(a.receipt_id);
+      activeAllocByReceipt[rid]=(activeAllocByReceipt[rid]||0)+Number(a.allocated_amount||0);
+    }
+  });
+
+  const receiptsRaw=MN_DB.all('Receipts').slice();
+  const receiptsById={};
+  receiptsRaw.forEach(r=>{receiptsById[String(r.receipt_id)]=r;});
+
+  const receipts=receiptsRaw.sort((a,b)=>
+    Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
+  ).slice(0,100).map(r=>{
+    const cust=customersById[String(r.customer_id)]||{};
+    const amt=Number(r.amount||0),alloc=activeAllocByReceipt[String(r.receipt_id)]||0;
+    return {
+      receiptId:r.receipt_id,receiptCode:r.receipt_code,
+      customerId:r.customer_id,customerName:cust.customer_name||'',
+      customerCode:cust.customer_code||'',paymentMethod:r.payment_method,
+      amount:amt,allocatedAmount:alloc,remainingAmount:Math.max(0,amt-alloc),
+      receiptStatus:r.receipt_status,receivedAt:r.received_at||'',
+      transactionReference:r.transaction_reference||'',notes:r.notes||''
+    };
+  });
+
+  const allocations=allocRows.sort((a,b)=>
+    Date.parse(b.allocated_at||0)-Date.parse(a.allocated_at||0)
+  ).slice(0,100).map(a=>{
+    const r=receiptsById[String(a.receipt_id)]||{};
+    const o=ordersById[String(a.sales_order_id)]||{};
+    const cust=customersById[String(o.customer_id||r.customer_id)]||{};
+    return {
+      allocationId:a.receipt_allocation_id,receiptId:a.receipt_id,
+      receiptCode:r.receipt_code||'',orderId:a.sales_order_id,
+      orderCode:o.order_code||'',customerId:o.customer_id||r.customer_id||'',
+      customerName:cust.customer_name||'',allocatedAmount:Number(a.allocated_amount||0),
+      allocatedAt:a.allocated_at||'',status:a.status||'ACTIVE'
+    };
+  });
+
+  const einvoiceByVatId={};
+  MN_DB.all('EInvoices').forEach(ev=>{einvoiceByVatId[String(ev.vat_request_id)]=ev;});
+  const vatRequests=MN_DB.all('VATRequests').slice().sort((a,b)=>
+    Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0)
+  ).slice(0,100).map(v=>{
+    const o=ordersById[String(v.sales_order_id)]||{};
+    const cust=customersById[String(v.customer_id)]||{};
+    const ev=einvoiceByVatId[String(v.vat_request_id)]||null;
+    return {
+      vatRequestId:v.vat_request_id,requestCode:v.request_code,
+      salesOrderId:v.sales_order_id,orderCode:o.order_code||'',
+      customerId:v.customer_id,customerName:cust.customer_name||'',
+      taxName:v.tax_name,taxCode:v.tax_code,taxAddress:v.tax_address,taxEmail:v.tax_email,
+      invoiceAmount:Number(v.invoice_amount||0),requestStatus:v.request_status,
+      requestedAt:v.requested_at||'',rejectionReason:v.rejection_reason||'',
+      eInvoice:ev?{
+        eInvoiceId:ev.e_invoice_id,providerCode:ev.provider_code,
+        invoiceNumber:ev.invoice_number,invoiceSeries:ev.invoice_series,
+        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||''
+      }:null
+    };
+  });
+
+  const supMap={};
+  const supEntries=MN_DB.all('SupplierLedger').slice().sort((a,b)=>
+    Date.parse(b.entry_at||0)-Date.parse(a.entry_at||0)
+  );
+  supEntries.forEach(s=>{
+    const cp=String(s.counterparty_code||'');
+    if(!supMap[cp]) supMap[cp]={counterpartyCode:cp,balance:0,entryCount:0};
+    supMap[cp].balance+=Number(s.balance_effect||0);
+    supMap[cp].entryCount+=1;
+  });
+
+  const rewards=MN_DB.all('RewardCatalog').map(r=>({
+    rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
+    pointsRequired:Number(r.points_required||0),status:r.status
+  }));
+
+  return {
+    success:true,receipts,allocations,vatRequests,
+    openOrders:openOrders.slice(0,150),
+    supplierSummaries:Object.values(supMap),
+    supplierEntries:supEntries.slice(0,80),
+    rewards
+  };
 }
 
 /* ================= SOURCE: gas/db/services/26_KiotVietCustomerAccessService.gs ================= */
@@ -13133,6 +14702,56 @@ function mnPromotionListCustomerCampaigns_(filters,principal) {
     };
   });
   return {success:true,total:rows.length,offset,limit,items};
+}
+
+function mnPromotionGetAdminWorkspace_(principal) {
+  mnPromotionRequire_(principal,'PROMOTION.READ');
+  const isAdmin=mnAuthzHasRole_(principal,'ADMIN');
+  const isSales=mnAuthzHasRole_(principal,'SALES');
+  mnAssert_(isAdmin||isSales,'Chỉ Admin/Kinh doanh được xem dữ liệu khuyến mãi.');
+  const notices=isAdmin?MN_DB.all('PromotionNotices').slice().sort((a,b)=>
+    Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
+  ).slice(0,60).map(n=>({
+    noticeId:n.notice_id,noticeCode:n.notice_code,noticeVersion:Number(n.notice_version||1),
+    issuerName:n.issuer_name,brandName:n.brand_name||'',noticeTitle:n.notice_title,
+    noticeDate:n.notice_date||'',sourceFormat:n.source_format,
+    transcriptionText:n.transcription_text||'',reviewStatus:n.review_status,
+    reviewNotes:n.review_notes||'',receivedAt:n.received_at||''
+  })):[];
+  const campaigns=MN_DB.all('PromotionCampaigns').filter(c=>
+    isAdmin||['APPROVED','SCHEDULED','ACTIVE'].includes(String(c.campaign_status))
+  ).slice().sort((a,b)=>
+    Date.parse(b.updated_at||b.created_at||0)-Date.parse(a.updated_at||a.created_at||0)
+  ).slice(0,80).map(c=>({
+    campaignId:c.campaign_id,noticeId:c.notice_id,campaignCode:c.campaign_code,
+    campaignVersion:Number(c.campaign_version||1),campaignName:c.campaign_name,
+    campaignType:c.campaign_type,campaignDescription:c.campaign_description||'',
+    audienceSummary:c.audience_summary||'',stackingMode:c.stacking_mode,
+    campaignPriority:Number(c.campaign_priority||0),campaignStatus:c.campaign_status,
+    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||''
+  }));
+  const campIds=new Set(campaigns.map(c=>String(c.campaignId)));
+  const windows=MN_DB.all('PromotionWindows').filter(w=>campIds.has(String(w.campaign_id))).map(w=>({
+    windowId:w.promotion_window_id,campaignId:w.campaign_id,windowType:w.window_type,
+    startsAt:w.starts_at,endsAt:w.ends_at,timezone:w.timezone,
+    isHardDeadline:!!w.is_hard_deadline,windowStatus:w.window_status
+  }));
+  const rules=isAdmin?MN_DB.all('PromotionRules').filter(r=>campIds.has(String(r.campaign_id))).map(r=>({
+    ruleId:r.promotion_rule_id,campaignId:r.campaign_id,ruleCode:r.rule_code,
+    ruleName:r.rule_name,ruleType:r.rule_type,ruleGroup:r.rule_group,
+    priority:Number(r.priority||0),ruleStatus:r.rule_status,
+    requiresManualConfirmation:r.requires_manual_confirmation!==false,
+    sourceClause:r.source_clause||''
+  })):[];
+  const ruleIds=new Set(rules.map(r=>String(r.ruleId)));
+  const benefits=isAdmin?MN_DB.all('PromotionBenefits').filter(b=>ruleIds.has(String(b.promotion_rule_id))).map(b=>({
+    benefitId:b.promotion_benefit_id,ruleId:b.promotion_rule_id,benefitType:b.benefit_type,
+    benefitValue:b.benefit_value,benefitAmount:b.benefit_amount,
+    giftProductId:b.gift_product_id||'',giftQuantity:b.gift_quantity,
+    giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
+    fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
+  })):[];
+  return {success:true,notices,campaigns,windows,rules,benefits};
 }
 
 /* ================= SOURCE: gas/db/services/28_SnapshotArchiveService.gs ================= */

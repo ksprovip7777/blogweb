@@ -41,14 +41,28 @@ function mnAssert_(condition, message, code) {
   if (!condition) throw mnFail_(code || 'VALIDATION_ERROR', message || 'Điều kiện nghiệp vụ không hợp lệ.');
 }
 
-const MN_DB_CONN_ = { id: '', ss: null };
+const MN_DB_CONN_ = { id: '', ss: null, resolved: false };
 
-function mnDbId_() {
+function mnDbId_(forceRefresh) {
+  if (!forceRefresh && MN_DB_CONN_.resolved && MN_DB_CONN_.id) return MN_DB_CONN_.id;
   const id = PropertiesService.getScriptProperties().getProperty(MN.PROPERTY_DB_ID);
-  if (id) return id;
+  if (id) {
+    if (MN_DB_CONN_.id !== id) {
+      MN_DB_CONN_.id = id;
+      MN_DB_CONN_.ss = null;
+    }
+    MN_DB_CONN_.resolved = true;
+    return id;
+  }
   const active = SpreadsheetApp.getActiveSpreadsheet();
   mnAssert_(active, 'Chưa cấu hình Spreadsheet dữ liệu.', 'INTERNAL_ERROR');
-  return active.getId();
+  const activeId = active.getId();
+  if (MN_DB_CONN_.id !== activeId) {
+    MN_DB_CONN_.id = activeId;
+    MN_DB_CONN_.ss = active;
+  }
+  MN_DB_CONN_.resolved = true;
+  return activeId;
 }
 
 function mnDb_() {
@@ -63,6 +77,7 @@ function mnDb_() {
 function mnDbResetConnection_() {
   MN_DB_CONN_.id = '';
   MN_DB_CONN_.ss = null;
+  MN_DB_CONN_.resolved = false;
 }
 
 function mnWithLock_(callback) {

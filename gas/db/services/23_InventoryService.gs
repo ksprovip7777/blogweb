@@ -478,9 +478,10 @@ function mnInventoryCreateStockReceipt_(input,principal) {
       },principal.userId).data;
     }
     const receiptItems=[];
+    const missingItems=[];
     itemPayload.forEach((item,index)=>{
       const itemId=String(receipt.receipt_id)+'-I'+String(index+1).padStart(3,'0');
-      let existing=MN_DB.byId('StockReceiptItems',itemId);
+      const existing=MN_DB.byId('StockReceiptItems',itemId);
       const row=Object.assign({receipt_item_id:itemId,receipt_id:receipt.receipt_id},item);
       if (existing) {
         mnAssert_(String(existing.receipt_id)===String(receipt.receipt_id) &&
@@ -492,12 +493,16 @@ function mnInventoryCreateStockReceipt_(input,principal) {
           Number(existing.quantity_damaged)===Number(row.quantity_damaged) &&
           Number(existing.quantity_rejected)===Number(row.quantity_rejected),
           'Dòng phiếu nhập hiện có không khớp payload; dừng phục hồi.');
+        receiptItems.push(existing);
       } else {
         mnAssert_(!alreadyReceived,'Phiếu đã xác nhận nhưng thiếu dòng chi tiết; cần đối soát thủ công.');
-        existing=MN_DB.insertUnlocked_('StockReceiptItems',row,principal.userId).data;
+        missingItems.push(row);
       }
-      receiptItems.push(existing);
     });
+    if (missingItems.length) {
+      MN_DB.batchInsertUnlocked_('StockReceiptItems',missingItems,principal.userId)
+        .forEach(res=>receiptItems.push(res.data));
+    }
     const storedCount=MN_DB.all('StockReceiptItems').filter(row=>String(row.receipt_id)===String(receipt.receipt_id)).length;
     mnAssert_(storedCount===itemPayload.length,'Số dòng phiếu nhập không khớp payload; cần đối soát.');
     return {success:true,recovered:wasExisting,receiptId:receipt.receipt_id,
@@ -1157,4 +1162,151 @@ function mnInventoryReviewStockAdjustment_(adjustmentRequestId,decision,reviewNo
       status:'APPLIED',movementId:movementId,
       quantityChange:Number(request.quantity_change)};
   });
+}
+
+function mnInventoryGetStaffWorkspace_(principal) {
+  mnInventoryRequire_(principal,'INVENTORY.READ');
+  const isAdmin=mnAuthzHasRole_(principal,'ADMIN');
+  const isWarehouse=mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH');
+  const isSales=mnAuthzHasRole_(principal,'SALES');
+  mnAssert_(isAdmin||isWarehouse||isSales,
+    'Chỉ nhân sự nội bộ được xem dữ liệu tồn kho.');
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const productsById={};
+  MN_DB.all('Products').forEach(p=>{productsById[String(p.product_id)]=p;});
+  const unitsById={};
+  MN_DB.all('Units').forEach(u=>{unitsById[String(u.unit_id)]=u;});
+  const warehousesRaw=MN_DB.all('Warehouses').slice().sort((a,b)=>
+    String(a.warehouse_code||'').localeCompare(String(b.warehouse_code||''))
+  );
+  const warehousesById={};
+  const warehouses=warehousesRaw.map(row=>{
+    warehousesById[String(row.warehouse_id)]=row;
+    const mgr=usersById[String(row.manager_user_id)]||{};
+    return {
+      warehouseId:row.warehouse_id,warehouseCode:row.warehouse_code,
+      warehouseName:row.warehouse_name||row.warehouse_code,
+      address:row.address_text||'',managerUserId:row.manager_user_id||'',
+      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE'
+    };
+  });
+
+  // Compute O(M+A) stock balance summary across warehouses & products.
+  const onHandMap={};
+  const reservedMap={};
+  MN_DB.all('StockMovements').forEach(m=>{
+    const key=String(m.warehouse_id)+'|'+String(m.product_id);
+    onHandMap[key]=(onHandMap[key]||0)+Number(m.quantity_change||0);
+  });
+  const receiptItems=MN_DB.all('StockReceiptItems');
+  const receiptsRaw=MN_DB.all('StockReceipts');
+  const receiptById={};
+  receiptsRaw.forEach(r=>{receiptById[String(r.receipt_id)]=r;});
+  const receiptItemById={};
+  const itemsByReceiptId={};
+  receiptItems.forEach(it=>{
+    receiptItemById[String(it.receipt_item_id)]=it;
+    const rid=String(it.receipt_id);
+    if(!itemsByReceiptId[rid]) itemsByReceiptId[rid]=[];
+    itemsByReceiptId[rid].push(it);
+  });
+  const allocResIds=new Set();
+  MN_DB.all('Allocations').forEach(a=>{
+    allocResIds.add(String(a.allocation_id)+':SR');
+    const ri=receiptItemById[String(a.receipt_item_id)];
+    const rc=ri?receiptById[String(ri.receipt_id)]:null;
+    if(!rc) return;
+    const out=Math.max(0,Number(a.quantity_allocated||0)-Number(a.quantity_fulfilled||0)-Number(a.quantity_released||0));
+    if(out<=0) return;
+    const key=String(rc.warehouse_id)+'|'+String(ri.product_id);
+    reservedMap[key]=(reservedMap[key]||0)+out;
+  });
+  MN_DB.all('StockReservations').forEach(sr=>{
+    if(allocResIds.has(String(sr.stock_reservation_id))) return;
+    const out=Math.max(0,Number(sr.quantity_reserved||0)-Number(sr.quantity_fulfilled||0)-Number(sr.quantity_released||0));
+    if(out<=0) return;
+    const key=String(sr.warehouse_id)+'|'+String(sr.product_id);
+    reservedMap[key]=(reservedMap[key]||0)+out;
+  });
+
+  const keySet=new Set(Object.keys(onHandMap).concat(Object.keys(reservedMap)));
+  const balances=[];
+  const productTotals={};
+  keySet.forEach(k=>{
+    const sep=k.indexOf('|');
+    const wid=k.slice(0,sep),pid=k.slice(sep+1);
+    const onHand=onHandMap[k]||0,reserved=reservedMap[k]||0;
+    const available=onHand-reserved;
+    if(!onHand&&!reserved) return;
+    const wh=warehousesById[wid]||{},pr=productsById[pid]||{};
+    balances.push({
+      warehouseId:wid,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      productId:pid,sku:pr.sku||'',productName:pr.product_name||'',
+      onHand,reserved,available
+    });
+    if(!productTotals[pid]) productTotals[pid]={onHand:0,reserved:0,available:0};
+    productTotals[pid].onHand+=onHand;
+    productTotals[pid].reserved+=reserved;
+    productTotals[pid].available+=available;
+  });
+  balances.sort((a,b)=>String(a.warehouseCode).localeCompare(String(b.warehouseCode))||String(a.sku).localeCompare(String(b.sku)));
+
+  const canManageOps=isAdmin||isWarehouse;
+  const receipts=canManageOps?receiptsRaw.slice().sort((a,b)=>
+    Date.parse(b.created_at||b.received_at||0)-Date.parse(a.created_at||a.received_at||0)
+  ).slice(0,80).map(r=>{
+    const wh=warehousesById[String(r.warehouse_id)]||{};
+    const rItems=itemsByReceiptId[String(r.receipt_id)]||[];
+    let userNote='';
+    try {
+      const parsed=JSON.parse(r.notes||'{}');
+      userNote=parsed&&parsed.user_note!=null?String(parsed.user_note):String(r.notes||'');
+    } catch(e) { userNote=String(r.notes||''); }
+    return {
+      receiptId:r.receipt_id,receiptCode:r.receipt_code,
+      warehouseId:r.warehouse_id,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+      sourceType:r.source_type,sourceReferenceId:r.source_reference_id||'',
+      receiptStatus:r.receipt_status,receivedAt:r.received_at||'',createdAt:r.created_at||'',
+      notes:userNote,itemCount:rItems.length,
+      totalReceived:rItems.reduce((s,it)=>s+Number(it.quantity_received||0),0),
+      items:rItems.map(it=>{
+        const pr=productsById[String(it.product_id)]||{};
+        const un=unitsById[String(it.unit_id)]||{};
+        return {
+          receiptItemId:it.receipt_item_id,productId:it.product_id,
+          sku:pr.sku||'',productName:pr.product_name||'',
+          unitId:it.unit_id,unitCode:un.unit_code||'',unitName:un.unit_name||'',
+          quantityExpected:Number(it.quantity_expected||0),
+          quantityReceived:Number(it.quantity_received||0),
+          quantityDamaged:Number(it.quantity_damaged||0),
+          quantityRejected:Number(it.quantity_rejected||0),
+          notes:it.notes||''
+        };
+      })
+    };
+  }):[];
+
+  const adjustments=canManageOps?MN_DB.all('StockAdjustmentRequests').slice().sort((a,b)=>
+    Date.parse(b.requested_at||0)-Date.parse(a.requested_at||0)
+  ).slice(0,80).map(adj=>{
+    const wh=warehousesById[String(adj.warehouse_id)]||{};
+    const pr=productsById[String(adj.product_id)]||{};
+    const un=unitsById[String(adj.unit_id)]||{};
+    const reqBy=usersById[String(adj.requested_by)]||{};
+    const revBy=usersById[String(adj.reviewed_by)]||{};
+    return {
+      adjustmentRequestId:adj.adjustment_request_id,adjustmentCode:adj.adjustment_code,
+      warehouseId:adj.warehouse_id,warehouseName:wh.warehouse_name||wh.warehouse_code||'',
+      productId:adj.product_id,sku:pr.sku||'',productName:pr.product_name||'',
+      unitId:adj.unit_id,unitName:un.unit_name||un.unit_code||'',
+      quantityChange:Number(adj.quantity_change||0),reason:adj.reason||'',
+      requestStatus:adj.request_status,requestedBy:adj.requested_by||'',
+      requestedByName:reqBy.full_name||reqBy.username||'',
+      requestedAt:adj.requested_at||'',reviewedByName:revBy.full_name||revBy.username||'',
+      reviewedAt:adj.reviewed_at||'',reviewNote:adj.review_note||''
+    };
+  }):[];
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments};
 }

@@ -277,7 +277,9 @@ function mnDeliveryPlanShipment_(input, principal) {
       route_json:JSON.stringify({request_hash:requestHash,route:route?JSON.parse(route):null}),shipment_status:'PLANNED',
       gps_share_started_at:'',gps_share_ended_at:'',created_by:principal.userId
     },principal.userId).data;
-    prepared.forEach(row=>MN_DB.insertUnlocked_('ShipmentItems',row,principal.userId));
+    if (prepared.length) {
+      MN_DB.batchInsertUnlocked_('ShipmentItems',prepared,principal.userId);
+    }
     mnDeliveryAppendEvent_(shipmentId+':CREATED',shipmentId,'','CREATED',
       {request_hash:requestHash,shipment_code:shipmentCode,item_count:prepared.length,
         driver_user_id:driver.user_id,vehicle_id:vehicle.vehicle_id},
@@ -750,9 +752,12 @@ function mnDeliveryCancelShipment_(shipmentId,reason,principal) {
     MN_DB.updateUnlocked_('Shipments',shipmentId,{
       shipment_status:'CANCELLED',gps_share_ended_at:''
     },principal.userId,String(reason).trim());
-    items.forEach(item=>MN_DB.updateUnlocked_('ShipmentItems',item.shipment_item_id,{
-      delivery_status:'CANCELLED'
-    },principal.userId,'Cancel planned shipment item'));
+    if (items.length) {
+      MN_DB.batchUpdateUnlocked_('ShipmentItems',items.map(item=>({
+        id:item.shipment_item_id,
+        changes:{delivery_status:'CANCELLED'}
+      })),principal.userId,'Cancel planned shipment item');
+    }
     mnDeliveryAppendEvent_(String(shipmentId)+':CANCELLED',shipmentId,'',
       'CANCELLED',{reason:String(reason).trim()},principal.userId,String(reason).trim());
     const orderIds=Array.from(new Set(items.map(row=>String(row.sales_order_id))));
@@ -977,5 +982,61 @@ function mnDeliveryListOperationalShipments_(principal) {
     vehicleId:row.vehicle_id,gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
     gpsStartedAt:row.gps_share_started_at||'',gpsEndedAt:row.gps_share_ended_at||''
   }))};
+}
+
+function mnDeliveryListStaffResources_(principal) {
+  mnDeliveryRequire_(principal,'SHIPMENT.READ');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN')||mnAuthzHasRole_(principal,'WAREHOUSE_DISPATCH'),
+    'Chỉ Admin/Kho-Điều phối được xem danh mục xe và tài xế.');
+  const vehicles=MN_DB.all('Vehicles').slice().sort((a,b)=>
+    String(a.vehicle_code||'').localeCompare(String(b.vehicle_code||''))
+  ).map(x=>({
+    vehicleId:x.vehicle_id,vehicleCode:x.vehicle_code,
+    licensePlate:x.license_plate||'',vehicleType:x.vehicle_type,
+    payloadCapacityKg:Number(x.payload_capacity_kg||0),
+    volumeCapacityM3:x.volume_capacity_m3===''?'':Number(x.volume_capacity_m3),
+    status:x.status||'INACTIVE',notes:x.notes||''
+  }));
+  const driverRoleIds=new Set(MN_DB.all('Roles').filter(x=>
+    String(x.role_code)==='DRIVER'&&String(x.status)==='ACTIVE'
+  ).map(x=>String(x.role_id)));
+  const driverIds=new Set(MN_DB.all('UserRoles').filter(x=>
+    driverRoleIds.has(String(x.role_id))&&String(x.status)==='ACTIVE'&&!x.revoked_at
+  ).map(x=>String(x.user_id)));
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const drivers=MN_DB.all('Users').filter(x=>
+    driverIds.has(String(x.user_id))&&['STAFF','ADMIN'].includes(String(x.user_type))
+  ).map(x=>({
+    userId:x.user_id,username:x.username||'',fullName:x.full_name||'',
+    phone:x.phone||'',status:x.status||'INACTIVE'
+  }));
+  const vehicleById={};
+  vehicles.forEach(v=>{vehicleById[String(v.vehicleId)]=v;});
+  const whById={};
+  MN_DB.all('Warehouses').forEach(w=>{whById[String(w.warehouse_id)]=w;});
+  const itemCounts={};
+  MN_DB.all('ShipmentItems').forEach(it=>{
+    const sid=String(it.shipment_id);
+    itemCounts[sid]=(itemCounts[sid]||0)+1;
+  });
+  const shipments=MN_DB.all('Shipments').slice().sort((a,b)=>
+    Date.parse(b.created_at||b.planned_departure_at||0)-Date.parse(a.created_at||a.planned_departure_at||0)
+  ).slice(0,60).map(row=>{
+    const v=vehicleById[String(row.vehicle_id)]||{};
+    const d=usersById[String(row.driver_user_id)]||{};
+    const w=whById[String(row.warehouse_id)]||{};
+    return {
+      shipmentId:row.shipment_id,shipmentCode:row.shipment_code,
+      warehouseId:row.warehouse_id||'',warehouseName:w.warehouse_name||w.warehouse_code||'',
+      shipmentStatus:row.shipment_status,driverUserId:row.driver_user_id||'',
+      driverName:d.full_name||'',driverPhone:d.phone||'',
+      vehicleId:row.vehicle_id||'',vehicleCode:v.vehicleCode||'',licensePlate:v.licensePlate||'',
+      plannedDepartureAt:row.planned_departure_at||'',actualDepartureAt:row.actual_departure_at||'',
+      gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+      itemCount:itemCounts[String(row.shipment_id)]||0
+    };
+  });
+  return {success:true,vehicles,drivers,shipments};
 }
 

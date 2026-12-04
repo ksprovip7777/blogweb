@@ -68,7 +68,7 @@ function mnAuthzLoadCatalog_() {
 
   const catalog = { roleById: roleById, permsByRoleId: permsByRoleId };
   try {
-    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+    if (Object.keys(roleById).length > 0 && typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
       const serialized = JSON.stringify(catalog);
       if (serialized.length < 95000) {
         CacheService.getScriptCache().put(key, serialized, MN_AUTHZ_CATALOG_CACHE_TTL_SEC);
@@ -280,18 +280,14 @@ function mnAuthzRequireRequest_(body, permissionCode) {
  */
 
 function mnAuthzAssertCustomerRoleCatalogReady_() {
-  const role=MN_DB.all('Roles').find(row=>
-    String(row.role_code)==='CUSTOMER' && String(row.status)==='ACTIVE'
+  const catalog = mnAuthzLoadCatalog_();
+  const role = Object.keys(catalog.roleById).map(id => catalog.roleById[id]).find(r =>
+    String(r.role_code) === 'CUSTOMER'
   );
-  mnAssert_(role,'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
-  const permissionIds=MN_DB.all('RolePermissions').filter(row=>
-    String(row.role_id)===String(role.role_id) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_id));
-  const granted=MN_DB.all('Permissions').filter(row=>
-    permissionIds.includes(String(row.permission_id)) && String(row.status)==='ACTIVE'
-  ).map(row=>String(row.permission_code));
-  const required=['PRODUCT.READ','PRICE.READ','ORDER.CREATE','LOYALTY.READ_OWN'];
-  mnAssert_(required.every(code=>granted.includes(code)),
+  mnAssert_(role, 'Danh mục phân quyền chưa được khởi tạo. Admin cần chạy mnSeedAuthorizationCatalog_().');
+  const granted = catalog.permsByRoleId[String(role.role_id)] || [];
+  const required = ['PRODUCT.READ', 'PRICE.READ', 'ORDER.CREATE', 'LOYALTY.READ_OWN'];
+  mnAssert_(required.every(code => granted.includes(code)),
     'Vai trò CUSTOMER thiếu quyền nền tảng; Admin cần kiểm tra seed phân quyền.');
   return role;
 }

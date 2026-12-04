@@ -13,11 +13,16 @@ const MN_API = Object.freeze({
     mnAuthMe:{method:'POST',handler:'AUTH'},
     mnAuthUpdateProfile:{method:'POST',handler:'BUSINESS'},
     mnAuthCreateStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthListStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthUpdateStaff:{method:'POST',handler:'BUSINESS'},
+    mnAuthSetStaffStatus:{method:'POST',handler:'BUSINESS'},
     mnAuthLogout:{method:'POST',handler:'AUTH'},
 
     mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
+    mnCrmUpdateCustomer:{method:'POST',handler:'BUSINESS'},
     mnCrmAssignSalesOwner:{method:'POST',handler:'BUSINESS'},
     mnCrmAddCustomerAddress:{method:'POST',handler:'BUSINESS'},
+    mnCrmUpdateCustomerAddress:{method:'POST',handler:'BUSINESS'},
     mnCrmListCustomerAddresses:{method:'POST',handler:'BUSINESS'},
     mnCrmSearchCustomers:{method:'POST',handler:'BUSINESS'},
     mnCrmSetDefaultCustomerAddress:{method:'POST',handler:'BUSINESS'},
@@ -47,6 +52,9 @@ const MN_API = Object.freeze({
     mnCatalogQuotePrice:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteTax:{method:'POST',handler:'BUSINESS'},
     mnCatalogQuoteDeliveryFee:{method:'POST',handler:'BUSINESS'},
+    mnCatalogQuoteOrder:{method:'POST',handler:'BUSINESS'},
+    mnCatalogGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnCatalogUpdatePriceListItem:{method:'POST',handler:'BUSINESS'},
     mnCatalogListCustomerDeliveryOptions:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
     mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
@@ -69,6 +77,7 @@ const MN_API = Object.freeze({
     mnInventoryReleaseOrderReservations:{method:'POST',handler:'BUSINESS'},
     mnInventoryRequestStockAdjustment:{method:'POST',handler:'BUSINESS'},
     mnInventoryReviewStockAdjustment:{method:'POST',handler:'BUSINESS'},
+    mnInventoryGetStaffWorkspace:{method:'POST',handler:'BUSINESS'},
 
     mnDeliveryCreateVehicle:{method:'POST',handler:'BUSINESS'},
     mnDeliveryPlanShipment:{method:'POST',handler:'BUSINESS'},
@@ -86,6 +95,7 @@ const MN_API = Object.freeze({
     mnDeliverySetVehicleStatus:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCancelShipment:{method:'POST',handler:'BUSINESS'},
     mnDeliveryCloseShipment:{method:'POST',handler:'BUSINESS'},
+    mnDeliveryListStaffResources:{method:'POST',handler:'BUSINESS'},
 
     mnFinanceCreateReceipt:{method:'POST',handler:'BUSINESS'},
     mnFinanceConfirmReceipt:{method:'POST',handler:'BUSINESS'},
@@ -101,6 +111,7 @@ const MN_API = Object.freeze({
     mnFinanceGetLoyaltyBalance:{method:'POST',handler:'BUSINESS'},
     mnFinanceAdjustLoyalty:{method:'POST',handler:'BUSINESS'},
     mnFinanceRedeemReward:{method:'POST',handler:'BUSINESS'},
+    mnFinanceGetStaffWorkspace:{method:'POST',handler:'BUSINESS'},
 
     mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
     mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'},
@@ -117,6 +128,7 @@ const MN_API = Object.freeze({
     mnPromotionRecordEvaluation:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCampaigns:{method:'POST',handler:'BUSINESS'},
     mnPromotionListCustomerCampaigns:{method:'POST',handler:'BUSINESS'},
+    mnPromotionGetAdminWorkspace:{method:'POST',handler:'BUSINESS'},
     mnSnapshotStartTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotContinueTableExport:{method:'POST',handler:'BUSINESS'},
     mnSnapshotGetStatus:{method:'POST',handler:'BUSINESS'}
@@ -135,7 +147,8 @@ function doGet(e) {
   if(action==='storefront') {
     const requestId=mnId_();
     try {
-      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
+      if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.beginRequest_ === 'function') MN_DB.beginRequest_();
+      else if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') MN_DB.clearCache();
       mnRegisterAllSchemas();
       const lang = String((e&&e.parameter&&e.parameter.lang)||'vi');
       const res=mnCatalogGetPublicStorefront_({ lang: lang });
@@ -165,7 +178,9 @@ function mnApiPublicDispatch_(body) {
 /** Independent POST dispatcher for Backend 2. */
 function doPost(e) {
   const requestId=mnId_();
-  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
+  if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.beginRequest_ === 'function') {
+    MN_DB.beginRequest_();
+  } else if (typeof MN_DB !== 'undefined' && MN_DB && typeof MN_DB.clearCache === 'function') {
     MN_DB.clearCache();
   }
   try {
@@ -210,12 +225,22 @@ function mnApiBusinessDispatch_(body) {
       return mnAuthUpdateProfile_(input,principal);
     case 'mnAuthCreateStaff':
       return mnAuthCreateStaffUser_(input,principal);
+    case 'mnAuthListStaff':
+      return mnAuthListStaff_(body.filters,principal);
+    case 'mnAuthUpdateStaff':
+      return mnAuthUpdateStaff_(body.userId,body.changes,body.reason,principal);
+    case 'mnAuthSetStaffStatus':
+      return mnAuthSetStaffStatus_(body.userId,body.status,body.reason,principal);
     case 'mnCrmCreateCustomer':
       return mnCrmCreateCustomerForPrincipal_(input,principal);
+    case 'mnCrmUpdateCustomer':
+      return mnCrmUpdateCustomerForPrincipal_(body.customerId,body.changes,body.reason,principal);
     case 'mnCrmAssignSalesOwner':
       return mnCrmAssignSalesOwnerForPrincipal_(body.customerId,body.salesUserId,body.reason,principal);
     case 'mnCrmAddCustomerAddress':
       return mnCrmAddCustomerAddressForPrincipal_(input,principal);
+    case 'mnCrmUpdateCustomerAddress':
+      return mnCrmUpdateCustomerAddressForPrincipal_(body.addressId,body.changes,body.reason,principal);
     case 'mnCrmListCustomerAddresses':
       return mnCrmListCustomerAddressesForPrincipal_(body.customerId,principal);
     case 'mnCrmSearchCustomers':
@@ -274,6 +299,12 @@ function mnApiBusinessDispatch_(body) {
       return mnCatalogQuoteTax_(input,principal);
     case 'mnCatalogQuoteDeliveryFee':
       return mnCatalogQuoteDeliveryFee_(input,principal);
+    case 'mnCatalogQuoteOrder':
+      return mnCatalogQuoteOrder_(input,principal);
+    case 'mnCatalogGetAdminWorkspace':
+      return mnCatalogGetAdminWorkspace_(principal);
+    case 'mnCatalogUpdatePriceListItem':
+      return mnCatalogUpdatePriceListItem_(body.priceItemId,body.changes,body.reason,principal);
     case 'mnCatalogListCustomerDeliveryOptions':
       return mnCatalogListCustomerDeliveryOptions_(input,principal);
     case 'mnCatalogSetStatus':
@@ -314,6 +345,8 @@ function mnApiBusinessDispatch_(body) {
       return mnInventoryRequestStockAdjustment_(input,principal);
     case 'mnInventoryReviewStockAdjustment':
       return mnInventoryReviewStockAdjustment_(body.adjustmentRequestId,body.decision,body.reviewNote,principal);
+    case 'mnInventoryGetStaffWorkspace':
+      return mnInventoryGetStaffWorkspace_(principal);
 
     case 'mnDeliveryCreateVehicle':
       return mnDeliveryCreateVehicle_(input,principal);
@@ -347,6 +380,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDeliveryCancelShipment_(body.shipmentId,body.reason,principal);
     case 'mnDeliveryCloseShipment':
       return mnDeliveryCloseShipment_(body.shipmentId,body.reason,principal);
+    case 'mnDeliveryListStaffResources':
+      return mnDeliveryListStaffResources_(principal);
 
     case 'mnFinanceCreateReceipt':
       return mnFinanceCreateReceipt_(input,principal);
@@ -376,6 +411,8 @@ function mnApiBusinessDispatch_(body) {
       return mnFinanceAdjustLoyalty_(input,principal);
     case 'mnFinanceRedeemReward':
       return mnFinanceRedeemReward_(input,principal);
+    case 'mnFinanceGetStaffWorkspace':
+      return mnFinanceGetStaffWorkspace_(principal);
 
     case 'mnAuthzAssignRole':
       return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);
@@ -406,6 +443,8 @@ function mnApiBusinessDispatch_(body) {
       return mnPromotionListCampaigns_(body.filters,principal);
     case 'mnPromotionListCustomerCampaigns':
       return mnPromotionListCustomerCampaigns_(body.filters,principal);
+    case 'mnPromotionGetAdminWorkspace':
+      return mnPromotionGetAdminWorkspace_(principal);
     case 'mnSnapshotStartTableExport':
       return mnSnapshotCreateTableExport_(input,principal);
     case 'mnSnapshotContinueTableExport':

@@ -240,4 +240,28 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(staffTheme, /name="GPTBot"/);
   assert.match(staffTheme, /name="ClaudeBot"/);
   assert.match(staffTheme, /name="PerplexityBot"/);
+
+  // Portal optimizations, double-submit protection & KiotViet-inspired POS workspace
+  assert.match(portalJs, /dataset\.submitting/);
+  assert.match(portalJs, /dataset\.busy/);
+  assert.match(portalJs, /dataset\.idemKey/);
+  assert.match(portalJs, /Promise\.allSettled/);
+  assert.match(portalJs, /mnCatalogQuoteOrder/);
+  assert.match(portalJs, /mnCatalogGetAdminWorkspace/);
+  assert.match(portalJs, /mnInventoryGetStaffWorkspace/);
+  assert.match(portalJs, /mnDeliveryListStaffResources/);
+  assert.match(portalJs, /mnFinanceGetStaffWorkspace/);
+  assert.match(portalJs, /mnPromotionGetAdminWorkspace/);
+  assert.match(portalJs, /mnAuthListStaff/);
+  assert.match(portalJs, /mn_staff_pos_tabs_v1/);
+  assert.match(portalJs, /mn_staff_pos_presets_v1/);
+  assert.match(portalJs, /exportCsvFile/);
+  assert.match(portalJs, /parseBulkPairs/);
+  assert.match(portalJs, /renderStaffOverviewTab/);
+
+  const portalCss = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.css'), 'utf8');
+  assert.match(portalCss, /\.mn-pos-workspace/);
+  assert.match(portalCss, /\.mn-modal-backdrop/);
+  assert.match(portalCss, /\.mn-kpi-strip/);
+  assert.match(portalCss, /\.mn-bulk-bar/);
 });

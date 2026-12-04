@@ -1285,7 +1285,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   (function() {
     var cfg = document.getElementById('mn-layout-api-config');
     var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
-    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+    window.MN_BACKEND2_API_URL = fromLayout || 'https://lotusglass.ksprovip7777.workers.dev/';
   })();
   //]]>
   </script>

@@ -17,7 +17,7 @@ const MN_SCHEMA_PLATFORM = {
       C('created_at','TS',true), C('created_by','ID',false),
       C('updated_at','TS',true), C('updated_by','ID',false)
     ],
-    unique:[UK('username')],
+    unique:[UK('username'),UK('phone'),UK('email')],
     foreignKeys:[FK('created_by','Users','user_id',true),FK('updated_by','Users','user_id',true)]
   },
   Roles: {

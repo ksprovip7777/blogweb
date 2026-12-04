@@ -714,4 +714,132 @@ test('End-to-end ERP flow: Catalog -> Quote -> Order -> Inventory -> Delivery ->
   assert.equal(sfZh.success, true);
   assert.equal(sfZh.language, 'zh-TW');
   assert.equal(sfZh.products.find(p => p.sku === 'LG-JUG-02').productName, 'Lotus Glass 1.5L 玻璃水壺');
+
+  // 14. Multi-line order draft, confirm, and cancel execute atomically under single lock with batch writes
+  gas.stats.flushCalls = 0;
+  gas.stats.sheetWrites = 0;
+  const multiOrder = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: {
+      idempotency_key: 'ORDER-MULTI-0001',
+      address_id: addr.addressId,
+      delivery_type: 'STANDARD',
+      items: [
+        { product_id: prod.id, unit_id: unit.id, quantity: 2 },
+        { product_id: prod.id, unit_id: unit.id, quantity: 3 },
+        { product_id: prod.id, unit_id: unit.id, quantity: 1 }
+      ]
+    }
+  });
+  assert.equal(multiOrder.success, true);
+  assert.equal(multiOrder.itemCount, 3);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  gas.stats.flushCalls = 0;
+  const multiConfirm = gas.post({
+    action: 'mnOrderConfirm',
+    sessionToken: admin,
+    orderId: multiOrder.orderId,
+    reason: 'Xác nhận đơn nhiều dòng'
+  });
+  assert.equal(multiConfirm.success, true);
+  assert.equal(multiConfirm.confirmedItems, 3);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  gas.stats.flushCalls = 0;
+  const multiCancel = gas.post({
+    action: 'mnOrderCancel',
+    sessionToken: admin,
+    orderId: multiOrder.orderId,
+    reason: 'Hủy đơn nhiều dòng test batch'
+  });
+  assert.equal(multiCancel.success, true);
+  assert.equal(multiCancel.cancelledItems, 3);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  // 15. POS Batch Quote, Price Update, Rich Order Search, and Staff Workspaces
+  const adminWorkspace = gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: admin });
+  assert.equal(adminWorkspace.success, true);
+  assert.ok(adminWorkspace.categories.length >= 1);
+  assert.ok(adminWorkspace.products.some(p => p.productId === prod.id && Number(p.refPrice) === 250000));
+  assert.ok(adminWorkspace.priceListItems.length >= 1);
+
+  // Admin can also search CRM customers (regression check for userType === 'ADMIN')
+  const adminCrmSearch = gas.post({ action: 'mnCrmSearchCustomers', sessionToken: admin, filters: { query: 'Minh Anh' } });
+  assert.equal(adminCrmSearch.success, true);
+  assert.ok(adminCrmSearch.items.length >= 1);
+
+  // Batch quote in 1 call matches mnOrderCreateDraft calculation
+  const batchQuote = gas.post({
+    action: 'mnCatalogQuoteOrder',
+    sessionToken: admin,
+    input: {
+      customer_id: customer.user.customerId,
+      address_id: addr.addressId,
+      delivery_type: 'STANDARD',
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 2 }]
+    }
+  });
+  assert.equal(batchQuote.success, true);
+  assert.equal(batchQuote.subtotal, 500000);
+  assert.equal(batchQuote.taxTotal, 40000);
+  assert.equal(batchQuote.deliveryFee, 30000);
+  assert.equal(batchQuote.grandTotal, 570000);
+
+  // Update PriceListItem then re-quote
+  const priceItem = adminWorkspace.priceListItems[0];
+  const updPrice = gas.post({
+    action: 'mnCatalogUpdatePriceListItem',
+    sessionToken: admin,
+    priceItemId: priceItem.priceItemId,
+    changes: { unit_price: 260000 },
+    reason: 'Điều chỉnh bảng giá test'
+  });
+  assert.equal(updPrice.success, true);
+
+  const reQuote = gas.post({
+    action: 'mnCatalogQuoteOrder',
+    sessionToken: admin,
+    input: {
+      customer_id: customer.user.customerId,
+      address_id: addr.addressId,
+      delivery_type: 'STANDARD',
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 2 }]
+    }
+  });
+  assert.equal(reQuote.subtotal, 520000);
+
+  // Rich order search matches customer_name
+  const searchedOrders = gas.post({
+    action: 'mnOrderList',
+    sessionToken: admin,
+    filters: { search: 'Minh Anh' }
+  });
+  assert.equal(searchedOrders.success, true);
+  assert.ok(searchedOrders.items.length >= 1);
+  assert.ok(searchedOrders.items[0].customer_name);
+
+  // Operational staff workspaces return rich populated data
+  const invWs = gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: warehouse.token });
+  assert.equal(invWs.success, true);
+  assert.ok(invWs.warehouses.some(w => w.warehouseId === wh.id));
+  assert.ok(invWs.balances.some(b => b.productId === prod.id && b.onHand >= 6));
+  assert.ok(invWs.receipts.length >= 1);
+
+  const delWs = gas.post({ action: 'mnDeliveryListStaffResources', sessionToken: warehouse.token });
+  assert.equal(delWs.success, true);
+  assert.ok(delWs.vehicles.some(v => v.vehicleId === veh.id));
+  assert.ok(delWs.drivers.length >= 2);
+  assert.ok(delWs.shipments.length >= 1);
+
+  const finWs = gas.post({ action: 'mnFinanceGetStaffWorkspace', sessionToken: accountant.token });
+  assert.equal(finWs.success, true);
+  assert.ok(finWs.receipts.some(r => r.receiptId === receipt.id));
+  assert.ok(finWs.supplierSummaries.some(s => s.counterpartyCode === 'LOTUS_HQ' && s.balance === 5000000));
+
+  const promoWs = gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: admin });
+  assert.equal(promoWs.success, true);
+  assert.ok(promoWs.notices.length >= 1);
+  assert.ok(promoWs.campaigns.length >= 1);
 });

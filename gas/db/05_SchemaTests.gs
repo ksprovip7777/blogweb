@@ -107,6 +107,8 @@ function mnCreateIsolatedTestWorkbook() {
   if(current)props.setProperty('MN_PREVIOUS_DB_SPREADSHEET_ID',current);
   else props.deleteProperty('MN_PREVIOUS_DB_SPREADSHEET_ID');
   props.setProperty(MN.PROPERTY_DB_ID,ss.getId());
+  if(typeof MN_DB!=='undefined'&&MN_DB&&typeof MN_DB.clearCache==='function') MN_DB.clearCache();
+  else if(typeof mnDbResetConnection_==='function') mnDbResetConnection_();
   return {success:true,spreadsheetId:ss.getId(),spreadsheetUrl:ss.getUrl(),spreadsheetName:ss.getName(),previousDatabaseSaved:!!current};
 }
 
@@ -116,6 +118,8 @@ function mnRestorePreviousDatabaseWorkbook() {
   if(previous)props.setProperty(MN.PROPERTY_DB_ID,previous);
   else props.deleteProperty(MN.PROPERTY_DB_ID);
   props.deleteProperty('MN_PREVIOUS_DB_SPREADSHEET_ID');
+  if(typeof MN_DB!=='undefined'&&MN_DB&&typeof MN_DB.clearCache==='function') MN_DB.clearCache();
+  else if(typeof mnDbResetConnection_==='function') mnDbResetConnection_();
   return {success:true,restored:!!previous,databaseId:previous||'ACTIVE_SPREADSHEET'};
 }
 

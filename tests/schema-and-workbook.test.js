@@ -107,7 +107,17 @@ test('RBAC catalog ScriptCache cuts repeated sheet reads and invalidates immedia
   const readsWarm = gas.stats.sheetReads;
   assert.equal(secondMe.authenticated, true);
   assert.ok(readsWarm < readsCold, `Expected warm RBAC reads (${readsWarm}) < cold reads (${readsCold})`);
-  assert.ok(readsCold - readsWarm >= 6, `Expected at least 6 fewer sheet reads (saved ${readsCold - readsWarm})`);
+  assert.ok(readsCold - readsWarm >= 3, `Expected at least 3 fewer sheet reads (saved ${readsCold - readsWarm})`);
+  assert.equal(readsWarm, 2); // Only Users + UserRoles read; 0 header/catalog reads
+
+  // Full cold container (clearCache + clear ScriptCache) vs warm request saves >= 8 sheet reads
+  gas.db.clearCache();
+  gas.scriptCache._clear();
+  gas.stats.sheetReads = 0;
+  const fullColdMe = gas.post({ action: 'mnAuthMe', sessionToken: login.sessionToken });
+  const readsFullCold = gas.stats.sheetReads;
+  assert.equal(fullColdMe.authenticated, true);
+  assert.ok(readsFullCold - readsWarm >= 8, `Expected at least 8 fewer reads vs full cold container (saved ${readsFullCold - readsWarm})`);
 
   // Revoking a RolePermission must immediately invalidate RBAC ScriptCache
   const rp = gas.db.all('RolePermissions').find(r => r.status === 'ACTIVE');
@@ -120,4 +130,55 @@ test('RBAC catalog ScriptCache cuts repeated sheet reads and invalidates immedia
 
   const principalAfter = gas.ctx.mnAuthzResolvePrincipal_(login.sessionToken);
   assert.equal(principalAfter.permissionCodes.includes(perm.permission_code), false);
+});
+
+test('MN_DB skips redundant format RPCs, flushes dirty locks, and batches multi-row writes', () => {
+  const gas = createGasRuntime();
+  gas.ctx.mnCreateIsolatedTestWorkbook();
+  gas.ctx.mnRunIsolatedWorkbookAcceptance();
+
+  // Read-only lock must not call SpreadsheetApp.flush()
+  const flushesBeforeRead = gas.stats.flushCalls;
+  gas.db.withLock(() => gas.db.all('Categories'));
+  assert.equal(gas.stats.flushCalls, flushesBeforeRead);
+
+  // First write probes format once; subsequent writes incur 0 format calls and flush on lock exit
+  gas.stats.formatCalls = 0;
+  gas.stats.flushCalls = 0;
+  const c1 = gas.db.insert('Categories', {
+    category_code: 'CAT-A', category_name: 'Danh mục A', sort_order: 1, status: 'ACTIVE'
+  }, null);
+  assert.equal(c1.success, true);
+  assert.equal(gas.stats.formatCalls, 0);
+  assert.equal(gas.stats.flushCalls, 1);
+
+  // Batch insert 10 Categories in 1 lock: 4 sheetWrites total (journal start + table + journal finish + AuditLogs)
+  gas.stats.sheetWrites = 0;
+  gas.stats.flushCalls = 0;
+  gas.stats.formatCalls = 0;
+  const batchInputs = Array.from({ length: 10 }, (_, i) => ({
+    category_code: 'CAT-B-' + String(i).padStart(2, '0'),
+    category_name: 'Danh mục B ' + i,
+    sort_order: i + 2,
+    status: 'ACTIVE'
+  }));
+  const batchRes = gas.db.withLock(() => gas.db.batchInsertUnlocked_('Categories', batchInputs, null));
+  assert.equal(batchRes.length, 10);
+  assert.equal(gas.stats.flushCalls, 1);
+  assert.equal(gas.stats.formatCalls, 0);
+  assert.equal(gas.stats.sheetWrites, 4);
+  assert.equal(gas.db.all('Categories').length, 11);
+  assert.equal(gas.db.all('AuditLogs').filter(a => a.entity_type === 'Categories').length, 11);
+
+  // Batch update 10 Categories in 1 lock flushes cleanly
+  const updRes = gas.db.withLock(() =>
+    gas.db.batchUpdateUnlocked_(
+      'Categories',
+      batchRes.map((r, i) => ({ id: r.id, changes: { sort_order: 100 + i } })),
+      null,
+      'Batch sort update'
+    )
+  );
+  assert.equal(updRes.length, 10);
+  assert.equal(gas.db.byId('Categories', batchRes[3].id).sort_order, 103);
 });

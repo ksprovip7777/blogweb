@@ -1131,3 +1131,243 @@ function mnCatalogListCustomerDeliveryOptions_(input,principal) {
   return {success:true,zoneCode:zone,items:types.map(type=>({deliveryType:type}))};
 }
 
+/** Single-request batch quote for customer checkout and Staff POS. */
+function mnCatalogQuoteOrder_(input, principal) {
+  mnCatalogRequireAny_(principal, ['PRICE.READ', 'ORDER.CREATE']);
+  input = input || {};
+  const customer = mnCatalogResolveCustomer_(input, principal);
+  mnAssert_(Array.isArray(input.items) && input.items.length > 0 && input.items.length <= 100,
+    'Đơn hàng cần từ 1 đến 100 dòng sản phẩm để báo giá.');
+  const at = input.at || mnNow_();
+  let subtotal = 0, taxTotal = 0, merchandiseTotal = 0;
+  const lines = input.items.map((raw, index) => {
+    const qty = Number(raw && raw.quantity);
+    mnAssert_(Number.isFinite(qty) && qty > 0, 'Số lượng dòng ' + (index + 1) + ' phải lớn hơn 0.');
+    const price = mnCatalogQuotePrice_({
+      customer_id: customer.customer_id,
+      product_id: raw.product_id,
+      unit_id: raw.unit_id,
+      quantity: qty,
+      at: at
+    }, principal);
+    const gross = Math.round(Number(price.unitPrice) * qty);
+    const tax = mnCatalogQuoteTax_({
+      customer_id: customer.customer_id,
+      product_id: price.productId,
+      amount: gross,
+      at: at
+    }, principal);
+    const net = tax.taxIncluded ? gross - Number(tax.taxAmount) : gross;
+    const taxAmount = Number(tax.taxAmount);
+    const lineTotal = net + taxAmount;
+    subtotal += net;
+    taxTotal += taxAmount;
+    merchandiseTotal += lineTotal;
+    return {
+      productId: price.productId,
+      unitId: price.unitId,
+      sku: price.sku,
+      productName: price.productName,
+      unitCode: price.unitCode,
+      quantity: qty,
+      unitPrice: Number(price.unitPrice),
+      priceListId: price.priceListId,
+      priceListCode: price.priceListCode,
+      taxRate: Number(tax.taxRatePercent),
+      taxIncluded: !!tax.taxIncluded,
+      taxAmount: taxAmount,
+      lineTotal: lineTotal
+    };
+  });
+
+  let delivery = null;
+  let deliveryFee = 0;
+  if (input.address_id && input.delivery_type) {
+    delivery = mnCatalogQuoteDeliveryFee_({
+      customer_id: customer.customer_id,
+      address_id: input.address_id,
+      delivery_type: input.delivery_type,
+      merchandise_subtotal: subtotal,
+      at: at
+    }, principal);
+    deliveryFee = Number(delivery.deliveryFee || 0);
+  }
+  return {
+    success: true,
+    customerId: customer.customer_id,
+    customerType: customer.customer_type,
+    lines: lines,
+    subtotal: subtotal,
+    taxTotal: taxTotal,
+    merchandiseTotal: merchandiseTotal,
+    deliveryFee: deliveryFee,
+    grandTotal: merchandiseTotal + deliveryFee,
+    delivery: delivery
+  };
+}
+
+/** Consolidated catalog/pricing/rules read endpoint for Staff POS & Catalog Admin. */
+function mnCatalogGetAdminWorkspace_(principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnCatalogRequire_(principal, 'PRODUCT.READ');
+  mnAssert_(['ADMIN', 'STAFF'].includes(principal.userType), 'Chỉ nhân viên nội bộ được truy cập.');
+  const canManage = mnAuthzHasPermission_(principal, 'PRODUCT.MANAGE') || mnAuthzHasRole_(principal, 'ADMIN');
+  const canPrice = mnAuthzHasPermission_(principal, 'PRICE.READ') || mnAuthzHasRole_(principal, 'ADMIN');
+  const isAdmin = mnAuthzHasRole_(principal, 'ADMIN');
+
+  const categories = MN_DB.all('Categories')
+    .filter(c => canManage || mnCatalogActive_(c))
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) ||
+      String(a.category_name || '').localeCompare(String(b.category_name || ''), 'vi'))
+    .map(c => ({
+      categoryId: String(c.category_id), categoryCode: String(c.category_code || ''),
+      categoryName: String(c.category_name || ''), parentCategoryId: String(c.parent_category_id || ''),
+      description: String(c.description || ''), sortOrder: Number(c.sort_order) || 0,
+      imageUrl: String(c.image_url || ''), status: String(c.status || '')
+    }));
+
+  const units = MN_DB.all('Units')
+    .filter(u => canManage || mnCatalogActive_(u))
+    .sort((a, b) => String(a.unit_name || '').localeCompare(String(b.unit_name || ''), 'vi'))
+    .map(u => ({
+      unitId: String(u.unit_id), unitCode: String(u.unit_code || ''),
+      unitName: String(u.unit_name || ''), description: String(u.description || ''),
+      status: String(u.status || '')
+    }));
+
+  const priceLists = canPrice ? MN_DB.all('PriceLists').map(pl => ({
+    priceListId: String(pl.price_list_id), priceListCode: String(pl.price_list_code || ''),
+    priceListName: String(pl.price_list_name || ''), customerType: String(pl.customer_type || ''),
+    currency: String(pl.currency || 'VND'), validFrom: String(pl.valid_from || ''),
+    validTo: String(pl.valid_to || ''), priority: Number(pl.priority) || 0, status: String(pl.status || '')
+  })) : [];
+
+  const priceListItems = canPrice ? MN_DB.all('PriceListItems').map(it => ({
+    priceItemId: String(it.price_item_id), priceListId: String(it.price_list_id),
+    productId: String(it.product_id), unitId: String(it.unit_id),
+    unitPrice: Number(it.unit_price || 0),
+    minQuantity: it.min_quantity === '' || it.min_quantity == null ? '' : Number(it.min_quantity),
+    maxQuantity: it.max_quantity === '' || it.max_quantity == null ? '' : Number(it.max_quantity),
+    validFrom: String(it.valid_from || ''), validTo: String(it.valid_to || ''), status: String(it.status || '')
+  })) : [];
+
+  // Map a quick reference retail/base price per product for POS display
+  const refPriceByProduct = {};
+  if (canPrice) {
+    const activePlRank = {};
+    priceLists.filter(pl => pl.status === 'ACTIVE').sort((a, b) =>
+      Number(!b.customerType || b.customerType === 'RETAIL') - Number(!a.customerType || a.customerType === 'RETAIL') ||
+      b.priority - a.priority
+    ).forEach((pl, i) => { activePlRank[pl.priceListId] = i; });
+    priceListItems.filter(it => it.status === 'ACTIVE' && activePlRank[it.priceListId] !== undefined).forEach(it => {
+      const rank = activePlRank[it.priceListId];
+      const prev = refPriceByProduct[it.productId];
+      if (!prev || rank < prev.rank) refPriceByProduct[it.productId] = { rank, price: it.unitPrice };
+    });
+  }
+
+  const products = MN_DB.all('Products')
+    .filter(p => canManage || mnCatalogActive_(p))
+    .sort((a, b) => String(a.product_name || '').localeCompare(String(b.product_name || ''), 'vi'))
+    .map(p => ({
+      productId: String(p.product_id), sku: String(p.sku || ''), barcode: String(p.barcode || ''),
+      productName: String(p.product_name || ''), categoryId: String(p.category_id || ''),
+      unitId: String(p.unit_id || ''), brand: String(p.brand || ''), material: String(p.material || ''),
+      volumeMl: p.volume_ml === '' || p.volume_ml == null ? '' : Number(p.volume_ml),
+      lengthMm: p.length_mm === '' || p.length_mm == null ? '' : Number(p.length_mm),
+      widthMm: p.width_mm === '' || p.width_mm == null ? '' : Number(p.width_mm),
+      heightMm: p.height_mm === '' || p.height_mm == null ? '' : Number(p.height_mm),
+      weightGram: p.weight_gram === '' || p.weight_gram == null ? '' : Number(p.weight_gram),
+      description: String(p.description || ''), mainImageUrl: String(p.main_image_url || ''),
+      isFeatured: p.is_featured === true, status: String(p.status || ''),
+      refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
+    }));
+
+  let taxRules = [], deliveryFeeRules = [], zoneMap = [];
+  if (isAdmin) {
+    taxRules = MN_DB.all('TaxRules').map(t => ({
+      taxRuleId: String(t.tax_rule_id), ruleName: String(t.rule_name || ''),
+      customerType: String(t.customer_type || ''), productId: String(t.product_id || ''),
+      taxRate: Number(t.tax_rate || 0), taxIncluded: t.tax_included === true,
+      priority: Number(t.priority) || 0, validFrom: String(t.valid_from || ''),
+      validTo: String(t.valid_to || ''), status: String(t.status || '')
+    }));
+    deliveryFeeRules = MN_DB.all('DeliveryFeeRules').map(f => ({
+      feeRuleId: String(f.fee_rule_id), ruleName: String(f.rule_name || ''),
+      deliveryType: String(f.delivery_type || ''), zoneCode: String(f.zone_code || ''),
+      baseFee: Number(f.base_fee || 0),
+      freeShippingThreshold: f.free_shipping_threshold === '' || f.free_shipping_threshold == null ? '' : Number(f.free_shipping_threshold),
+      validFrom: String(f.valid_from || ''), validTo: String(f.valid_to || ''), status: String(f.status || '')
+    }));
+    const zmSetting = MN_DB.all('SystemSettings').find(r => r.setting_key === 'DELIVERY_ZONE_MAP');
+    if (zmSetting && zmSetting.setting_value) {
+      try { zoneMap = (JSON.parse(zmSetting.setting_value).rules || []); } catch (_) { zoneMap = []; }
+    }
+  }
+
+  return {
+    success: true,
+    categories,
+    units,
+    products,
+    priceLists,
+    priceListItems,
+    taxRules,
+    deliveryFeeRules,
+    zoneMap
+  };
+}
+
+function mnCatalogUpdatePriceListItem_(priceItemId, changes, reason, principal) {
+  mnCatalogRequire_(principal, 'PRICE.MANAGE');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do cập nhật đơn giá.');
+  const old = MN_DB.byId('PriceListItems', priceItemId);
+  mnAssert_(old, 'Không tìm thấy dòng đơn giá.', 'NOT_FOUND');
+  const list = MN_DB.byId('PriceLists', old.price_list_id);
+  mnAssert_(mnCatalogActive_(list), 'Bảng giá không hoạt động.');
+  changes = changes || {};
+  const allowed = ['unit_price', 'min_quantity', 'max_quantity', 'valid_from', 'valid_to'];
+  Object.keys(changes).forEach(k => mnAssert_(allowed.includes(k), 'Không được phép cập nhật PriceListItems.' + k));
+  const patch = {};
+  if (changes.unit_price !== undefined) patch.unit_price = mnCatalogMoney_(changes.unit_price, 'Đơn giá', true);
+  if (changes.min_quantity !== undefined) {
+    patch.min_quantity = changes.min_quantity === '' || changes.min_quantity == null ? '' : Number(changes.min_quantity);
+    if (patch.min_quantity !== '') mnAssert_(Number.isFinite(patch.min_quantity) && patch.min_quantity > 0, 'Số lượng tối thiểu phải lớn hơn 0.');
+  }
+  if (changes.max_quantity !== undefined) {
+    patch.max_quantity = changes.max_quantity === '' || changes.max_quantity == null ? '' : Number(changes.max_quantity);
+    if (patch.max_quantity !== '') mnAssert_(Number.isFinite(patch.max_quantity) && patch.max_quantity > 0, 'Số lượng tối đa phải lớn hơn 0.');
+  }
+  const effMin = patch.min_quantity !== undefined ? patch.min_quantity : old.min_quantity;
+  const effMax = patch.max_quantity !== undefined ? patch.max_quantity : old.max_quantity;
+  if (effMin !== '' && effMax !== '' && effMin != null && effMax != null) {
+    mnAssert_(Number(effMin) <= Number(effMax), 'Số lượng tối thiểu không được lớn hơn tối đa.');
+  }
+  if (changes.valid_from !== undefined) patch.valid_from = changes.valid_from || list.valid_from;
+  if (changes.valid_to !== undefined) patch.valid_to = changes.valid_to || '';
+  const effFrom = patch.valid_from !== undefined ? patch.valid_from : (old.valid_from || list.valid_from);
+  const effTo = patch.valid_to !== undefined ? patch.valid_to : (old.valid_to || list.valid_to || '');
+  mnAssert_(mnCatalogDateMs_(effFrom, null) >= mnCatalogDateMs_(list.valid_from, null),
+    'Ngày hiệu lực chi tiết giá không được trước bảng giá.');
+  if (list.valid_to && effTo) {
+    mnAssert_(mnCatalogDateMs_(effTo, null) <= mnCatalogDateMs_(list.valid_to, null),
+      'Ngày kết thúc chi tiết giá vượt thời hạn bảng giá.');
+  }
+  if (String(old.status) === 'ACTIVE') {
+    const candidate = { min_quantity: effMin, max_quantity: effMax, valid_from: effFrom, valid_to: effTo };
+    const conflicts = MN_DB.all('PriceListItems').filter(row =>
+      String(row.price_item_id) !== String(priceItemId) &&
+      String(row.price_list_id) === String(old.price_list_id) &&
+      String(row.product_id) === String(old.product_id) &&
+      String(row.unit_id) === String(old.unit_id) &&
+      String(row.status) === 'ACTIVE' &&
+      mnCatalogQuantityOverlap_(row, candidate) &&
+      mnCatalogRangeOverlap_(row.valid_from || list.valid_from, row.valid_to || list.valid_to,
+        candidate.valid_from, candidate.valid_to)
+    );
+    mnAssert_(!conflicts.length, 'Khoảng số lượng/thời gian bị chồng lấn với một mức giá đang hoạt động.');
+  }
+  mnAssert_(Object.keys(patch).length > 0, 'Không có trường nào cần cập nhật.');
+  return MN_DB.update('PriceListItems', priceItemId, patch, principal.userId, String(reason).trim());
+}
+

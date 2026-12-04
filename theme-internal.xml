@@ -39,7 +39,7 @@ Blogger Theme Designer Variables — Cổng Vận Hành Nội Bộ
 </Group>
 <Group description="Bố cục và Kiểu chữ">
   <Variable name="body.font" description="Font chữ" type="font" default="normal normal 15px Arial, Helvetica, sans-serif" value="normal normal 15px Arial, Helvetica, sans-serif"/>
-  <Variable name="container.width" description="Chiều rộng tối đa" type="length" default="1240px" min="960px" max="1440px" value="1240px"/>
+  <Variable name="container.width" description="Chiều rộng tối đa" type="length" default="1440px" min="960px" max="1440px" value="1440px"/>
   <Variable name="card.radius" description="Độ bo góc thẻ" type="length" default="14px" min="4px" max="24px" value="14px"/>
 </Group>
 */
@@ -126,7 +126,7 @@ body, button, input, select, textarea { -webkit-tap-highlight-color: transparent
   padding-top: clamp(14px, 2.2vw, 28px);
   padding-bottom: max(36px, env(safe-area-inset-bottom));
 }
-#mn-platform-root .mn-shell { width: 100%; max-width: 1320px; }
+#mn-platform-root .mn-shell { width: 100%; max-width: $(container.width); }
 #mn-platform-root .mn-head {
   align-items: center;
   padding: 8px 2px 20px;
@@ -185,7 +185,7 @@ body, button, input, select, textarea { -webkit-tap-highlight-color: transparent
 }
 #mn-platform-root .mn-panel {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
 }
 #mn-platform-root .mn-panel-title {
   align-items: flex-start;
@@ -430,7 +430,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   (function() {
     var cfg = document.getElementById('mn-layout-api-config');
     var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
-    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
+    window.MN_BACKEND2_API_URL = fromLayout || 'https://lotusglass.ksprovip7777.workers.dev/';
   })();
   //]]>
   </script>

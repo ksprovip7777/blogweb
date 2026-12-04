@@ -6,10 +6,13 @@
  */
 const MN_AUTH = Object.freeze({
   SESSION_DAYS: 30,
+  SESSION_CACHE_TTL_SEC: 21600,
   PBKDF2_ITERATIONS: 10000,
   PEPPER_PROPERTY: 'MN_AUTH_PASSWORD_PEPPER_V1',
   SESSION_PREFIX: 'MN_AUTH_SESSION_',
   RATE_PREFIX: 'MN_AUTH_FAIL_',
+  PRUNE_COOLDOWN_KEY: 'MN_AUTH_PRUNE_COOLDOWN_V1',
+  PRUNE_COOLDOWN_SEC: 600,
   MAX_FAILED_ATTEMPTS: 5,
   LOCKOUT_SECONDS: 900,
   MAX_PRUNE_PER_CREATE: 25
@@ -27,15 +30,16 @@ function mnAuthGetCache_() {
 
 function mnAuthCheckRateLimit_(scope, phone) {
   const cache = mnAuthGetCache_();
-  if (!cache || !phone) return;
+  if (!cache || !phone) return false;
   const raw = cache.get(mnAuthRateKey_(scope, phone));
-  if (!raw) return;
+  if (!raw) return false;
   let state;
-  try { state = JSON.parse(raw); } catch (_) { return; }
+  try { state = JSON.parse(raw); } catch (_) { return false; }
   if (state && Number(state.count || 0) >= MN_AUTH.MAX_FAILED_ATTEMPTS &&
       Number(state.lockedUntil || 0) > Date.now()) {
     throw mnFail_('RATE_LIMITED', 'Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.');
   }
+  return true;
 }
 
 function mnAuthRecordLoginFailure_(scope, phone) {
@@ -64,6 +68,8 @@ function mnAuthClearLoginFailures_(scope, phone) {
 }
 
 function mnAuthPruneExpiredSessions_(maxPrune) {
+  const cache = mnAuthGetCache_();
+  if (cache && cache.get(MN_AUTH.PRUNE_COOLDOWN_KEY)) return 0;
   const props = PropertiesService.getScriptProperties();
   if (typeof props.getProperties !== 'function') return 0;
   const all = props.getProperties();
@@ -78,8 +84,12 @@ function mnAuthPruneExpiredSessions_(maxPrune) {
     try { data = JSON.parse(all[k]); } catch (_) { data = null; }
     if (!data || !data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= now) {
       props.deleteProperty(k);
+      if (cache) { try { cache.remove(k); } catch (_) {} }
       pruned++;
     }
+  }
+  if (cache) {
+    try { cache.put(MN_AUTH.PRUNE_COOLDOWN_KEY, '1', MN_AUTH.PRUNE_COOLDOWN_SEC); } catch (_) {}
   }
   return pruned;
 }
@@ -105,13 +115,32 @@ function mnAuthRegisterCustomer_(input) {
   mnAssert_(fullName.length >= 2 && fullName.length <= 120, 'Vui lòng nhập họ tên.');
   mnAssert_(password.length >= 6 && password.length <= 128, 'Mật khẩu cần có ít nhất 6 ký tự.');
 
+  const rawIdemKey = input.idempotency_key === undefined || input.idempotency_key === null
+    ? '' : String(input.idempotency_key).trim();
+  if (rawIdemKey) {
+    mnAssert_(rawIdemKey.length >= 8 && rawIdemKey.length <= 128, 'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  }
+  const requestHash = rawIdemKey
+    ? mnAuthSha256Hex_(JSON.stringify({ phone: phone, fullName: fullName, email: email }))
+    : '';
+  const idemStorageKey = rawIdemKey ? ('REGISTER_CUST:' + mnAuthSha256Hex_(rawIdemKey)) : '';
+
   mnRegisterAllSchemas();
   const salt = mnAuthRandomSalt_(), hash = mnAuthPasswordHash_(password, salt);
   const created = MN_DB.withLock(() => {
-    const existing = MN_DB.all('Users').find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
+    if (idemStorageKey) {
+      const idem = MN_DB.idempotencyGet_(idemStorageKey);
+      if (idem && idem.result) {
+        mnAssert_(idem.result.requestHash === requestHash,
+          'idempotency_key đã được dùng cho yêu cầu đăng ký khác.', 'CONFLICT');
+        return { userId: idem.result.userId, customerId: idem.result.customerId, replayed: true };
+      }
+    }
+    const users = MN_DB.all('Users');
+    const existing = users.find(u => mnAuthNormalizePhone_(u.phone || u.username) === phone);
     mnAssert_(!existing, 'Số điện thoại này đã có tài khoản. Vui lòng đăng nhập.', 'CONFLICT');
-    const duplicateEmail=email&&MN_DB.all('Users').find(u=>String(u.email||'').trim().toLowerCase()===email);
-    mnAssert_(!duplicateEmail,'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+    const duplicateEmail = email && users.find(u => String(u.email || '').trim().toLowerCase() === email);
+    mnAssert_(!duplicateEmail, 'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
     mnAuthzAssertCustomerRoleCatalogReady_();
     const userId = mnId_(), customerId = mnId_(), now = mnNow_();
     MN_DB.insertUnlocked_('Users', {
@@ -140,6 +169,9 @@ function mnAuthRegisterCustomer_(input) {
       } catch (_) {}
       throw childError;
     }
+    if (idemStorageKey) {
+      MN_DB.idempotencyPut_(idemStorageKey, { requestHash, userId, customerId });
+    }
     return { userId, customerId };
   });
   const session = mnAuthCreateSession_(created.userId);
@@ -159,7 +191,7 @@ function mnAuthLoginStaff_(input) {
   const phone = mnAuthNormalizePhone_(input.phone);
   const password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
-  mnAuthCheckRateLimit_('STAFF', phone);
+  const hasFailureState = mnAuthCheckRateLimit_('STAFF', phone);
 
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(row =>
@@ -180,7 +212,7 @@ function mnAuthLoginStaff_(input) {
   const roleCodes = mnAuthzGetUserActiveRoleCodes_(user.user_id);
   mnAssert_(roleCodes.length > 0, 'Tài khoản chưa được phân quyền hoạt động.', 'FORBIDDEN');
 
-  mnAuthClearLoginFailures_('STAFF', phone);
+  if (hasFailureState) mnAuthClearLoginFailures_('STAFF', phone);
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Staff login');
   const session = mnAuthCreateSession_(user.user_id);
@@ -204,7 +236,7 @@ function mnAuthLoginCustomer_(input) {
   input = input || {};
   const phone = mnAuthNormalizePhone_(input.phone), password = String(input.password || '');
   mnAssert_(phone && password, 'Vui lòng nhập số điện thoại và mật khẩu.');
-  mnAuthCheckRateLimit_('CUSTOMER', phone);
+  const hasFailureState = mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
@@ -219,8 +251,16 @@ function mnAuthLoginCustomer_(input) {
   }
   const customer = MN_DB.all('Customers').find(c => String(c.user_id) === String(user.user_id));
   mnAssert_(customer && customer.status === 'ACTIVE', 'Tài khoản khách hàng chưa được kích hoạt.', 'FORBIDDEN');
-  mnAuthClearLoginFailures_('CUSTOMER', phone);
-  mnAuthzEnsureCustomerRole_(user.user_id);
+  if (hasFailureState) mnAuthClearLoginFailures_('CUSTOMER', phone);
+  const custRole = mnAuthzAssertCustomerRoleCatalogReady_();
+  const hasActiveCustRole = MN_DB.all('UserRoles').some(row =>
+    String(row.user_id) === String(user.user_id) &&
+    String(row.role_id) === String(custRole.role_id) &&
+    String(row.status) === 'ACTIVE' && !row.revoked_at
+  );
+  if (!hasActiveCustRole) {
+    mnAuthzEnsureCustomerRole_(user.user_id);
+  }
   const now = mnNow_();
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const session = mnAuthCreateSession_(user.user_id);
@@ -361,38 +401,85 @@ function mnAuthCreateStaffUser_(input,principal) {
   mnAssert_(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Email không hợp lệ.');
   mnAssert_(roleCodes.length>0&&roleCodes.every(code=>allowedRoles.includes(code)),
     'Chọn ít nhất một vai trò nhân viên hợp lệ; ADMIN chỉ được bootstrap/phân quyền riêng.');
-  mnAssert_(!MN_DB.all('Users').some(row=>
-    mnAuthNormalizePhone_(row.phone||row.username)===phone
-  ),'Số điện thoại đã được đăng ký.');
-  mnAssert_(!email||!MN_DB.all('Users').some(row=>
-    String(row.email||'').trim().toLowerCase()===email
-  ),'Email đã được sử dụng bởi tài khoản khác.');
-  const roles=MN_DB.all('Roles');
-  const selected=roleCodes.map(code=>{
-    const role=roles.find(row=>String(row.role_code)===code&&String(row.status)==='ACTIVE');
-    mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động: '+code);
-    return role;
-  });
-  const userId=mnId_(),now=mnNow_(),salt=mnAuthRandomSalt_();
-  MN_DB.insert('Users',{
-    user_id:userId,username:phone,phone:phone,email:email,
-    password_hash:mnAuthPasswordHash_(password,salt),password_salt:salt,
-    user_type:'STAFF',full_name:fullName,avatar_url:'',
-    phone_verified_at:'',email_verified_at:'',last_login_at:'',
-    status:'ACTIVE',created_at:now,created_by:principal.userId,
-    updated_at:now,updated_by:principal.userId
-  },principal.userId);
-  const assigned=[];
-  selected.forEach(role=>{
-    const result=MN_DB.insert('UserRoles',{
-      user_role_id:mnId_(),user_id:userId,role_id:role.role_id,
-      assigned_at:mnNow_(),assigned_by:principal.userId,
-      revoked_at:'',revoked_by:'',status:'ACTIVE'
+
+  const rawIdemKey=input.idempotency_key===undefined||input.idempotency_key===null
+    ?'':String(input.idempotency_key).trim();
+  if(rawIdemKey) {
+    mnAssert_(rawIdemKey.length>=8&&rawIdemKey.length<=128,'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  }
+  const requestHash=rawIdemKey
+    ?mnAuthSha256Hex_(JSON.stringify({phone:phone,fullName:fullName,email:email,roleCodes:roleCodes.slice().sort()}))
+    :'';
+  const idemStorageKey=rawIdemKey?('CREATE_STAFF:'+mnAuthSha256Hex_(rawIdemKey)):'';
+
+  const salt=mnAuthRandomSalt_();
+  const passwordHash=mnAuthPasswordHash_(password,salt);
+
+  mnRegisterAllSchemas();
+  return MN_DB.withLock(()=>{
+    if(idemStorageKey) {
+      const idem=MN_DB.idempotencyGet_(idemStorageKey);
+      if(idem&&idem.result) {
+        mnAssert_(idem.result.requestHash===requestHash,
+          'idempotency_key đã được sử dụng cho yêu cầu tạo nhân viên khác.','CONFLICT');
+        const replayed=Object.assign({},idem.result,{replayed:true});
+        delete replayed.requestHash;
+        return replayed;
+      }
+    }
+
+    const users=MN_DB.all('Users');
+    mnAssert_(!users.some(row=>
+      mnAuthNormalizePhone_(row.phone||row.username)===phone
+    ),'Số điện thoại đã được đăng ký.','CONFLICT');
+    mnAssert_(!email||!users.some(row=>
+      String(row.email||'').trim().toLowerCase()===email
+    ),'Email đã được sử dụng bởi tài khoản khác.','CONFLICT');
+
+    const roles=MN_DB.all('Roles');
+    const selected=roleCodes.map(code=>{
+      const role=roles.find(row=>String(row.role_code)===code&&String(row.status)==='ACTIVE');
+      mnAssert_(role,'Vai trò không tồn tại hoặc không hoạt động: '+code);
+      return role;
+    });
+
+    const userId=mnId_(),now=mnNow_();
+    MN_DB.insertUnlocked_('Users',{
+      user_id:userId,username:phone,phone:phone,email:email,
+      password_hash:passwordHash,password_salt:salt,
+      user_type:'STAFF',full_name:fullName,avatar_url:'',
+      phone_verified_at:'',email_verified_at:'',last_login_at:'',
+      status:'ACTIVE',created_at:now,created_by:principal.userId,
+      updated_at:now,updated_by:principal.userId
     },principal.userId);
-    assigned.push(String(role.role_code));
+
+    const assigned=[];
+    try {
+      const roleRows=selected.map(role=>{
+        assigned.push(String(role.role_code));
+        return {
+          user_role_id:mnId_(),user_id:userId,role_id:role.role_id,
+          assigned_at:now,assigned_by:principal.userId,
+          revoked_at:'',revoked_by:'',status:'ACTIVE'
+        };
+      });
+      MN_DB.batchInsertUnlocked_('UserRoles',roleRows,principal.userId);
+    } catch(childError) {
+      try {
+        MN_DB.updateUnlocked_('Users',userId,{
+          status:'DISABLED',username:'FAILED_'+userId,phone:'',email:''
+        },principal.userId,'Compensate failed staff creation');
+      } catch(_) {}
+      throw childError;
+    }
+
+    const out={success:true,userId:userId,userType:'STAFF',phone:phone,
+      fullName:fullName,email:email,roleCodes:assigned};
+    if(idemStorageKey) {
+      MN_DB.idempotencyPut_(idemStorageKey,Object.assign({requestHash:requestHash},out));
+    }
+    return out;
   });
-  return {success:true,userId:userId,userType:'STAFF',phone:phone,
-    fullName:fullName,email:email,roleCodes:assigned};
 }
 
 /** Allow a signed-in customer to add/update optional email after registration. */
@@ -444,8 +531,11 @@ function mnAuthCreateSession_(userId) {
   try { mnAuthPruneExpiredSessions_(MN_AUTH.MAX_PRUNE_PER_CREATE); } catch (_) {}
   const token = mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
   const expiresAt = new Date(Date.now() + MN_AUTH.SESSION_DAYS * 86400000).toISOString();
-  PropertiesService.getScriptProperties().setProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token),
-    JSON.stringify({userId:String(userId),expiresAt:expiresAt}));
+  const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
+  const serialized = JSON.stringify({userId:String(userId),expiresAt:expiresAt});
+  PropertiesService.getScriptProperties().setProperty(key, serialized);
+  const cache = mnAuthGetCache_();
+  if (cache) { try { cache.put(key, serialized, MN_AUTH.SESSION_CACHE_TTL_SEC); } catch (_) {} }
   return {token:token,expiresAt:expiresAt};
 }
 
@@ -453,12 +543,28 @@ function mnAuthReadSession_(token) {
   token = String(token || '');
   if (!/^[a-f0-9]{64}$/i.test(token)) return null;
   const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
-  const raw = PropertiesService.getScriptProperties().getProperty(key);
+  const cache = mnAuthGetCache_();
+  let raw = null;
+  let fromCache = false;
+  if (cache) {
+    try {
+      raw = cache.get(key);
+      fromCache = !!raw;
+    } catch (_) {}
+  }
+  if (!raw) raw = PropertiesService.getScriptProperties().getProperty(key);
   if (!raw) return null;
   let data;
   try { data = JSON.parse(raw); } catch (e) { return null; }
-  if (!data.userId || !data.expiresAt || Date.parse(data.expiresAt) <= Date.now()) {
-    PropertiesService.getScriptProperties().deleteProperty(key); return null;
+  const expMs = data && data.expiresAt ? Date.parse(data.expiresAt) : NaN;
+  if (!data || !data.userId || !Number.isFinite(expMs) || expMs <= Date.now()) {
+    PropertiesService.getScriptProperties().deleteProperty(key);
+    if (cache) { try { cache.remove(key); } catch (_) {} }
+    return null;
+  }
+  if (cache && !fromCache) {
+    const ttl = Math.max(1, Math.min(MN_AUTH.SESSION_CACHE_TTL_SEC, Math.floor((expMs - Date.now()) / 1000)));
+    try { cache.put(key, raw, ttl); } catch (_) {}
   }
   return data;
 }
@@ -466,7 +572,10 @@ function mnAuthReadSession_(token) {
 function mnAuthDeleteSession_(token) {
   token = String(token || '');
   if (!/^[a-f0-9]{64}$/i.test(token)) return;
-  PropertiesService.getScriptProperties().deleteProperty(MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token));
+  const key = MN_AUTH.SESSION_PREFIX + mnAuthSha256Hex_(token);
+  PropertiesService.getScriptProperties().deleteProperty(key);
+  const cache = mnAuthGetCache_();
+  if (cache) { try { cache.remove(key); } catch (_) {} }
 }
 
 function mnAuthNormalizePhone_(value) {
@@ -671,4 +780,149 @@ function mnAuthConstantTimeEqual_(a,b) {
   for(let i=0;i<n;i++) diff |= (a.charCodeAt(i % (a.length || 1)) || 0) ^
     (b.charCodeAt(i % (b.length || 1)) || 0);
   return diff===0;
+}
+
+/** Admin-only staff directory read; never returns password_hash or password_salt. */
+function mnAuthListStaff_(filters, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.READ');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được xem danh sách nhân sự.');
+  filters = filters || {};
+  const query = String(filters.query || '').trim().toLocaleLowerCase('vi');
+  const statusFilter = String(filters.status || '').trim().toUpperCase();
+  const roleFilter = String(filters.roleCode || '').trim().toUpperCase();
+  const catalog = mnAuthzLoadCatalog_();
+
+  const rolesByUser = {};
+  MN_DB.all('UserRoles').forEach(ur => {
+    if (String(ur.status) !== 'ACTIVE' || ur.revoked_at) return;
+    const role = catalog.roleById[String(ur.role_id)];
+    if (!role) return;
+    const uid = String(ur.user_id);
+    if (!rolesByUser[uid]) rolesByUser[uid] = [];
+    if (!rolesByUser[uid].includes(role.role_code)) rolesByUser[uid].push(role.role_code);
+  });
+
+  const rows = MN_DB.all('Users').filter(u =>
+    ['ADMIN', 'STAFF'].includes(String(u.user_type))
+  ).map(u => {
+    const uid = String(u.user_id);
+    return {
+      userId: uid,
+      username: String(u.username || ''),
+      phone: String(u.phone || ''),
+      email: String(u.email || ''),
+      userType: String(u.user_type || ''),
+      fullName: String(u.full_name || ''),
+      status: String(u.status || ''),
+      roleCodes: rolesByUser[uid] || [],
+      lastLoginAt: String(u.last_login_at || ''),
+      createdAt: String(u.created_at || ''),
+      updatedAt: String(u.updated_at || '')
+    };
+  }).filter(item => {
+    if (statusFilter && item.status !== statusFilter) return false;
+    if (roleFilter && !item.roleCodes.includes(roleFilter)) return false;
+    if (query) {
+      const hay = [item.fullName, item.phone, item.email, item.username, item.userId].join(' ').toLocaleLowerCase('vi');
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  }).sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0) ||
+    a.fullName.localeCompare(b.fullName, 'vi'));
+
+  return { success: true, total: rows.length, items: rows };
+}
+
+/** Admin-only update of staff/admin display profile & contact details. */
+function mnAuthUpdateStaff_(userId, changes, reason, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.UPDATE');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được cập nhật tài khoản nhân sự.');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do cập nhật tài khoản.');
+  changes = changes || {};
+  const allowed = ['full_name', 'phone', 'email'];
+  Object.keys(changes).forEach(k => mnAssert_(allowed.includes(k), 'Không được phép cập nhật trường Users.' + k));
+
+  return MN_DB.withLock(() => {
+    const target = MN_DB.byId('Users', userId);
+    mnAssert_(target && ['ADMIN', 'STAFF'].includes(String(target.user_type)),
+      'Không tìm thấy tài khoản nhân sự cần cập nhật.', 'NOT_FOUND');
+
+    const users = MN_DB.all('Users');
+    const patch = {};
+
+    if (changes.full_name !== undefined) {
+      const name = String(changes.full_name || '').trim();
+      mnAssert_(name.length >= 2 && name.length <= 120, 'Họ tên phải từ 2 đến 120 ký tự.');
+      patch.full_name = name;
+    }
+    if (changes.phone !== undefined) {
+      const phone = mnAuthNormalizePhone_(changes.phone);
+      mnAssert_(phone.length >= 9 && phone.length <= 15 && /^\+?[0-9]+$/.test(phone),
+        'Số điện thoại chưa hợp lệ.');
+      const dupPhone = users.find(row =>
+        String(row.user_id) !== String(userId) &&
+        mnAuthNormalizePhone_(row.phone || row.username) === phone
+      );
+      mnAssert_(!dupPhone, 'Số điện thoại đã được đăng ký bởi tài khoản khác.', 'CONFLICT');
+      patch.phone = phone;
+      patch.username = phone;
+    }
+    if (changes.email !== undefined) {
+      const email = String(changes.email || '').trim().toLowerCase();
+      mnAssert_(!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Email không hợp lệ.');
+      const dupEmail = email && users.find(row =>
+        String(row.user_id) !== String(userId) &&
+        String(row.email || '').trim().toLowerCase() === email
+      );
+      mnAssert_(!dupEmail, 'Email đã được sử dụng bởi tài khoản khác.', 'CONFLICT');
+      patch.email = email;
+    }
+
+    mnAssert_(Object.keys(patch).length > 0, 'Không có thông tin cần cập nhật.');
+    const updated = MN_DB.updateUnlocked_('Users', userId, patch, principal.userId, String(reason).trim()).data;
+    return {
+      success: true,
+      user: {
+        userId: updated.user_id,
+        fullName: updated.full_name,
+        phone: updated.phone,
+        email: updated.email || '',
+        userType: updated.user_type,
+        status: updated.status
+      }
+    };
+  });
+}
+
+/** Admin-only status toggle (ACTIVE / LOCKED / DISABLED); protects against self-lockout and last-admin lockout. */
+function mnAuthSetStaffStatus_(userId, nextStatus, reason, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  mnAuthzRequirePermission_(principal, 'USER.DISABLE');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được thay đổi trạng thái tài khoản.');
+  nextStatus = String(nextStatus || '').trim().toUpperCase();
+  mnAssert_(['ACTIVE', 'LOCKED', 'DISABLED'].includes(nextStatus), 'Trạng thái tài khoản không hợp lệ.');
+  mnAssert_(String(reason || '').trim(), 'Bắt buộc ghi lý do thay đổi trạng thái tài khoản.');
+
+  return MN_DB.withLock(() => {
+    const target = MN_DB.byId('Users', userId);
+    mnAssert_(target && ['ADMIN', 'STAFF'].includes(String(target.user_type)),
+      'Không tìm thấy tài khoản nhân sự.', 'NOT_FOUND');
+    if (String(target.status) === nextStatus) {
+      return { success: true, unchanged: true, userId: String(userId), status: nextStatus };
+    }
+    if (nextStatus !== 'ACTIVE') {
+      mnAssert_(String(userId) !== String(principal.userId),
+        'Không thể tự khóa hoặc vô hiệu hóa tài khoản đang đăng nhập.', 'CONFLICT');
+      const activeAdmins = MN_DB.all('Users').filter(u =>
+        String(u.user_type) === 'ADMIN' && String(u.status) === 'ACTIVE' && String(u.user_id) !== String(userId)
+      );
+      if (String(target.user_type) === 'ADMIN') {
+        mnAssert_(activeAdmins.length > 0, 'Không thể khóa tài khoản ADMIN hoạt động cuối cùng.', 'CONFLICT');
+      }
+    }
+    MN_DB.updateUnlocked_('Users', userId, { status: nextStatus }, principal.userId, String(reason).trim());
+    return { success: true, userId: String(userId), status: nextStatus };
+  });
 }

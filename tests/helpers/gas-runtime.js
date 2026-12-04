@@ -12,24 +12,32 @@ function createGasRuntime(options = {}) {
     sheetReads: 0,
     sheetWrites: 0,
     formatCalls: 0,
-    openByIdCalls: 0
+    openByIdCalls: 0,
+    flushCalls: 0,
+    propsReads: 0,
+    propsWrites: 0,
+    propsDeletes: 0
   };
 
   // --- PropertiesService ---
   const propsStore = new Map(Object.entries(options.properties || {}));
   const scriptProperties = {
     getProperty(key) {
+      stats.propsReads++;
       return propsStore.has(String(key)) ? String(propsStore.get(String(key))) : null;
     },
     setProperty(key, value) {
+      stats.propsWrites++;
       propsStore.set(String(key), String(value));
       return this;
     },
     deleteProperty(key) {
+      stats.propsDeletes++;
       propsStore.delete(String(key));
       return this;
     },
     getProperties() {
+      stats.propsReads++;
       const out = {};
       for (const [k, v] of propsStore.entries()) out[k] = v;
       return out;
@@ -136,8 +144,28 @@ function createGasRuntime(options = {}) {
       }
       return this;
     }
+    setNumberFormats(matrix) {
+      stats.formatCalls++;
+      for (let r = 0; r < matrix.length; r++) {
+        for (let c = 0; c < matrix[r].length; c++) {
+          this._sheet._setFormat(this._row + r, this._col + c, matrix[r][c]);
+        }
+      }
+      return this;
+    }
     getNumberFormat() {
       return this._sheet._getFormat(this._row, this._col);
+    }
+    getNumberFormats() {
+      const out = [];
+      for (let r = 0; r < this._numRows; r++) {
+        const line = [];
+        for (let c = 0; c < this._numCols; c++) {
+          line.push(this._sheet._getFormat(this._row + r, this._col + c));
+        }
+        out.push(line);
+      }
+      return out;
     }
     setFontWeight() { return this; }
     createFilter() {
@@ -294,7 +322,9 @@ function createGasRuntime(options = {}) {
     getActiveSpreadsheet() {
       return activeWorkbook;
     },
-    flush() {},
+    flush() {
+      stats.flushCalls++;
+    },
     newDataValidation() {
       let listValues = [];
       return {

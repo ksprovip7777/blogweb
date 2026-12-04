@@ -249,3 +249,239 @@ test('Pure-JS V8 PBKDF2-HMAC-SHA256 matches Node crypto.pbkdf2Sync bit-for-bit a
     assert.ok(elapsedMs < 2000, `PBKDF2 should run fast in V8 (took ${elapsedMs}ms)`);
   }
 });
+
+test('Staff provisioning enforces lock/uniqueness, supports idempotency_key, and caches sessions', () => {
+  const gas = bootstrapTestPlatform();
+  const adminLogin = gas.post({ action: 'mnAuthStaffLogin', phone: '0900000001', password: 'AdminPassword123!' });
+  assert.equal(adminLogin.success, true);
+
+  // Subsequent mnAuthMe hits ScriptCache for session lookup (0 PropertiesService session reads)
+  const me1 = gas.post({ action: 'mnAuthMe', sessionToken: adminLogin.sessionToken });
+  assert.equal(me1.authenticated, true);
+  gas.stats.propsReads = 0;
+  const me2 = gas.post({ action: 'mnAuthMe', sessionToken: adminLogin.sessionToken });
+  assert.equal(me2.authenticated, true);
+  assert.equal(gas.stats.propsReads, 1); // Only 1 mnDbId_(true) check at beginRequest_(), 0 session property reads
+
+  // Create staff with idempotency_key
+  gas.stats.flushCalls = 0;
+  const staff1 = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      phone: '0938141966',
+      fullName: 'Võ Quang Hiếu',
+      email: 'HieuVQ.VietTiep@gmail.com',
+      password: 'StaffPassword123!',
+      roleCodes: ['SALES'],
+      idempotency_key: 'STF-IDEM-KEY-0001'
+    }
+  });
+  assert.equal(staff1.success, true);
+  assert.equal(staff1.email, 'hieuvq.viettiep@gmail.com');
+  assert.equal(gas.stats.flushCalls, 1); // Single atomic lock + flush for Users + UserRoles
+
+  // Idempotent replay with same key & payload returns same userId without duplicating Users
+  const replay = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      phone: '+84 938 141 966',
+      fullName: 'Võ Quang Hiếu',
+      email: 'hieuvq.viettiep@gmail.com',
+      password: 'StaffPassword123!',
+      roleCodes: ['SALES'],
+      idempotency_key: 'STF-IDEM-KEY-0001'
+    }
+  });
+  assert.equal(replay.success, true);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.userId, staff1.userId);
+  assert.equal(gas.db.all('Users').filter(u => u.phone === '0938141966').length, 1);
+
+  // Same idempotency_key with different payload rejected with CONFLICT
+  const mismatch = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      phone: '0938141999',
+      fullName: 'Khác Tên',
+      password: 'StaffPassword123!',
+      roleCodes: ['SALES'],
+      idempotency_key: 'STF-IDEM-KEY-0001'
+    }
+  });
+  assert.equal(mismatch.success, false);
+  assert.equal(mismatch.code, 'CONFLICT');
+
+  // Duplicate normalized phone without same idempotency_key rejected with CONFLICT
+  const dupPhone = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      phone: '+84 938 141 966',
+      fullName: 'Trùng SĐT',
+      email: 'other@test.local',
+      password: 'StaffPassword123!',
+      roleCodes: ['DRIVER']
+    }
+  });
+  assert.equal(dupPhone.success, false);
+  assert.equal(dupPhone.code, 'CONFLICT');
+
+  // Duplicate email (case-insensitive) rejected with CONFLICT
+  const dupEmail = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      phone: '0938141888',
+      fullName: 'Trùng Email',
+      email: 'hieuvq.viettiep@gmail.com',
+      password: 'StaffPassword123!',
+      roleCodes: ['DRIVER']
+    }
+  });
+  assert.equal(dupEmail.success, false);
+  assert.equal(dupEmail.code, 'CONFLICT');
+  assert.equal(gas.db.all('Users').filter(u => u.phone === '0938141966').length, 1);
+
+  // AuditLogs must redact password_hash & password_salt for Users
+  const userAudit = gas.db.all('AuditLogs').find(a => a.entity_type === 'Users' && a.entity_id === staff1.userId);
+  assert.ok(userAudit);
+  const parsedAfter = JSON.parse(userAudit.after_json);
+  assert.equal(parsedAfter.password_hash, '[REDACTED]');
+  assert.equal(parsedAfter.password_salt, '[REDACTED]');
+});
+
+test('Staff management, CRM edit/search, and workspace RBAC endpoints enforce strict scoping', () => {
+  const gas = bootstrapTestPlatform();
+  const adminToken = gas.post({ action: 'mnAuthStaffLogin', phone: '0900000001', password: 'AdminPassword123!' }).sessionToken;
+  const createStaff = (phone, fullName, roleCode) => {
+    const res = gas.post({
+      action: 'mnAuthCreateStaff',
+      sessionToken: adminToken,
+      input: { phone, fullName, password: 'StaffPassword123!', roleCodes: [roleCode] }
+    });
+    assert.equal(res.success, true);
+    const login = gas.post({ action: 'mnAuthStaffLogin', phone, password: 'StaffPassword123!' });
+    assert.equal(login.success, true);
+    return { userId: res.userId, token: login.sessionToken };
+  };
+  const sales1 = createStaff('0900000011', 'Sales One', 'SALES');
+  const sales2 = createStaff('0900000012', 'Sales Two', 'SALES');
+  const adminMe = gas.post({ action: 'mnAuthMe', sessionToken: adminToken });
+
+  // mnAuthListStaff: Admin sees list without password secrets; Sales rejected
+  const staffListDenied = gas.post({ action: 'mnAuthListStaff', sessionToken: sales1.token, filters: {} });
+  assert.equal(staffListDenied.success, false);
+  const staffList = gas.post({ action: 'mnAuthListStaff', sessionToken: adminToken, filters: {} });
+  assert.equal(staffList.success, true);
+  assert.ok(staffList.items.length >= 3);
+  staffList.items.forEach(item => {
+    assert.equal(item.password_hash, undefined);
+    assert.equal(item.password_salt, undefined);
+  });
+
+  // mnAuthUpdateStaff & mnAuthSetStaffStatus guards
+  const updStaff = gas.post({
+    action: 'mnAuthUpdateStaff',
+    sessionToken: adminToken,
+    userId: sales1.userId,
+    changes: { full_name: 'Sales One Updated', email: 'sales1@lotusglass.local' },
+    reason: 'Cập nhật hồ sơ Sales 1'
+  });
+  assert.equal(updStaff.success, true);
+  assert.equal(updStaff.user.fullName, 'Sales One Updated');
+
+  const selfLock = gas.post({
+    action: 'mnAuthSetStaffStatus',
+    sessionToken: adminToken,
+    userId: adminMe.user.userId,
+    status: 'LOCKED',
+    reason: 'Test tự khóa'
+  });
+  assert.equal(selfLock.success, false);
+  assert.equal(selfLock.code, 'CONFLICT');
+
+  const lockSales2 = gas.post({
+    action: 'mnAuthSetStaffStatus',
+    sessionToken: adminToken,
+    userId: sales2.userId,
+    status: 'LOCKED',
+    reason: 'Tạm khóa tài khoản thử nghiệm'
+  });
+  assert.equal(lockSales2.success, true);
+  assert.equal(gas.post({ action: 'mnAuthSetStaffStatus', sessionToken: adminToken, userId: sales2.userId, status: 'ACTIVE', reason: 'Mở lại tài khoản' }).success, true);
+
+  // CRM Search (via CustomerContacts phone!) + Update Customer + Update Address scope isolation
+  const cust1 = gas.post({
+    action: 'mnCrmCreateCustomer',
+    sessionToken: sales1.token,
+    input: { customer_name: 'Nhà hàng Pha Lê Q1', phone: '0911222333', customer_type: 'HORECA' }
+  });
+  assert.equal(cust1.success, true);
+  const addr1 = gas.post({
+    action: 'mnCrmAddCustomerAddress',
+    sessionToken: sales1.token,
+    input: {
+      idempotency_key: 'ADDR-RBAC-0001',
+      customer_id: cust1.customerId,
+      recipient_name: 'Chị Lan',
+      recipient_phone: '0911222333',
+      province: 'TP.HCM',
+      district: 'Quận 1',
+      address_line: '12 Nguyễn Huệ'
+    }
+  });
+  assert.equal(addr1.success, true);
+
+  // Empty query returns Sales1's customers, phone search works via joined CustomerContacts
+  const searchEmpty = gas.post({ action: 'mnCrmSearchCustomers', sessionToken: sales1.token, filters: {} });
+  assert.equal(searchEmpty.success, true);
+  assert.ok(searchEmpty.items.some(c => c.customerId === cust1.customerId && c.phone === '0911222333'));
+
+  const searchPhone = gas.post({ action: 'mnCrmSearchCustomers', sessionToken: sales1.token, filters: { query: '0911222333' } });
+  assert.equal(searchPhone.items.length, 1);
+
+  const sales2DeniedCust = gas.post({
+    action: 'mnCrmUpdateCustomer',
+    sessionToken: sales2.token,
+    customerId: cust1.customerId,
+    changes: { customer_name: 'Hijack' },
+    reason: 'Unauthorized'
+  });
+  assert.equal(sales2DeniedCust.success, false);
+
+  const sales1UpdCust = gas.post({
+    action: 'mnCrmUpdateCustomer',
+    sessionToken: sales1.token,
+    customerId: cust1.customerId,
+    changes: { customer_name: 'Nhà hàng Pha Lê Premium', phone: '0911222444' },
+    reason: 'Đổi tên và SĐT khách'
+  });
+  assert.equal(sales1UpdCust.success, true);
+
+  const sales1UpdAddr = gas.post({
+    action: 'mnCrmUpdateCustomerAddress',
+    sessionToken: sales1.token,
+    addressId: addr1.addressId,
+    changes: { address_line: '18 Lê Lợi', district: 'Quận 1' },
+    reason: 'Cập nhật số nhà mới'
+  });
+  assert.equal(sales1UpdAddr.success, true);
+
+  // Workspace RBAC isolation: Sales denied Finance & Delivery resources; Customer denied all internal workspaces
+  const custReg = gas.post({
+    action: 'mnAuthRegister',
+    phone: '0988777666',
+    password: 'CustPassword123!',
+    fullName: 'Khách Thường'
+  });
+  assert.equal(custReg.success, true);
+
+  assert.equal(gas.post({ action: 'mnFinanceGetStaffWorkspace', sessionToken: sales1.token }).success, false);
+  assert.equal(gas.post({ action: 'mnDeliveryListStaffResources', sessionToken: sales1.token }).success, false);
+  assert.equal(gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: custReg.sessionToken }).success, false);
+  assert.equal(gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: custReg.sessionToken }).success, false);
+  assert.equal(gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: custReg.sessionToken }).success, false);
+});

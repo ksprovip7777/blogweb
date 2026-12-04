@@ -389,72 +389,74 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
       const payload=JSON.parse(r[index.normalized_json]);
       const hash=String(r[index.payload_hash]);
       const sourceCode=String(payload.source_customer_code);
-      let current=MN_DB.all('KVSourceCustomers').find(x=>
-        x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
-        String(x.source_customer_code)===sourceCode);
-      const now=mnNow_(),sourceFileId=r[index.source_file_id]||'';
-      if(!current){
-        const kvCustomerId=mnId_();
-        const base={
-          kv_customer_id:kvCustomerId,source_system:'KIOTVIET',
-          source_scope_code:'MN_PPTANSAIGON',source_customer_id:'',
-          source_customer_code:sourceCode,source_customer_type:payload.source_customer_type,
-          source_created_branch:payload.source_created_branch,
-          source_customer_name:payload.source_customer_name,source_phone:payload.source_phone,
-          source_address:payload.source_address,source_delivery_area:payload.source_delivery_area,
-          source_ward:payload.source_ward,source_birth_date:payload.source_birth_date,
-          source_gender:payload.source_gender,source_email:payload.source_email,
-          source_facebook:payload.source_facebook,source_customer_group:payload.source_customer_group,
-          source_note:payload.source_note,source_invoice_data_json:payload.source_invoice_data_json,
-          source_assigned_staff_name:payload.source_assigned_staff_name,
-          source_creator_name:payload.source_creator_name,source_created_at_raw:payload.source_created_at_raw,
-          source_last_transaction_at_raw:payload.source_last_transaction_at_raw,
-          source_current_receivable:payload.source_current_receivable,
-          source_total_sales:payload.source_total_sales,
-          source_net_sales_after_returns:payload.source_net_sales_after_returns,
-          source_status:payload.source_status,current_payload_json:JSON.stringify(payload),
-          current_payload_hash:hash,current_version_id:'',first_imported_at:now,last_imported_at:now,
-          last_seen_batch_id:batchId,source_file_id:sourceFileId,source_row_number:r[index.source_row_number]
-        };
-        MN_DB.insert('KVSourceCustomers',base,actorId||null);
-        const versionId=mnKvAppendCustomerVersion_(kvCustomerId,1,payload,hash,batchId,sourceFileId,'FIRST_IMPORT',actorId);
-        MN_DB.update('KVSourceCustomers',kvCustomerId,{current_version_id:versionId},actorId||null,'Set first source version');
-        current=MN_DB.byId('KVSourceCustomers',kvCustomerId);created++;
-        r[index.result_entity_id]=kvCustomerId;r[index.result_action]='CREATED';
-      }else if(String(current.current_payload_hash)===hash){
-        const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
-          String(v.kv_customer_id)===String(current.kv_customer_id));
-        let linkedVersion=current.current_version_id;
-        if(!linkedVersion){
-          const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
-          linkedVersion=latest&&String(latest.payload_hash)===hash
-            ?latest.version_id
-            :mnKvAppendCustomerVersion_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
-              payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
+      const sourceFileId=r[index.source_file_id]||'';
+      const commitResult=MN_DB.withLock(()=>{
+        let current=MN_DB.all('KVSourceCustomers').find(x=>
+          x.source_system==='KIOTVIET'&&x.source_scope_code==='MN_PPTANSAIGON'&&
+          String(x.source_customer_code)===sourceCode);
+        const now=mnNow_();
+        if(!current){
+          const kvCustomerId=mnId_();
+          const base={
+            kv_customer_id:kvCustomerId,source_system:'KIOTVIET',
+            source_scope_code:'MN_PPTANSAIGON',source_customer_id:'',
+            source_customer_code:sourceCode,source_customer_type:payload.source_customer_type,
+            source_created_branch:payload.source_created_branch,
+            source_customer_name:payload.source_customer_name,source_phone:payload.source_phone,
+            source_address:payload.source_address,source_delivery_area:payload.source_delivery_area,
+            source_ward:payload.source_ward,source_birth_date:payload.source_birth_date,
+            source_gender:payload.source_gender,source_email:payload.source_email,
+            source_facebook:payload.source_facebook,source_customer_group:payload.source_customer_group,
+            source_note:payload.source_note,source_invoice_data_json:payload.source_invoice_data_json,
+            source_assigned_staff_name:payload.source_assigned_staff_name,
+            source_creator_name:payload.source_creator_name,source_created_at_raw:payload.source_created_at_raw,
+            source_last_transaction_at_raw:payload.source_last_transaction_at_raw,
+            source_current_receivable:payload.source_current_receivable,
+            source_total_sales:payload.source_total_sales,
+            source_net_sales_after_returns:payload.source_net_sales_after_returns,
+            source_status:payload.source_status,current_payload_json:JSON.stringify(payload),
+            current_payload_hash:hash,current_version_id:'',first_imported_at:now,last_imported_at:now,
+            last_seen_batch_id:batchId,source_file_id:sourceFileId,source_row_number:r[index.source_row_number]
+          };
+          MN_DB.insertUnlocked_('KVSourceCustomers',base,actorId||null);
+          const versionId=mnKvAppendCustomerVersionUnlocked_(kvCustomerId,1,payload,hash,batchId,sourceFileId,'FIRST_IMPORT',actorId);
+          MN_DB.updateUnlocked_('KVSourceCustomers',kvCustomerId,{current_version_id:versionId},actorId||null,'Set first source version');
+          return {entityId:kvCustomerId,action:'CREATED'};
         }
-        // Re-apply canonical source fields even when the hash is unchanged.
-        // This repairs legacy cell types (e.g. numeric phone / Date in TEXT columns)
-        // without creating a new source version.
-        const canonicalRepair={};
-        Object.keys(payload).forEach(k=>{if(k!=='raw_source')canonicalRepair[k]=payload[k];});
-        Object.assign(canonicalRepair,{
-          current_version_id:linkedVersion,
-          current_payload_json:JSON.stringify(payload),current_payload_hash:hash,
-          last_imported_at:now,last_seen_batch_id:batchId,
-          source_file_id:sourceFileId||current.source_file_id,
-          source_row_number:r[index.source_row_number]
-        });
-        MN_DB.update('KVSourceCustomers',current.kv_customer_id,canonicalRepair,
-          actorId||null,'Unchanged source payload seen again / canonical type repair');
-        unchanged++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='UNCHANGED';
-      }else{
+        if(String(current.current_payload_hash)===hash){
+          const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
+            String(v.kv_customer_id)===String(current.kv_customer_id));
+          let linkedVersion=current.current_version_id;
+          if(!linkedVersion){
+            const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
+            linkedVersion=latest&&String(latest.payload_hash)===hash
+              ?latest.version_id
+              :mnKvAppendCustomerVersionUnlocked_(current.kv_customer_id,versions.length?Math.max.apply(null,versions.map(v=>Number(v.version_number)||0))+1:1,
+                payload,hash,batchId,sourceFileId,versions.length?'UPDATE':'FIRST_IMPORT',actorId);
+          }
+          // Re-apply canonical source fields even when the hash is unchanged.
+          // This repairs legacy cell types (e.g. numeric phone / Date in TEXT columns)
+          // without creating a new source version.
+          const canonicalRepair={};
+          Object.keys(payload).forEach(k=>{if(k!=='raw_source')canonicalRepair[k]=payload[k];});
+          Object.assign(canonicalRepair,{
+            current_version_id:linkedVersion,
+            current_payload_json:JSON.stringify(payload),current_payload_hash:hash,
+            last_imported_at:now,last_seen_batch_id:batchId,
+            source_file_id:sourceFileId||current.source_file_id,
+            source_row_number:r[index.source_row_number]
+          });
+          MN_DB.updateUnlocked_('KVSourceCustomers',current.kv_customer_id,canonicalRepair,
+            actorId||null,'Unchanged source payload seen again / canonical type repair');
+          return {entityId:current.kv_customer_id,action:'UNCHANGED'};
+        }
         const versions=MN_DB.all('KVSourceCustomerVersions').filter(v=>
           String(v.kv_customer_id)===String(current.kv_customer_id));
         const latest=versions.sort((a,b)=>Number(b.version_number)-Number(a.version_number))[0];
         const nextVersion=versions.reduce((m,v)=>Math.max(m,Number(v.version_number)||0),0)+1;
         const versionId=latest&&String(latest.payload_hash)===hash
           ?latest.version_id
-          :mnKvAppendCustomerVersion_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
+          :mnKvAppendCustomerVersionUnlocked_(current.kv_customer_id,nextVersion,payload,hash,batchId,sourceFileId,'UPDATE',actorId);
         const changes={};
         Object.keys(payload).forEach(k=>{if(k!=='raw_source')changes[k]=payload[k];});
         Object.assign(changes,{
@@ -464,9 +466,13 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
           source_file_id:sourceFileId||current.source_file_id,
           source_row_number:r[index.source_row_number]
         });
-        MN_DB.update('KVSourceCustomers',current.kv_customer_id,changes,actorId||null,'Source payload changed');
-        changed++;r[index.result_entity_id]=current.kv_customer_id;r[index.result_action]='CHANGED';
-      }
+        MN_DB.updateUnlocked_('KVSourceCustomers',current.kv_customer_id,changes,actorId||null,'Source payload changed');
+        return {entityId:current.kv_customer_id,action:'CHANGED'};
+      });
+      if(commitResult.action==='CREATED') created++;
+      else if(commitResult.action==='UNCHANGED') unchanged++;
+      else changed++;
+      r[index.result_entity_id]=commitResult.entityId;r[index.result_action]=commitResult.action;
       r[index.stage_status]='COMMITTED';r[index.processed_at]=mnNow_();processed++;
     }catch(e){
       r[index.stage_status]='ERROR';r[index.error_message]=String(e.message||e);
@@ -498,7 +504,7 @@ function mnKvProcessCustomerBatch(batchId,actorId) {
     errors:totalErrors,filteredOutOfScope:filtered,status:finalStatus};
 }
 
-function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
+function mnKvAppendCustomerVersionUnlocked_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
   const existing=MN_DB.all('KVSourceCustomerVersions').find(v=>
     String(v.kv_customer_id)===String(kvCustomerId)&&Number(v.version_number)===Number(versionNumber));
   if(existing){
@@ -507,13 +513,19 @@ function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batc
     return existing.version_id;
   }
   const id=mnId_();
-  MN_DB.insert('KVSourceCustomerVersions',{
+  MN_DB.insertUnlocked_('KVSourceCustomerVersions',{
     version_id:id,kv_customer_id:kvCustomerId,version_number:versionNumber,
     payload_json:JSON.stringify(payload),payload_hash:hash,captured_at:mnNow_(),
     change_type:changeType,import_batch_id:batchId,source_file_id:sourceFileId||'',
     captured_by:actorId||''
   },actorId||null);
   return id;
+}
+
+function mnKvAppendCustomerVersion_(kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId) {
+  return MN_DB.withLock(()=>mnKvAppendCustomerVersionUnlocked_(
+    kvCustomerId,versionNumber,payload,hash,batchId,sourceFileId,changeType,actorId
+  ));
 }
 
 /** Requeue failed processing rows after an Admin has reviewed their error. */
