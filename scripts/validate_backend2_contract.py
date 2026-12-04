@@ -148,6 +148,34 @@ def main() -> None:
         if expected_mode and f"data-portal-mode='{expected_mode}'" not in theme_text and f'data-portal-mode="{expected_mode}"' not in theme_text:
             errors.append(f"{theme_name} is missing data-portal-mode='{expected_mode}'")
 
+        # Mirror Google Blogger's server-side SkinVariables XML compiler (prevents InvalidVariableException)
+        skin_match = re.search(r"<b:skin><!\[CDATA\[(.*?)\]\]></b:skin>", theme_text, re.S)
+        if skin_match:
+            skin_body = skin_match.group(1)
+            skin_fragments = re.findall(r"<Group\b.*?</Group>|<Variable\b[^>]*/>", skin_body, re.S)
+            # Only parse top-level Group blocks and standalone Variable tags
+            stripped_groups = re.sub(r"<Group\b.*?</Group>", "", skin_body, flags=re.S)
+            groups = re.findall(r"<Group\b.*?</Group>", skin_body, re.S)
+            standalone_vars = re.findall(r"<Variable\b[^>]*/>", stripped_groups, re.S)
+            if groups or standalone_vars:
+                skin_xml = "<SkinVariables>" + "\n".join(groups + standalone_vars) + "</SkinVariables>"
+                try:
+                    skin_root = ET.fromstring(skin_xml)
+                except ET.ParseError as exc:
+                    errors.append(f"{theme_name} <b:skin> variables are not well-formed XML (Blogger InvalidVariableException): {exc}")
+                else:
+                    for var_el in skin_root.iter("Variable"):
+                        vname = var_el.attrib.get("name", "<unnamed>")
+                        vtype = var_el.attrib.get("type", "")
+                        vdef = var_el.attrib.get("default")
+                        vval = var_el.attrib.get("value")
+                        if not vdef or not vval:
+                            errors.append(f"{theme_name} <Variable name='{vname}'> must define both default and value")
+                        if vtype == "font" and vdef and not re.match(r"^(normal|italic)\s+(normal|bold)\s+\d+(px|em|rem)\s+.+", vdef):
+                            errors.append(f"{theme_name} <Variable name='{vname}' type='font'> has non-standard Blogger font format: {vdef}")
+                        if vtype == "length" and vdef and not re.match(r"^\d+(px|em|rem|%)$", vdef):
+                            errors.append(f"{theme_name} <Variable name='{vname}' type='length'> must include valid CSS unit: {vdef}")
+
     if errors:
         for error in errors:
             print("ERROR:", error)

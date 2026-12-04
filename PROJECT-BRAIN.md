@@ -104,6 +104,14 @@ Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô
   3. **Hỗ trợ tức thì khi khách ngại thao tác:** Thanh đáy cố định trên điện thoại (`🏠 Trang chủ · 🛍️ Đặt hàng · 📞 Gọi ngay · 💬 Zalo`) sửa số điện thoại/Zalo ngay trong Blogger Layout (`HTML7`) không cần sửa code.
   4. **Đầy đủ chuẩn Blogger Post + Page:** Tách giao diện rõ ràng cho Trang chủ (`isHomepage`), Bài viết sản phẩm (`isPost`), Trang tĩnh (`isPage`: Giới thiệu, Hướng dẫn mua hàng, Chính sách đổi bể vỡ, Liên hệ), Danh mục Nhãn (`isLabelSearch`), Tìm kiếm (`isSearch`) và 404 thân thiện (`isError`).
 
+### Bài học #10 — Tránh lỗi `InvalidVariableException` trong `<b:skin>` của Blogger & Mô-đun hóa No-Code
+- **Sự cố thực tế:** Khi dán `theme-customer.xml` vào Blogger, trình biên dịch skin của Blogger báo `com.google.blogger.b2.layouts.framework.skin.InvalidVariableException: The skin variables could not be parsed as they are not well-formed`.
+- **Nguyên nhân gốc:** Trình phân tích XML ngoài của tệp theme bỏ qua nội dung bên trong `<b:skin><![CDATA[...]]></b:skin>`, nhưng máy chủ Blogger **tách riêng các thẻ `<Group>`/`<Variable>` ra bọc vào `<SkinVariables>...</SkinVariables>` và parse XML nghiêm ngặt**. Ký tự `&` chưa escape (`&amp;`) trong `description="Màu nền thẻ & khung sản phẩm"` và `description="Kiểu chữ & Bố cục..."` làm vỡ XML ngay lập tức; đồng thời `type="font"` chuẩn Blogger nên dùng `normal normal <size>px <family>` thay vì số `400`.
+- **Giải pháp triệt để đã áp dụng:**
+  1. Sửa toàn bộ `<Group>`/`<Variable>` trong `theme-customer.xml` và `theme-internal.xml` (loại bỏ `&` thô, dùng chuẩn `normal normal 16px Arial, Helvetica, sans-serif`, bổ sung nhóm màu nút Gọi/Zalo/Nhãn).
+  2. Tích hợp **trình giả lập kiểm tra `<SkinVariables>` của Blogger ngay trong `scripts/validate_backend2_contract.py`** → `npm run check` và GitHub Actions CI tự động bắt lỗi `InvalidVariableException` trước khi đẩy code, không bao giờ tái diễn.
+  3. Nâng cấp kiến trúc No-Code mở rộng: tách `Blog1` thành các `<b:includable>` tái sử dụng (`mnBreadcrumb`, `mnPostCard`, `mnPostSchema`), bổ sung khe cắm mở rộng `mn-before-portal` & `mn-after-blog`, và thêm widget ẩn `HTML8`/`HTML3` (`mn-system-config`) cho phép đổi URL Worker ngay trong Blogger **Bố cục (Layout)** mà không cần sửa HTML/XML.
+
 ---
 
 ## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao

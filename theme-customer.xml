@@ -175,17 +175,22 @@ Blogger Theme Designer Variables — Lotus Glass (Chủ đề -> Tùy chỉnh)
 <Group description="Màu sắc thương hiệu Lotus Glass">
   <Variable name="brand.primary" description="Màu chủ đạo (Nút bấm, Thanh tìm kiếm)" type="color" default="#126b68" value="#126b68"/>
   <Variable name="brand.primaryHover" description="Màu chủ đạo khi di chuột" type="color" default="#0d5452" value="#0d5452"/>
-  <Variable name="brand.accent" description="Màu điểm nhấn nổi bật (Khuyến mãi, Gọi ngay)" type="color" default="#d9532f" value="#d9532f"/>
+  <Variable name="brand.accent" description="Màu điểm nhấn nổi bật (Khuyến mãi)" type="color" default="#d9532f" value="#d9532f"/>
   <Variable name="body.background" description="Màu nền trang" type="color" default="#f4f7fa" value="#f4f7fa"/>
-  <Variable name="surface.background" description="Màu nền thẻ & khung sản phẩm" type="color" default="#ffffff" value="#ffffff"/>
+  <Variable name="surface.background" description="Màu nền thẻ và khung sản phẩm" type="color" default="#ffffff" value="#ffffff"/>
   <Variable name="text.color" description="Màu chữ chính (Tương phản cao dễ đọc)" type="color" default="#12212d" value="#12212d"/>
   <Variable name="text.muted" description="Màu chữ phụ" type="color" default="#475a68" value="#475a68"/>
   <Variable name="border.color" description="Màu đường viền" type="color" default="#d5e1ea" value="#d5e1ea"/>
   <Variable name="topbar.background" description="Màu nền thanh trên cùng" type="color" default="#0e4f4d" value="#0e4f4d"/>
   <Variable name="topbar.color" description="Màu chữ thanh trên cùng" type="color" default="#ffffff" value="#ffffff"/>
 </Group>
-<Group description="Kiểu chữ & Bố cục thân thiện người lớn tuổi">
-  <Variable name="body.font" description="Font chữ nội dung (mặc định to rõ 16px)" type="font" default="normal 400 16px Inter, system-ui, -apple-system, sans-serif" value="normal 400 16px Inter, system-ui, -apple-system, sans-serif"/>
+<Group description="Nút hỗ trợ và Nhãn danh mục">
+  <Variable name="call.background" description="Màu nút Gọi ngay" type="color" default="#d9532f" value="#d9532f"/>
+  <Variable name="zalo.background" description="Màu nút Nhắn Zalo" type="color" default="#0068ff" value="#0068ff"/>
+  <Variable name="pill.background" description="Màu nền nhãn danh mục" type="color" default="#e6f4f3" value="#e6f4f3"/>
+</Group>
+<Group description="Kiểu chữ và Bố cục thân thiện người lớn tuổi">
+  <Variable name="body.font" description="Font chữ nội dung (mặc định to rõ 16px)" type="font" default="normal normal 16px Arial, Helvetica, sans-serif" value="normal normal 16px Arial, Helvetica, sans-serif"/>
   <Variable name="container.width" description="Chiều rộng tối đa trang" type="length" default="1220px" min="960px" max="1440px" value="1220px"/>
   <Variable name="card.radius" description="Độ bo góc thẻ" type="length" default="14px" min="4px" max="24px" value="14px"/>
 </Group>
@@ -519,7 +524,7 @@ a:hover { color: $(brand.primaryHover); text-decoration: underline; }
   display: inline-block;
   padding: 3px 10px;
   border-radius: 999px;
-  background: #e6f4f3;
+  background: $(pill.background);
   color: $(brand.primary);
   font-size: 12px;
   font-weight: 700;
@@ -626,8 +631,16 @@ a:hover { color: $(brand.primaryHover); text-decoration: underline; }
   color: $(text.color);
   text-decoration: none;
 }
-.mn-mobile-bar a.is-call { background: $(brand.accent); color: #ffffff; }
-.mn-mobile-bar a.is-zalo { background: #0068ff; color: #ffffff; }
+.mn-mobile-bar a.is-call { background: $(call.background); color: #ffffff; }
+.mn-mobile-bar a.is-zalo { background: $(zalo.background); color: #ffffff; }
+.mn-slot-zone { padding: 8px 0; }
+.mn-slot-zone .widget {
+  background: $(surface.background);
+  border: 1px solid $(border.color);
+  border-radius: $(card.radius);
+  padding: 16px;
+  margin-bottom: 12px;
+}
 .mn-mobile-bar .ico { font-size: 20px; line-height: 1.1; }
 @media (min-width: 820px) {
   .mn-mobile-bar { display: none; }
@@ -767,12 +780,17 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </section>
   </b:if>
 
-  <!-- 4. Khu Banner khuyến mãi Trang chủ (Kéo-thả ảnh/banner trong Blogger Bố cục) -->
+  <!-- 4. Khu Banner khuyến mãi & Khe cắm mở rộng No-Code Trang chủ (Kéo-thả tự do trong Blogger Bố cục) -->
   <b:if cond="data:view.isHomepage">
     <div class="mn-wrap mn-hero-zone">
       <b:section class="mn-hero-section" id="mn-hero-banner" showaddelement="yes" />
     </div>
   </b:if>
+
+  <!-- Khe cắm mở rộng No-Code trước Cổng Đặt Hàng (Gắn Video hướng dẫn, Flash Sale, Thông báo nghỉ lễ...) -->
+  <div class="mn-wrap mn-slot-zone">
+    <b:section class="mn-before-portal-sec" id="mn-before-portal" showaddelement="yes" />
+  </div>
 
   <!-- 5. Nội dung chính: Cổng Đặt Hàng + Bài Viết (Post) + Trang Tĩnh (Page) -->
   <main id="mn-main-content" role="main">
@@ -783,10 +801,67 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       </section>
     </b:if>
 
-    <!-- Widget Blog1 chuẩn Blogger: hiển thị Bài viết (Post), Trang tĩnh (Page), Danh mục (Label), Tìm kiếm & 404 -->
+    <!-- Widget Blog1 chuẩn Blogger dạng mô-đun (<b:includable>) dễ nâng cấp & bảo trì -->
     <section aria-label="Sản phẩm giới thiệu, bài viết và trang thông tin" class="mn-wrap mn-content-section">
       <b:section class="main" id="main" showaddelement="yes">
-        <b:widget id="Blog1" locked="false" title="Bài viết sản phẩm &amp; Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
+        <b:widget id="Blog1" locked="false" title="Bài viết sản phẩm và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
+          <b:includable id="mnBreadcrumb" var="post">
+            <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
+              <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
+              <b:if cond="data:post.labels">
+                <b:loop index="idx" values="data:post.labels" var="label">
+                  <b:if cond="data:idx == 0">
+                    <a expr:href="data:label.url"><data:label.name/></a> &#8250;
+                  </b:if>
+                </b:loop>
+              </b:if>
+              <span><data:post.title/></span>
+            </nav>
+          </b:includable>
+
+          <b:includable id="mnPostCard" var="post">
+            <article class="mn-post-card">
+              <b:if cond="data:post.featuredImage">
+                <a class="mn-post-thumb-wrap" expr:href="data:post.url">
+                  <img class="mn-post-thumb" expr:alt="data:post.title" expr:src="resizeImage(data:post.featuredImage, 640, &quot;4:3&quot;)" loading="lazy" />
+                </a>
+              </b:if>
+              <div class="mn-post-card-body">
+                <b:if cond="data:post.labels">
+                  <div class="mn-label-row">
+                    <b:loop index="idx" values="data:post.labels" var="label">
+                      <b:if cond="data:idx lt 2">
+                        <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
+                      </b:if>
+                    </b:loop>
+                  </div>
+                </b:if>
+                <h3 class="mn-post-title"><a expr:href="data:post.url"><data:post.title/></a></h3>
+                <p class="mn-post-excerpt"><data:post.snippets.short/></p>
+                <a class="mn-btn-big is-outline" expr:href="data:post.url">Xem chi tiết &#8594;</a>
+              </div>
+            </article>
+          </b:includable>
+
+          <b:includable id="mnPostSchema" var="post">
+            <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@type": "BlogPosting",
+              "headline": "<data:post.title.jsonEscaped/>",
+              "url": "<data:post.url.jsonEscaped/>",
+              "inLanguage": "vi-VN",
+              "mainEntityOfPage": {
+                "@type": "WebPage",
+                "@id": "<data:post.url.jsonEscaped/>"
+              },
+              "publisher": {
+                "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
+              }
+            }
+            </script>
+          </b:includable>
+
           <b:includable id="main">
 
             <!-- TRƯỜNG HỢP 1: TRANG LỖI 404 THÂN THIỆN -->
@@ -804,9 +879,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <b:elseif cond="data:view.isPage"/>
               <b:loop values="data:posts" var="post">
                 <article class="mn-page-full">
-                  <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
-                    <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250; <span><data:post.title/></span>
-                  </nav>
+                  <b:include data="post" name="mnBreadcrumb" />
                   <h1 class="mn-post-title"><data:post.title/></h1>
                   <div class="mn-post-body"><data:post.body/></div>
                   <div class="mn-article-actions">
@@ -820,18 +893,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <b:elseif cond="data:view.isPost"/>
               <b:loop values="data:posts" var="post">
                 <article class="mn-article-full">
-                  <nav aria-label="Đường dẫn sản phẩm" class="mn-breadcrumb">
-                    <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
-                    <b:if cond="data:post.labels">
-                      <b:loop index="idx" values="data:post.labels" var="label">
-                        <b:if cond="data:idx == 0">
-                          <a expr:href="data:label.url"><data:label.name/></a> &#8250;
-                        </b:if>
-                      </b:loop>
-                    </b:if>
-                    <span><data:post.title/></span>
-                  </nav>
-
+                  <b:include data="post" name="mnBreadcrumb" />
                   <h1 class="mn-post-title"><data:post.title/></h1>
                   <div class="mn-post-meta">
                     <b:if cond="data:post.author">
@@ -856,24 +918,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                   </div>
 
                   <div class="mn-post-body"><data:post.body/></div>
-
-                  <!-- JSON-LD BlogPosting động chuẩn Google & AI Search -->
-                  <script type="application/ld+json">
-                  {
-                    "@context": "https://schema.org",
-                    "@type": "BlogPosting",
-                    "headline": "<data:post.title.jsonEscaped/>",
-                    "url": "<data:post.url.jsonEscaped/>",
-                    "inLanguage": "vi-VN",
-                    "mainEntityOfPage": {
-                      "@type": "WebPage",
-                      "@id": "<data:post.url.jsonEscaped/>"
-                    },
-                    "publisher": {
-                      "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
-                    }
-                  }
-                  </script>
+                  <b:include data="post" name="mnPostSchema" />
                 </article>
               </b:loop>
 
@@ -887,34 +932,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                   <h1 class="mn-section-heading">Kết quả tìm cho: “<data:blog.searchQuery/>”</h1>
                   <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">← Xóa tìm kiếm</a>
                 <b:else/>
-                  <h2 class="mn-section-heading">Sản phẩm nổi bật &amp; Cẩm nang Lotus Glass</h2>
+                  <h2 class="mn-section-heading">Sản phẩm nổi bật và Cẩm nang Lotus Glass</h2>
                 </b:if>
               </div>
 
               <b:if cond="data:posts.notEmpty">
                 <div class="mn-post-grid">
                   <b:loop values="data:posts" var="post">
-                    <article class="mn-post-card">
-                      <b:if cond="data:post.featuredImage">
-                        <a class="mn-post-thumb-wrap" expr:href="data:post.url">
-                          <img class="mn-post-thumb" expr:alt="data:post.title" expr:src="resizeImage(data:post.featuredImage, 640, &quot;4:3&quot;)" loading="lazy" />
-                        </a>
-                      </b:if>
-                      <div class="mn-post-card-body">
-                        <b:if cond="data:post.labels">
-                          <div class="mn-label-row">
-                            <b:loop index="idx" values="data:post.labels" var="label">
-                              <b:if cond="data:idx lt 2">
-                                <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
-                              </b:if>
-                            </b:loop>
-                          </div>
-                        </b:if>
-                        <h3 class="mn-post-title"><a expr:href="data:post.url"><data:post.title/></a></h3>
-                        <p class="mn-post-excerpt"><data:post.snippets.short/></p>
-                        <a class="mn-btn-big is-outline" expr:href="data:post.url">Xem chi tiết &#8594;</a>
-                      </div>
-                    </article>
+                    <b:include data="post" name="mnPostCard" />
                   </b:loop>
                 </div>
                 <b:if cond="data:newerPageUrl or data:olderPageUrl">
@@ -934,6 +959,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         </b:widget>
       </b:section>
     </section>
+
+    <!-- Khe cắm mở rộng No-Code sau danh sách bài viết (Kéo thêm Bài đăng phổ biến, Nhãn, Đánh giá khách hàng...) -->
+    <div class="mn-wrap mn-slot-zone">
+      <b:section class="mn-after-blog-sec" id="mn-after-blog" showaddelement="yes" />
+    </div>
 
     <!-- Ở trang Bài viết / Trang tĩnh / Danh mục / Tìm kiếm: đặt Cổng Đặt Hàng ở ngay bên dưới để mua luôn -->
     <b:if cond="not data:view.isHomepage">
@@ -1089,9 +1119,27 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   //]]>
   </script>
 
-  <!-- Cấu hình Endpoint Worker TEST (thay bằng URL Cloudflare Worker của Cổng Khách hàng) -->
+  <!-- Widget Cấu hình No-Code (Đổi URL Worker mà KHÔNG cần sửa HTML/XML — để trống sẽ dùng giá trị mặc định bên dưới) -->
+  <div hidden="hidden">
+    <b:section class="mn-config-sec" id="mn-system-config" maxwidgets="1" showaddelement="yes">
+      <b:widget id="HTML8" locked="false" title="Cấu hình URL Worker API (Sửa không cần code trong Bố cục)" type="HTML" version="2">
+        <b:widget-settings>
+          <b:widget-setting name="content"><![CDATA[<span id="mn-layout-api-config" data-api-url=""></span>]]></b:widget-setting>
+        </b:widget-settings>
+        <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+      </b:widget>
+    </b:section>
+  </div>
+
+  <!-- Cấu hình Endpoint Worker TEST (ưu tiên lấy từ Widget Bố cục HTML8 nếu đã điền, ngược lại dùng giá trị dưới đây) -->
   <script>
-    window.MN_BACKEND2_API_URL = 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+  //<![CDATA[
+  (function() {
+    var cfg = document.getElementById('mn-layout-api-config');
+    var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
+    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-CUSTOMER-TEST-WORKER.example.workers.dev/';
+  })();
+  //]]>
   </script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@4bae05cf761eea6d5de637773b86343a91ecbcfc/api.js"></script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@4bae05cf761eea6d5de637773b86343a91ecbcfc/assets/mn-platform/mn-portal.js"></script>

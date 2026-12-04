@@ -37,8 +37,8 @@ Blogger Theme Designer Variables — Cổng Vận Hành Nội Bộ
   <Variable name="text.muted" description="Màu chữ phụ" type="color" default="#5b6e7d" value="#5b6e7d"/>
   <Variable name="border.color" description="Màu đường viền" type="color" default="#dce6ee" value="#dce6ee"/>
 </Group>
-<Group description="Bố cục">
-  <Variable name="body.font" description="Font chữ" type="font" default="normal 400 15px Inter, system-ui, -apple-system, sans-serif" value="normal 400 15px Inter, system-ui, -apple-system, sans-serif"/>
+<Group description="Bố cục và Kiểu chữ">
+  <Variable name="body.font" description="Font chữ" type="font" default="normal normal 15px Arial, Helvetica, sans-serif" value="normal normal 15px Arial, Helvetica, sans-serif"/>
   <Variable name="container.width" description="Chiều rộng tối đa" type="length" default="1240px" min="960px" max="1440px" value="1240px"/>
   <Variable name="card.radius" description="Độ bo góc thẻ" type="length" default="14px" min="4px" max="24px" value="14px"/>
 </Group>
@@ -160,9 +160,27 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </div>
   </footer>
 
-  <!-- Cấu hình Endpoint Worker TEST (thay bằng URL Cloudflare Worker của Cổng Nội bộ) -->
+  <!-- Widget Cấu hình No-Code cho Cổng Nội Bộ -->
+  <div hidden="hidden">
+    <b:section class="mn-config-sec" id="mn-system-config" maxwidgets="1" showaddelement="yes">
+      <b:widget id="HTML3" locked="false" title="Cấu hình URL Worker Nội Bộ (Sửa không cần code trong Bố cục)" type="HTML" version="2">
+        <b:widget-settings>
+          <b:widget-setting name="content"><![CDATA[<span id="mn-layout-api-config" data-api-url=""></span>]]></b:widget-setting>
+        </b:widget-settings>
+        <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+      </b:widget>
+    </b:section>
+  </div>
+
+  <!-- Cấu hình Endpoint Worker TEST (ưu tiên lấy từ Widget Bố cục HTML3 nếu đã điền) -->
   <script>
-    window.MN_BACKEND2_API_URL = 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
+  //<![CDATA[
+  (function() {
+    var cfg = document.getElementById('mn-layout-api-config');
+    var fromLayout = cfg ? String(cfg.getAttribute('data-api-url') || '').trim() : '';
+    window.MN_BACKEND2_API_URL = fromLayout || 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
+  })();
+  //]]>
   </script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@4bae05cf761eea6d5de637773b86343a91ecbcfc/api.js"></script>
   <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@4bae05cf761eea6d5de637773b86343a91ecbcfc/assets/mn-platform/mn-portal.js"></script>
