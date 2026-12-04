@@ -872,8 +872,21 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
   const latestLocations=MN_DB.all('DriverLocationLogs').filter(row=>String(row.shipment_id)===String(shipmentId))
     .sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)).slice(0,50)
     .map(row=>({latitude:row.latitude,longitude:row.longitude,accuracy_m:row.accuracy_m,recorded_at:row.recorded_at}));
+  const filesById={};
+  MN_DB.all('Files').forEach(f=>{filesById[String(f.file_id)]=f;});
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const proofs=MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))).map(pr=>{
+    const f=pr.file_id?(filesById[String(pr.file_id)]||{}):{};
+    const u=pr.captured_by?(usersById[String(pr.captured_by)]||{}):{};
+    return Object.assign({},pr,{
+      fileUrl:f.file_url||(f.storage_file_id?'https://drive.google.com/uc?id='+encodeURIComponent(f.storage_file_id):(pr.file_id?'https://drive.google.com/uc?id='+encodeURIComponent(pr.file_id):'')),
+      fileName:f.file_name||'',
+      capturedByName:u.full_name||u.username||''
+    });
+  });
   return {success:true,shipment:shipment,items:items,orders:orders,
-    proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
+    proofs:proofs,
     events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId)),
     latestLocations:latestLocations};
 }
@@ -1051,7 +1064,10 @@ function mnDeliveryListStaffResources_(principal) {
       driverName:d.full_name||'',driverPhone:d.phone||'',
       vehicleId:row.vehicle_id||'',vehicleCode:v.vehicleCode||'',licensePlate:v.licensePlate||'',
       plannedDepartureAt:row.planned_departure_at||'',actualDepartureAt:row.actual_departure_at||'',
+      plannedReturnAt:row.planned_return_at||'',actualReturnAt:row.actual_return_at||'',
+      totalWeightKg:Number(row.total_weight_kg||0),routeJson:row.route_json||'',
       gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+      gpsShareStartedAt:row.gps_share_started_at||'',gpsShareEndedAt:row.gps_share_ended_at||'',
       itemCount:itemCounts[String(row.shipment_id)]||0
     };
   });

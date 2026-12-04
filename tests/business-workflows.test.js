@@ -1179,3 +1179,108 @@ test('Atomic bulk upserts (Categories, Products+Prices, Prices), CRM bulk import
   const autoProd = autoSf.products.find(p => p.sku === 'VTC223-AUTO');
   assert.equal(autoProd.publicUnitPrice, 87000);
 });
+
+test('Full-schema serializer enrichments expose every backend domain entity & column cleanly', () => {
+  const { gas, admin, customer } = setupFullEnvironment();
+
+  // Seed category, unit, product with gallery/specs/dimensions, multi-tier price list, and delivery fee distance fields
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'CAT-S', category_name: 'Cốc Pha Lê' } });
+  assert.equal(cat.success, true);
+  const unit = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'HOP', unit_name: 'Hộp' } });
+  assert.equal(unit.success, true);
+  const prod = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: {
+      sku: 'SKU-FULL-01', barcode: '8938500001111', product_name: 'Bộ 6 Cốc Pha Lê Full Schema',
+      category_id: cat.id, unit_id: unit.id, brand: 'Lotus Glass', material: 'Crystal',
+      volume_ml: 320, length_mm: 80, width_mm: 80, height_mm: 120, weight_gram: 260,
+      carton_quantity: 8, carton_weight_kg: 14.5, description: 'Cốc full schema',
+      main_image_url: 'https://lh3.googleusercontent.com/d/1FullImgMain=w1200-rw',
+      gallery_json: JSON.stringify(['https://lh3.googleusercontent.com/d/1FullImgSide=w1200-rw']),
+      specifications_json: JSON.stringify({ origin: 'Vietnam', dishwasherSafe: true, i18n: { en: { productName: 'Crystal Set' } } }),
+      is_featured: true
+    }
+  });
+  assert.equal(prod.success, true);
+  const pl = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: { price_list_code: 'PL-RETAIL-FULL', price_list_name: 'Bảng giá lẻ bậc thang', customer_type: 'RETAIL', priority: 50, valid_from: '2026-01-01T00:00:00Z' }
+  });
+  assert.equal(pl.success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreatePriceListItem',
+    sessionToken: admin,
+    input: { price_list_id: pl.id, product_id: prod.id, unit_id: unit.id, unit_price: 120000, min_quantity: 1, max_quantity: 9 }
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreatePriceListItem',
+    sessionToken: admin,
+    input: { price_list_id: pl.id, product_id: prod.id, unit_id: unit.id, unit_price: 105000, min_quantity: 10 }
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreateTaxRule',
+    sessionToken: admin,
+    input: { rule_name: 'VAT 10% Full', customer_type: 'RETAIL', tax_rate: 10, tax_included: false, priority: 10, valid_from: '2026-01-01T00:00:00Z' }
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreateDeliveryFeeRule',
+    sessionToken: admin,
+    input: { rule_name: 'Giao Full', delivery_type: 'STANDARD', zone_code: '', min_distance_km: 0, max_distance_km: 15, base_fee: 25000, fee_per_km: 5000, min_fee: 20000, free_shipping_threshold: 1000000, valid_from: '2026-01-01T00:00:00Z', priority: 10 }
+  }).success, true);
+
+  // Public storefront check
+  const sf = gas.get({ action: 'storefront' });
+  const sfItem = sf.products.find(p => p.sku === 'SKU-FULL-01');
+  assert.ok(sfItem);
+  assert.equal(sfItem.barcode, '8938500001111');
+  assert.equal(sfItem.unitCode, 'HOP');
+  assert.equal(sfItem.publicUnitPrice, 120000);
+  assert.equal(sfItem.priceTiers.length, 2);
+  assert.equal(sfItem.priceTiers[1].unitPrice, 105000);
+  assert.deepEqual(sfItem.galleryImages, ['https://lh3.googleusercontent.com/d/1FullImgSide=w1200-rw']);
+  assert.equal(sfItem.specifications.origin, 'Vietnam');
+  assert.equal(sfItem.taxRate, 10);
+
+  // Authenticated customer product catalog & session profile fields
+  const me = gas.post({ action: 'mnAuthMe', sessionToken: customer.sessionToken });
+  assert.equal(me.user.customerType, 'RETAIL');
+  assert.ok(me.user.customerCode);
+  const custProds = gas.post({ action: 'mnCatalogListProducts', sessionToken: customer.sessionToken, filters: { query: 'SKU-FULL-01' } });
+  assert.equal(custProds.items.length, 1);
+  assert.equal(custProds.items[0].refPrice, 120000);
+  assert.equal(custProds.items[0].priceTiers.length, 2);
+  assert.equal(custProds.items[0].lengthMm, 80);
+
+  // Admin catalog workspace + CRM + Inventory + Delivery + Finance + Promotions enrichment
+  const adminWs = gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: admin });
+  assert.equal(adminWs.deliveryFeeRules[0].minDistanceKm, 0);
+  assert.equal(adminWs.deliveryFeeRules[0].feePerKm, 5000);
+  assert.ok(Array.isArray(adminWs.tierRules));
+  assert.ok(Array.isArray(adminWs.systemSettings));
+  assert.ok(!adminWs.systemSettings.some(s => /PEPPER|SECRET/i.test(s.settingKey)));
+
+  const crmRes = gas.post({ action: 'mnCrmSearchCustomers', sessionToken: admin, filters: { limit: 50 } });
+  assert.equal(crmRes.success, true);
+  assert.ok(Array.isArray(crmRes.tierRules));
+  assert.ok(crmRes.items.length > 0 && 'customerSource' in crmRes.items[0] && 'contactName' in crmRes.items[0]);
+
+  const invWs = gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: admin });
+  assert.ok(Array.isArray(invWs.reservations));
+
+  const delWs = gas.post({ action: 'mnDeliveryListStaffResources', sessionToken: admin });
+  assert.ok(Array.isArray(delWs.shipments));
+
+  const finWs = gas.post({ action: 'mnFinanceGetStaffWorkspace', sessionToken: admin });
+  assert.ok(Array.isArray(finWs.loyaltyPrograms));
+  assert.ok(Array.isArray(finWs.tierRules));
+
+  const promoWs = gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: admin });
+  assert.ok(Array.isArray(promoWs.ruleProducts));
+  assert.ok(Array.isArray(promoWs.stackingRules));
+  assert.ok(Array.isArray(promoWs.audienceRules));
+  assert.ok(Array.isArray(promoWs.dispatches));
+  assert.ok(Array.isArray(promoWs.claims));
+  assert.ok(Array.isArray(promoWs.loyaltyPrograms));
+});

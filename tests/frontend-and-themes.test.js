@@ -314,11 +314,32 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-sync-pill/);
   assert.match(portalCss, /\.mn-io-toolbar/);
   assert.match(portalJs, /summarizeBulkSkipped/);
-  assert.match(customerTheme, /mn_public_storefront_v1:/);
+  assert.match(customerTheme, /mn_public_storefront_v2:/);
   assert.match(customerTheme, /LotusGlassVN/);
   assert.match(customerTheme, /renderSearchFilter/);
   assert.match(customerTheme, /getDescendantCatIds/);
   assert.doesNotMatch(customerTheme, /id="mn-modal-img"\s+src=""/);
+
+  // Full-schema UI coverage & B2B/B2C storefront features
+  assert.match(customerTheme, /id="mn-sf-toolbar"/);
+  assert.match(customerTheme, /id="mn-compare-modal"/);
+  assert.match(customerTheme, /id="mn-modal-tiers"/);
+  assert.match(customerTheme, /id="mn-modal-thumbs"/);
+  assert.match(customerTheme, /mn-flt-vat/);
+  assert.match(customerTheme, /mn-flt-carton/);
+  assert.match(portalJs, /inv-receipt-detail-modal/);
+  assert.match(portalJs, /cust-prod-detail/);
+  assert.match(portalJs, /cust-copy-cart/);
+  assert.match(portalJs, /copy-staff-order/);
+  assert.match(portalJs, /pos-copy-summary/);
+  assert.match(portalJs, /tierRules/);
+  assert.match(portalJs, /loyaltyPrograms/);
+  assert.match(portalJs, /ruleProducts/);
+  assert.match(portalJs, /stackingRules/);
+  assert.match(portalJs, /audienceRules/);
+  assert.match(portalCss, /\.mn-badge-tier/);
+  assert.match(portalCss, /\.mn-json-pre/);
+  assert.match(portalCss, /\.mn-proof-thumb/);
 });
 
 test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {

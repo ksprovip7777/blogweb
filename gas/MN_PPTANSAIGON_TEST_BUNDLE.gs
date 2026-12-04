@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: a9f79aaaa9f242e0faf20dafe52a1857fa4e2cb66a47496a68a1ce3de26e8335
+ * Source SHA-256: 03250d3a1e7e2ccf02fd286f57f0257f092175670090bca6f286232f54165aa3
  */
 
 
@@ -7010,8 +7010,16 @@ function mnAuthLoginCustomer_(input) {
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const session = mnAuthCreateSession_(user.user_id);
   return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
-    expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
-    fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
+    expiresAt:session.expiresAt,user:{
+      userId:user.user_id,customerId:customer.customer_id,
+      customerCode:customer.customer_code||'',customerType:customer.customer_type||'RETAIL',
+      tierCode:customer.tier_code||'',tierApprovedAt:customer.tier_approved_at||'',
+      totalEligiblePurchase:Number(customer.total_eligible_purchase||0),
+      taxCode:customer.tax_code||'',companyName:customer.company_name||'',
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER',
+      phoneVerifiedAt:user.phone_verified_at||'',emailVerifiedAt:user.email_verified_at||'',
+      lastLoginAt:now,createdAt:user.created_at||''
+    }};
 }
 
 function mnAuthGetCurrentUser_(token) {
@@ -7029,8 +7037,16 @@ function mnAuthGetCurrentUser_(token) {
       mnAuthDeleteSession_(token);
       return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
     }
-    return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
-      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
+    return {success:true,authenticated:true,user:{
+      userId:user.user_id,customerId:customer.customer_id,
+      customerCode:customer.customer_code||'',customerType:customer.customer_type||'RETAIL',
+      tierCode:customer.tier_code||'',tierApprovedAt:customer.tier_approved_at||'',
+      totalEligiblePurchase:Number(customer.total_eligible_purchase||0),
+      taxCode:customer.tax_code||'',companyName:customer.company_name||'',
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER',
+      phoneVerifiedAt:user.phone_verified_at||'',emailVerifiedAt:user.email_verified_at||'',
+      lastLoginAt:user.last_login_at||'',createdAt:user.created_at||''
+    }};
   }
   if (['STAFF','ADMIN'].includes(String(user.user_type))) {
     const principal=mnAuthzResolvePrincipal_(token);
@@ -8287,6 +8303,15 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
     if(!fallbackAddrByCustomer[cid] || ad.is_default===true) fallbackAddrByCustomer[cid]=ad;
   });
 
+  const primaryContactByCustomer={};
+  const contactCountByCustomer={};
+  MN_DB.all('CustomerContacts').forEach(ct=>{
+    if(String(ct.status||'ACTIVE')!=='ACTIVE') return;
+    const cid=String(ct.customer_id);
+    contactCountByCustomer[cid]=(contactCountByCustomer[cid]||0)+1;
+    if(!primaryContactByCustomer[cid] || ct.is_primary===true) primaryContactByCustomer[cid]=ct;
+  });
+
   const rows=MN_DB.all('Customers').filter(row=>{
     if(!includeInactive && String(row.status)!=='ACTIVE') return false;
     if(!(mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT'))) return false;
@@ -8301,27 +8326,49 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
   const limit=Math.min(500,Math.max(1,Math.floor(Number(filters.limit)||25)));
-  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>{
+  return {success:true,total:rows.length,offset,limit,tierRules:MN_DB.all('CustomerTierRules').map(r=>({
+    tierRuleId:String(r.tier_rule_id||''),tierCode:String(r.tier_code||''),tierName:String(r.tier_name||''),
+    minPurchaseAmount:Number(r.min_purchase_amount||0),evaluationPeriod:String(r.evaluation_period||''),
+    benefitsJson:String(r.benefits_json||''),retentionRulesJson:String(r.retention_rules_json||''),
+    downgradeRulesJson:String(r.downgrade_rules_json||''),validFrom:String(r.valid_from||''),
+    validTo:String(r.valid_to||''),status:String(r.status||'')
+  })),items:rows.slice(offset,offset+limit).map(row=>{
     const cid=String(row.customer_id);
     const linked=row.user_id?usersById[String(row.user_id)]:null;
     const defAddr=(row.default_address_id && addrById[String(row.default_address_id)]) || fallbackAddrByCustomer[cid] || null;
+    const pContact=primaryContactByCustomer[cid]||null;
     return {
       customerId:cid,customerCode:row.customer_code,
       customerName:row.customer_name,
       phone:phoneByCustomer[cid]||(linked&&linked.phone)||'',
       email:emailByCustomer[cid]||(linked&&linked.email)||'',
       customerType:row.customer_type,
+      customerSource:row.customer_source||'',
       taxCode:row.tax_code||'',
       companyName:row.company_name||'',
       notes:row.notes||'',
       tierCode:row.tier_code||'',
+      tierApprovedAt:row.tier_approved_at||'',
       totalEligiblePurchase:Number(row.total_eligible_purchase||0),
       defaultAddressId:row.default_address_id||'',
       province:defAddr?String(defAddr.province||''):'',
       district:defAddr?String(defAddr.district||''):'',
       ward:defAddr?String(defAddr.ward||''):'',
       addressLine:defAddr?String(defAddr.address_line||''):'',
+      latitude:defAddr&&defAddr.latitude!==''&&defAddr.latitude!=null?Number(defAddr.latitude):'',
+      longitude:defAddr&&defAddr.longitude!==''&&defAddr.longitude!=null?Number(defAddr.longitude):'',
+      accessInstructions:defAddr?String(defAddr.access_instructions||''):'',
+      truckAccess:defAddr?String(defAddr.truck_access||''):'',
+      parkingNotes:defAddr?String(defAddr.parking_notes||''):'',
+      deliveryTimeNote:defAddr?String(defAddr.delivery_time_note||''):'',
+      fragileHandlingNote:defAddr?String(defAddr.fragile_handling_note||''):'',
+      contactName:pContact?String(pContact.contact_name||''):'',
+      contactRole:pContact?String(pContact.contact_role||''):'',
+      contactVerifiedAt:pContact?String(pContact.verified_at||''):'',
+      contactCount:contactCountByCustomer[cid]||0,
       status:row.status,
+      createdAt:row.created_at||'',
+      updatedAt:row.updated_at||'',
       salesUserId:salesByCustomer[cid]||'',
       salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''
     };
@@ -9603,12 +9650,16 @@ function mnCatalogLocalizeStorefront_(payload, targetLang, productSpecsById) {
 
   const applyProduct = p => {
     const ov = productOverrides[p.productId] || {};
+    const nextTiers = Array.isArray(p.priceTiers) ? p.priceTiers.map(tier => Object.assign({}, tier, {
+      unitName: pick(tier.unitName)
+    })) : [];
     return Object.assign({}, p, {
       productName: pick(p.productName, ov.productName || ov.name),
       categoryName: pick(p.categoryName, ov.categoryName),
       unitName: pick(p.unitName, ov.unitName),
       material: pick(p.material, ov.material),
-      description: pick(p.description, ov.description)
+      description: pick(p.description, ov.description),
+      priceTiers: nextTiers
     });
   };
 
@@ -9675,6 +9726,7 @@ function mnCatalogGetPublicStorefront_(filters) {
   publicPriceLists.forEach((pl, idx) => { publicPriceListPriority[String(pl.price_list_id)] = idx; });
 
   const publicPriceByProduct = {};
+  const publicTiersByProduct = {};
   if (publicPriceLists.length) {
     MN_DB.all('PriceListItems').forEach(item => {
       if (!mnCatalogActive_(item)) return;
@@ -9682,16 +9734,49 @@ function mnCatalogGetPublicStorefront_(filters) {
       if (listRank === undefined) return;
       if (!mnCatalogEffective_(item.valid_from, item.valid_to, nowIso)) return;
       const minQty = item.min_quantity === '' || item.min_quantity == null ? 1 : Number(item.min_quantity);
-      if (minQty > 1) return;
+      const maxQty = item.max_quantity === '' || item.max_quantity == null ? null : Number(item.max_quantity);
       const price = Number(item.unit_price);
       if (!Number.isFinite(price) || price <= 0) return;
       const pid = String(item.product_id);
+      const pl = publicPriceLists[listRank] || {};
+      const u = unitById[String(item.unit_id)] || {};
+      if (!publicTiersByProduct[pid]) publicTiersByProduct[pid] = [];
+      publicTiersByProduct[pid].push({
+        rank: listRank,
+        minQuantity: minQty,
+        maxQuantity: maxQty,
+        unitPrice: price,
+        unitId: String(item.unit_id || ''),
+        unitCode: String(u.unit_code || ''),
+        unitName: String(u.unit_name || ''),
+        priceListCode: String(pl.price_list_code || '')
+      });
+      if (minQty > 1) return;
       const prev = publicPriceByProduct[pid];
       if (!prev || listRank < prev.rank || (listRank === prev.rank && price < prev.price)) {
         publicPriceByProduct[pid] = { rank: listRank, price: price };
       }
     });
   }
+
+  // Public default RETAIL tax rates per product (so customer VAT preview matches TaxRules)
+  let defaultRetailTax = { rate: 0, included: false, rank: -1 };
+  const productRetailTaxById = {};
+  MN_DB.all('TaxRules').forEach(tr => {
+    if (!mnCatalogActive_(tr) || !mnCatalogEffective_(tr.valid_from, tr.valid_to, nowIso)) return;
+    const cType = String(tr.customer_type || '').trim().toUpperCase();
+    if (cType && cType !== 'RETAIL') return;
+    const score = (cType === 'RETAIL' ? 1000 : 0) + (Number(tr.priority) || 0);
+    const entry = { rate: Number(tr.tax_rate || 0), included: tr.tax_included === true, rank: score };
+    if (tr.product_id) {
+      const pid = String(tr.product_id);
+      if (!productRetailTaxById[pid] || score > productRetailTaxById[pid].rank) {
+        productRetailTaxById[pid] = entry;
+      }
+    } else if (score > defaultRetailTax.rank) {
+      defaultRetailTax = entry;
+    }
+  });
 
   // Aggregated sold quantity per product across non-cancelled orders (no PII exposed)
   const validOrderIds = new Set();
@@ -9724,14 +9809,65 @@ function mnCatalogGetPublicStorefront_(filters) {
       if (!firstProdImgByCat[cid] && row.main_image_url) firstProdImgByCat[cid] = String(row.main_image_url);
       if (row.specifications_json) productSpecsById[pid] = row.specifications_json;
       const priceEntry = publicPriceByProduct[pid];
+      const bestTierRank = publicTiersByProduct[pid] && publicTiersByProduct[pid].length
+        ? Math.min.apply(null, publicTiersByProduct[pid].map(t => t.rank))
+        : 0;
+      const seenTierKey = {};
+      const priceTiers = (publicTiersByProduct[pid] || [])
+        .filter(t => t.rank === bestTierRank)
+        .sort((a, b) => a.minQuantity - b.minQuantity || a.unitPrice - b.unitPrice)
+        .filter(t => {
+          const tk = t.minQuantity + '|' + String(t.maxQuantity == null ? '' : t.maxQuantity) + '|' + t.unitId;
+          if (seenTierKey[tk]) return false;
+          seenTierKey[tk] = true;
+          return true;
+        })
+        .slice(0, 6)
+        .map(t => ({
+          minQuantity: t.minQuantity,
+          maxQuantity: t.maxQuantity,
+          unitPrice: t.unitPrice,
+          unitCode: t.unitCode,
+          unitName: t.unitName,
+          priceListCode: t.priceListCode
+        }));
+      let galleryImages = [];
+      if (row.gallery_json) {
+        try {
+          const parsedGal = JSON.parse(String(row.gallery_json));
+          if (Array.isArray(parsedGal)) {
+            galleryImages = parsedGal.map(u => String(u || '').trim()).filter(Boolean).slice(0, 8);
+          }
+        } catch (_) {
+          galleryImages = String(row.gallery_json).split(/[\r\n,;]+/).map(u => u.trim()).filter(Boolean).slice(0, 8);
+        }
+      }
+      let publicSpecs = {};
+      if (row.specifications_json) {
+        try {
+          const parsedSp = JSON.parse(String(row.specifications_json));
+          if (parsedSp && typeof parsedSp === 'object' && !Array.isArray(parsedSp)) {
+            Object.keys(parsedSp).forEach(k => {
+              if (k === 'i18n') return;
+              const v = parsedSp[k];
+              if (v !== '' && v !== null && v !== undefined && typeof v !== 'object') {
+                publicSpecs[k] = v;
+              }
+            });
+          }
+        } catch (_) {}
+      }
+      const taxCfg = productRetailTaxById[pid] || defaultRetailTax;
       return {
         productId: String(row.product_id),
         sku: String(row.sku || ''),
+        barcode: String(row.barcode || ''),
         productName: String(row.product_name || ''),
         categoryId: cid,
         categoryCode: cat ? String(cat.category_code || '') : '',
         categoryName: cat ? String(cat.category_name || '') : '',
         unitId: String(row.unit_id),
+        unitCode: unit ? String(unit.unit_code || '') : '',
         unitName: unit ? String(unit.unit_name || '') : '',
         brand: String(row.brand || ''),
         material: String(row.material || ''),
@@ -9743,9 +9879,14 @@ function mnCatalogGetPublicStorefront_(filters) {
         cartonQuantity: row.carton_quantity === '' || row.carton_quantity == null ? null : Number(row.carton_quantity),
         cartonWeightKg: row.carton_weight_kg === '' || row.carton_weight_kg == null ? null : Number(row.carton_weight_kg),
         description: String(row.description || ''),
+        specifications: publicSpecs,
         mainImageUrl: String(row.main_image_url || ''),
+        galleryImages: galleryImages,
         isFeatured: row.is_featured === true,
         publicUnitPrice: priceEntry ? priceEntry.price : null,
+        priceTiers: priceTiers,
+        taxRate: Number(taxCfg.rate || 0),
+        taxIncluded: taxCfg.included === true,
         soldCount: soldByProduct[String(row.product_id)] || 0,
         createdAt: String(row.created_at || '')
       };
@@ -9824,8 +9965,12 @@ function mnCatalogGetPublicStorefront_(filters) {
       campaignName: String(c.campaign_name || ''),
       campaignType: String(c.campaign_type || ''),
       description: String(c.campaign_description || ''),
+      audienceSummary: String(c.audience_summary || ''),
+      stackingMode: String(c.stacking_mode || ''),
+      priority: Number(c.campaign_priority) || 0,
       startsAt: wins[0] ? String(wins[0].starts_at || '') : '',
-      endsAt: wins.length ? String(wins[wins.length - 1].ends_at || '') : ''
+      endsAt: wins.length ? String(wins[wins.length - 1].ends_at || '') : '',
+      deadlineNote: wins[0] ? String(wins[0].deadline_note || '') : ''
     };
   });
 
@@ -9879,20 +10024,70 @@ function mnCatalogListProducts_(filters, principal) {
   });
   rows.sort((a,b)=>String(a.product_name).localeCompare(String(b.product_name),'vi'));
   const offset = Math.max(0, Number(filters.offset) || 0);
+  const nowIso = new Date().toISOString();
+  const custRec = principal.userType === 'CUSTOMER' && principal.customerId ? MN_DB.byId('Customers', principal.customerId) : null;
+  const targetCType = custRec ? String(custRec.customer_type || 'RETAIL').trim().toUpperCase() : 'RETAIL';
+  const effPls = MN_DB.all('PriceLists').filter(pl =>
+    mnCatalogActive_(pl) &&
+    (!pl.customer_type || String(pl.customer_type).trim().toUpperCase() === targetCType || String(pl.customer_type).trim().toUpperCase() === 'RETAIL') &&
+    mnCatalogEffective_(pl.valid_from, pl.valid_to, nowIso)
+  ).sort((a, b) =>
+    Number(String(b.customer_type || '').toUpperCase() === targetCType) - Number(String(a.customer_type || '').toUpperCase() === targetCType) ||
+    (Number(b.priority) || 0) - (Number(a.priority) || 0)
+  );
+  const plRankById = {};
+  effPls.forEach((pl, i) => { plRankById[String(pl.price_list_id)] = { rank: i, code: String(pl.price_list_code || '') }; });
+  const refByProd = {};
+  const tiersByProd = {};
+  MN_DB.all('PriceListItems').forEach(it => {
+    if (!mnCatalogActive_(it) || !mnCatalogEffective_(it.valid_from, it.valid_to, nowIso)) return;
+    const plMeta = plRankById[String(it.price_list_id)];
+    if (!plMeta) return;
+    const price = Number(it.unit_price);
+    if (!Number.isFinite(price) || price <= 0) return;
+    const minQ = it.min_quantity === '' || it.min_quantity == null ? 1 : Number(it.min_quantity);
+    const maxQ = it.max_quantity === '' || it.max_quantity == null ? null : Number(it.max_quantity);
+    const pid = String(it.product_id);
+    const u = unitsById[String(it.unit_id)] || {};
+    if (!tiersByProd[pid]) tiersByProd[pid] = [];
+    tiersByProd[pid].push({
+      rank: plMeta.rank, minQuantity: minQ, maxQuantity: maxQ, unitPrice: price,
+      unitId: String(it.unit_id || ''), unitCode: String(u.unit_code || ''),
+      unitName: String(u.unit_name || ''), priceListCode: plMeta.code
+    });
+    if (minQ <= 1 && (!refByProd[pid] || plMeta.rank < refByProd[pid].rank)) {
+      refByProd[pid] = { rank: plMeta.rank, price: price };
+    }
+  });
   return {
     success:true,total:rows.length,offset,limit,
     items:rows.slice(offset,offset+limit).map(row=>{
       const cat = categoriesById[String(row.category_id)];
       const unit = unitsById[String(row.unit_id)];
+      const pid = String(row.product_id);
+      const rawTiers = tiersByProd[pid] || [];
+      const winRank = rawTiers.length ? Math.min.apply(null, rawTiers.map(t => t.rank)) : 0;
+      const priceTiers = rawTiers.filter(t => t.rank === winRank)
+        .sort((a, b) => a.minQuantity - b.minQuantity || a.unitPrice - b.unitPrice)
+        .slice(0, 6)
+        .map(t => ({ minQuantity: t.minQuantity, maxQuantity: t.maxQuantity, unitPrice: t.unitPrice, unitCode: t.unitCode, unitName: t.unitName, priceListCode: t.priceListCode }));
       return {
         productId:row.product_id,sku:row.sku,barcode:row.barcode,
         productName:row.product_name,categoryId:row.category_id,
+        categoryCode:cat ? String(cat.category_code || '') : '',
         categoryName:cat ? String(cat.category_name || '') : '',
-        unitId:row.unit_id,unitName:unit ? String(unit.unit_name || '') : '',
+        unitId:row.unit_id,
+        unitCode:unit ? String(unit.unit_code || '') : '',
+        unitName:unit ? String(unit.unit_name || '') : '',
         brand:row.brand,material:row.material,volumeMl:row.volume_ml,
+        lengthMm:row.length_mm,widthMm:row.width_mm,heightMm:row.height_mm,
         weightGram:row.weight_gram,cartonQuantity:row.carton_quantity,
         cartonWeightKg:row.carton_weight_kg,description:row.description||'',
-        mainImageUrl:row.main_image_url,isFeatured:row.is_featured
+        specificationsJson:row.specifications_json||'',
+        mainImageUrl:row.main_image_url,galleryJson:row.gallery_json||'',
+        isFeatured:row.is_featured,createdAt:row.created_at||'',
+        refPrice:refByProd[pid]?refByProd[pid].price:null,
+        priceTiers:priceTiers
       };
     })
   };
@@ -10161,7 +10356,8 @@ function mnCatalogGetAdminWorkspace_(principal) {
       categoryId: String(c.category_id), categoryCode: String(c.category_code || ''),
       categoryName: String(c.category_name || ''), parentCategoryId: String(c.parent_category_id || ''),
       description: String(c.description || ''), sortOrder: Number(c.sort_order) || 0,
-      imageUrl: String(c.image_url || ''), status: String(c.status || '')
+      imageUrl: String(c.image_url || ''), status: String(c.status || ''),
+      createdAt: String(c.created_at || ''), updatedAt: String(c.updated_at || '')
     }));
 
   const units = MN_DB.all('Units')
@@ -10170,7 +10366,7 @@ function mnCatalogGetAdminWorkspace_(principal) {
     .map(u => ({
       unitId: String(u.unit_id), unitCode: String(u.unit_code || ''),
       unitName: String(u.unit_name || ''), description: String(u.description || ''),
-      status: String(u.status || '')
+      status: String(u.status || ''), createdAt: String(u.created_at || '')
     }));
 
   const priceLists = canPrice ? MN_DB.all('PriceLists').map(pl => ({
@@ -10223,10 +10419,11 @@ function mnCatalogGetAdminWorkspace_(principal) {
       mainImageUrl: String(p.main_image_url || ''),
       galleryJson: String(p.gallery_json || ''),
       isFeatured: p.is_featured === true, status: String(p.status || ''),
+      createdAt: String(p.created_at || ''), updatedAt: String(p.updated_at || ''),
       refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
     }));
 
-  let taxRules = [], deliveryFeeRules = [], zoneMap = [];
+  let taxRules = [], deliveryFeeRules = [], zoneMap = [], tierRules = [], systemSettings = [];
   if (isAdmin) {
     taxRules = MN_DB.all('TaxRules').map(t => ({
       taxRuleId: String(t.tax_rule_id), ruleName: String(t.rule_name || ''),
@@ -10238,14 +10435,38 @@ function mnCatalogGetAdminWorkspace_(principal) {
     deliveryFeeRules = MN_DB.all('DeliveryFeeRules').map(f => ({
       feeRuleId: String(f.fee_rule_id), ruleName: String(f.rule_name || ''),
       deliveryType: String(f.delivery_type || ''), zoneCode: String(f.zone_code || ''),
+      minDistanceKm: f.min_distance_km === '' || f.min_distance_km == null ? '' : Number(f.min_distance_km),
+      maxDistanceKm: f.max_distance_km === '' || f.max_distance_km == null ? '' : Number(f.max_distance_km),
       baseFee: Number(f.base_fee || 0),
+      feePerKm: f.fee_per_km === '' || f.fee_per_km == null ? '' : Number(f.fee_per_km),
+      minFee: f.min_fee === '' || f.min_fee == null ? '' : Number(f.min_fee),
       freeShippingThreshold: f.free_shipping_threshold === '' || f.free_shipping_threshold == null ? '' : Number(f.free_shipping_threshold),
+      surchargeJson: String(f.surcharge_json || ''),
+      priority: Number(f.priority) || 0,
       validFrom: String(f.valid_from || ''), validTo: String(f.valid_to || ''), status: String(f.status || '')
     }));
     const zmSetting = MN_DB.all('SystemSettings').find(r => r.setting_key === 'DELIVERY_ZONE_MAP');
     if (zmSetting && zmSetting.setting_value) {
       try { zoneMap = (JSON.parse(zmSetting.setting_value).rules || []); } catch (_) { zoneMap = []; }
     }
+    tierRules = MN_DB.all('CustomerTierRules').map(r => ({
+      tierRuleId: String(r.tier_rule_id || ''), tierCode: String(r.tier_code || ''),
+      tierName: String(r.tier_name || ''), minPurchaseAmount: Number(r.min_purchase_amount || 0),
+      evaluationPeriod: String(r.evaluation_period || ''), benefitsJson: String(r.benefits_json || ''),
+      retentionRulesJson: String(r.retention_rules_json || ''), downgradeRulesJson: String(r.downgrade_rules_json || ''),
+      validFrom: String(r.valid_from || ''), validTo: String(r.valid_to || ''), status: String(r.status || '')
+    }));
+    systemSettings = MN_DB.all('SystemSettings')
+      .filter(s => !/SECRET|PEPPER|TOKEN|PASSWORD|PRIVATE|HASH|SALT/i.test(String(s.setting_key || '')))
+      .map(s => ({
+        settingKey: String(s.setting_key || ''),
+        settingGroup: String(s.setting_group || ''),
+        valueType: String(s.value_type || ''),
+        settingValue: String(s.setting_value || ''),
+        description: String(s.description || ''),
+        isEditable: s.is_editable === true,
+        updatedAt: String(s.updated_at || '')
+      }));
   }
 
   return {
@@ -10257,7 +10478,9 @@ function mnCatalogGetAdminWorkspace_(principal) {
     priceListItems,
     taxRules,
     deliveryFeeRules,
-    zoneMap
+    zoneMap,
+    tierRules,
+    systemSettings
   };
 }
 
@@ -11177,7 +11400,11 @@ function mnOrderList_(filters,principal) {
     try { if(row.pricing_snapshot_json) pricing=JSON.parse(row.pricing_snapshot_json); } catch(_) {}
     const summary={
       sales_order_id:row.sales_order_id,order_code:row.order_code,
+      order_source:row.order_source||'',
       order_date:row.order_date,requested_delivery_at:row.requested_delivery_at,
+      confirmed_at:row.confirmed_at||'',
+      cancelled_at:row.cancelled_at||'',cancel_reason:row.cancel_reason||'',
+      updated_at:row.updated_at||'',
       subtotal:row.subtotal,discount_amount:row.discount_amount,
       tax_amount:row.tax_amount,delivery_fee:row.delivery_fee,
       grand_total:row.grand_total,paid_amount_cache:row.paid_amount_cache,
@@ -11245,9 +11472,13 @@ function mnOrderGetDetail_(orderId,principal) {
   });
   if (principal.userType==='CUSTOMER') {
     const publicOrder={
-      order_code:order.order_code,order_date:order.order_date,
+      order_code:order.order_code,order_source:order.order_source||'',
+      order_date:order.order_date,
       requested_delivery_at:order.requested_delivery_at,
+      confirmed_at:order.confirmed_at||'',
+      cancelled_at:order.cancelled_at||'',cancel_reason:order.cancel_reason||'',
       recipient_snapshot_json:order.recipient_snapshot_json,
+      delivery_fee_snapshot_json:order.delivery_fee_snapshot_json||'',
       subtotal:order.subtotal,discount_amount:order.discount_amount,
       tax_amount:order.tax_amount,delivery_fee:order.delivery_fee,
       grand_total:order.grand_total,paid_amount_cache:order.paid_amount_cache,
@@ -11292,9 +11523,18 @@ function mnOrderGetDetail_(orderId,principal) {
       allocatedAt:ra.allocated_at||'',status:ra.status
     };
   });
+  const actorUsersById={};
+  MN_DB.all('Users').forEach(u=>{actorUsersById[String(u.user_id)]=u;});
   return {
     success:true,order:order,items:items,
-    events:rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at,reason:row.reason||''})),
+    events:rawEvents.map(row=>{
+      const actor=actorUsersById[String(row.actor_user_id)]||{};
+      return {
+        eventType:row.event_type,eventAt:row.event_at,reason:row.reason||'',
+        actorUserId:row.actor_user_id||'',actorName:actor.full_name||actor.username||'',
+        oldValueJson:row.old_value_json||'',newValueJson:row.new_value_json||''
+      };
+    }),
     allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,vatRequest:vatRequest
   };
 }
@@ -13363,8 +13603,12 @@ function mnInventoryGetStaffWorkspace_(principal) {
     return {
       warehouseId:row.warehouse_id,warehouseCode:row.warehouse_code,
       warehouseName:row.warehouse_name||row.warehouse_code,
-      address:row.address_text||'',managerUserId:row.manager_user_id||'',
-      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE'
+      address:row.address_text||'',
+      latitude:row.latitude===''||row.latitude==null?'':Number(row.latitude),
+      longitude:row.longitude===''||row.longitude==null?'':Number(row.longitude),
+      managerUserId:row.manager_user_id||'',
+      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE',
+      createdAt:row.created_at||'',updatedAt:row.updated_at||''
     };
   });
 
@@ -13433,6 +13677,8 @@ function mnInventoryGetStaffWorkspace_(principal) {
     Date.parse(b.created_at||b.received_at||0)-Date.parse(a.created_at||a.received_at||0)
   ).slice(0,80).map(r=>{
     const wh=warehousesById[String(r.warehouse_id)]||{};
+    const recUser=usersById[String(r.received_by)]||{};
+    const chkUser=usersById[String(r.checked_by)]||{};
     const rItems=itemsByReceiptId[String(r.receipt_id)]||[];
     let userNote='';
     try {
@@ -13444,6 +13690,9 @@ function mnInventoryGetStaffWorkspace_(principal) {
       warehouseId:r.warehouse_id,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
       sourceType:r.source_type,sourceReferenceId:r.source_reference_id||'',
       receiptStatus:r.receipt_status,receivedAt:r.received_at||'',createdAt:r.created_at||'',
+      updatedAt:r.updated_at||'',
+      receivedByName:recUser.full_name||recUser.username||'',
+      checkedByName:chkUser.full_name||chkUser.username||'',
       notes:userNote,itemCount:rItems.length,
       totalReceived:rItems.reduce((s,it)=>s+Number(it.quantity_received||0),0),
       items:rItems.map(it=>{
@@ -13502,7 +13751,63 @@ function mnInventoryGetStaffWorkspace_(principal) {
     };
   }):[];
 
-  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements};
+  let reservations=[];
+  if(canManageOps) {
+    const orderItemsById={},ordersById={};
+    MN_DB.all('SalesOrderItems').forEach(oi=>{orderItemsById[String(oi.order_item_id)]=oi;});
+    MN_DB.all('SalesOrders').forEach(o=>{ordersById[String(o.sales_order_id)]=o;});
+    MN_DB.all('Allocations').forEach(a=>{
+      const ri=receiptItemById[String(a.receipt_item_id)]||{};
+      const rc=ri.receipt_id?(receiptById[String(ri.receipt_id)]||{}):{};
+      const wh=rc.warehouse_id?(warehousesById[String(rc.warehouse_id)]||{}):{};
+      const oi=orderItemsById[String(a.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=ri.product_id?(productsById[String(ri.product_id)]||{}):{};
+      const tot=Number(a.quantity_allocated||0),ful=Number(a.quantity_fulfilled||0),rel=Number(a.quantity_released||0);
+      reservations.push({
+        type:'ALLOCATION',id:a.allocation_id,status:a.allocation_status,
+        warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+        receiptCode:rc.receipt_code||'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:rel,
+        remaining:Math.max(0,tot-ful-rel),timestamp:a.allocated_at||'',notes:a.notes||''
+      });
+    });
+    MN_DB.all('StockReservations').forEach(sr=>{
+      if(allocResIds.has(String(sr.stock_reservation_id))) return;
+      const wh=warehousesById[String(sr.warehouse_id)]||{};
+      const oi=orderItemsById[String(sr.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=productsById[String(sr.product_id)]||{};
+      const tot=Number(sr.quantity_reserved||0),ful=Number(sr.quantity_fulfilled||0),rel=Number(sr.quantity_released||0);
+      reservations.push({
+        type:'STOCK_RESERVATION',id:sr.stock_reservation_id,status:sr.reservation_status,
+        warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+        receiptCode:'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:rel,
+        remaining:Math.max(0,tot-ful-rel),timestamp:sr.reserved_at||'',notes:''
+      });
+    });
+    MN_DB.all('InboundReservations').forEach(ir=>{
+      const oi=orderItemsById[String(ir.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=oi.product_id?(productsById[String(oi.product_id)]||{}):{};
+      const tot=Number(ir.quantity_committed||0),ful=Number(ir.quantity_received_linked||0);
+      reservations.push({
+        type:'INBOUND',id:ir.inbound_reservation_id,status:ir.reservation_status,
+        warehouseCode:'INBOUND',warehouseName:'KV:' + String(ir.kv_item_id||'').slice(0,12),
+        receiptCode:'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:0,
+        remaining:Math.max(0,tot-ful),timestamp:ir.created_at||'',notes:ir.reason||''
+      });
+    });
+    reservations.sort((a,b)=>Date.parse(b.timestamp||0)-Date.parse(a.timestamp||0));
+    reservations=reservations.slice(0,120);
+  }
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements,reservations};
 }
 
 /* ================= SOURCE: gas/db/services/24_DeliveryService.gs ================= */
@@ -14381,8 +14686,21 @@ function mnDeliveryGetShipment_(shipmentId, principal) {
   const latestLocations=MN_DB.all('DriverLocationLogs').filter(row=>String(row.shipment_id)===String(shipmentId))
     .sort((a,b)=>Date.parse(b.recorded_at)-Date.parse(a.recorded_at)).slice(0,50)
     .map(row=>({latitude:row.latitude,longitude:row.longitude,accuracy_m:row.accuracy_m,recorded_at:row.recorded_at}));
+  const filesById={};
+  MN_DB.all('Files').forEach(f=>{filesById[String(f.file_id)]=f;});
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
+  const proofs=MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))).map(pr=>{
+    const f=pr.file_id?(filesById[String(pr.file_id)]||{}):{};
+    const u=pr.captured_by?(usersById[String(pr.captured_by)]||{}):{};
+    return Object.assign({},pr,{
+      fileUrl:f.file_url||(f.storage_file_id?'https://drive.google.com/uc?id='+encodeURIComponent(f.storage_file_id):(pr.file_id?'https://drive.google.com/uc?id='+encodeURIComponent(pr.file_id):'')),
+      fileName:f.file_name||'',
+      capturedByName:u.full_name||u.username||''
+    });
+  });
   return {success:true,shipment:shipment,items:items,orders:orders,
-    proofs:MN_DB.all('DeliveryProofs').filter(row=>itemIds.has(String(row.shipment_item_id))),
+    proofs:proofs,
     events:MN_DB.all('ShipmentEvents').filter(row=>String(row.shipment_id)===String(shipmentId)),
     latestLocations:latestLocations};
 }
@@ -14560,7 +14878,10 @@ function mnDeliveryListStaffResources_(principal) {
       driverName:d.full_name||'',driverPhone:d.phone||'',
       vehicleId:row.vehicle_id||'',vehicleCode:v.vehicleCode||'',licensePlate:v.licensePlate||'',
       plannedDepartureAt:row.planned_departure_at||'',actualDepartureAt:row.actual_departure_at||'',
+      plannedReturnAt:row.planned_return_at||'',actualReturnAt:row.actual_return_at||'',
+      totalWeightKg:Number(row.total_weight_kg||0),routeJson:row.route_json||'',
       gpsSharing:!!row.gps_share_started_at&&!row.gps_share_ended_at,
+      gpsShareStartedAt:row.gps_share_started_at||'',gpsShareEndedAt:row.gps_share_ended_at||'',
       itemCount:itemCounts[String(row.shipment_id)]||0
     };
   });
@@ -15022,6 +15343,8 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
       transactionId:tx.point_transaction_id,transactionType:tx.transaction_type,
       pointsChange:Number(tx.points_change||0),pointsBefore:Number(tx.points_before||0),
       pointsAfter:Number(tx.points_after||0),salesOrderId:tx.sales_order_id||'',
+      eligibleAmount:tx.eligible_amount===''||tx.eligible_amount==null?'':Number(tx.eligible_amount),
+      referenceId:tx.reference_id||'',
       transactionAt:tx.transaction_at||'',reason:tx.reason||''
     }));
   const rewardById={};
@@ -15034,7 +15357,8 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
         rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
         rewardType:r.reward_type,pointsRequired:Number(r.points_required||0),
         rewardValue:Number(r.reward_value||0),
-        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity)
+        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity),
+        validFrom:r.valid_from||'',validTo:r.valid_to||''
       });
     }
   });
@@ -15043,7 +15367,7 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
       const rw=rewardById[String(rd.reward_id)]||{};
       return {
         redemptionId:rd.redemption_id,redemptionCode:rd.redemption_code,
-        rewardId:rd.reward_id,rewardName:rw.reward_name||rd.reward_id,
+        rewardId:rd.reward_id,rewardCode:rw.reward_code||'',rewardName:rw.reward_name||rd.reward_id,
         pointsUsed:Number(rd.points_used||0),rewardValue:Number(rd.reward_value||0),
         redeemedAt:rd.redeemed_at||'',status:rd.redemption_status,notes:rd.notes||''
       };
@@ -15172,6 +15496,8 @@ function mnFinanceGetStaffWorkspace_(principal) {
     }
   });
 
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
   const receiptsRaw=MN_DB.all('Receipts').slice();
   const receiptsById={};
   receiptsRaw.forEach(r=>{receiptsById[String(r.receipt_id)]=r;});
@@ -15180,6 +15506,7 @@ function mnFinanceGetStaffWorkspace_(principal) {
     Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
   ).slice(0,100).map(r=>{
     const cust=customersById[String(r.customer_id)]||{};
+    const recBy=usersById[String(r.received_by)]||{};
     const amt=Number(r.amount||0),alloc=activeAllocByReceipt[String(r.receipt_id)]||0;
     return {
       receiptId:r.receipt_id,receiptCode:r.receipt_code,
@@ -15187,7 +15514,9 @@ function mnFinanceGetStaffWorkspace_(principal) {
       customerCode:cust.customer_code||'',paymentMethod:r.payment_method,
       amount:amt,allocatedAmount:alloc,remainingAmount:Math.max(0,amt-alloc),
       receiptStatus:r.receipt_status,receivedAt:r.received_at||'',
-      transactionReference:r.transaction_reference||'',notes:r.notes||''
+      receivedByName:recBy.full_name||recBy.username||'',
+      transactionReference:r.transaction_reference||'',notes:r.notes||'',
+      createdAt:r.created_at||''
     };
   });
 
@@ -15213,6 +15542,8 @@ function mnFinanceGetStaffWorkspace_(principal) {
   ).slice(0,100).map(v=>{
     const o=ordersById[String(v.sales_order_id)]||{};
     const cust=customersById[String(v.customer_id)]||{};
+    const reqBy=usersById[String(v.requested_by)]||{};
+    const revBy=usersById[String(v.reviewed_by)]||{};
     const ev=einvoiceByVatId[String(v.vat_request_id)]||null;
     return {
       vatRequestId:v.vat_request_id,requestCode:v.request_code,
@@ -15220,11 +15551,16 @@ function mnFinanceGetStaffWorkspace_(principal) {
       customerId:v.customer_id,customerName:cust.customer_name||'',
       taxName:v.tax_name,taxCode:v.tax_code,taxAddress:v.tax_address,taxEmail:v.tax_email,
       invoiceAmount:Number(v.invoice_amount||0),requestStatus:v.request_status,
-      requestedAt:v.requested_at||'',rejectionReason:v.rejection_reason||'',
+      requestedAt:v.requested_at||'',requestedByName:reqBy.full_name||reqBy.username||'',
+      reviewedAt:v.reviewed_at||'',reviewedByName:revBy.full_name||revBy.username||'',
+      rejectionReason:v.rejection_reason||'',
       eInvoice:ev?{
         eInvoiceId:ev.e_invoice_id,providerCode:ev.provider_code,
+        providerInvoiceId:ev.provider_invoice_id||'',
         invoiceNumber:ev.invoice_number,invoiceSeries:ev.invoice_series,
-        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||''
+        invoiceAmount:Number(ev.invoice_amount||0),
+        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||'',
+        issuedAt:ev.issued_at||'',sentToEmailAt:ev.sent_to_email_at||''
       }:null
     };
   });
@@ -15242,7 +15578,27 @@ function mnFinanceGetStaffWorkspace_(principal) {
 
   const rewards=MN_DB.all('RewardCatalog').map(r=>({
     rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
-    pointsRequired:Number(r.points_required||0),status:r.status
+    rewardType:r.reward_type||'',pointsRequired:Number(r.points_required||0),
+    rewardValue:Number(r.reward_value||0),
+    stockQuantity:r.stock_quantity===''||r.stock_quantity==null?'':Number(r.stock_quantity),
+    validFrom:r.valid_from||'',validTo:r.valid_to||'',status:r.status
+  }));
+  const loyaltyPrograms=MN_DB.all('LoyaltyPrograms').map(lp=>({
+    loyaltyProgramId:lp.loyalty_program_id,programCode:lp.program_code||'',
+    programName:lp.program_name||'',programIssuer:lp.program_issuer||'',
+    currencyBasis:lp.currency_basis||'VND',
+    baseAmountPerPoint:lp.base_amount_per_point===''||lp.base_amount_per_point==null?'':Number(lp.base_amount_per_point),
+    basePointsPerUnit:lp.base_points_per_unit===''||lp.base_points_per_unit==null?'':Number(lp.base_points_per_unit),
+    qualifyingEvent:lp.qualifying_event||'',
+    requiresSuccessfulDelivery:lp.requires_successful_delivery===true,
+    requiresFullPayment:lp.requires_full_payment===true,
+    validFrom:lp.valid_from||'',validTo:lp.valid_to||'',
+    programStatus:lp.program_status||'',notes:lp.notes||''
+  }));
+  const tierRules=MN_DB.all('CustomerTierRules').map(r=>({
+    tierRuleId:r.tier_rule_id,tierCode:r.tier_code||'',tierName:r.tier_name||'',
+    minPurchaseAmount:Number(r.min_purchase_amount||0),
+    evaluationPeriod:r.evaluation_period||'',status:r.status||''
   }));
 
   return {
@@ -15250,7 +15606,7 @@ function mnFinanceGetStaffWorkspace_(principal) {
     openOrders:openOrders.slice(0,150),
     supplierSummaries:Object.values(supMap),
     supplierEntries:supEntries.slice(0,80),
-    rewards
+    rewards,loyaltyPrograms,tierRules
   };
 }
 
@@ -15654,9 +16010,10 @@ function mnPromotionGetAdminWorkspace_(principal) {
   ).slice(0,60).map(n=>({
     noticeId:n.notice_id,noticeCode:n.notice_code,noticeVersion:Number(n.notice_version||1),
     issuerName:n.issuer_name,brandName:n.brand_name||'',noticeTitle:n.notice_title,
-    noticeDate:n.notice_date||'',sourceFormat:n.source_format,
+    noticeDate:n.notice_date||'',sourceFileId:n.source_file_id||'',
+    sourceFormat:n.source_format,sourceChecksum:n.source_checksum||'',
     transcriptionText:n.transcription_text||'',reviewStatus:n.review_status,
-    reviewNotes:n.review_notes||'',receivedAt:n.received_at||''
+    reviewNotes:n.review_notes||'',reviewedAt:n.reviewed_at||'',receivedAt:n.received_at||''
   })):[];
   const campaigns=MN_DB.all('PromotionCampaigns').filter(c=>
     isAdmin||['APPROVED','SCHEDULED','ACTIVE'].includes(String(c.campaign_status))
@@ -15665,21 +16022,27 @@ function mnPromotionGetAdminWorkspace_(principal) {
   ).slice(0,80).map(c=>({
     campaignId:c.campaign_id,noticeId:c.notice_id,campaignCode:c.campaign_code,
     campaignVersion:Number(c.campaign_version||1),campaignName:c.campaign_name,
-    campaignType:c.campaign_type,campaignDescription:c.campaign_description||'',
+    campaignType:c.campaign_type,issuerProgramCode:c.issuer_program_code||'',
+    campaignDescription:c.campaign_description||'',
     audienceSummary:c.audience_summary||'',stackingMode:c.stacking_mode,
     campaignPriority:Number(c.campaign_priority||0),campaignStatus:c.campaign_status,
-    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||''
+    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||'',
+    approvedAt:c.approved_at||'',createdAt:c.created_at||'',updatedAt:c.updated_at||''
   }));
   const campIds=new Set(campaigns.map(c=>String(c.campaignId)));
   const windows=MN_DB.all('PromotionWindows').filter(w=>campIds.has(String(w.campaign_id))).map(w=>({
     windowId:w.promotion_window_id,campaignId:w.campaign_id,windowType:w.window_type,
     startsAt:w.starts_at,endsAt:w.ends_at,timezone:w.timezone,
+    deadlineNote:w.deadline_note||'',sourceReference:w.source_reference||'',
     isHardDeadline:!!w.is_hard_deadline,windowStatus:w.window_status
   }));
   const rules=isAdmin?MN_DB.all('PromotionRules').filter(r=>campIds.has(String(r.campaign_id))).map(r=>({
     ruleId:r.promotion_rule_id,campaignId:r.campaign_id,ruleCode:r.rule_code,
     ruleName:r.rule_name,ruleType:r.rule_type,ruleGroup:r.rule_group,
     priority:Number(r.priority||0),ruleStatus:r.rule_status,
+    conditionsJson:r.conditions_json||'',calculationJson:r.calculation_json||'',
+    maxUsesPerCustomer:r.max_uses_per_customer===''||r.max_uses_per_customer==null?'':Number(r.max_uses_per_customer),
+    maxUsesTotal:r.max_uses_total===''||r.max_uses_total==null?'':Number(r.max_uses_total),
     requiresManualConfirmation:r.requires_manual_confirmation!==false,
     sourceClause:r.source_clause||''
   })):[];
@@ -15687,9 +16050,12 @@ function mnPromotionGetAdminWorkspace_(principal) {
   const benefits=isAdmin?MN_DB.all('PromotionBenefits').filter(b=>ruleIds.has(String(b.promotion_rule_id))).map(b=>({
     benefitId:b.promotion_benefit_id,ruleId:b.promotion_rule_id,benefitType:b.benefit_type,
     benefitValue:b.benefit_value,benefitAmount:b.benefit_amount,
-    giftProductId:b.gift_product_id||'',giftQuantity:b.gift_quantity,
-    giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
-    fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
+    giftProductId:b.gift_product_id||'',giftSourceSku:b.gift_source_sku||'',
+    giftQuantity:b.gift_quantity,giftUnit:b.gift_unit||'',
+    voucherCodePrefix:b.voucher_code_prefix||'',
+    benefitCap:b.benefit_cap===''||b.benefit_cap==null?'':Number(b.benefit_cap),
+    fulfillmentMethod:b.fulfillment_method||'',sourceWording:b.source_wording||'',
+    isConfirmed:b.is_confirmed===true
   })):[];
   const campById={};
   campaigns.forEach(c=>{campById[String(c.campaignId)]=c;});
@@ -15711,10 +16077,73 @@ function mnPromotionGetAdminWorkspace_(principal) {
       salesOrderId:ev.sales_order_id||'',orderCode:ord.order_code||'',kvOrderId:ev.kv_order_id||'',
       customerId:ev.customer_id,customerName:cust.customer_name||'',
       eligibilityStatus:ev.eligibility_status,eligibleOrderAmount:ev.eligible_order_amount===''?'':Number(ev.eligible_order_amount),
-      evaluatedAt:ev.evaluated_at||'',reviewNotes:ev.review_notes||''
+      matchedRuleCodesJson:ev.matched_rule_codes_json||'',
+      benefitsSnapshotJson:ev.benefits_snapshot_json||'',
+      stackingResultJson:ev.stacking_result_json||'',
+      qualifiedQuantityJson:ev.qualified_quantity_json||'',
+      evidenceJson:ev.evidence_json||'',
+      evaluatedAt:ev.evaluated_at||'',reviewedAt:ev.reviewed_at||'',reviewNotes:ev.review_notes||''
     };
   }):[];
-  return {success:true,notices,campaigns,windows,rules,benefits,evaluations};
+  const ruleProducts=isAdmin?MN_DB.all('PromotionRuleProducts').filter(rp=>ruleIds.has(String(rp.promotion_rule_id))).map(rp=>({
+    ruleProductId:rp.promotion_rule_product_id,ruleId:rp.promotion_rule_id,
+    productId:rp.product_id||'',sourceSku:rp.source_sku||'',
+    sourceProductLabel:rp.source_product_label||'',productGroupCode:rp.product_group_code||'',
+    matchMode:rp.match_mode||'',quantityUnit:rp.quantity_unit||'',
+    minQuantity:rp.min_quantity===''||rp.min_quantity==null?'':Number(rp.min_quantity),
+    maxQuantity:rp.max_quantity===''||rp.max_quantity==null?'':Number(rp.max_quantity),
+    isGiftEligible:rp.is_gift_eligible===true,notes:rp.notes||''
+  })):[];
+  const stackingRules=isAdmin?MN_DB.all('PromotionStackingRules').filter(sr=>campIds.has(String(sr.campaign_id))).map(sr=>({
+    stackingRuleId:sr.stacking_rule_id,campaignId:sr.campaign_id,
+    campaignCode:(campById[String(sr.campaign_id)]&&campById[String(sr.campaign_id)].campaignCode)||'',
+    otherCampaignCode:sr.other_campaign_code||'',compatibility:sr.compatibility||'',
+    limitJson:sr.limit_json||'',precedence:Number(sr.precedence||0),
+    sourceClause:sr.source_clause||'',reviewStatus:sr.review_status||''
+  })):[];
+  const audienceRules=isAdmin?MN_DB.all('PromotionAudienceRules').filter(ar=>campIds.has(String(ar.campaign_id))).map(ar=>({
+    audienceRuleId:ar.audience_rule_id,campaignId:ar.campaign_id,
+    campaignCode:(campById[String(ar.campaign_id)]&&campById[String(ar.campaign_id)].campaignCode)||'',
+    audienceType:ar.audience_type||'',customerType:ar.customer_type||'',tierCode:ar.tier_code||'',
+    issuerMemberProgram:ar.issuer_member_program||'',conditionsJson:ar.conditions_json||'',
+    sourceWording:ar.source_wording||'',isConfirmed:ar.is_confirmed===true
+  })):[];
+  const dispatches=isAdmin?MN_DB.all('PromotionDispatches').slice().sort((a,b)=>
+    Date.parse(b.scheduled_at||b.started_at||0)-Date.parse(a.scheduled_at||a.started_at||0)
+  ).slice(0,50).map(dp=>({
+    dispatchId:dp.promotion_dispatch_id,campaignId:dp.campaign_id,
+    campaignCode:(campById[String(dp.campaign_id)]&&campById[String(dp.campaign_id)].campaignCode)||'',
+    dispatchName:dp.dispatch_name||'',channel:dp.channel||'',dispatchStatus:dp.dispatch_status||'',
+    targetCount:Number(dp.target_count||0),sentCount:Number(dp.sent_count||0),failedCount:Number(dp.failed_count||0),
+    scheduledAt:dp.scheduled_at||'',startedAt:dp.started_at||'',completedAt:dp.completed_at||''
+  })):[];
+  const claims=isAdmin?MN_DB.all('PromotionClaims').slice().sort((a,b)=>
+    Date.parse(b.issued_at||b.fulfilled_at||0)-Date.parse(a.issued_at||a.fulfilled_at||0)
+  ).slice(0,60).map(cl=>({
+    claimId:cl.promotion_claim_id,campaignId:cl.campaign_id,
+    campaignCode:(campById[String(cl.campaign_id)]&&campById[String(cl.campaign_id)].campaignCode)||'',
+    benefitId:cl.promotion_benefit_id,customerId:cl.customer_id,
+    customerName:(custById[String(cl.customer_id)]&&custById[String(cl.customer_id)].customer_name)||'',
+    salesOrderId:cl.sales_order_id||'',
+    orderCode:(cl.sales_order_id&&orderById[String(cl.sales_order_id)]&&orderById[String(cl.sales_order_id)].order_code)||'',
+    claimCode:cl.claim_code||'',claimType:cl.claim_type||'',
+    claimQuantity:Number(cl.claim_quantity||0),
+    claimValue:cl.claim_value===''||cl.claim_value==null?'':Number(cl.claim_value),
+    claimStatus:cl.claim_status||'',issuedAt:cl.issued_at||'',fulfilledAt:cl.fulfilled_at||'',notes:cl.notes||''
+  })):[];
+  const loyaltyPrograms=isAdmin?MN_DB.all('LoyaltyPrograms').map(lp=>({
+    loyaltyProgramId:lp.loyalty_program_id,programCode:lp.program_code||'',
+    programName:lp.program_name||'',programIssuer:lp.program_issuer||'',
+    currencyBasis:lp.currency_basis||'VND',
+    baseAmountPerPoint:lp.base_amount_per_point===''||lp.base_amount_per_point==null?'':Number(lp.base_amount_per_point),
+    basePointsPerUnit:lp.base_points_per_unit===''||lp.base_points_per_unit==null?'':Number(lp.base_points_per_unit),
+    qualifyingEvent:lp.qualifying_event||'',
+    requiresSuccessfulDelivery:lp.requires_successful_delivery===true,
+    requiresFullPayment:lp.requires_full_payment===true,
+    validFrom:lp.valid_from||'',validTo:lp.valid_to||'',
+    programStatus:lp.program_status||'',notes:lp.notes||''
+  })):[];
+  return {success:true,notices,campaigns,windows,rules,benefits,evaluations,ruleProducts,stackingRules,audienceRules,dispatches,claims,loyaltyPrograms};
 }
 
 /* ================= SOURCE: gas/db/services/28_SnapshotArchiveService.gs ================= */

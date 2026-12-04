@@ -354,9 +354,10 @@ function mnPromotionGetAdminWorkspace_(principal) {
   ).slice(0,60).map(n=>({
     noticeId:n.notice_id,noticeCode:n.notice_code,noticeVersion:Number(n.notice_version||1),
     issuerName:n.issuer_name,brandName:n.brand_name||'',noticeTitle:n.notice_title,
-    noticeDate:n.notice_date||'',sourceFormat:n.source_format,
+    noticeDate:n.notice_date||'',sourceFileId:n.source_file_id||'',
+    sourceFormat:n.source_format,sourceChecksum:n.source_checksum||'',
     transcriptionText:n.transcription_text||'',reviewStatus:n.review_status,
-    reviewNotes:n.review_notes||'',receivedAt:n.received_at||''
+    reviewNotes:n.review_notes||'',reviewedAt:n.reviewed_at||'',receivedAt:n.received_at||''
   })):[];
   const campaigns=MN_DB.all('PromotionCampaigns').filter(c=>
     isAdmin||['APPROVED','SCHEDULED','ACTIVE'].includes(String(c.campaign_status))
@@ -365,21 +366,27 @@ function mnPromotionGetAdminWorkspace_(principal) {
   ).slice(0,80).map(c=>({
     campaignId:c.campaign_id,noticeId:c.notice_id,campaignCode:c.campaign_code,
     campaignVersion:Number(c.campaign_version||1),campaignName:c.campaign_name,
-    campaignType:c.campaign_type,campaignDescription:c.campaign_description||'',
+    campaignType:c.campaign_type,issuerProgramCode:c.issuer_program_code||'',
+    campaignDescription:c.campaign_description||'',
     audienceSummary:c.audience_summary||'',stackingMode:c.stacking_mode,
     campaignPriority:Number(c.campaign_priority||0),campaignStatus:c.campaign_status,
-    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||''
+    sourceRuleCompleteness:c.source_rule_completeness,adminNotes:c.admin_notes||'',
+    approvedAt:c.approved_at||'',createdAt:c.created_at||'',updatedAt:c.updated_at||''
   }));
   const campIds=new Set(campaigns.map(c=>String(c.campaignId)));
   const windows=MN_DB.all('PromotionWindows').filter(w=>campIds.has(String(w.campaign_id))).map(w=>({
     windowId:w.promotion_window_id,campaignId:w.campaign_id,windowType:w.window_type,
     startsAt:w.starts_at,endsAt:w.ends_at,timezone:w.timezone,
+    deadlineNote:w.deadline_note||'',sourceReference:w.source_reference||'',
     isHardDeadline:!!w.is_hard_deadline,windowStatus:w.window_status
   }));
   const rules=isAdmin?MN_DB.all('PromotionRules').filter(r=>campIds.has(String(r.campaign_id))).map(r=>({
     ruleId:r.promotion_rule_id,campaignId:r.campaign_id,ruleCode:r.rule_code,
     ruleName:r.rule_name,ruleType:r.rule_type,ruleGroup:r.rule_group,
     priority:Number(r.priority||0),ruleStatus:r.rule_status,
+    conditionsJson:r.conditions_json||'',calculationJson:r.calculation_json||'',
+    maxUsesPerCustomer:r.max_uses_per_customer===''||r.max_uses_per_customer==null?'':Number(r.max_uses_per_customer),
+    maxUsesTotal:r.max_uses_total===''||r.max_uses_total==null?'':Number(r.max_uses_total),
     requiresManualConfirmation:r.requires_manual_confirmation!==false,
     sourceClause:r.source_clause||''
   })):[];
@@ -387,9 +394,12 @@ function mnPromotionGetAdminWorkspace_(principal) {
   const benefits=isAdmin?MN_DB.all('PromotionBenefits').filter(b=>ruleIds.has(String(b.promotion_rule_id))).map(b=>({
     benefitId:b.promotion_benefit_id,ruleId:b.promotion_rule_id,benefitType:b.benefit_type,
     benefitValue:b.benefit_value,benefitAmount:b.benefit_amount,
-    giftProductId:b.gift_product_id||'',giftQuantity:b.gift_quantity,
-    giftUnit:b.gift_unit||'',voucherCodePrefix:b.voucher_code_prefix||'',
-    fulfillmentMethod:b.fulfillment_method||'',isConfirmed:b.is_confirmed===true
+    giftProductId:b.gift_product_id||'',giftSourceSku:b.gift_source_sku||'',
+    giftQuantity:b.gift_quantity,giftUnit:b.gift_unit||'',
+    voucherCodePrefix:b.voucher_code_prefix||'',
+    benefitCap:b.benefit_cap===''||b.benefit_cap==null?'':Number(b.benefit_cap),
+    fulfillmentMethod:b.fulfillment_method||'',sourceWording:b.source_wording||'',
+    isConfirmed:b.is_confirmed===true
   })):[];
   const campById={};
   campaigns.forEach(c=>{campById[String(c.campaignId)]=c;});
@@ -411,9 +421,72 @@ function mnPromotionGetAdminWorkspace_(principal) {
       salesOrderId:ev.sales_order_id||'',orderCode:ord.order_code||'',kvOrderId:ev.kv_order_id||'',
       customerId:ev.customer_id,customerName:cust.customer_name||'',
       eligibilityStatus:ev.eligibility_status,eligibleOrderAmount:ev.eligible_order_amount===''?'':Number(ev.eligible_order_amount),
-      evaluatedAt:ev.evaluated_at||'',reviewNotes:ev.review_notes||''
+      matchedRuleCodesJson:ev.matched_rule_codes_json||'',
+      benefitsSnapshotJson:ev.benefits_snapshot_json||'',
+      stackingResultJson:ev.stacking_result_json||'',
+      qualifiedQuantityJson:ev.qualified_quantity_json||'',
+      evidenceJson:ev.evidence_json||'',
+      evaluatedAt:ev.evaluated_at||'',reviewedAt:ev.reviewed_at||'',reviewNotes:ev.review_notes||''
     };
   }):[];
-  return {success:true,notices,campaigns,windows,rules,benefits,evaluations};
+  const ruleProducts=isAdmin?MN_DB.all('PromotionRuleProducts').filter(rp=>ruleIds.has(String(rp.promotion_rule_id))).map(rp=>({
+    ruleProductId:rp.promotion_rule_product_id,ruleId:rp.promotion_rule_id,
+    productId:rp.product_id||'',sourceSku:rp.source_sku||'',
+    sourceProductLabel:rp.source_product_label||'',productGroupCode:rp.product_group_code||'',
+    matchMode:rp.match_mode||'',quantityUnit:rp.quantity_unit||'',
+    minQuantity:rp.min_quantity===''||rp.min_quantity==null?'':Number(rp.min_quantity),
+    maxQuantity:rp.max_quantity===''||rp.max_quantity==null?'':Number(rp.max_quantity),
+    isGiftEligible:rp.is_gift_eligible===true,notes:rp.notes||''
+  })):[];
+  const stackingRules=isAdmin?MN_DB.all('PromotionStackingRules').filter(sr=>campIds.has(String(sr.campaign_id))).map(sr=>({
+    stackingRuleId:sr.stacking_rule_id,campaignId:sr.campaign_id,
+    campaignCode:(campById[String(sr.campaign_id)]&&campById[String(sr.campaign_id)].campaignCode)||'',
+    otherCampaignCode:sr.other_campaign_code||'',compatibility:sr.compatibility||'',
+    limitJson:sr.limit_json||'',precedence:Number(sr.precedence||0),
+    sourceClause:sr.source_clause||'',reviewStatus:sr.review_status||''
+  })):[];
+  const audienceRules=isAdmin?MN_DB.all('PromotionAudienceRules').filter(ar=>campIds.has(String(ar.campaign_id))).map(ar=>({
+    audienceRuleId:ar.audience_rule_id,campaignId:ar.campaign_id,
+    campaignCode:(campById[String(ar.campaign_id)]&&campById[String(ar.campaign_id)].campaignCode)||'',
+    audienceType:ar.audience_type||'',customerType:ar.customer_type||'',tierCode:ar.tier_code||'',
+    issuerMemberProgram:ar.issuer_member_program||'',conditionsJson:ar.conditions_json||'',
+    sourceWording:ar.source_wording||'',isConfirmed:ar.is_confirmed===true
+  })):[];
+  const dispatches=isAdmin?MN_DB.all('PromotionDispatches').slice().sort((a,b)=>
+    Date.parse(b.scheduled_at||b.started_at||0)-Date.parse(a.scheduled_at||a.started_at||0)
+  ).slice(0,50).map(dp=>({
+    dispatchId:dp.promotion_dispatch_id,campaignId:dp.campaign_id,
+    campaignCode:(campById[String(dp.campaign_id)]&&campById[String(dp.campaign_id)].campaignCode)||'',
+    dispatchName:dp.dispatch_name||'',channel:dp.channel||'',dispatchStatus:dp.dispatch_status||'',
+    targetCount:Number(dp.target_count||0),sentCount:Number(dp.sent_count||0),failedCount:Number(dp.failed_count||0),
+    scheduledAt:dp.scheduled_at||'',startedAt:dp.started_at||'',completedAt:dp.completed_at||''
+  })):[];
+  const claims=isAdmin?MN_DB.all('PromotionClaims').slice().sort((a,b)=>
+    Date.parse(b.issued_at||b.fulfilled_at||0)-Date.parse(a.issued_at||a.fulfilled_at||0)
+  ).slice(0,60).map(cl=>({
+    claimId:cl.promotion_claim_id,campaignId:cl.campaign_id,
+    campaignCode:(campById[String(cl.campaign_id)]&&campById[String(cl.campaign_id)].campaignCode)||'',
+    benefitId:cl.promotion_benefit_id,customerId:cl.customer_id,
+    customerName:(custById[String(cl.customer_id)]&&custById[String(cl.customer_id)].customer_name)||'',
+    salesOrderId:cl.sales_order_id||'',
+    orderCode:(cl.sales_order_id&&orderById[String(cl.sales_order_id)]&&orderById[String(cl.sales_order_id)].order_code)||'',
+    claimCode:cl.claim_code||'',claimType:cl.claim_type||'',
+    claimQuantity:Number(cl.claim_quantity||0),
+    claimValue:cl.claim_value===''||cl.claim_value==null?'':Number(cl.claim_value),
+    claimStatus:cl.claim_status||'',issuedAt:cl.issued_at||'',fulfilledAt:cl.fulfilled_at||'',notes:cl.notes||''
+  })):[];
+  const loyaltyPrograms=isAdmin?MN_DB.all('LoyaltyPrograms').map(lp=>({
+    loyaltyProgramId:lp.loyalty_program_id,programCode:lp.program_code||'',
+    programName:lp.program_name||'',programIssuer:lp.program_issuer||'',
+    currencyBasis:lp.currency_basis||'VND',
+    baseAmountPerPoint:lp.base_amount_per_point===''||lp.base_amount_per_point==null?'':Number(lp.base_amount_per_point),
+    basePointsPerUnit:lp.base_points_per_unit===''||lp.base_points_per_unit==null?'':Number(lp.base_points_per_unit),
+    qualifyingEvent:lp.qualifying_event||'',
+    requiresSuccessfulDelivery:lp.requires_successful_delivery===true,
+    requiresFullPayment:lp.requires_full_payment===true,
+    validFrom:lp.valid_from||'',validTo:lp.valid_to||'',
+    programStatus:lp.program_status||'',notes:lp.notes||''
+  })):[];
+  return {success:true,notices,campaigns,windows,rules,benefits,evaluations,ruleProducts,stackingRules,audienceRules,dispatches,claims,loyaltyPrograms};
 }
 

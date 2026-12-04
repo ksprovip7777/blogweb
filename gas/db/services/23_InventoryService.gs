@@ -1187,8 +1187,12 @@ function mnInventoryGetStaffWorkspace_(principal) {
     return {
       warehouseId:row.warehouse_id,warehouseCode:row.warehouse_code,
       warehouseName:row.warehouse_name||row.warehouse_code,
-      address:row.address_text||'',managerUserId:row.manager_user_id||'',
-      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE'
+      address:row.address_text||'',
+      latitude:row.latitude===''||row.latitude==null?'':Number(row.latitude),
+      longitude:row.longitude===''||row.longitude==null?'':Number(row.longitude),
+      managerUserId:row.manager_user_id||'',
+      managerName:mgr.full_name||mgr.username||'',status:row.status||'INACTIVE',
+      createdAt:row.created_at||'',updatedAt:row.updated_at||''
     };
   });
 
@@ -1257,6 +1261,8 @@ function mnInventoryGetStaffWorkspace_(principal) {
     Date.parse(b.created_at||b.received_at||0)-Date.parse(a.created_at||a.received_at||0)
   ).slice(0,80).map(r=>{
     const wh=warehousesById[String(r.warehouse_id)]||{};
+    const recUser=usersById[String(r.received_by)]||{};
+    const chkUser=usersById[String(r.checked_by)]||{};
     const rItems=itemsByReceiptId[String(r.receipt_id)]||[];
     let userNote='';
     try {
@@ -1268,6 +1274,9 @@ function mnInventoryGetStaffWorkspace_(principal) {
       warehouseId:r.warehouse_id,warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
       sourceType:r.source_type,sourceReferenceId:r.source_reference_id||'',
       receiptStatus:r.receipt_status,receivedAt:r.received_at||'',createdAt:r.created_at||'',
+      updatedAt:r.updated_at||'',
+      receivedByName:recUser.full_name||recUser.username||'',
+      checkedByName:chkUser.full_name||chkUser.username||'',
       notes:userNote,itemCount:rItems.length,
       totalReceived:rItems.reduce((s,it)=>s+Number(it.quantity_received||0),0),
       items:rItems.map(it=>{
@@ -1326,5 +1335,61 @@ function mnInventoryGetStaffWorkspace_(principal) {
     };
   }):[];
 
-  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements};
+  let reservations=[];
+  if(canManageOps) {
+    const orderItemsById={},ordersById={};
+    MN_DB.all('SalesOrderItems').forEach(oi=>{orderItemsById[String(oi.order_item_id)]=oi;});
+    MN_DB.all('SalesOrders').forEach(o=>{ordersById[String(o.sales_order_id)]=o;});
+    MN_DB.all('Allocations').forEach(a=>{
+      const ri=receiptItemById[String(a.receipt_item_id)]||{};
+      const rc=ri.receipt_id?(receiptById[String(ri.receipt_id)]||{}):{};
+      const wh=rc.warehouse_id?(warehousesById[String(rc.warehouse_id)]||{}):{};
+      const oi=orderItemsById[String(a.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=ri.product_id?(productsById[String(ri.product_id)]||{}):{};
+      const tot=Number(a.quantity_allocated||0),ful=Number(a.quantity_fulfilled||0),rel=Number(a.quantity_released||0);
+      reservations.push({
+        type:'ALLOCATION',id:a.allocation_id,status:a.allocation_status,
+        warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+        receiptCode:rc.receipt_code||'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:rel,
+        remaining:Math.max(0,tot-ful-rel),timestamp:a.allocated_at||'',notes:a.notes||''
+      });
+    });
+    MN_DB.all('StockReservations').forEach(sr=>{
+      if(allocResIds.has(String(sr.stock_reservation_id))) return;
+      const wh=warehousesById[String(sr.warehouse_id)]||{};
+      const oi=orderItemsById[String(sr.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=productsById[String(sr.product_id)]||{};
+      const tot=Number(sr.quantity_reserved||0),ful=Number(sr.quantity_fulfilled||0),rel=Number(sr.quantity_released||0);
+      reservations.push({
+        type:'STOCK_RESERVATION',id:sr.stock_reservation_id,status:sr.reservation_status,
+        warehouseCode:wh.warehouse_code||'',warehouseName:wh.warehouse_name||'',
+        receiptCode:'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:rel,
+        remaining:Math.max(0,tot-ful-rel),timestamp:sr.reserved_at||'',notes:''
+      });
+    });
+    MN_DB.all('InboundReservations').forEach(ir=>{
+      const oi=orderItemsById[String(ir.order_item_id)]||{};
+      const o=oi.sales_order_id?(ordersById[String(oi.sales_order_id)]||{}):{};
+      const pr=oi.product_id?(productsById[String(oi.product_id)]||{}):{};
+      const tot=Number(ir.quantity_committed||0),ful=Number(ir.quantity_received_linked||0);
+      reservations.push({
+        type:'INBOUND',id:ir.inbound_reservation_id,status:ir.reservation_status,
+        warehouseCode:'INBOUND',warehouseName:'KV:' + String(ir.kv_item_id||'').slice(0,12),
+        receiptCode:'',orderId:o.sales_order_id||'',orderCode:o.order_code||'',
+        sku:pr.sku||oi.sku_snapshot||'',productName:pr.product_name||oi.product_name_snapshot||'',
+        quantityTotal:tot,quantityFulfilled:ful,quantityReleased:0,
+        remaining:Math.max(0,tot-ful),timestamp:ir.created_at||'',notes:ir.reason||''
+      });
+    });
+    reservations.sort((a,b)=>Date.parse(b.timestamp||0)-Date.parse(a.timestamp||0));
+    reservations=reservations.slice(0,120);
+  }
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements,reservations};
 }

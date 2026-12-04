@@ -451,6 +451,8 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
       transactionId:tx.point_transaction_id,transactionType:tx.transaction_type,
       pointsChange:Number(tx.points_change||0),pointsBefore:Number(tx.points_before||0),
       pointsAfter:Number(tx.points_after||0),salesOrderId:tx.sales_order_id||'',
+      eligibleAmount:tx.eligible_amount===''||tx.eligible_amount==null?'':Number(tx.eligible_amount),
+      referenceId:tx.reference_id||'',
       transactionAt:tx.transaction_at||'',reason:tx.reason||''
     }));
   const rewardById={};
@@ -463,7 +465,8 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
         rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
         rewardType:r.reward_type,pointsRequired:Number(r.points_required||0),
         rewardValue:Number(r.reward_value||0),
-        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity)
+        stockQuantity:r.stock_quantity===''||r.stock_quantity==null?null:Number(r.stock_quantity),
+        validFrom:r.valid_from||'',validTo:r.valid_to||''
       });
     }
   });
@@ -472,7 +475,7 @@ function mnFinanceGetLoyaltyBalance_(customerId,principal) {
       const rw=rewardById[String(rd.reward_id)]||{};
       return {
         redemptionId:rd.redemption_id,redemptionCode:rd.redemption_code,
-        rewardId:rd.reward_id,rewardName:rw.reward_name||rd.reward_id,
+        rewardId:rd.reward_id,rewardCode:rw.reward_code||'',rewardName:rw.reward_name||rd.reward_id,
         pointsUsed:Number(rd.points_used||0),rewardValue:Number(rd.reward_value||0),
         redeemedAt:rd.redeemed_at||'',status:rd.redemption_status,notes:rd.notes||''
       };
@@ -601,6 +604,8 @@ function mnFinanceGetStaffWorkspace_(principal) {
     }
   });
 
+  const usersById={};
+  MN_DB.all('Users').forEach(u=>{usersById[String(u.user_id)]=u;});
   const receiptsRaw=MN_DB.all('Receipts').slice();
   const receiptsById={};
   receiptsRaw.forEach(r=>{receiptsById[String(r.receipt_id)]=r;});
@@ -609,6 +614,7 @@ function mnFinanceGetStaffWorkspace_(principal) {
     Date.parse(b.received_at||0)-Date.parse(a.received_at||0)
   ).slice(0,100).map(r=>{
     const cust=customersById[String(r.customer_id)]||{};
+    const recBy=usersById[String(r.received_by)]||{};
     const amt=Number(r.amount||0),alloc=activeAllocByReceipt[String(r.receipt_id)]||0;
     return {
       receiptId:r.receipt_id,receiptCode:r.receipt_code,
@@ -616,7 +622,9 @@ function mnFinanceGetStaffWorkspace_(principal) {
       customerCode:cust.customer_code||'',paymentMethod:r.payment_method,
       amount:amt,allocatedAmount:alloc,remainingAmount:Math.max(0,amt-alloc),
       receiptStatus:r.receipt_status,receivedAt:r.received_at||'',
-      transactionReference:r.transaction_reference||'',notes:r.notes||''
+      receivedByName:recBy.full_name||recBy.username||'',
+      transactionReference:r.transaction_reference||'',notes:r.notes||'',
+      createdAt:r.created_at||''
     };
   });
 
@@ -642,6 +650,8 @@ function mnFinanceGetStaffWorkspace_(principal) {
   ).slice(0,100).map(v=>{
     const o=ordersById[String(v.sales_order_id)]||{};
     const cust=customersById[String(v.customer_id)]||{};
+    const reqBy=usersById[String(v.requested_by)]||{};
+    const revBy=usersById[String(v.reviewed_by)]||{};
     const ev=einvoiceByVatId[String(v.vat_request_id)]||null;
     return {
       vatRequestId:v.vat_request_id,requestCode:v.request_code,
@@ -649,11 +659,16 @@ function mnFinanceGetStaffWorkspace_(principal) {
       customerId:v.customer_id,customerName:cust.customer_name||'',
       taxName:v.tax_name,taxCode:v.tax_code,taxAddress:v.tax_address,taxEmail:v.tax_email,
       invoiceAmount:Number(v.invoice_amount||0),requestStatus:v.request_status,
-      requestedAt:v.requested_at||'',rejectionReason:v.rejection_reason||'',
+      requestedAt:v.requested_at||'',requestedByName:reqBy.full_name||reqBy.username||'',
+      reviewedAt:v.reviewed_at||'',reviewedByName:revBy.full_name||revBy.username||'',
+      rejectionReason:v.rejection_reason||'',
       eInvoice:ev?{
         eInvoiceId:ev.e_invoice_id,providerCode:ev.provider_code,
+        providerInvoiceId:ev.provider_invoice_id||'',
         invoiceNumber:ev.invoice_number,invoiceSeries:ev.invoice_series,
-        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||''
+        invoiceAmount:Number(ev.invoice_amount||0),
+        invoiceStatus:ev.invoice_status,invoiceUrl:ev.invoice_url||'',
+        issuedAt:ev.issued_at||'',sentToEmailAt:ev.sent_to_email_at||''
       }:null
     };
   });
@@ -671,7 +686,27 @@ function mnFinanceGetStaffWorkspace_(principal) {
 
   const rewards=MN_DB.all('RewardCatalog').map(r=>({
     rewardId:r.reward_id,rewardCode:r.reward_code,rewardName:r.reward_name,
-    pointsRequired:Number(r.points_required||0),status:r.status
+    rewardType:r.reward_type||'',pointsRequired:Number(r.points_required||0),
+    rewardValue:Number(r.reward_value||0),
+    stockQuantity:r.stock_quantity===''||r.stock_quantity==null?'':Number(r.stock_quantity),
+    validFrom:r.valid_from||'',validTo:r.valid_to||'',status:r.status
+  }));
+  const loyaltyPrograms=MN_DB.all('LoyaltyPrograms').map(lp=>({
+    loyaltyProgramId:lp.loyalty_program_id,programCode:lp.program_code||'',
+    programName:lp.program_name||'',programIssuer:lp.program_issuer||'',
+    currencyBasis:lp.currency_basis||'VND',
+    baseAmountPerPoint:lp.base_amount_per_point===''||lp.base_amount_per_point==null?'':Number(lp.base_amount_per_point),
+    basePointsPerUnit:lp.base_points_per_unit===''||lp.base_points_per_unit==null?'':Number(lp.base_points_per_unit),
+    qualifyingEvent:lp.qualifying_event||'',
+    requiresSuccessfulDelivery:lp.requires_successful_delivery===true,
+    requiresFullPayment:lp.requires_full_payment===true,
+    validFrom:lp.valid_from||'',validTo:lp.valid_to||'',
+    programStatus:lp.program_status||'',notes:lp.notes||''
+  }));
+  const tierRules=MN_DB.all('CustomerTierRules').map(r=>({
+    tierRuleId:r.tier_rule_id,tierCode:r.tier_code||'',tierName:r.tier_name||'',
+    minPurchaseAmount:Number(r.min_purchase_amount||0),
+    evaluationPeriod:r.evaluation_period||'',status:r.status||''
   }));
 
   return {
@@ -679,6 +714,6 @@ function mnFinanceGetStaffWorkspace_(principal) {
     openOrders:openOrders.slice(0,150),
     supplierSummaries:Object.values(supMap),
     supplierEntries:supEntries.slice(0,80),
-    rewards
+    rewards,loyaltyPrograms,tierRules
   };
 }

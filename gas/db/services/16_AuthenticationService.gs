@@ -265,8 +265,16 @@ function mnAuthLoginCustomer_(input) {
   MN_DB.update('Users', user.user_id, {last_login_at:now}, null, 'Customer login');
   const session = mnAuthCreateSession_(user.user_id);
   return {success:true,message:'Đăng nhập thành công.',sessionToken:session.token,
-    expiresAt:session.expiresAt,user:{userId:user.user_id,customerId:customer.customer_id,
-    fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
+    expiresAt:session.expiresAt,user:{
+      userId:user.user_id,customerId:customer.customer_id,
+      customerCode:customer.customer_code||'',customerType:customer.customer_type||'RETAIL',
+      tierCode:customer.tier_code||'',tierApprovedAt:customer.tier_approved_at||'',
+      totalEligiblePurchase:Number(customer.total_eligible_purchase||0),
+      taxCode:customer.tax_code||'',companyName:customer.company_name||'',
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER',
+      phoneVerifiedAt:user.phone_verified_at||'',emailVerifiedAt:user.email_verified_at||'',
+      lastLoginAt:now,createdAt:user.created_at||''
+    }};
 }
 
 function mnAuthGetCurrentUser_(token) {
@@ -284,8 +292,16 @@ function mnAuthGetCurrentUser_(token) {
       mnAuthDeleteSession_(token);
       return {success:false,authenticated:false,message:'Hồ sơ khách hàng không còn hoạt động.'};
     }
-    return {success:true,authenticated:true,user:{userId:user.user_id,customerId:customer.customer_id,
-      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER'}};
+    return {success:true,authenticated:true,user:{
+      userId:user.user_id,customerId:customer.customer_id,
+      customerCode:customer.customer_code||'',customerType:customer.customer_type||'RETAIL',
+      tierCode:customer.tier_code||'',tierApprovedAt:customer.tier_approved_at||'',
+      totalEligiblePurchase:Number(customer.total_eligible_purchase||0),
+      taxCode:customer.tax_code||'',companyName:customer.company_name||'',
+      fullName:user.full_name,phone:user.phone,email:user.email||'',userType:'CUSTOMER',
+      phoneVerifiedAt:user.phone_verified_at||'',emailVerifiedAt:user.email_verified_at||'',
+      lastLoginAt:user.last_login_at||'',createdAt:user.created_at||''
+    }};
   }
   if (['STAFF','ADMIN'].includes(String(user.user_type))) {
     const principal=mnAuthzResolvePrincipal_(token);

@@ -744,12 +744,16 @@ function mnCatalogLocalizeStorefront_(payload, targetLang, productSpecsById) {
 
   const applyProduct = p => {
     const ov = productOverrides[p.productId] || {};
+    const nextTiers = Array.isArray(p.priceTiers) ? p.priceTiers.map(tier => Object.assign({}, tier, {
+      unitName: pick(tier.unitName)
+    })) : [];
     return Object.assign({}, p, {
       productName: pick(p.productName, ov.productName || ov.name),
       categoryName: pick(p.categoryName, ov.categoryName),
       unitName: pick(p.unitName, ov.unitName),
       material: pick(p.material, ov.material),
-      description: pick(p.description, ov.description)
+      description: pick(p.description, ov.description),
+      priceTiers: nextTiers
     });
   };
 
@@ -816,6 +820,7 @@ function mnCatalogGetPublicStorefront_(filters) {
   publicPriceLists.forEach((pl, idx) => { publicPriceListPriority[String(pl.price_list_id)] = idx; });
 
   const publicPriceByProduct = {};
+  const publicTiersByProduct = {};
   if (publicPriceLists.length) {
     MN_DB.all('PriceListItems').forEach(item => {
       if (!mnCatalogActive_(item)) return;
@@ -823,16 +828,49 @@ function mnCatalogGetPublicStorefront_(filters) {
       if (listRank === undefined) return;
       if (!mnCatalogEffective_(item.valid_from, item.valid_to, nowIso)) return;
       const minQty = item.min_quantity === '' || item.min_quantity == null ? 1 : Number(item.min_quantity);
-      if (minQty > 1) return;
+      const maxQty = item.max_quantity === '' || item.max_quantity == null ? null : Number(item.max_quantity);
       const price = Number(item.unit_price);
       if (!Number.isFinite(price) || price <= 0) return;
       const pid = String(item.product_id);
+      const pl = publicPriceLists[listRank] || {};
+      const u = unitById[String(item.unit_id)] || {};
+      if (!publicTiersByProduct[pid]) publicTiersByProduct[pid] = [];
+      publicTiersByProduct[pid].push({
+        rank: listRank,
+        minQuantity: minQty,
+        maxQuantity: maxQty,
+        unitPrice: price,
+        unitId: String(item.unit_id || ''),
+        unitCode: String(u.unit_code || ''),
+        unitName: String(u.unit_name || ''),
+        priceListCode: String(pl.price_list_code || '')
+      });
+      if (minQty > 1) return;
       const prev = publicPriceByProduct[pid];
       if (!prev || listRank < prev.rank || (listRank === prev.rank && price < prev.price)) {
         publicPriceByProduct[pid] = { rank: listRank, price: price };
       }
     });
   }
+
+  // Public default RETAIL tax rates per product (so customer VAT preview matches TaxRules)
+  let defaultRetailTax = { rate: 0, included: false, rank: -1 };
+  const productRetailTaxById = {};
+  MN_DB.all('TaxRules').forEach(tr => {
+    if (!mnCatalogActive_(tr) || !mnCatalogEffective_(tr.valid_from, tr.valid_to, nowIso)) return;
+    const cType = String(tr.customer_type || '').trim().toUpperCase();
+    if (cType && cType !== 'RETAIL') return;
+    const score = (cType === 'RETAIL' ? 1000 : 0) + (Number(tr.priority) || 0);
+    const entry = { rate: Number(tr.tax_rate || 0), included: tr.tax_included === true, rank: score };
+    if (tr.product_id) {
+      const pid = String(tr.product_id);
+      if (!productRetailTaxById[pid] || score > productRetailTaxById[pid].rank) {
+        productRetailTaxById[pid] = entry;
+      }
+    } else if (score > defaultRetailTax.rank) {
+      defaultRetailTax = entry;
+    }
+  });
 
   // Aggregated sold quantity per product across non-cancelled orders (no PII exposed)
   const validOrderIds = new Set();
@@ -865,14 +903,65 @@ function mnCatalogGetPublicStorefront_(filters) {
       if (!firstProdImgByCat[cid] && row.main_image_url) firstProdImgByCat[cid] = String(row.main_image_url);
       if (row.specifications_json) productSpecsById[pid] = row.specifications_json;
       const priceEntry = publicPriceByProduct[pid];
+      const bestTierRank = publicTiersByProduct[pid] && publicTiersByProduct[pid].length
+        ? Math.min.apply(null, publicTiersByProduct[pid].map(t => t.rank))
+        : 0;
+      const seenTierKey = {};
+      const priceTiers = (publicTiersByProduct[pid] || [])
+        .filter(t => t.rank === bestTierRank)
+        .sort((a, b) => a.minQuantity - b.minQuantity || a.unitPrice - b.unitPrice)
+        .filter(t => {
+          const tk = t.minQuantity + '|' + String(t.maxQuantity == null ? '' : t.maxQuantity) + '|' + t.unitId;
+          if (seenTierKey[tk]) return false;
+          seenTierKey[tk] = true;
+          return true;
+        })
+        .slice(0, 6)
+        .map(t => ({
+          minQuantity: t.minQuantity,
+          maxQuantity: t.maxQuantity,
+          unitPrice: t.unitPrice,
+          unitCode: t.unitCode,
+          unitName: t.unitName,
+          priceListCode: t.priceListCode
+        }));
+      let galleryImages = [];
+      if (row.gallery_json) {
+        try {
+          const parsedGal = JSON.parse(String(row.gallery_json));
+          if (Array.isArray(parsedGal)) {
+            galleryImages = parsedGal.map(u => String(u || '').trim()).filter(Boolean).slice(0, 8);
+          }
+        } catch (_) {
+          galleryImages = String(row.gallery_json).split(/[\r\n,;]+/).map(u => u.trim()).filter(Boolean).slice(0, 8);
+        }
+      }
+      let publicSpecs = {};
+      if (row.specifications_json) {
+        try {
+          const parsedSp = JSON.parse(String(row.specifications_json));
+          if (parsedSp && typeof parsedSp === 'object' && !Array.isArray(parsedSp)) {
+            Object.keys(parsedSp).forEach(k => {
+              if (k === 'i18n') return;
+              const v = parsedSp[k];
+              if (v !== '' && v !== null && v !== undefined && typeof v !== 'object') {
+                publicSpecs[k] = v;
+              }
+            });
+          }
+        } catch (_) {}
+      }
+      const taxCfg = productRetailTaxById[pid] || defaultRetailTax;
       return {
         productId: String(row.product_id),
         sku: String(row.sku || ''),
+        barcode: String(row.barcode || ''),
         productName: String(row.product_name || ''),
         categoryId: cid,
         categoryCode: cat ? String(cat.category_code || '') : '',
         categoryName: cat ? String(cat.category_name || '') : '',
         unitId: String(row.unit_id),
+        unitCode: unit ? String(unit.unit_code || '') : '',
         unitName: unit ? String(unit.unit_name || '') : '',
         brand: String(row.brand || ''),
         material: String(row.material || ''),
@@ -884,9 +973,14 @@ function mnCatalogGetPublicStorefront_(filters) {
         cartonQuantity: row.carton_quantity === '' || row.carton_quantity == null ? null : Number(row.carton_quantity),
         cartonWeightKg: row.carton_weight_kg === '' || row.carton_weight_kg == null ? null : Number(row.carton_weight_kg),
         description: String(row.description || ''),
+        specifications: publicSpecs,
         mainImageUrl: String(row.main_image_url || ''),
+        galleryImages: galleryImages,
         isFeatured: row.is_featured === true,
         publicUnitPrice: priceEntry ? priceEntry.price : null,
+        priceTiers: priceTiers,
+        taxRate: Number(taxCfg.rate || 0),
+        taxIncluded: taxCfg.included === true,
         soldCount: soldByProduct[String(row.product_id)] || 0,
         createdAt: String(row.created_at || '')
       };
@@ -965,8 +1059,12 @@ function mnCatalogGetPublicStorefront_(filters) {
       campaignName: String(c.campaign_name || ''),
       campaignType: String(c.campaign_type || ''),
       description: String(c.campaign_description || ''),
+      audienceSummary: String(c.audience_summary || ''),
+      stackingMode: String(c.stacking_mode || ''),
+      priority: Number(c.campaign_priority) || 0,
       startsAt: wins[0] ? String(wins[0].starts_at || '') : '',
-      endsAt: wins.length ? String(wins[wins.length - 1].ends_at || '') : ''
+      endsAt: wins.length ? String(wins[wins.length - 1].ends_at || '') : '',
+      deadlineNote: wins[0] ? String(wins[0].deadline_note || '') : ''
     };
   });
 
@@ -1020,20 +1118,70 @@ function mnCatalogListProducts_(filters, principal) {
   });
   rows.sort((a,b)=>String(a.product_name).localeCompare(String(b.product_name),'vi'));
   const offset = Math.max(0, Number(filters.offset) || 0);
+  const nowIso = new Date().toISOString();
+  const custRec = principal.userType === 'CUSTOMER' && principal.customerId ? MN_DB.byId('Customers', principal.customerId) : null;
+  const targetCType = custRec ? String(custRec.customer_type || 'RETAIL').trim().toUpperCase() : 'RETAIL';
+  const effPls = MN_DB.all('PriceLists').filter(pl =>
+    mnCatalogActive_(pl) &&
+    (!pl.customer_type || String(pl.customer_type).trim().toUpperCase() === targetCType || String(pl.customer_type).trim().toUpperCase() === 'RETAIL') &&
+    mnCatalogEffective_(pl.valid_from, pl.valid_to, nowIso)
+  ).sort((a, b) =>
+    Number(String(b.customer_type || '').toUpperCase() === targetCType) - Number(String(a.customer_type || '').toUpperCase() === targetCType) ||
+    (Number(b.priority) || 0) - (Number(a.priority) || 0)
+  );
+  const plRankById = {};
+  effPls.forEach((pl, i) => { plRankById[String(pl.price_list_id)] = { rank: i, code: String(pl.price_list_code || '') }; });
+  const refByProd = {};
+  const tiersByProd = {};
+  MN_DB.all('PriceListItems').forEach(it => {
+    if (!mnCatalogActive_(it) || !mnCatalogEffective_(it.valid_from, it.valid_to, nowIso)) return;
+    const plMeta = plRankById[String(it.price_list_id)];
+    if (!plMeta) return;
+    const price = Number(it.unit_price);
+    if (!Number.isFinite(price) || price <= 0) return;
+    const minQ = it.min_quantity === '' || it.min_quantity == null ? 1 : Number(it.min_quantity);
+    const maxQ = it.max_quantity === '' || it.max_quantity == null ? null : Number(it.max_quantity);
+    const pid = String(it.product_id);
+    const u = unitsById[String(it.unit_id)] || {};
+    if (!tiersByProd[pid]) tiersByProd[pid] = [];
+    tiersByProd[pid].push({
+      rank: plMeta.rank, minQuantity: minQ, maxQuantity: maxQ, unitPrice: price,
+      unitId: String(it.unit_id || ''), unitCode: String(u.unit_code || ''),
+      unitName: String(u.unit_name || ''), priceListCode: plMeta.code
+    });
+    if (minQ <= 1 && (!refByProd[pid] || plMeta.rank < refByProd[pid].rank)) {
+      refByProd[pid] = { rank: plMeta.rank, price: price };
+    }
+  });
   return {
     success:true,total:rows.length,offset,limit,
     items:rows.slice(offset,offset+limit).map(row=>{
       const cat = categoriesById[String(row.category_id)];
       const unit = unitsById[String(row.unit_id)];
+      const pid = String(row.product_id);
+      const rawTiers = tiersByProd[pid] || [];
+      const winRank = rawTiers.length ? Math.min.apply(null, rawTiers.map(t => t.rank)) : 0;
+      const priceTiers = rawTiers.filter(t => t.rank === winRank)
+        .sort((a, b) => a.minQuantity - b.minQuantity || a.unitPrice - b.unitPrice)
+        .slice(0, 6)
+        .map(t => ({ minQuantity: t.minQuantity, maxQuantity: t.maxQuantity, unitPrice: t.unitPrice, unitCode: t.unitCode, unitName: t.unitName, priceListCode: t.priceListCode }));
       return {
         productId:row.product_id,sku:row.sku,barcode:row.barcode,
         productName:row.product_name,categoryId:row.category_id,
+        categoryCode:cat ? String(cat.category_code || '') : '',
         categoryName:cat ? String(cat.category_name || '') : '',
-        unitId:row.unit_id,unitName:unit ? String(unit.unit_name || '') : '',
+        unitId:row.unit_id,
+        unitCode:unit ? String(unit.unit_code || '') : '',
+        unitName:unit ? String(unit.unit_name || '') : '',
         brand:row.brand,material:row.material,volumeMl:row.volume_ml,
+        lengthMm:row.length_mm,widthMm:row.width_mm,heightMm:row.height_mm,
         weightGram:row.weight_gram,cartonQuantity:row.carton_quantity,
         cartonWeightKg:row.carton_weight_kg,description:row.description||'',
-        mainImageUrl:row.main_image_url,isFeatured:row.is_featured
+        specificationsJson:row.specifications_json||'',
+        mainImageUrl:row.main_image_url,galleryJson:row.gallery_json||'',
+        isFeatured:row.is_featured,createdAt:row.created_at||'',
+        refPrice:refByProd[pid]?refByProd[pid].price:null,
+        priceTiers:priceTiers
       };
     })
   };
@@ -1302,7 +1450,8 @@ function mnCatalogGetAdminWorkspace_(principal) {
       categoryId: String(c.category_id), categoryCode: String(c.category_code || ''),
       categoryName: String(c.category_name || ''), parentCategoryId: String(c.parent_category_id || ''),
       description: String(c.description || ''), sortOrder: Number(c.sort_order) || 0,
-      imageUrl: String(c.image_url || ''), status: String(c.status || '')
+      imageUrl: String(c.image_url || ''), status: String(c.status || ''),
+      createdAt: String(c.created_at || ''), updatedAt: String(c.updated_at || '')
     }));
 
   const units = MN_DB.all('Units')
@@ -1311,7 +1460,7 @@ function mnCatalogGetAdminWorkspace_(principal) {
     .map(u => ({
       unitId: String(u.unit_id), unitCode: String(u.unit_code || ''),
       unitName: String(u.unit_name || ''), description: String(u.description || ''),
-      status: String(u.status || '')
+      status: String(u.status || ''), createdAt: String(u.created_at || '')
     }));
 
   const priceLists = canPrice ? MN_DB.all('PriceLists').map(pl => ({
@@ -1364,10 +1513,11 @@ function mnCatalogGetAdminWorkspace_(principal) {
       mainImageUrl: String(p.main_image_url || ''),
       galleryJson: String(p.gallery_json || ''),
       isFeatured: p.is_featured === true, status: String(p.status || ''),
+      createdAt: String(p.created_at || ''), updatedAt: String(p.updated_at || ''),
       refPrice: refPriceByProduct[String(p.product_id)] ? refPriceByProduct[String(p.product_id)].price : null
     }));
 
-  let taxRules = [], deliveryFeeRules = [], zoneMap = [];
+  let taxRules = [], deliveryFeeRules = [], zoneMap = [], tierRules = [], systemSettings = [];
   if (isAdmin) {
     taxRules = MN_DB.all('TaxRules').map(t => ({
       taxRuleId: String(t.tax_rule_id), ruleName: String(t.rule_name || ''),
@@ -1379,14 +1529,38 @@ function mnCatalogGetAdminWorkspace_(principal) {
     deliveryFeeRules = MN_DB.all('DeliveryFeeRules').map(f => ({
       feeRuleId: String(f.fee_rule_id), ruleName: String(f.rule_name || ''),
       deliveryType: String(f.delivery_type || ''), zoneCode: String(f.zone_code || ''),
+      minDistanceKm: f.min_distance_km === '' || f.min_distance_km == null ? '' : Number(f.min_distance_km),
+      maxDistanceKm: f.max_distance_km === '' || f.max_distance_km == null ? '' : Number(f.max_distance_km),
       baseFee: Number(f.base_fee || 0),
+      feePerKm: f.fee_per_km === '' || f.fee_per_km == null ? '' : Number(f.fee_per_km),
+      minFee: f.min_fee === '' || f.min_fee == null ? '' : Number(f.min_fee),
       freeShippingThreshold: f.free_shipping_threshold === '' || f.free_shipping_threshold == null ? '' : Number(f.free_shipping_threshold),
+      surchargeJson: String(f.surcharge_json || ''),
+      priority: Number(f.priority) || 0,
       validFrom: String(f.valid_from || ''), validTo: String(f.valid_to || ''), status: String(f.status || '')
     }));
     const zmSetting = MN_DB.all('SystemSettings').find(r => r.setting_key === 'DELIVERY_ZONE_MAP');
     if (zmSetting && zmSetting.setting_value) {
       try { zoneMap = (JSON.parse(zmSetting.setting_value).rules || []); } catch (_) { zoneMap = []; }
     }
+    tierRules = MN_DB.all('CustomerTierRules').map(r => ({
+      tierRuleId: String(r.tier_rule_id || ''), tierCode: String(r.tier_code || ''),
+      tierName: String(r.tier_name || ''), minPurchaseAmount: Number(r.min_purchase_amount || 0),
+      evaluationPeriod: String(r.evaluation_period || ''), benefitsJson: String(r.benefits_json || ''),
+      retentionRulesJson: String(r.retention_rules_json || ''), downgradeRulesJson: String(r.downgrade_rules_json || ''),
+      validFrom: String(r.valid_from || ''), validTo: String(r.valid_to || ''), status: String(r.status || '')
+    }));
+    systemSettings = MN_DB.all('SystemSettings')
+      .filter(s => !/SECRET|PEPPER|TOKEN|PASSWORD|PRIVATE|HASH|SALT/i.test(String(s.setting_key || '')))
+      .map(s => ({
+        settingKey: String(s.setting_key || ''),
+        settingGroup: String(s.setting_group || ''),
+        valueType: String(s.value_type || ''),
+        settingValue: String(s.setting_value || ''),
+        description: String(s.description || ''),
+        isEditable: s.is_editable === true,
+        updatedAt: String(s.updated_at || '')
+      }));
   }
 
   return {
@@ -1398,7 +1572,9 @@ function mnCatalogGetAdminWorkspace_(principal) {
     priceListItems,
     taxRules,
     deliveryFeeRules,
-    zoneMap
+    zoneMap,
+    tierRules,
+    systemSettings
   };
 }
 

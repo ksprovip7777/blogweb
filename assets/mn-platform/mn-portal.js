@@ -490,6 +490,7 @@
     mediaWorkspace: null,
     staffUsersCache: [],
     crmCustomersCache: [],
+    crmTierRules: [],
     staffOrdersCache: null,
     overviewOrdersCache: null,
     driverShipmentsCache: null,
@@ -601,15 +602,32 @@
 
     grid.innerHTML = list.slice(0, shown).map(({ x, idx }) => {
       const img = fastImageUrl(x.mainImageUrl, 360) || safeImageUrl(x.mainImageUrl);
-      const specs = [x.brand, x.material].filter(Boolean).map(s => '<span class="mn-spec-tag">' + esc(s) + '</span>').join('');
-      return '<article class="mn-product"><div class="mn-product-image">' +
+      const dims = (x.lengthMm || x.widthMm || x.heightMm) ? [x.lengthMm || '?', x.widthMm || '?', x.heightMm || '?'].join('×') + 'mm' : '';
+      const specs = [
+        x.brand,
+        x.material,
+        x.volumeMl ? Number(x.volumeMl) + 'ml' : '',
+        dims,
+        x.weightGram ? Number(x.weightGram) + 'g' : '',
+        x.cartonQuantity ? Number(x.cartonQuantity) + ' ' + (x.unitName || 'đv') + '/thùng' : ''
+      ].filter(Boolean).map(s => '<span class="mn-spec-tag">' + esc(s) + '</span>').join('');
+      const hasTiers = Array.isArray(x.priceTiers) && x.priceTiers.length > 1;
+      const priceHtml = x.refPrice != null
+        ? '<strong>' + money(x.refPrice) + '</strong>' + (x.unitName ? ' <small>/' + esc(x.unitName) + '</small>' : '') +
+          (x.cartonQuantity ? '<div class="mn-muted" style="font-size:11.5px;">~' + money(Math.round(Number(x.refPrice) * Number(x.cartonQuantity))) + '/thùng (' + Number(x.cartonQuantity) + ')</div>' : '') +
+          (hasTiers ? '<div class="mn-muted" style="font-size:11.5px;color:var(--mn-primary);">Ưu đãi từ ' + money(x.priceTiers[x.priceTiers.length - 1].unitPrice) + ' (≥' + x.priceTiers[x.priceTiers.length - 1].minQuantity + ')</div>' : '')
+        : '<span class="mn-muted">' + esc(t('priceAuto')) + '</span>';
+      return '<article class="mn-product"><div class="mn-product-image" style="cursor:pointer;" data-action="cust-prod-detail" data-index="' + idx + '">' +
         (img ? '<img loading="lazy" decoding="async" width="240" height="240" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
         '</div><div class="mn-product-body">' +
-          '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span></div>' +
+          '<div class="mn-product-meta"><span class="mn-sku-pill">' + esc(x.sku || 'LOTUS') + '</span>' + (x.barcode ? ' <small class="mn-muted">' + esc(x.barcode) + '</small>' : '') + '</div>' +
           '<h4>' + esc(x.productName) + '</h4>' +
           (specs ? '<div class="mn-spec-row">' + specs + '</div>' : '') +
-          '<span class="mn-muted">' + esc(t('priceAuto')) + '</span>' +
-          '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">' + esc(t('addCart')) + '</button>' +
+          '<div style="margin:6px 0 8px;">' + priceHtml + '</div>' +
+          '<div class="mn-row-actions">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cust-prod-detail" data-index="' + idx + '">Thông số</button>' +
+            '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + idx + '">' + esc(t('addCart')) + '</button>' +
+          '</div>' +
         '</div></article>';
     }).join('');
 
@@ -1153,27 +1171,41 @@
         renderCatalogGridOnly();
       } else if (tab === 'promotions') {
         const a = (r && r.items) || [];
-        p.innerHTML = '<h3>' + esc(t('promoHeading')) + '</h3>' + (a.length
+        p.innerHTML = '<h3>' + esc(t('promoHeading')) + ' (' + a.length + ')</h3>' + (a.length
           ? '<div class="mn-promo-grid">' + a.map(x =>
-              '<article class="mn-address"><span class="mn-pill">' + esc(t('promoActive')) + '</span><h4>' + esc(x.campaignName) + '</h4>' +
+              '<article class="mn-address"><span class="mn-pill">' + esc(x.campaignCode || t('promoActive')) + ' · ' + esc(x.campaignType || '') + '</span><h4>' + esc(x.campaignName) + '</h4>' +
               '<p>' + esc(x.description || '') + '</p><small>' + esc(shortDate(x.startsAt)) + ' – ' + esc(shortDate(x.endsAt)) + '</small></article>'
             ).join('') + '</div>'
           : '<p class="mn-empty">' + esc(t('promoEmpty')) + '</p>');
       } else if (tab === 'cart') {
         const rows = state.cart;
+        const estSum = rows.reduce((s, x) => {
+          const prod = state.products.find(pr => pr.productId === x.productId);
+          const uPrice = prod && prod.refPrice != null ? Number(prod.refPrice) : null;
+          return s + (uPrice != null ? Math.round(uPrice * Number(x.quantity || 0)) : 0);
+        }, 0);
         p.innerHTML = '<h3>' + esc(t('cartHeading')) + ' (' + cartCount() + ')</h3>' + (rows.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU</th><th>' + esc(t('colQty')) + '</th><th></th></tr></thead><tbody>' +
-            rows.map((x, i) =>
-              '<tr><td><strong>' + esc(x.productName) + '</strong></td><td>' + esc(x.sku || '') + '</td>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+            rows.map((x, i) => {
+              const prod = state.products.find(pr => pr.productId === x.productId) || {};
+              const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
+              const cQty = prod.cartonQuantity || x.cartonQuantity;
+              return '<tr><td><strong>' + esc(x.productName) + '</strong></td>' +
+              '<td>' + esc(x.sku || '') + (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '') + '</td>' +
               '<td><div class="mn-qty-stepper">' +
                 '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
                 '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
                 '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
               '</div></td>' +
-              '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>'
-            ).join('') + '</tbody></table></div>' +
+              '<td>' + (uPrice != null ? money(uPrice) + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá khi đặt</small>') + '</td>' +
+              '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>';
+            }).join('') + '</tbody></table></div>' +
+            (estSum > 0 ? '<p class="mn-mt-sm"><strong>Tạm tính tham khảo: ' + money(estSum) + '</strong></p>' : '') +
             '<p class="mn-muted mn-mt-sm">' + esc(t('cartHint')) + '</p>' +
-            '<button type="button" class="mn-btn mn-primary mn-mt-sm" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>'
+            '<div class="mn-actions-row mn-mt-sm">' +
+              '<button type="button" class="mn-btn mn-primary" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>' +
+              '<button type="button" class="mn-btn mn-outline" data-action="cust-copy-cart">📋 Copy đơn hàng</button>' +
+            '</div>'
           : '<p class="mn-empty">' + esc(t('cartEmpty')) + '</p>');
       } else if (tab === 'checkout') {
         const addresses = (r && r.items) || [];
@@ -1187,6 +1219,8 @@
               '<label>Quận / Huyện<input name="district"></label>' +
               '<label>Phường / Xã<input name="ward"></label>' +
               '<label>Địa chỉ chi tiết<input name="address_line" required></label>' +
+              '<label>Vĩ độ GPS (Latitude, tùy chọn)<input name="latitude" type="number" step="any"></label>' +
+              '<label>Kinh độ GPS (Longitude, tùy chọn)<input name="longitude" type="number" step="any"></label>' +
               '<label class="mn-span-2">Ghi chú giao hàng<input name="access_instructions" placeholder="Cổng/lầu, đường hẻm, liên hệ bảo vệ…"></label>' +
               '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="truck_access" value="1"> Xe tải nhỏ tiếp cận được</label>' +
               '<label>Khung giờ nhận hàng<input name="delivery_time_note" placeholder="VD: 8h30–11h30, 14h–17h"></label>' +
@@ -1217,46 +1251,54 @@
       } else if (tab === 'orders') {
         const a = (r && r.items) || [];
         p.innerHTML = '<h3>' + esc(t('ordersHeading')) + ' (' + Number(r.total || 0) + ')</h3>' + (a.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + '</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th></tr></thead><tbody>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + ' · Nguồn</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th></tr></thead><tbody>' +
             a.map(x =>
               '<tr><td><button type="button" class="mn-link" data-action="customer-order-detail" data-id="' + esc(x.sales_order_id) + '">' + esc(x.order_code) + '</button></td>' +
-              '<td>' + esc(shortDate(x.order_date)) + '</td>' +
-              '<td>' + statusBadge(x.fulfillment_status) + ' ' + statusBadge(x.delivery_status) + '</td>' +
-              '<td>' + statusBadge(x.payment_status) + '</td>' +
+              '<td>' + esc(shortDate(x.order_date)) + (x.order_source ? '<br><small class="mn-muted">' + esc(x.order_source) + '</small>' : '') + (x.requested_delivery_at ? '<br><small>Hẹn: ' + esc(shortDate(x.requested_delivery_at)) + '</small>' : '') + '</td>' +
+              '<td>' + statusBadge(x.fulfillment_status) + ' ' + statusBadge(x.delivery_status) + (x.cancel_reason ? '<br><small style="color:#b91c1c;">Hủy: ' + esc(x.cancel_reason) + '</small>' : '') + '</td>' +
+              '<td>' + statusBadge(x.payment_status) + (Number(x.paid_amount_cache || 0) > 0 ? '<br><small>Đã trả: ' + money(x.paid_amount_cache) + '</small>' : '') + '</td>' +
               '<td><strong>' + money(x.grand_total) + '</strong></td></tr>'
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">' + esc(t('ordersEmpty')) + '</p>');
       } else if (tab === 'points') {
+        const u = (state.customer && state.customer.user) || {};
         const txs = (r && r.transactions) || [];
         const rewards = (r && r.rewards) || [];
         const redemptions = (r && r.redemptions) || [];
         const bal = Number((r && r.balance) || 0);
         p.innerHTML =
-          '<h3>Điểm tích lũy &amp; Đổi quà</h3>' +
-          '<div class="mn-address"><span class="mn-kicker">SỐ DƯ HIỆN TẠI</span>' +
-          '<h2 class="mn-kpi-num">' + bal.toLocaleString('vi-VN') + ' điểm</h2>' +
-          '<p class="mn-muted">Điểm tích lũy nội bộ MN_PPTANSAIGON.</p></div>' +
+          '<h3>Điểm tích lũy &amp; Hạng thành viên</h3>' +
+          '<div class="mn-address">' +
+            '<div class="mn-meta-row">' +
+              '<span class="mn-kicker">SỐ DƯ HIỆN TẠI</span>' +
+              (u.tierCode ? '<span class="mn-badge-tier">Hạng: ' + esc(u.tierCode) + '</span>' : '') +
+              (u.customerType ? '<span class="mn-sku-pill">' + esc(u.customerType) + '</span>' : '') +
+            '</div>' +
+            '<h2 class="mn-kpi-num">' + bal.toLocaleString('vi-VN') + ' điểm</h2>' +
+            '<p class="mn-muted">Doanh số xét hạng tích lũy: <strong>' + money(u.totalEligiblePurchase || 0) + '</strong>' + (u.tierApprovedAt ? ' · Duyệt hạng: ' + esc(shortDate(u.tierApprovedAt)) : '') + '</p>' +
+          '</div>' +
           '<h4 class="mn-mt">Danh mục quà tặng hiện có (' + rewards.length + ')</h4>' +
           (rewards.length
             ? '<div class="mn-address-list">' + rewards.map(rw =>
                 '<article class="mn-address"><strong>' + esc(rw.rewardName) + ' (' + esc(rw.rewardCode) + ')</strong>' +
-                '<p>Yêu cầu: <strong>' + Number(rw.pointsRequired || 0).toLocaleString('vi-VN') + ' điểm</strong> · Giá trị: ' + money(rw.rewardValue || 0) + ' · Loại: ' + esc(rw.rewardType) + '</p>' +
+                '<p>Yêu cầu: <strong>' + Number(rw.pointsRequired || 0).toLocaleString('vi-VN') + ' điểm</strong> · Giá trị: ' + money(rw.rewardValue || 0) + ' · Loại: ' + esc(rw.rewardType) + (rw.stockQuantity != null ? ' · Tồn quà: ' + Number(rw.stockQuantity) : '') + '</p>' +
+                (rw.validFrom || rw.validTo ? '<p class="mn-muted" style="font-size:12px;">Hiệu lực: ' + esc(shortDate(rw.validFrom)) + (rw.validTo ? ' → ' + esc(shortDate(rw.validTo)) : ' → Vô hạn') + '</p>' : '') +
                 '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cust-redeem-reward" data-id="' + esc(rw.rewardId) + '"' + (bal < Number(rw.pointsRequired || 0) || rw.stockQuantity !== null ? ' disabled title="' + (rw.stockQuantity !== null ? 'Quà tồn kho cần liên hệ NV đổi' : 'Chưa đủ điểm') + '"' : '') + '>Đổi quà ngay</button>' +
                 '</article>'
               ).join('') + '</div>'
             : '<p class="mn-muted">Hiện chưa có quà tặng đang mở đổi.</p>') +
           '<h4 class="mn-mt">Lịch sử đổi quà (' + redemptions.length + ')</h4>' +
           (redemptions.length
-            ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã đổi</th><th>Quà tặng</th><th>Điểm dùng</th><th>Ngày đổi</th><th>Trạng thái</th></tr></thead><tbody>' +
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã đổi</th><th>Quà tặng</th><th>Điểm dùng · Giá trị</th><th>Ngày đổi · Ghi chú</th><th>Trạng thái</th></tr></thead><tbody>' +
               redemptions.map(rd =>
-                '<tr><td><strong>' + esc(rd.redemptionCode) + '</strong></td><td>' + esc(rd.rewardName) + '</td><td>' + Number(rd.pointsUsed || 0) + '</td><td>' + esc(shortDate(rd.redeemedAt)) + '</td><td>' + statusBadge(rd.status) + '</td></tr>'
+                '<tr><td><strong>' + esc(rd.redemptionCode) + '</strong></td><td>' + esc(rd.rewardName) + (rd.rewardCode ? ' <small>(' + esc(rd.rewardCode) + ')</small>' : '') + '</td><td>' + Number(rd.pointsUsed || 0) + ' đ<br><small>' + money(rd.rewardValue || 0) + '</small></td><td>' + esc(shortDate(rd.redeemedAt)) + (rd.notes ? '<br><small>' + esc(rd.notes) + '</small>' : '') + '</td><td>' + statusBadge(rd.status) + '</td></tr>'
               ).join('') + '</tbody></table></div>'
             : '<p class="mn-muted">Chưa có giao dịch đổi quà nào.</p>') +
           '<h4 class="mn-mt">Lịch sử điểm tích lũy (' + txs.length + ')</h4>' +
           (txs.length
-            ? '<div class="mn-table-wrap"><table><thead><tr><th>Ngày</th><th>Loại</th><th>Thay đổi</th><th>Số dư sau</th><th>Lý do</th></tr></thead><tbody>' +
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Ngày</th><th>Loại</th><th>Thay đổi</th><th>Số dư sau</th><th>GT đơn · Tham chiếu</th><th>Lý do</th></tr></thead><tbody>' +
               txs.map(tx =>
-                '<tr><td>' + esc(shortDate(tx.transactionAt)) + '</td><td>' + statusBadge(tx.transactionType) + '</td><td><strong>' + (tx.pointsChange > 0 ? '+' : '') + Number(tx.pointsChange) + '</strong></td><td>' + Number(tx.pointsAfter) + '</td><td>' + esc(tx.reason || '—') + '</td></tr>'
+                '<tr><td>' + esc(shortDate(tx.transactionAt)) + '</td><td>' + statusBadge(tx.transactionType) + '</td><td><strong>' + (tx.pointsChange > 0 ? '+' : '') + Number(tx.pointsChange) + '</strong></td><td>' + Number(tx.pointsAfter) + '</td><td>' + (tx.eligibleAmount !== '' && tx.eligibleAmount != null ? money(tx.eligibleAmount) : '—') + (tx.referenceId ? '<br><small>' + esc(tx.referenceId) + '</small>' : '') + '</td><td>' + esc(tx.reason || '—') + '</td></tr>'
               ).join('') + '</tbody></table></div>'
             : '<p class="mn-muted">Chưa có biến động điểm nào.</p>');
       } else if (tab === 'addresses') {
@@ -1272,8 +1314,11 @@
               x.fragile_handling_note ? 'Hàng dễ vỡ: ' + x.fragile_handling_note : '',
               x.access_instructions ? 'Chỉ dẫn: ' + x.access_instructions : ''
             ].filter(Boolean);
+            const hasCoords = x.latitude !== '' && x.latitude != null && x.longitude !== '' && x.longitude != null;
+            const coordMap = hasCoords ? 'https://maps.google.com/?q=' + encodeURIComponent(x.latitude + ',' + x.longitude) : '';
             return '<article class="mn-address"><strong>' + esc(x.recipient_name) + ' · ' + esc(x.recipient_phone) + '</strong>' +
               '<p>' + esc([x.address_line, x.ward, x.district, x.province].filter(Boolean).join(', ')) + '</p>' +
+              (hasCoords ? '<p style="font-size:12px;">📍 GPS: ' + esc(x.latitude + ', ' + x.longitude) + ' · <a href="' + coordMap + '" target="_blank" rel="noopener noreferrer">Bản đồ</a></p>' : '') +
               (notes.length ? '<p class="mn-muted" style="font-size:12.5px;">' + esc(notes.join(' · ')) + '</p>' : '') +
               '<div class="mn-row-actions">' +
                 (x.is_default ? '<span class="mn-pill">Mặc định</span>' : '<button type="button" class="mn-link" data-action="default-address" data-id="' + esc(x.address_id) + '">Đặt mặc định</button>') +
@@ -1287,6 +1332,8 @@
             '<label>Quận / Huyện<input name="district"></label>' +
             '<label>Phường / Xã<input name="ward"></label>' +
             '<label>Địa chỉ chi tiết<input name="address_line" required></label>' +
+            '<label>Vĩ độ GPS (Latitude, tùy chọn)<input name="latitude" type="number" step="any"></label>' +
+            '<label>Kinh độ GPS (Longitude, tùy chọn)<input name="longitude" type="number" step="any"></label>' +
             '<label class="mn-span-2">Ghi chú giao hàng<input name="access_instructions"></label>' +
             '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="truck_access" value="1"> Xe tải nhỏ tiếp cận được</label>' +
             '<label>Khung giờ nhận hàng<input name="delivery_time_note" placeholder="VD: 8h30–11h30"></label>' +
@@ -1297,9 +1344,27 @@
       } else if (tab === 'profile') {
         const u = (state.customer && state.customer.user) || {};
         p.innerHTML =
-          '<h3>Thông tin tài khoản</h3>' +
-          '<p class="mn-muted">Số điện thoại đăng nhập: <strong>' + esc(u.phone || '') + '</strong></p>' +
-          '<form class="mn-form-grid" data-form="customer-profile">' +
+          '<h3>Thông tin tài khoản &amp; Hồ sơ khách hàng</h3>' +
+          '<div class="mn-address">' +
+            '<div class="mn-meta-row">' +
+              '<span>SĐT đăng nhập: <strong>' + esc(u.phone || '') + '</strong></span>' +
+              (u.customerCode ? '<span>Mã KH: <strong>' + esc(u.customerCode) + '</strong></span>' : '') +
+              (u.customerType ? '<span class="mn-sku-pill">' + esc(u.customerType) + '</span>' : '') +
+              (u.tierCode ? '<span class="mn-badge-tier">Hạng: ' + esc(u.tierCode) + '</span>' : '') +
+            '</div>' +
+            '<div class="mn-meta-row">' +
+              (u.companyName ? '<span>Đơn vị: <strong>' + esc(u.companyName) + '</strong></span>' : '') +
+              (u.taxCode ? '<span>MST: <strong>' + esc(u.taxCode) + '</strong></span>' : '') +
+              (u.totalEligiblePurchase != null ? '<span>Doanh số xét hạng: <strong>' + money(u.totalEligiblePurchase) + '</strong></span>' : '') +
+            '</div>' +
+            '<div class="mn-meta-row">' +
+              (u.phoneVerifiedAt ? '<span>✓ Xác thực SĐT: ' + esc(shortDate(u.phoneVerifiedAt)) + '</span>' : '') +
+              (u.emailVerifiedAt ? '<span>✓ Xác thực Email: ' + esc(shortDate(u.emailVerifiedAt)) + '</span>' : '') +
+              (u.lastLoginAt ? '<span>Đăng nhập gần nhất: ' + esc(shortDate(u.lastLoginAt)) + '</span>' : '') +
+              (u.createdAt ? '<span>Ngày tham gia: ' + esc(shortDate(u.createdAt)) + '</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<form class="mn-form-grid mn-mt-sm" data-form="customer-profile">' +
             '<label>Họ tên<input name="full_name" value="' + esc(u.fullName || '') + '" minlength="2" maxlength="120" required></label>' +
             '<label>Email (không bắt buộc)<input name="email" type="email" value="' + esc(u.email || '') + '"></label>' +
             '<button class="mn-btn mn-primary" type="submit">Cập nhật hồ sơ</button>' +
@@ -1338,19 +1403,27 @@
       DELIVERED: 'Đã giao hàng',
       DELIVERY_STATUS_CHANGED: 'Cập nhật trạng thái giao vận'
     };
+    let feeSnap = {};
+    try { if (o.delivery_fee_snapshot_json) feeSnap = JSON.parse(o.delivery_fee_snapshot_json); } catch (_) {}
+    window.__mnLastCustOrder = { order: o, items, recipient: rec };
     const p = $('#mn-customer-panel');
     p.innerHTML =
-      '<button type="button" class="mn-link" data-customer="orders">← Quay lại đơn hàng</button>' +
+      '<div class="mn-row-actions"><button type="button" class="mn-link" data-customer="orders">← Quay lại đơn hàng</button>' +
+      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="copy-cust-order" data-code="' + esc(o.order_code || '') + '">📋 Copy đơn hàng</button></div>' +
       '<h3>Đơn hàng ' + esc(o.order_code || '') + '</h3>' +
       '<div class="mn-address">' +
-        '<p>Ngày đặt: ' + esc(shortDate(o.order_date)) + '</p>' +
+        '<p>Ngày đặt: ' + esc(shortDate(o.order_date)) + (o.order_source ? ' · Nguồn: ' + esc(o.order_source) : '') +
+        (o.requested_delivery_at ? ' · Hẹn giao: ' + esc(shortDate(o.requested_delivery_at)) : '') +
+        (o.confirmed_at ? ' · Xác nhận: ' + esc(shortDate(o.confirmed_at)) : '') + '</p>' +
         '<p>Trạng thái: ' + statusBadge(o.fulfillment_status) + ' ' + statusBadge(o.delivery_status) + ' · Thanh toán: ' + statusBadge(o.payment_status) + '</p>' +
-        '<p>Tạm tính: ' + money(o.subtotal) + ' · VAT: ' + money(o.tax_amount) + ' · Phí giao: ' + money(o.delivery_fee) + '</p>' +
+        (o.cancelled_at || o.cancel_reason ? '<p style="color:#b91c1c;"><strong>Hủy đơn' + (o.cancelled_at ? ' (' + esc(shortDate(o.cancelled_at)) + ')' : '') + ':</strong> ' + esc(o.cancel_reason || '—') + '</p>' : '') +
+        '<p>Tạm tính: ' + money(o.subtotal) + (Number(o.discount_amount || 0) > 0 ? ' · Chiết khấu: -' + money(o.discount_amount) : '') + ' · VAT: ' + money(o.tax_amount) + ' · Phí giao: ' + money(o.delivery_fee) + (feeSnap.ruleName ? ' <small>(' + esc(feeSnap.ruleName) + ')</small>' : '') + '</p>' +
         '<p><strong>Tổng cộng: ' + money(o.grand_total) + '</strong> (Đã thanh toán: ' + money(o.paid_amount_cache) + ')</p>' +
+        (o.customer_note ? '<p class="mn-muted">Ghi chú: ' + esc(o.customer_note) + '</p>' : '') +
       '</div>' +
-      '<h4 class="mn-mt">Sản phẩm</h4>' +
-      '<div class="mn-table-wrap"><table><thead><tr><th>SKU</th><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
-      items.map(x => '<tr><td>' + esc(x.sku_snapshot) + '</td><td>' + esc(x.product_name_snapshot) + '</td><td>' + Number(x.quantity_ordered) + '</td><td>' + money(x.unit_price) + '</td><td>' + Number(x.tax_rate || 0) + '%</td><td><strong>' + money(x.line_total) + '</strong></td></tr>').join('') +
+      '<h4 class="mn-mt">Sản phẩm (' + items.length + ')</h4>' +
+      '<div class="mn-table-wrap"><table><thead><tr><th>SKU</th><th>Sản phẩm</th><th>Đặt / XN / Giao / Trả</th><th>Đơn giá · CK</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
+      items.map(x => '<tr><td>' + esc(x.sku_snapshot) + '</td><td>' + esc(x.product_name_snapshot) + (x.unit_snapshot ? ' <small>(' + esc(x.unit_snapshot) + ')</small>' : '') + '</td><td>' + Number(x.quantity_ordered) + ' / ' + Number(x.quantity_confirmed || 0) + ' / ' + Number(x.quantity_delivered || 0) + (Number(x.quantity_returned || 0) > 0 ? ' / Trả ' + Number(x.quantity_returned) : '') + '</td><td>' + money(x.unit_price) + (Number(x.discount_amount || 0) > 0 ? '<br><small>-' + money(x.discount_amount) + '</small>' : '') + '</td><td>' + Number(x.tax_rate || 0) + '%</td><td><strong>' + money(x.line_total) + '</strong></td></tr>').join('') +
       '</tbody></table></div>' +
       (shipments.length
         ? '<h4 class="mn-mt">Chuyến giao vận (' + shipments.length + ')</h4><div class="mn-address-list">' +
@@ -1403,22 +1476,23 @@
     });
     const lines = q.lines || [];
     const subtotal = Number(q.subtotal || 0);
+    const discountTotal = Number(q.discountTotal || 0);
     const taxTotal = Number(q.taxTotal || 0);
     const merchandiseTotal = Number(q.merchandiseTotal || 0);
     const fee = Number(q.deliveryFee || 0);
     const grand = Number(q.grandTotal || (merchandiseTotal + fee));
-    state.checkout = { form: data, lines, subtotal, taxTotal, merchandiseTotal, deliveryFee: fee, grandTotal: grand };
+    state.checkout = { form: data, lines, subtotal, discountTotal, taxTotal, merchandiseTotal, deliveryFee: fee, grandTotal: grand };
     state.checkoutKey = genKey('WEB');
 
     panel.innerHTML =
       '<h3>Xác nhận báo giá từ máy chủ</h3>' +
-      '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
-      lines.map(x => '<tr><td>' + esc(x.productName) + ' <small>' + esc(x.sku) + '</small></td><td>' + x.quantity + '</td><td>' + money(x.unitPrice) + '</td><td>' + money(x.taxAmount) + ' (' + x.taxRate + '%)</td><td><strong>' + money(x.lineTotal) + '</strong></td></tr>').join('') +
+      '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá · Bảng giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
+      lines.map(x => '<tr><td>' + esc(x.productName) + ' <small>' + esc(x.sku) + (x.unitName ? ' (' + esc(x.unitName) + ')' : '') + '</small></td><td>' + x.quantity + '</td><td>' + money(x.unitPrice) + (x.priceListCode ? '<br><small class="mn-muted">' + esc(x.priceListCode) + '</small>' : '') + '</td><td>' + money(x.taxAmount) + ' (' + x.taxRate + '%)</td><td><strong>' + money(x.lineTotal) + '</strong></td></tr>').join('') +
       '</tbody></table></div>' +
       '<div class="mn-address mn-mt-sm">' +
-        '<p>Tạm tính: <strong>' + money(subtotal) + '</strong> · VAT: <strong>' + money(taxTotal) + '</strong> · Phí giao: <strong>' + money(fee) + '</strong></p>' +
+        '<p>Tạm tính: <strong>' + money(subtotal) + '</strong>' + (discountTotal > 0 ? ' · Chiết khấu: <strong>-' + money(discountTotal) + '</strong>' : '') + ' · VAT: <strong>' + money(taxTotal) + '</strong> · Phí giao: <strong>' + money(fee) + '</strong></p>' +
         '<h2 class="mn-kpi-num">Tổng thanh toán: ' + money(grand) + '</h2>' +
-        '<small>Hình thức giao: ' + esc(data.delivery_type) + '</small>' +
+        '<small>Hình thức giao: ' + esc(data.delivery_type) + (q.deliveryRuleName ? ' · ' + esc(q.deliveryRuleName) : '') + '</small>' +
       '</div>' +
       '<div class="mn-actions-row">' +
         '<button type="button" class="mn-btn mn-primary" data-action="checkout-place">Xác nhận đặt hàng</button>' +
@@ -1658,6 +1732,7 @@
     return coalescedFetch('crmCustomersCache', forceRefresh, async () => {
       try {
         const r = await mnBackend2StaffRequest('mnCrmSearchCustomers', { filters: { query: '', limit: 500, offset: 0, includeInactive: staffHasRole('ADMIN') } });
+        state.crmTierRules = r.tierRules || [];
         return r.items || [];
       } catch (err) {
         if (!isLegacyGasErr(err)) throw err;
@@ -2393,7 +2468,7 @@
           '</div>'
         : '') +
       (a.length
-        ? '<div class="mn-table-wrap"><table><thead><tr><th><input type="checkbox" id="mn-orders-check-all"' + (a.length && selSet.size === a.length ? ' checked' : '') + '></th><th>Mã đơn</th><th>Khách hàng</th><th>Ngày đặt</th><th>SL</th><th>Hoàn tất</th><th>Thanh toán</th><th>Tổng tiền</th><th>Thao tác nhanh</th></tr></thead><tbody>' +
+        ? '<div class="mn-table-wrap"><table><thead><tr><th><input type="checkbox" id="mn-orders-check-all"' + (a.length && selSet.size === a.length ? ' checked' : '') + '></th><th>Mã đơn · Nguồn</th><th>Khách hàng</th><th>Ngày đặt · Hẹn giao</th><th>SL</th><th>Hoàn tất · Giao vận</th><th>Thanh toán · Đã thu</th><th>Tổng tiền</th><th>Thao tác nhanh</th></tr></thead><tbody>' +
           a.map(x => {
             const canQConfirm = (staffHasRole('ADMIN') || staffHasRole('SALES')) && x.fulfillment_status === 'DRAFT';
             const canQCancel = (staffHasRole('ADMIN') || staffHasRole('SALES')) && ['DRAFT', 'CONFIRMED'].includes(String(x.fulfillment_status));
@@ -2401,12 +2476,12 @@
             return (
               '<tr>' +
                 '<td><input type="checkbox" class="mn-order-chk" value="' + esc(x.sales_order_id) + '"' + (selSet.has(String(x.sales_order_id)) ? ' checked' : '') + '></td>' +
-                '<td><button type="button" class="mn-link" data-action="staff-order-detail" data-id="' + esc(x.sales_order_id) + '">' + esc(x.order_code) + '</button></td>' +
+                '<td><button type="button" class="mn-link" data-action="staff-order-detail" data-id="' + esc(x.sales_order_id) + '">' + esc(x.order_code) + '</button>' + (x.order_source ? '<br><small class="mn-muted">' + esc(x.order_source) + '</small>' : '') + '</td>' +
                 '<td><strong>' + esc(x.customer_name || '—') + '</strong>' + (x.recipient_phone ? '<br><small>' + esc(x.recipient_phone) + '</small>' : '') + '</td>' +
-                '<td>' + esc(shortDate(x.order_date)) + '</td>' +
+                '<td>' + esc(shortDate(x.order_date)) + (x.requested_delivery_at ? '<br><small>Hẹn: ' + esc(shortDate(x.requested_delivery_at)) + '</small>' : '') + '</td>' +
                 '<td>' + Number(x.item_count || 0) + '</td>' +
-                '<td>' + statusBadge(x.fulfillment_status) + '</td>' +
-                '<td>' + statusBadge(x.payment_status) + '</td>' +
+                '<td>' + statusBadge(x.fulfillment_status) + (x.delivery_status ? '<br>' + statusBadge(x.delivery_status) : '') + (x.cancel_reason ? '<br><small style="color:#b91c1c;">' + esc(x.cancel_reason) + '</small>' : '') + '</td>' +
+                '<td>' + statusBadge(x.payment_status) + (Number(x.paid_amount_cache || 0) > 0 ? '<br><small>Thu: ' + money(x.paid_amount_cache) + '</small>' : '') + '</td>' +
                 '<td><strong>' + money(x.grand_total) + '</strong></td>' +
                 '<td><div class="mn-row-actions">' +
                   '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-order-detail" data-id="' + esc(x.sales_order_id) + '">Chi tiết</button>' +
@@ -2425,8 +2500,9 @@
     const p = $('#mn-staff-panel');
     const r = await mnBackend2StaffRequest('mnOrderGetDetail', { orderId });
     const o = r.order || {}, items = r.items || [], events = r.events || [], allocs = r.allocations || [], ships = r.shipments || [], rcAllocs = r.receiptAllocations || [], vat = r.vatRequest || null;
-    let recipient = {};
+    let recipient = {}, feeSnap = {};
     try { recipient = JSON.parse(o.recipient_snapshot_json || '{}'); } catch (_) {}
+    try { feeSnap = JSON.parse(o.delivery_fee_snapshot_json || '{}'); } catch (_) {}
     const whs = (staffHasRole('ADMIN') || staffHasRole('WAREHOUSE_DISPATCH')) ? await ensureWarehouses() : [];
 
     const canConfirm = (staffHasRole('ADMIN') || staffHasRole('SALES')) && String(o.fulfillment_status) === 'DRAFT';
@@ -2441,6 +2517,7 @@
         '<div><button type="button" class="mn-link" data-staff="orders">← Danh sách đơn</button>' +
         '<h3>Đơn hàng ' + esc(o.order_code) + ' ' + statusBadge(o.fulfillment_status) + '</h3></div>' +
         '<div class="mn-actions-row">' +
+          '<button type="button" class="mn-btn mn-outline" data-action="copy-staff-order">📋 Copy đơn (Zalo)</button>' +
           '<button type="button" class="mn-btn mn-outline" data-action="print-last-order">🖨 In phiếu</button>' +
           ((staffHasRole('ADMIN') || staffHasRole('SALES')) ? '<button type="button" class="mn-btn mn-outline" data-action="pos-copy-order" data-id="' + esc(o.sales_order_id) + '">📋 Nhân bản sang POS</button>' : '') +
           (canConfirm ? '<button type="button" class="mn-btn mn-primary" data-action="staff-order-confirm" data-id="' + esc(o.sales_order_id) + '">✓ Xác nhận đơn</button>' : '') +
@@ -2454,8 +2531,9 @@
         ([recipient.truck_access === true ? 'Xe tải tiếp cận được' : '', recipient.delivery_time_note, recipient.parking_notes, recipient.fragile_handling_note, recipient.access_instructions].filter(Boolean).length
           ? '<p><strong>Điều kiện giao:</strong> ' + esc([recipient.truck_access === true ? 'Xe tải tiếp cận được' : '', recipient.delivery_time_note, recipient.parking_notes, recipient.fragile_handling_note, recipient.access_instructions].filter(Boolean).join(' · ')) + '</p>'
           : '') +
-        '<p>Ngày đặt: ' + esc(shortDate(o.order_date)) + ' · Nguồn: ' + esc(o.order_source || '') + (o.requested_delivery_at ? ' · Hẹn giao: ' + esc(shortDate(o.requested_delivery_at)) : '') + ' · TT: ' + statusBadge(o.payment_status) + ' · Giao: ' + statusBadge(o.delivery_status) + '</p>' +
-        '<p>Tạm tính: ' + money(o.subtotal) + ' · VAT: ' + money(o.tax_amount) + ' · Phí giao: ' + money(o.delivery_fee) + ' · <strong>Tổng: ' + money(o.grand_total) + '</strong> (Đã thu: ' + money(o.paid_amount_cache) + ')</p>' +
+        '<p>Ngày đặt: ' + esc(shortDate(o.order_date)) + ' · Nguồn: ' + esc(o.order_source || '') + (o.requested_delivery_at ? ' · Hẹn giao: ' + esc(shortDate(o.requested_delivery_at)) : '') + (o.confirmed_at ? ' · Xác nhận: ' + esc(shortDate(o.confirmed_at)) : '') + ' · TT: ' + statusBadge(o.payment_status) + ' · Giao: ' + statusBadge(o.delivery_status) + '</p>' +
+        (o.cancelled_at || o.cancel_reason ? '<p style="color:#b91c1c;"><strong>Hủy đơn' + (o.cancelled_at ? ' (' + esc(shortDate(o.cancelled_at)) + ')' : '') + ':</strong> ' + esc(o.cancel_reason || '—') + '</p>' : '') +
+        '<p>Tạm tính: ' + money(o.subtotal) + (Number(o.discount_amount || 0) > 0 ? ' · Chiết khấu: -' + money(o.discount_amount) : '') + ' · VAT: ' + money(o.tax_amount) + ' · Phí giao: ' + money(o.delivery_fee) + (feeSnap.ruleName ? ' <small>(' + esc(feeSnap.ruleName) + (feeSnap.zoneCode ? ' · ' + esc(feeSnap.zoneCode) : '') + ')</small>' : '') + ' · <strong>Tổng: ' + money(o.grand_total) + '</strong> (Đã thu: ' + money(o.paid_amount_cache) + ')</p>' +
         (o.customer_note ? '<p><strong>Ghi chú khách:</strong> ' + esc(o.customer_note) + '</p>' : '') +
         (o.internal_note ? '<p><strong>Ghi chú nội bộ:</strong> ' + esc(o.internal_note) + '</p>' : '') +
       '</div>' +
@@ -2470,11 +2548,11 @@
           '</form>'
         : '') +
       '<h4 class="mn-mt">Chi tiết dòng hàng (' + items.length + ')</h4>' +
-      '<div class="mn-table-wrap"><table><thead><tr><th>SKU</th><th>Sản phẩm</th><th>Đặt</th><th>Xác nhận</th><th>Đã giao</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th><th>Trạng thái</th></tr></thead><tbody>' +
+      '<div class="mn-table-wrap"><table><thead><tr><th>SKU · KV</th><th>Sản phẩm</th><th>Đặt / XN / Giao / Trả</th><th>Đơn giá · CK</th><th>VAT</th><th>Thành tiền</th><th>Trạng thái</th></tr></thead><tbody>' +
       items.map(x =>
-        '<tr><td>' + esc(x.sku_snapshot) + '</td><td>' + esc(x.product_name_snapshot) + ' (' + esc(x.unit_snapshot) + ')</td>' +
-        '<td>' + Number(x.quantity_ordered) + '</td><td>' + Number(x.quantity_confirmed || 0) + '</td><td>' + Number(x.quantity_delivered || 0) + '</td>' +
-        '<td>' + money(x.unit_price) + '</td><td>' + Number(x.tax_rate || 0) + '%</td><td><strong>' + money(x.line_total) + '</strong></td>' +
+        '<tr><td>' + esc(x.sku_snapshot) + (x.kv_reference_sku ? '<br><small class="mn-muted">KV: ' + esc(x.kv_reference_sku) + '</small>' : '') + '</td><td>' + esc(x.product_name_snapshot) + ' (' + esc(x.unit_snapshot) + ')</td>' +
+        '<td>' + Number(x.quantity_ordered) + ' / ' + Number(x.quantity_confirmed || 0) + ' / ' + Number(x.quantity_delivered || 0) + (Number(x.quantity_returned || 0) > 0 ? ' / Trả ' + Number(x.quantity_returned) : '') + '</td>' +
+        '<td>' + money(x.unit_price) + (Number(x.discount_amount || 0) > 0 ? '<br><small>-' + money(x.discount_amount) + '</small>' : '') + '</td><td>' + Number(x.tax_rate || 0) + '%</td><td><strong>' + money(x.line_total) + '</strong></td>' +
         '<td>' + statusBadge(x.line_status) + '</td></tr>'
       ).join('') + '</tbody></table></div>' +
       (allocs.length
@@ -2513,7 +2591,9 @@
         : '') +
       (events.length
         ? '<h4 class="mn-mt">Lịch sử sự kiện (' + events.length + ')</h4><div class="mn-address-list">' +
-          events.map(ev => '<article class="mn-address"><strong>' + esc(ev.eventType) + '</strong><p>' + esc(shortDate(ev.eventAt)) + (ev.reason ? ' · ' + esc(ev.reason) : '') + '</p></article>').join('') +
+          events.map(ev => '<article class="mn-address"><strong>' + esc(ev.eventType) + '</strong><p>' + esc(shortDate(ev.eventAt)) + (ev.actorName ? ' · Bởi: ' + esc(ev.actorName) : '') + (ev.reason ? ' · ' + esc(ev.reason) : '') + '</p>' +
+            (ev.oldValueJson || ev.newValueJson ? '<details><summary style="font-size:12px;cursor:pointer;">Dữ liệu thay đổi</summary><pre class="mn-json-pre">' + esc((ev.oldValueJson ? 'Cũ: ' + ev.oldValueJson + '\n' : '') + (ev.newValueJson ? 'Mới: ' + ev.newValueJson : '')) + '</pre></details>' : '') +
+          '</article>').join('') +
           '</div>'
         : '');
   }
@@ -2628,7 +2708,9 @@
     if (old) old.quantity = Math.round((Number(old.quantity) + safeQty) * 1000) / 1000;
     else tab.items.push({
       productId: prod.productId, unitId: prod.unitId, sku: prod.sku,
-      productName: prod.productName, refPrice: prod.refPrice, quantity: safeQty, note: ''
+      productName: prod.productName, refPrice: prod.refPrice,
+      cartonQuantity: prod.cartonQuantity || '', volumeMl: prod.volumeMl || '',
+      quantity: safeQty, note: ''
     });
     tab.quote = null;
     savePosTabs();
@@ -2678,15 +2760,18 @@
           const quotedLine = tab.quote && tab.quote.lines && tab.quote.lines.find(l => l.productId === it.productId);
           const unitP = quotedLine ? quotedLine.unitPrice : it.refPrice;
           const lineTotal = quotedLine ? quotedLine.lineTotal : (unitP != null ? Math.round(Number(unitP) * Number(it.quantity)) : null);
+          const prMeta = state.products.find(p => p.productId === it.productId) || it;
+          const cQty = Number(prMeta.cartonQuantity || 0);
+          const cLabel = cQty > 0 ? ' · ≈' + (Math.round((Number(it.quantity) / cQty) * 100) / 100) + ' thùng' : '';
           return (
             '<div class="mn-pos-cart-row">' +
-              '<div><strong>' + esc(it.productName) + '</strong><div><span class="mn-sku-pill">' + esc(it.sku) + '</span> ' + stockPillHtml(it.productId) + '</div></div>' +
+              '<div><strong>' + esc(it.productName) + '</strong><div><span class="mn-sku-pill">' + esc(it.sku) + '</span> ' + stockPillHtml(it.productId) + (cLabel ? '<small class="mn-muted">' + esc(cLabel) + '</small>' : '') + (quotedLine && quotedLine.priceListCode ? ' <small class="mn-muted">[' + esc(quotedLine.priceListCode) + ']</small>' : '') + '</div></div>' +
               '<div class="mn-qty-stepper-sm">' +
                 '<button type="button" class="mn-qty-btn-sm" data-action="pos-qty-dec" data-index="' + idx + '">−</button>' +
                 '<input type="number" class="mn-qty-input-sm mn-pos-qty" data-index="' + idx + '" min="0.001" step="1" value="' + Number(it.quantity) + '">' +
                 '<button type="button" class="mn-qty-btn-sm" data-action="pos-qty-inc" data-index="' + idx + '">+</button>' +
               '</div>' +
-              '<div style="text-align:right;"><div style="font-size:12px;color:var(--mn-muted);">' + (unitP != null ? money(unitP) : 'Theo bảng giá') + '</div><strong>' + (lineTotal != null ? money(lineTotal) : '—') + '</strong></div>' +
+              '<div style="text-align:right;"><div style="font-size:12px;color:var(--mn-muted);">' + (unitP != null ? money(unitP) : 'Theo bảng giá') + (quotedLine && Number(quotedLine.discountAmount || 0) > 0 ? ' (-' + money(quotedLine.discountAmount) + ')' : '') + '</div><strong>' + (lineTotal != null ? money(lineTotal) : '—') + '</strong></div>' +
               '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="pos-remove-item" data-index="' + idx + '" title="Xóa dòng">✕</button>' +
               '<input class="mn-pos-cart-row-note" data-pos-item-note="' + idx + '" value="' + esc(it.note || '') + '" placeholder="Ghi chú riêng dòng này (nếu có)…">' +
             '</div>'
@@ -2703,8 +2788,9 @@
           '<div class="mn-pos-summary-line"><span>Tổng dòng / SL hàng:</span><strong>' + tab.items.length + ' dòng · ' + totalQty + '</strong></div>' +
           (q
             ? '<div class="mn-pos-summary-line"><span>Tạm tính (trước VAT):</span><strong>' + money(q.subtotal) + '</strong></div>' +
+              (Number(q.discountTotal || 0) > 0 ? '<div class="mn-pos-summary-line"><span>Chiết khấu / Khuyến mãi:</span><strong>-' + money(q.discountTotal) + '</strong></div>' : '') +
               '<div class="mn-pos-summary-line"><span>VAT máy chủ:</span><strong>' + money(q.taxTotal) + '</strong></div>' +
-              '<div class="mn-pos-summary-line"><span>Phí giao (' + esc(tab.delivery_type || '') + '):</span><strong>' + money(q.deliveryFee) + '</strong></div>' +
+              '<div class="mn-pos-summary-line"><span>Phí giao (' + esc(tab.delivery_type || '') + (q.deliveryRuleName ? ' · ' + q.deliveryRuleName : '') + '):</span><strong>' + money(q.deliveryFee) + '</strong></div>' +
               '<div class="mn-pos-summary-line mn-pos-summary-total"><span>Tổng thanh toán (chính thức):</span><span>' + money(q.grandTotal) + '</span></div>'
             : '<div class="mn-pos-summary-line"><span>Tạm tính tham khảo:</span><strong>' + money(estMerch) + '</strong></div>' +
               '<p class="mn-muted" style="margin:4px 0 0;font-size:12px;">Bấm <strong>Báo giá (F8)</strong> hoặc <strong>Đặt hàng (F9)</strong> để máy chủ tính giá sỉ/lẻ, VAT và phí ship chính xác.</p>') +
@@ -2737,6 +2823,7 @@
             '<div class="mn-pos-prod-thumb">' + (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(pr.productName) + '">' : '<span>' + esc(pr.sku || 'LOTUS') + '</span>') + '</div>' +
             '<div style="display:flex;justify-content:space-between;gap:4px;align-items:center;"><span class="mn-sku-pill">' + esc(pr.sku) + '</span>' + stockPillHtml(pr.productId) + '</div>' +
             '<div class="mn-pos-prod-title">' + esc(pr.productName) + '</div>' +
+            '<div class="mn-muted" style="font-size:11px;">' + esc([pr.volumeMl ? pr.volumeMl + 'ml' : '', pr.cartonQuantity ? pr.cartonQuantity + '/thùng' : ''].filter(Boolean).join(' · ') || '') + '</div>' +
             '<strong style="font-size:13px;color:var(--mn-primary);">' + (pr.refPrice != null ? money(pr.refPrice) : 'Theo bảng giá') + '</strong>' +
           '</button>'
         );
@@ -2816,8 +2903,8 @@
       const q = tab.quote;
       pane.innerHTML = q
         ? '<h4 style="margin:6px 0;">Chi tiết báo giá từ máy chủ</h4>' +
-          '<div class="mn-table-wrap"><table><thead><tr><th>SKU</th><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
-          (q.lines || []).map(l => '<tr><td>' + esc(l.sku) + '</td><td>' + esc(l.productName) + '</td><td>' + l.quantity + '</td><td>' + money(l.unitPrice) + '</td><td>' + l.taxRate + '%</td><td><strong>' + money(l.lineTotal) + '</strong></td></tr>').join('') +
+          '<div class="mn-table-wrap"><table><thead><tr><th>SKU · Bảng giá</th><th>Sản phẩm</th><th>SL</th><th>Đơn giá · CK</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
+          (q.lines || []).map(l => '<tr><td>' + esc(l.sku) + (l.priceListCode ? '<br><small class="mn-muted">' + esc(l.priceListCode) + '</small>' : '') + '</td><td>' + esc(l.productName) + (l.unitName ? ' (' + esc(l.unitName) + ')' : '') + '</td><td>' + l.quantity + '</td><td>' + money(l.unitPrice) + (Number(l.discountAmount || 0) > 0 ? '<br><small>-' + money(l.discountAmount) + '</small>' : '') + '</td><td>' + l.taxRate + '%</td><td><strong>' + money(l.lineTotal) + '</strong></td></tr>').join('') +
           '</tbody></table></div>'
         : '<p class="mn-empty">Chưa có kết quả báo giá máy chủ cho đơn hiện tại. Bấm <strong>Báo giá (F8)</strong> ở cột trái.</p>';
       return;
@@ -2878,6 +2965,7 @@
                 : '<span></span>') +
               '<div class="mn-actions-row" style="margin:0;">' +
                 '<button type="button" class="mn-btn mn-outline" data-action="pos-quote">Báo giá (F8)</button>' +
+                '<button type="button" class="mn-btn mn-outline" data-action="pos-copy-summary">📋 Copy (Zalo)</button>' +
                 '<button type="button" class="mn-btn mn-outline" data-action="pos-print-draft">🖨 In</button>' +
                 '<button type="button" class="mn-btn mn-primary" data-action="pos-place">' + (tab.confirmNow ? 'Đặt &amp; Xác nhận (F9)' : 'Lưu đơn nháp (F9)') + '</button>' +
               '</div>' +
@@ -3017,6 +3105,8 @@
         '<label>Quận / Huyện<input name="district" value="' + esc(addr ? (addr.district || '') : '') + '"></label>' +
         '<label>Phường / Xã<input name="ward" value="' + esc(addr ? (addr.ward || '') : '') + '"></label>' +
         '<label>Địa chỉ chi tiết<input name="address_line" required value="' + esc(addr ? addr.address_line : '') + '"></label>' +
+        '<label>Vĩ độ GPS (Latitude)<input name="latitude" type="number" step="any" value="' + esc(addr && addr.latitude !== '' && addr.latitude != null ? addr.latitude : '') + '"></label>' +
+        '<label>Kinh độ GPS (Longitude)<input name="longitude" type="number" step="any" value="' + esc(addr && addr.longitude !== '' && addr.longitude != null ? addr.longitude : '') + '"></label>' +
         '<label class="mn-span-2">Chỉ dẫn giao hàng<input name="access_instructions" value="' + esc(addr ? (addr.access_instructions || '') : '') + '" placeholder="Hẻm/cổng/thang máy…"></label>' +
         '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="truck_access" value="1"' + (addr && addr.truck_access === true ? ' checked' : '') + '> Xe tải tiếp cận được</label>' +
         '<label>Khung giờ nhận hàng<input name="delivery_time_note" value="' + esc(addr ? (addr.delivery_time_note || '') : '') + '" placeholder="8h30–17h"></label>' +
@@ -3070,6 +3160,7 @@
     const receipts = inv.receipts || [];
     const adjs = inv.adjustments || [];
     const movements = inv.movements || [];
+    const reservations = inv.reservations || [];
     const products = state.products || [];
     const units = (state.catalogWorkspace && state.catalogWorkspace.units) || [];
     const actUnits = units.filter(u => u.status === 'ACTIVE');
@@ -3135,17 +3226,33 @@
           (receipts.length ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="inv-export-receipts-csv">📥 Xuất CSV phiếu nhập</button>' : '') +
         '</div>' +
         (receipts.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Kho</th><th>Nguồn</th><th>Số dòng / Thực nhận</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã phiếu · Nguồn</th><th>Kho</th><th>Dòng · SL nhận</th><th>Người nhận · Kiểm</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             receipts.map(rc =>
-              '<tr><td><strong>' + esc(rc.receiptCode) + '</strong><br><small>' + esc(shortDate(rc.createdAt)) + '</small></td>' +
-              '<td>' + esc(rc.warehouseCode + ' · ' + rc.warehouseName) + '</td><td>' + esc(rc.sourceType) + '</td>' +
-              '<td>' + rc.itemCount + ' dòng · <strong>' + Number(rc.totalReceived) + '</strong></td>' +
-              '<td>' + statusBadge(rc.receiptStatus) + '</td>' +
-              '<td>' + (rc.receiptStatus === 'DRAFT'
-                ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="inv-confirm-receipt-row" data-id="' + esc(rc.receiptId) + '">✓ Xác nhận nhập</button>'
-                : '<small>Đã nhập ' + esc(shortDate(rc.receivedAt)) + '</small>') + '</td></tr>'
+              '<tr><td><strong>' + esc(rc.receiptCode) + '</strong><br><small>' + esc(rc.sourceType) + (rc.sourceReferenceId ? ' · ' + esc(rc.sourceReferenceId) : '') + ' · ' + esc(shortDate(rc.createdAt)) + '</small></td>' +
+              '<td>' + esc(rc.warehouseCode + ' · ' + rc.warehouseName) + '</td>' +
+              '<td>' + rc.itemCount + ' dòng · <strong>' + Number(rc.totalReceived) + '</strong>' + (rc.notes ? '<br><small class="mn-muted">' + esc(rc.notes) + '</small>' : '') + '</td>' +
+              '<td><small>' + esc([rc.receivedByName ? 'Nhận: ' + rc.receivedByName : '', rc.checkedByName ? 'Kiểm: ' + rc.checkedByName : ''].filter(Boolean).join(' · ') || '—') + '</small></td>' +
+              '<td>' + statusBadge(rc.receiptStatus) + (rc.receivedAt ? '<br><small>' + esc(shortDate(rc.receivedAt)) + '</small>' : '') + '</td>' +
+              '<td><div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="inv-receipt-detail-modal" data-id="' + esc(rc.receiptId) + '">Chi tiết dòng</button>' +
+                (rc.receiptStatus === 'DRAFT' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="inv-confirm-receipt-row" data-id="' + esc(rc.receiptId) + '">✓ Xác nhận</button>' : '') +
+              '</div></td></tr>'
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">Chưa có phiếu nhập nào.</p>');
+    } else if (sub === 'reservations' && canManage) {
+      bodyHtml =
+        '<div class="mn-panel-title"><h4>Phân bổ &amp; Giữ chỗ tồn kho (Allocations · StockReservations · InboundReservations · ' + reservations.length + ')</h4></div>' +
+        (reservations.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Loại</th><th>Đơn hàng · Phiếu nhập</th><th>Kho · SKU</th><th>Tổng / Xuất / Trả</th><th>Còn giữ</th><th>Trạng thái · Ghi chú</th></tr></thead><tbody>' +
+            reservations.map(rs =>
+              '<tr><td>' + statusBadge(rs.type) + '</td>' +
+              '<td>' + (rs.orderId ? '<button type="button" class="mn-link" data-action="staff-order-detail" data-id="' + esc(rs.orderId) + '">' + esc(rs.orderCode || rs.orderId) + '</button>' : esc(rs.orderCode || '—')) + (rs.receiptCode ? '<br><small>' + esc(rs.receiptCode) + '</small>' : '') + '</td>' +
+              '<td>' + esc(rs.warehouseCode + (rs.warehouseName ? ' · ' + rs.warehouseName : '')) + '<br><strong>' + esc(rs.sku) + '</strong> · ' + esc(rs.productName) + '</td>' +
+              '<td>' + Number(rs.quantityTotal) + ' / ' + Number(rs.quantityFulfilled) + ' / ' + Number(rs.quantityReleased) + '</td>' +
+              '<td><strong>' + Number(rs.remaining) + '</strong></td>' +
+              '<td>' + statusBadge(rs.status) + '<br><small>' + esc(shortDate(rs.timestamp)) + (rs.notes ? ' · ' + esc(rs.notes) : '') + '</small></td></tr>'
+            ).join('') + '</tbody></table></div>'
+          : '<p class="mn-empty">Chưa có dòng phân bổ hoặc giữ chỗ tồn kho nào.</p>');
     } else if (sub === 'movements' && canManage) {
       bodyHtml =
         '<div class="mn-panel-title"><h4>Nhật ký biến động tồn kho (StockMovements · ' + movements.length + ' gần nhất)</h4>' +
@@ -3184,7 +3291,7 @@
               '<td>' + statusBadge(adj.requestStatus) + '</td>' +
               '<td>' + (isAdmin && ['REQUESTED', 'APPROVED'].includes(adj.requestStatus)
                 ? '<div class="mn-row-actions"><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="inv-adj-review" data-id="' + esc(adj.adjustmentRequestId) + '" data-decision="APPROVE">✓ Duyệt</button><button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="inv-adj-review" data-id="' + esc(adj.adjustmentRequestId) + '" data-decision="REJECT">✕ Từ chối</button></div>'
-                : '<small>' + esc(adj.reviewedByName || '—') + '</small>') + '</td></tr>'
+                : '<small>' + esc(adj.reviewedByName || '—') + (adj.reviewedAt ? '<br>' + esc(shortDate(adj.reviewedAt)) : '') + (adj.reviewNote ? '<br>' + esc(adj.reviewNote) : '') + '</small>') + '</td></tr>'
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">Chưa có yêu cầu điều chỉnh tồn nào.</p>');
     } else {
@@ -3192,17 +3299,20 @@
         '<div class="mn-panel-title"><h4>Danh mục Kho hàng (' + whs.length + ')</h4>' +
           (isAdmin ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="wh-create-modal">+ Thêm kho hàng</button>' : '') +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Mã kho</th><th>Tên kho</th><th>Địa chỉ</th><th>Quản lý kho</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
-        whs.map(w =>
-          '<tr><td><strong>' + esc(w.warehouseCode) + '</strong></td><td>' + esc(w.warehouseName) + '</td><td>' + esc(w.address || '—') + '</td>' +
-          '<td>' + esc(w.managerName || '—') + '</td><td>' + statusBadge(w.status) + '</td>' +
-          '<td>' + (isAdmin ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="wh-toggle-status" data-id="' + esc(w.warehouseId) + '" data-next="' + (w.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') + '">' + (w.status === 'ACTIVE' ? 'Ngừng kho' : 'Kích hoạt') + '</button>' : '—') + '</td></tr>'
-        ).join('') + '</tbody></table></div>';
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã kho</th><th>Tên kho</th><th>Địa chỉ · Tọa độ GPS</th><th>Quản lý kho · Ngày tạo</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        whs.map(w => {
+          const hasGeo = w.latitude !== '' && w.latitude != null && w.longitude !== '' && w.longitude != null;
+          return '<tr><td><strong>' + esc(w.warehouseCode) + '</strong></td><td>' + esc(w.warehouseName) + '</td><td>' + esc(w.address || '—') +
+            (hasGeo ? '<br><small>📍 ' + esc(w.latitude + ', ' + w.longitude) + ' · <a href="https://maps.google.com/?q=' + encodeURIComponent(w.latitude + ',' + w.longitude) + '" target="_blank" rel="noopener noreferrer">Maps</a></small>' : '') +
+            '</td><td>' + esc(w.managerName || '—') + (w.createdAt ? '<br><small>' + esc(shortDate(w.createdAt)) + '</small>' : '') + '</td><td>' + statusBadge(w.status) + '</td>' +
+            '<td>' + (isAdmin ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="wh-toggle-status" data-id="' + esc(w.warehouseId) + '" data-next="' + (w.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') + '">' + (w.status === 'ACTIVE' ? 'Ngừng kho' : 'Kích hoạt') + '</button>' : '—') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
     }
 
     const tabs = [{ id: 'balances', label: 'Tồn kho SKU' }];
     if (canManage) {
       tabs.push({ id: 'receipts', label: 'Phiếu nhập kho' });
+      tabs.push({ id: 'reservations', label: 'Giữ chỗ & Phân bổ (' + reservations.length + ')' });
       tabs.push({ id: 'movements', label: 'Nhật ký kho (' + movements.length + ')' });
       tabs.push({ id: 'adjustments', label: 'Điều chỉnh tồn (' + pendAdj + ')' });
     }
@@ -3277,20 +3387,20 @@
         ? '<div class="mn-panel-title"><h4>Phương tiện (' + vehicles.length + ')</h4>' +
             (isAdmin ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="veh-create-modal">+ Thêm xe mới</button>' : '') +
           '</div>' +
-          '<div class="mn-table-wrap"><table><thead><tr><th>Mã xe</th><th>Biển số</th><th>Loại</th><th>Tải trọng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          '<div class="mn-table-wrap"><table><thead><tr><th>Mã xe</th><th>Biển số</th><th>Loại</th><th>Tải trọng · Thể tích · Ghi chú</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
           vehicles.map(v =>
-            '<tr><td><strong>' + esc(v.vehicleCode) + '</strong></td><td>' + esc(v.licensePlate || '—') + '</td><td>' + esc(v.vehicleType) + '</td><td>' + Number(v.payloadCapacityKg) + ' kg</td>' +
+            '<tr><td><strong>' + esc(v.vehicleCode) + '</strong></td><td>' + esc(v.licensePlate || '—') + '</td><td>' + esc(v.vehicleType) + '</td><td>' + Number(v.payloadCapacityKg) + ' kg' + (v.volumeCapacityM3 !== '' && v.volumeCapacityM3 != null ? ' · ' + Number(v.volumeCapacityM3) + ' m³' : '') + (v.notes ? '<br><small>' + esc(v.notes) + '</small>' : '') + '</td>' +
             '<td>' + statusBadge(v.status) + '</td>' +
             '<td>' + (isAdmin ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="veh-toggle-status" data-id="' + esc(v.vehicleId) + '" data-next="' + (v.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') + '">' + (v.status === 'ACTIVE' ? 'Ngừng xe' : 'Kích hoạt') + '</button>' : '—') + '</td></tr>'
           ).join('') + '</tbody></table></div>'
         : (shipments.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã chuyến</th><th>Kho xuất</th><th>Xe · Tài xế</th><th>SL dòng</th><th>GPS</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã chuyến · Trọng lượng</th><th>Kho xuất · Lịch trình</th><th>Xe · Tài xế</th><th>SL dòng</th><th>GPS</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             shipments.map(x =>
-              '<tr><td><button type="button" class="mn-link" data-action="shipment-track" data-id="' + esc(x.shipmentId) + '">' + esc(x.shipmentCode) + '</button></td>' +
-              '<td>' + esc(x.warehouseName || '—') + '</td>' +
+              '<tr><td><button type="button" class="mn-link" data-action="shipment-track" data-id="' + esc(x.shipmentId) + '">' + esc(x.shipmentCode) + '</button><br><small>' + Number(x.totalWeightKg || 0) + ' kg</small></td>' +
+              '<td>' + esc(x.warehouseName || '—') + '<br><small>' + esc(shortDate(x.actualDepartureAt || x.plannedDepartureAt)) + (x.plannedReturnAt ? ' → Về: ' + esc(shortDate(x.plannedReturnAt)) : '') + '</small></td>' +
               '<td><strong>' + esc(x.vehicleCode || '') + (x.licensePlate ? ' (' + x.licensePlate + ')' : '') + '</strong><br><small>' + esc(x.driverName || '—') + (x.driverPhone ? ' · ' + x.driverPhone : '') + '</small></td>' +
               '<td>' + Number(x.itemCount || 0) + '</td>' +
-              '<td>' + (x.gpsSharing ? statusBadge('ACTIVE') : 'Tắt') + '</td>' +
+              '<td>' + (x.gpsSharing ? statusBadge('ACTIVE') : 'Tắt') + (x.gpsShareStartedAt ? '<br><small>' + esc(shortDate(x.gpsShareStartedAt)) + '</small>' : '') + '</td>' +
               '<td>' + statusBadge(x.shipmentStatus) + '</td>' +
               '<td><div class="mn-row-actions">' +
                 '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="shipment-track" data-id="' + esc(x.shipmentId) + '">Chi tiết</button>' +
@@ -3398,8 +3508,10 @@
         '</div>' +
       '</div>' +
       '<div class="mn-address">' +
-        '<p>Khối lượng: <strong>' + Number(s.total_weight_kg || 0) + ' kg</strong> · Khởi hành: ' + esc(shortDate(s.actual_departure_at || s.planned_departure_at)) + ' · GPS: ' + (gpsOn ? '<strong>Đang bật</strong>' : 'Đang tắt') + '</p>' +
-        (latest ? '<p>Vị trí mới nhất: ' + esc(latest.latitude) + ', ' + esc(latest.longitude) + ' (' + esc(shortDate(latest.recorded_at)) + ') — <a href="' + mapLink + '" target="_blank" rel="noopener noreferrer">Mở Google Maps</a></p>' : '') +
+        '<p>Khối lượng: <strong>' + Number(s.total_weight_kg || 0) + ' kg</strong> · KH xuất: ' + esc(shortDate(s.planned_departure_at)) + (s.actual_departure_at ? ' · Thực xuất: ' + esc(shortDate(s.actual_departure_at)) : '') + (s.planned_return_at ? ' · KH về: ' + esc(shortDate(s.planned_return_at)) : '') + (s.actual_return_at ? ' · Thực về: ' + esc(shortDate(s.actual_return_at)) : '') + '</p>' +
+        '<p>GPS: ' + (gpsOn ? '<strong>Đang bật</strong>' : 'Đang tắt') + (s.gps_share_started_at ? ' (Mở: ' + esc(shortDate(s.gps_share_started_at)) + (s.gps_share_ended_at ? ' · Tắt: ' + esc(shortDate(s.gps_share_ended_at)) : '') + ')' : '') + (s.notes ? ' · Ghi chú: ' + esc(s.notes) : '') + '</p>' +
+        (latest ? '<p>Vị trí mới nhất: ' + esc(latest.latitude) + ', ' + esc(latest.longitude) + (latest.accuracy_m != null && latest.accuracy_m !== '' ? ' (±' + Number(latest.accuracy_m) + 'm)' : '') + ' (' + esc(shortDate(latest.recorded_at)) + ') — <a href="' + mapLink + '" target="_blank" rel="noopener noreferrer">Mở Google Maps</a></p>' : '') +
+        (s.route_json ? '<details><summary style="font-size:12px;cursor:pointer;">Tuyến lộ trình (route_json)</summary><pre class="mn-json-pre">' + esc(s.route_json) + '</pre></details>' : '') +
       '</div>' +
       '<h4 class="mn-mt">Dòng hàng &amp; Cập nhật kết quả giao (' + items.length + ')</h4>' +
       '<div class="mn-address-list">' + items.map(x =>
@@ -3451,7 +3563,22 @@
       }).join('') + '</div>' +
       (proofs.length
         ? '<h4 class="mn-mt">Bằng chứng đã ghi nhận (' + proofs.length + ')</h4><div class="mn-address-list">' +
-          proofs.map(pr => '<article class="mn-address"><strong>' + esc(pr.proof_type) + '</strong><p>' + esc(shortDate(pr.captured_at)) + ' · ' + esc(pr.customer_confirmed_by || '') + '</p><p>' + esc(pr.note || '') + '</p></article>').join('') + '</div>'
+          proofs.map(pr => {
+            const pImg = pr.fileUrl ? (fastImageUrl(pr.fileUrl, 480) || safeImageUrl(pr.fileUrl)) : '';
+            const hasCoords = pr.latitude !== '' && pr.latitude != null && pr.longitude !== '' && pr.longitude != null;
+            return '<article class="mn-address"><strong>' + esc(pr.proof_type) + '</strong>' +
+              '<p>' + esc(shortDate(pr.captured_at)) + (pr.capturedByName ? ' · Bởi: ' + esc(pr.capturedByName) : '') + (pr.customer_confirmed_by ? ' · Khách ký: ' + esc(pr.customer_confirmed_by) : '') + '</p>' +
+              (pr.note ? '<p>' + esc(pr.note) + '</p>' : '') +
+              (hasCoords ? '<p style="font-size:12px;">📍 GPS: ' + esc(pr.latitude + ', ' + pr.longitude) + ' · <a href="https://maps.google.com/?q=' + encodeURIComponent(pr.latitude + ',' + pr.longitude) + '" target="_blank" rel="noopener noreferrer">Xem bản đồ</a></p>' : '') +
+              (pImg ? '<a href="' + esc(pImg) + '" target="_blank" rel="noopener noreferrer"><img class="mn-proof-thumb" loading="lazy" src="' + esc(pImg) + '" alt="Bằng chứng ' + esc(pr.proof_type) + '"></a>' : '') +
+            '</article>';
+          }).join('') + '</div>'
+        : '') +
+      (locations.length
+        ? '<h4 class="mn-mt">Nhật ký tọa độ tài xế (' + locations.length + ' gần nhất)</h4><div class="mn-table-wrap"><table><thead><tr><th>Thời gian</th><th>Tọa độ (Lat, Lng)</th><th>Độ chính xác</th><th>Bản đồ</th></tr></thead><tbody>' +
+          locations.slice(0, 15).map(loc =>
+            '<tr><td>' + esc(shortDate(loc.recorded_at)) + '</td><td>' + esc(loc.latitude + ', ' + loc.longitude) + '</td><td>' + (loc.accuracy_m !== '' && loc.accuracy_m != null ? '±' + Number(loc.accuracy_m) + 'm' : '—') + '</td><td><a href="https://maps.google.com/?q=' + encodeURIComponent(loc.latitude + ',' + loc.longitude) + '" target="_blank" rel="noopener noreferrer">Google Maps</a></td></tr>'
+          ).join('') + '</tbody></table></div>'
         : '') +
       '<h4 class="mn-mt">Lịch sử sự kiện chuyến (' + events.length + ')</h4>' +
       '<div class="mn-address-list">' + events.slice().sort((a, b) => Date.parse(a.event_at) - Date.parse(b.event_at)).map(x =>
@@ -3518,8 +3645,8 @@
         (receipts.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Khách hàng</th><th>Phương thức</th><th>Số tiền</th><th>Còn chưa phân bổ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             receipts.map(r =>
-              '<tr><td><strong>' + esc(r.receiptCode) + '</strong><br><small>' + esc(shortDate(r.receivedAt)) + '</small></td>' +
-              '<td>' + esc(r.customerName || r.customerId) + (r.transactionReference ? '<br><small>UNC: ' + esc(r.transactionReference) + '</small>' : '') + '</td>' +
+              '<tr><td><strong>' + esc(r.receiptCode) + '</strong><br><small>' + esc(shortDate(r.receivedAt)) + (r.receivedByName ? ' · NV: ' + esc(r.receivedByName) : '') + '</small></td>' +
+              '<td>' + esc(r.customerName || r.customerId) + (r.customerCode ? ' <small>(' + esc(r.customerCode) + ')</small>' : '') + (r.transactionReference ? '<br><small>UNC: ' + esc(r.transactionReference) + '</small>' : '') + (r.notes ? '<br><small class="mn-muted">' + esc(r.notes) + '</small>' : '') + '</td>' +
               '<td>' + esc(r.paymentMethod) + '</td><td><strong>' + money(r.amount) + '</strong></td><td>' + money(r.remainingAmount) + '</td>' +
               '<td>' + statusBadge(r.receiptStatus) + '</td>' +
               '<td><div class="mn-row-actions">' +
@@ -3547,9 +3674,9 @@
             vats.map(v =>
               '<tr><td><strong>' + esc(v.requestCode) + '</strong><br><small>Đơn: ' + esc(v.orderCode) + '</small></td>' +
               '<td><strong>' + esc(v.taxName) + '</strong> (MST: ' + esc(v.taxCode) + ')<br><small>' + esc(v.taxAddress + ' · ' + v.taxEmail) + '</small></td>' +
-              '<td><strong>' + money(v.invoiceAmount) + '</strong></td>' +
-              '<td>' + statusBadge(v.requestStatus) + (v.rejectionReason ? '<br><small>' + esc(v.rejectionReason) + '</small>' : '') + '</td>' +
-              '<td>' + (v.eInvoice ? statusBadge(v.eInvoice.invoiceStatus) + '<br><small>' + esc(v.eInvoice.providerCode + ' #' + v.eInvoice.invoiceNumber) + '</small>' : 'Chưa phát hành') + '</td>' +
+              '<td><strong>' + money(v.invoiceAmount) + '</strong>' + (v.requestedAt ? '<br><small>YC: ' + esc(shortDate(v.requestedAt)) + (v.requestedByName ? ' (' + esc(v.requestedByName) + ')' : '') + '</small>' : '') + '</td>' +
+              '<td>' + statusBadge(v.requestStatus) + (v.reviewedAt ? '<br><small>' + esc(v.reviewedByName || '') + ' · ' + esc(shortDate(v.reviewedAt)) + '</small>' : '') + (v.rejectionReason ? '<br><small>' + esc(v.rejectionReason) + '</small>' : '') + '</td>' +
+              '<td>' + (v.eInvoice ? statusBadge(v.eInvoice.invoiceStatus) + '<br><small>' + esc(v.eInvoice.providerCode + ' ' + (v.eInvoice.invoiceSeries || '') + '#' + v.eInvoice.invoiceNumber) + (v.eInvoice.issuedAt ? ' · ' + esc(shortDate(v.eInvoice.issuedAt)) : '') + (v.eInvoice.invoiceUrl ? ' · <a href="' + esc(v.eInvoice.invoiceUrl) + '" target="_blank" rel="noopener noreferrer">Tải HĐĐT</a>' : '') + '</small>' : 'Chưa phát hành') + '</td>' +
               '<td><div class="mn-row-actions">' +
                 (v.requestStatus === 'PENDING'
                   ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="fin-vat-row" data-id="' + esc(v.vatRequestId) + '" data-decision="APPROVE">✓ Duyệt</button>' +
@@ -3593,6 +3720,8 @@
         '<div id="mn-finance-ledger-result" class="mn-mt"></div>';
     } else {
       const rewards = fin.rewards || [];
+      const programs = fin.loyaltyPrograms || [];
+      const tiers = fin.tierRules || [];
       bodyHtml =
         '<div class="mn-panel-grid">' +
           '<form class="mn-form-grid" data-form="finance-loyalty-lookup">' +
@@ -3613,10 +3742,18 @@
         '<div id="mn-finance-loyalty-result" class="mn-mt"></div>' +
         '<h4 class="mn-mt">Danh mục Quà tặng Loyalty (' + rewards.length + ')</h4>' +
         (rewards.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã</th><th>Tên quà</th><th>Điểm yêu cầu</th><th>Trạng thái</th></tr></thead><tbody>' +
-            rewards.map(rw => '<tr><td><strong>' + esc(rw.rewardCode) + '</strong></td><td>' + esc(rw.rewardName) + '</td><td>' + Number(rw.pointsRequired || 0) + '</td><td>' + statusBadge(rw.status) + '</td></tr>').join('') +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã</th><th>Tên quà · Loại</th><th>Điểm yêu cầu · Giá trị</th><th>Tồn quà</th><th>Hiệu lực</th><th>Trạng thái</th></tr></thead><tbody>' +
+            rewards.map(rw => '<tr><td><strong>' + esc(rw.rewardCode) + '</strong></td><td>' + esc(rw.rewardName) + (rw.rewardType ? '<br><small>' + esc(rw.rewardType) + '</small>' : '') + '</td><td><strong>' + Number(rw.pointsRequired || 0) + ' điểm</strong><br><small>' + money(rw.rewardValue || 0) + '</small></td><td>' + (rw.stockQuantity !== '' && rw.stockQuantity != null ? Number(rw.stockQuantity) : 'Không giới hạn') + '</td><td><small>' + esc(shortDate(rw.validFrom)) + (rw.validTo ? ' → ' + esc(shortDate(rw.validTo)) : ' → Vô hạn') + '</small></td><td>' + statusBadge(rw.status) + '</td></tr>').join('') +
             '</tbody></table></div>'
-          : '<p class="mn-muted">Chưa có quà tặng nào trong RewardCatalog.</p>');
+          : '<p class="mn-muted">Chưa có quà tặng nào trong RewardCatalog.</p>') +
+        (programs.length
+          ? '<h4 class="mn-mt">Chương trình tích điểm (LoyaltyPrograms · ' + programs.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên CT</th><th>Đơn vị phát hành</th><th>Quy đổi</th><th>Điều kiện cộng điểm</th><th>Hiệu lực</th><th>Trạng thái</th></tr></thead><tbody>' +
+            programs.map(lp => '<tr><td><strong>' + esc(lp.programCode) + '</strong> · ' + esc(lp.programName) + '</td><td>' + esc(lp.programIssuer) + '</td><td>' + (lp.baseAmountPerPoint !== '' ? money(lp.baseAmountPerPoint) + ' = 1đ' : '—') + (lp.basePointsPerUnit !== '' ? ' · ' + lp.basePointsPerUnit + 'đ/ĐV' : '') + '</td><td><small>' + esc(lp.qualifyingEvent) + (lp.requiresSuccessfulDelivery ? ' · Giao thành công' : '') + (lp.requiresFullPayment ? ' · TT đủ' : '') + '</small></td><td><small>' + esc(shortDate(lp.validFrom)) + (lp.validTo ? ' → ' + esc(shortDate(lp.validTo)) : '') + '</small></td><td>' + statusBadge(lp.programStatus) + '</td></tr>').join('') + '</tbody></table></div>'
+          : '') +
+        (tiers.length
+          ? '<h4 class="mn-mt">Quy tắc Hạng Khách hàng (CustomerTierRules · ' + tiers.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Mã hạng</th><th>Tên hạng</th><th>Doanh số tối thiểu</th><th>Kỳ xét hạng</th><th>Trạng thái</th></tr></thead><tbody>' +
+            tiers.map(tr => '<tr><td><span class="mn-badge-tier">' + esc(tr.tierCode) + '</span></td><td>' + esc(tr.tierName) + '</td><td><strong>' + money(tr.minPurchaseAmount) + '</strong></td><td>' + esc(tr.evaluationPeriod) + '</td><td>' + statusBadge(tr.status) + '</td></tr>').join('') + '</tbody></table></div>'
+          : '');
     }
 
     p.innerHTML =
@@ -3678,7 +3815,7 @@
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cat-prod-modal">+ Thêm sản phẩm</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Ảnh · SKU · Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số · Thùng</th><th>Giá bán lẻ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Ảnh · SKU · Tên sản phẩm</th><th>Danh mục · ĐVT</th><th>Thông số · Thùng · Mô tả</th><th>Giá bán lẻ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fProds.map(pr => {
           const nextSt = pr.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
           const dims = (pr.lengthMm || pr.widthMm || pr.heightMm) ? [pr.lengthMm || '?', pr.widthMm || '?', pr.heightMm || '?'].join('×') + 'mm' : '';
@@ -3687,12 +3824,17 @@
           const thumbHtml = thumb
             ? '<img class="mn-thumb-sm" loading="lazy" decoding="async" width="38" height="38" src="' + esc(thumb) + '" alt="' + esc(pr.sku) + '">'
             : '<span class="mn-thumb-fallback">NO IMG</span>';
+          let galCnt = 0;
+          if (pr.galleryJson) {
+            try { const gArr = JSON.parse(pr.galleryJson); if (Array.isArray(gArr)) galCnt = gArr.filter(Boolean).length; } catch (_) { galCnt = pr.galleryJson.split(/[\r\n,;]+/).filter(s => s.trim()).length; }
+          }
+          const hasSpecs = Boolean(pr.specificationsJson && String(pr.specificationsJson).trim() && String(pr.specificationsJson).trim() !== '{}');
           return (
-            '<tr><td><div class="mn-prod-cell">' + thumbHtml + '<div><strong>' + esc(pr.sku) + '</strong>' + (pr.barcode ? ' <small class="mn-muted">' + esc(pr.barcode) + '</small>' : '') + (pr.isFeatured ? ' <span class="mn-pill">Nổi bật</span>' : '') + '<br><span>' + esc(pr.productName) + '</span></div></div></td>' +
+            '<tr><td><div class="mn-prod-cell">' + thumbHtml + '<div><strong>' + esc(pr.sku) + '</strong>' + (pr.barcode ? ' <small class="mn-muted">' + esc(pr.barcode) + '</small>' : '') + (pr.isFeatured ? ' <span class="mn-pill">Nổi bật</span>' : '') + (galCnt ? ' <span class="mn-sku-pill">+' + galCnt + ' ảnh</span>' : '') + (hasSpecs ? ' <span class="mn-sku-pill">JSON</span>' : '') + '<br><span>' + esc(pr.productName) + '</span></div></div></td>' +
             '<td>' + esc((catById[pr.categoryId] && catById[pr.categoryId].categoryName) || '—') + '<br><small>' + esc((unitById[pr.unitId] && unitById[pr.unitId].unitName) || '—') + '</small></td>' +
-            '<td><small>' + ([pr.weightGram ? pr.weightGram + 'g' : '', pr.volumeMl ? pr.volumeMl + 'ml' : '', dims, carton, pr.brand, pr.material].filter(Boolean).join(' · ') || '—') + '</small></td>' +
+            '<td><small>' + ([pr.weightGram ? pr.weightGram + 'g' : '', pr.volumeMl ? pr.volumeMl + 'ml' : '', dims, carton, pr.brand, pr.material].filter(Boolean).join(' · ') || '—') + '</small>' + (pr.description ? '<br><small class="mn-muted">' + esc(String(pr.description).slice(0, 70)) + (String(pr.description).length > 70 ? '…' : '') + '</small>' : '') + '</td>' +
             '<td>' + (pr.refPrice != null ? '<strong>' + money(pr.refPrice) + '</strong>' : '<small class="mn-muted">Chưa gán</small>') + '</td>' +
-            '<td>' + statusBadge(pr.status) + '</td>' +
+            '<td>' + statusBadge(pr.status) + (pr.updatedAt ? '<br><small>' + esc(shortDate(pr.updatedAt)) + '</small>' : '') + '</td>' +
             '<td><div class="mn-row-actions">' +
               (pr.status === 'ACTIVE' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-prod-modal" data-id="' + esc(pr.productId) + '">Sửa</button>' : '') +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="Products" data-id="' + esc(pr.productId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Kích hoạt') + '</button>' +
@@ -3789,10 +3931,10 @@
           '</form>' +
         '</div>' +
         '<h4 class="mn-mt">Bảng giá hiện có (' + pls.length + ')</h4>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Mã bảng giá</th><th>Tên bảng giá</th><th>Nhóm khách</th><th>Ưu tiên</th><th>Hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã bảng giá</th><th>Tên bảng giá</th><th>Nhóm khách · Tiền tệ</th><th>Ưu tiên</th><th>Hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         pls.map(pl => {
           const nextSt = pl.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-          return '<tr><td><strong>' + esc(pl.priceListCode) + '</strong></td><td>' + esc(pl.priceListName) + '</td><td>' + esc(pl.customerType || 'Tất cả') + '</td><td>' + Number(pl.priority || 0) + '</td><td><small>' + esc(shortDate(pl.validFrom)) + (pl.validTo ? ' → ' + esc(shortDate(pl.validTo)) : ' → Vô hạn') + '</small></td><td>' + statusBadge(pl.status) + '</td><td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="PriceLists" data-id="' + esc(pl.priceListId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
+          return '<tr><td><strong>' + esc(pl.priceListCode) + '</strong></td><td>' + esc(pl.priceListName) + '</td><td>' + esc(pl.customerType || 'Tất cả') + ' · ' + esc(pl.currency || 'VND') + '</td><td>' + Number(pl.priority || 0) + '</td><td><small>' + esc(shortDate(pl.validFrom)) + (pl.validTo ? ' → ' + esc(shortDate(pl.validTo)) : ' → Vô hạn') + '</small></td><td>' + statusBadge(pl.status) + '</td><td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="PriceLists" data-id="' + esc(pl.priceListId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<div class="mn-panel-title mn-mt"><h4>Bảng chi tiết đơn giá (' + fItems.length + ' / ' + plItems.length + ')</h4>' +
           '<div class="mn-row-actions">' +
@@ -3861,15 +4003,16 @@
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-muted">Chưa cấu hình bản đồ vùng giao nào.</p>') +
         '<h4 class="mn-mt">Quy tắc VAT (' + taxes.length + ') &amp; Phí giao (' + fees.length + ')</h4>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Loại</th><th>Quy tắc</th><th>Chi tiết</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Loại</th><th>Quy tắc · Ưu tiên</th><th>Chi tiết · Hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         taxes.map(t => {
           const nextSt = t.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
           const pr = t.productId && prodById[t.productId];
-          return '<tr><td>VAT</td><td>' + esc(t.ruleName) + '</td><td>' + esc(t.customerType || 'Mọi nhóm') + (pr ? ' · ' + esc(pr.sku) : '') + ' · ' + Number(t.taxRate) + '%' + (t.taxIncluded ? ' (Đã gồm VAT)' : '') + '</td><td>' + statusBadge(t.status) + '</td>' +
+          return '<tr><td>VAT</td><td>' + esc(t.ruleName) + '<br><small>Prio #' + Number(t.priority || 0) + '</small></td><td>' + esc(t.customerType || 'Mọi nhóm') + (pr ? ' · ' + esc(pr.sku) : '') + ' · <strong>' + Number(t.taxRate) + '%</strong>' + (t.taxIncluded ? ' (Đã gồm VAT)' : '') + '<br><small>' + esc(shortDate(t.validFrom)) + (t.validTo ? ' → ' + esc(shortDate(t.validTo)) : ' → Vô hạn') + '</small></td><td>' + statusBadge(t.status) + '</td>' +
             '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="TaxRules" data-id="' + esc(t.taxRuleId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
         }).concat(fees.map(f => {
           const nextSt = f.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-          return '<tr><td>Phí giao</td><td>' + esc(f.ruleName) + '</td><td>' + esc(f.deliveryType + ' · ' + (f.zoneCode || 'Toàn quốc')) + ' · ' + money(f.baseFee) + (f.freeShippingThreshold !== '' ? ' · Free từ ' + money(f.freeShippingThreshold) : '') + '</td><td>' + statusBadge(f.status) + '</td>' +
+          const distStr = (f.minDistanceKm !== '' || f.maxDistanceKm !== '') ? (' · ' + (f.minDistanceKm !== '' ? f.minDistanceKm : 0) + '–' + (f.maxDistanceKm !== '' ? f.maxDistanceKm : '∞') + 'km') : '';
+          return '<tr><td>Phí giao</td><td>' + esc(f.ruleName) + '<br><small>Prio #' + Number(f.priority || 0) + '</small></td><td>' + esc(f.deliveryType + ' · ' + (f.zoneCode || 'Toàn quốc')) + distStr + ' · Base <strong>' + money(f.baseFee) + '</strong>' + (f.feePerKm !== '' ? ' +' + money(f.feePerKm) + '/km' : '') + (f.minFee !== '' ? ' · Min ' + money(f.minFee) : '') + (f.freeShippingThreshold !== '' ? ' · Free từ ' + money(f.freeShippingThreshold) : '') + '<br><small>' + esc(shortDate(f.validFrom)) + (f.validTo ? ' → ' + esc(shortDate(f.validTo)) : ' → Vô hạn') + (f.surchargeJson ? ' · Phụ phí: ' + esc(f.surchargeJson) : '') + '</small></td><td>' + statusBadge(f.status) + '</td>' +
             '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cat-toggle-status" data-table="DeliveryFeeRules" data-id="' + esc(f.feeRuleId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Bật') + '</button></td></tr>';
         })).join('') + '</tbody></table></div>';
     } else if (sub === 'media') {
@@ -3954,6 +4097,7 @@
           : '<p class="mn-empty">Chưa có tệp ảnh nào trong kho Media Drive.</p>');
     } else {
       const notices = (promo && promo.notices) || [], camps = (promo && promo.campaigns) || [], windows = (promo && promo.windows) || [], rules = (promo && promo.rules) || [], benefits = (promo && promo.benefits) || [], evals = (promo && promo.evaluations) || [];
+      const ruleProds = (promo && promo.ruleProducts) || [], stackRules = (promo && promo.stackingRules) || [], audRules = (promo && promo.audienceRules) || [], dispatches = (promo && promo.dispatches) || [], claims = (promo && promo.claims) || [], loyProgs = (promo && promo.loyaltyPrograms) || [];
       bodyHtml =
         '<div class="mn-panel-grid">' +
           '<form class="mn-form-grid" data-form="promo-create-notice">' +
@@ -3983,20 +4127,23 @@
           '</form>' +
         '</div>' +
         '<h4 class="mn-mt">Thông báo nguồn (' + notices.length + ')</h4>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tiêu đề</th><th>Đơn vị · Ngày</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã (v) · Tiêu đề</th><th>Đơn vị · Brand · Định dạng</th><th>Trích yếu &amp; Ghi chú rà soát</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         notices.map(n =>
-          '<tr><td><strong>' + esc(n.noticeCode) + '</strong> · ' + esc(n.noticeTitle) + '</td><td>' + esc(n.issuerName) + (n.noticeDate ? ' · ' + esc(n.noticeDate) : '') + '</td><td>' + statusBadge(n.reviewStatus) + '</td>' +
+          '<tr><td><strong>' + esc(n.noticeCode) + '</strong> (v' + Number(n.noticeVersion || 1) + ')<br>' + esc(n.noticeTitle) + '</td><td>' + esc(n.issuerName) + (n.brandName ? ' · ' + esc(n.brandName) : '') + '<br><small>' + esc(n.sourceFormat || '') + (n.noticeDate ? ' · ' + esc(n.noticeDate) : '') + (n.sourceFileId ? ' · File: ' + esc(n.sourceFileId) : '') + '</small></td>' +
+          '<td>' + (n.transcriptionText ? '<details><summary style="font-size:12px;cursor:pointer;">Xem nội dung (' + n.transcriptionText.length + ' ký tự)</summary><p style="font-size:12px;margin:4px 0;">' + esc(n.transcriptionText) + '</p></details>' : '—') + (n.reviewNotes ? '<small class="mn-muted">Duyệt: ' + esc(n.reviewNotes) + (n.reviewedAt ? ' (' + esc(shortDate(n.reviewedAt)) + ')' : '') + '</small>' : '') + '</td>' +
+          '<td>' + statusBadge(n.reviewStatus) + '</td>' +
           '<td>' + (['RECEIVED', 'TRANSCRIBED', 'NEEDS_REVIEW'].includes(n.reviewStatus)
             ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="promo-review-notice" data-id="' + esc(n.noticeId) + '" data-decision="APPROVE">✓ Duyệt TB</button> ' +
               '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="promo-review-notice" data-id="' + esc(n.noticeId) + '" data-decision="REJECT">Từ chối</button>'
             : '—') + '</td></tr>'
         ).join('') + '</tbody></table></div>' +
         '<h4 class="mn-mt">Chiến dịch khuyến mãi (' + camps.length + ')</h4>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên chiến dịch</th><th>Loại · Khung giờ</th><th>Trạng thái</th><th>Thao tác nhanh</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã (v) · Tên · Đối tượng</th><th>Loại · Cộng dồn · Prio · Khung giờ</th><th>Hoàn thiện · Duyệt · Ghi chú</th><th>Trạng thái</th><th>Thao tác nhanh</th></tr></thead><tbody>' +
         camps.map(c => {
           const cWins = windows.filter(w => String(w.campaignId) === String(c.campaignId));
-          return '<tr><td><strong>' + esc(c.campaignCode) + '</strong> · ' + esc(c.campaignName) + (c.audienceSummary ? '<br><small>' + esc(c.audienceSummary) + '</small>' : '') + '</td>' +
-            '<td>' + esc(c.campaignType) + '<br><small>' + (cWins.length ? cWins.map(w => w.windowType + ': ' + shortDate(w.startsAt) + ' → ' + shortDate(w.endsAt)).join('; ') : 'Chưa có khung giờ') + '</small></td>' +
+          return '<tr><td><strong>' + esc(c.campaignCode) + '</strong> (v' + Number(c.campaignVersion || 1) + ') · ' + esc(c.campaignName) + (c.audienceSummary ? '<br><small>' + esc(c.audienceSummary) + '</small>' : '') + (c.issuerProgramCode ? '<br><small>CT phát hành: ' + esc(c.issuerProgramCode) + '</small>' : '') + '</td>' +
+            '<td>' + esc(c.campaignType) + ' · ' + esc(c.stackingMode) + ' · Prio #' + Number(c.campaignPriority || 0) + '<br><small>' + (cWins.length ? cWins.map(w => w.windowType + ' [' + esc(w.timezone || 'Asia/Ho_Chi_Minh') + ']: ' + shortDate(w.startsAt) + ' → ' + shortDate(w.endsAt) + (w.isHardDeadline ? ' (Hard)' : '') + (w.deadlineNote ? ' — ' + w.deadlineNote : '')).join('; ') : 'Chưa có khung giờ') + '</small></td>' +
+            '<td>' + statusBadge(c.sourceRuleCompleteness || '') + (c.approvedAt ? '<br><small>Duyệt: ' + esc(shortDate(c.approvedAt)) + '</small>' : '') + (c.adminNotes ? '<br><small class="mn-muted">' + esc(c.adminNotes) + '</small>' : '') + '</td>' +
             '<td>' + statusBadge(c.campaignStatus) + '</td>' +
             '<td><div class="mn-row-actions">' +
               (['DRAFT', 'REVIEW'].includes(c.campaignStatus) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-window-modal" data-id="' + esc(c.campaignId) + '">+ Khung giờ</button>' : '') +
@@ -4009,11 +4156,15 @@
         }).join('') + '</tbody></table></div>' +
         '<h4 class="mn-mt">Quy tắc &amp; Quyền lợi chiến dịch (' + rules.length + ')</h4>' +
         (rules.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên quy tắc</th><th>Loại · Điều khoản</th><th>Quyền lợi đã gắn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên · Nhóm · Prio</th><th>Loại · Giới hạn · JSON</th><th>Quyền lợi đã gắn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
             rules.map(rl => {
               const rBens = benefits.filter(b => String(b.ruleId) === String(rl.ruleId));
-              return '<tr><td><strong>' + esc(rl.ruleCode) + '</strong> · ' + esc(rl.ruleName) + '</td><td>' + esc(rl.ruleType) + '<br><small>' + esc(rl.sourceClause || '—') + '</small></td>' +
-                '<td><small>' + (rBens.length ? rBens.map(b => b.benefitType + (b.benefitAmount ? ' ' + money(b.benefitAmount) : (b.benefitValue !== '' ? ' (' + b.benefitValue + ')' : ''))).join(', ') : 'Chưa có quyền lợi') + '</small></td>' +
+              const limitsStr = [rl.maxUsesPerCustomer !== '' ? 'Max/KH: ' + rl.maxUsesPerCustomer : '', rl.maxUsesTotal !== '' ? 'Max tổng: ' + rl.maxUsesTotal : ''].filter(Boolean).join(' · ');
+              return '<tr><td><strong>' + esc(rl.ruleCode) + '</strong> · ' + esc(rl.ruleName) + '<br><small>Nhóm: ' + esc(rl.ruleGroup || '—') + ' · Prio #' + Number(rl.priority || 0) + '</small></td>' +
+                '<td>' + esc(rl.ruleType) + (limitsStr ? ' · <small>' + esc(limitsStr) + '</small>' : '') + (rl.sourceClause ? '<br><small>' + esc(rl.sourceClause) + '</small>' : '') +
+                  (rl.conditionsJson || rl.calculationJson ? '<details><summary style="font-size:11.5px;cursor:pointer;">JSON điều kiện &amp; công thức</summary><pre class="mn-json-pre">' + esc('Conditions: ' + (rl.conditionsJson || '{}') + '\nCalc: ' + (rl.calculationJson || '{}')) + '</pre></details>' : '') +
+                '</td>' +
+                '<td><small>' + (rBens.length ? rBens.map(b => b.benefitType + (b.benefitAmount ? ' ' + money(b.benefitAmount) : (b.benefitValue !== '' ? ' (' + b.benefitValue + ')' : '')) + (b.giftSourceSku ? ' [Quà: ' + b.giftSourceSku + ']' : '') + (b.benefitCap !== '' ? ' [Trần: ' + money(b.benefitCap) + ']' : '') + (b.sourceWording ? ' — ' + b.sourceWording : '')).join('; ') : 'Chưa có quyền lợi') + '</small></td>' +
                 '<td>' + statusBadge(rl.ruleStatus) + '</td>' +
                 '<td><div class="mn-row-actions">' +
                   (['DRAFT', 'UNCONFIRMED'].includes(rl.ruleStatus) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-benefit-modal" data-id="' + esc(rl.ruleId) + '">+ Quyền lợi</button>' : '') +
@@ -4023,10 +4174,19 @@
           : '<p class="mn-muted">Chưa có quy tắc khuyến mãi nào.</p>') +
         '<h4 class="mn-mt">Lịch sử đối soát đơn hàng KM (' + evals.length + ')</h4>' +
         (evals.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>Chiến dịch</th><th>Đơn hàng</th><th>Khách hàng</th><th>Kết quả</th><th>Ngày đối soát</th></tr></thead><tbody>' +
-            evals.map(ev => '<tr><td><strong>' + esc(ev.campaignCode) + '</strong> · ' + esc(ev.campaignName) + '</td><td>' + esc(ev.orderCode || ev.kvOrderId) + '</td><td>' + esc(ev.customerName) + '</td><td>' + statusBadge(ev.eligibilityStatus) + '</td><td>' + esc(shortDate(ev.evaluatedAt)) + '</td></tr>').join('') +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Chiến dịch</th><th>Đơn hàng · Khách</th><th>GT đủ ĐK · Kết quả</th><th>Chi tiết khớp &amp; Bằng chứng JSON</th><th>Ngày ĐS · Duyệt</th></tr></thead><tbody>' +
+            evals.map(ev => '<tr><td><strong>' + esc(ev.campaignCode) + '</strong> · ' + esc(ev.campaignName) + '</td><td>' + esc(ev.orderCode || ev.kvOrderId) + '<br><small>' + esc(ev.customerName) + '</small></td><td>' + (ev.eligibleOrderAmount !== '' ? money(ev.eligibleOrderAmount) + ' ' : '') + statusBadge(ev.eligibilityStatus) + '</td><td>' + (ev.matchedRuleCodesJson || ev.evidenceJson ? '<details><summary style="font-size:11.5px;cursor:pointer;">Rules / Evidence JSON</summary><pre class="mn-json-pre">' + esc('Matched: ' + (ev.matchedRuleCodesJson || '[]') + '\nBenefits: ' + (ev.benefitsSnapshotJson || '{}') + '\nStacking: ' + (ev.stackingResultJson || '{}') + '\nEvidence: ' + (ev.evidenceJson || '{}')) + '</pre></details>' : '—') + '</td><td>' + esc(shortDate(ev.evaluatedAt)) + (ev.reviewNotes ? '<br><small>' + esc(ev.reviewNotes) + '</small>' : '') + '</td></tr>').join('') +
             '</tbody></table></div>'
-          : '<p class="mn-muted">Chưa có kết quả đối soát khuyến mãi nào.</p>');
+          : '<p class="mn-muted">Chưa có kết quả đối soát khuyến mãi nào.</p>') +
+        (ruleProds.length ? '<h4 class="mn-mt">Sản phẩm trong Quy tắc KM (' + ruleProds.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>SKU / Nhóm / Nhãn</th><th>Kiểu khớp</th><th>SL áp dụng</th><th>Quà</th><th>Ghi chú</th></tr></thead><tbody>' + ruleProds.map(rp => '<tr><td><strong>' + esc(rp.sourceSku || rp.productGroupCode || rp.sourceProductLabel || rp.productId) + '</strong></td><td>' + esc(rp.matchMode) + '</td><td>' + (rp.minQuantity !== '' ? rp.minQuantity : '—') + ' .. ' + (rp.maxQuantity !== '' ? rp.maxQuantity : '∞') + ' ' + esc(rp.quantityUnit) + '</td><td>' + (rp.isGiftEligible ? 'Có' : 'Không') + '</td><td>' + esc(rp.notes || '—') + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+        (stackRules.length || audRules.length ? '<div class="mn-panel-grid mn-mt">' +
+          (stackRules.length ? '<div><h4>Quy tắc cộng dồn (' + stackRules.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>CD</th><th>Với CD</th><th>Tương thích · Prio</th><th>Trạng thái</th></tr></thead><tbody>' + stackRules.map(sr => '<tr><td>' + esc(sr.campaignCode) + '</td><td>' + esc(sr.otherCampaignCode) + '</td><td>' + esc(sr.compatibility) + ' (#' + sr.precedence + ')</td><td>' + statusBadge(sr.reviewStatus) + '</td></tr>').join('') + '</tbody></table></div></div>' : '') +
+          (audRules.length ? '<div><h4>Quy tắc đối tượng (' + audRules.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>CD</th><th>Loại</th><th>Nhóm · Hạng</th><th>Xác nhận</th></tr></thead><tbody>' + audRules.map(ar => '<tr><td>' + esc(ar.campaignCode) + '</td><td>' + esc(ar.audienceType) + '</td><td>' + esc([ar.customerType, ar.tierCode, ar.issuerMemberProgram].filter(Boolean).join(' · ') || '—') + '</td><td>' + (ar.isConfirmed ? '✓' : 'Chưa') + '</td></tr>').join('') + '</tbody></table></div></div>' : '') +
+        '</div>' : '') +
+        (claims.length || dispatches.length || loyProgs.length ? '<h4 class="mn-mt">Claim trả thưởng (' + claims.length + ') · Đợt gửi TB (' + dispatches.length + ') · Chương trình Loyalty (' + loyProgs.length + ')</h4>' +
+          (claims.length ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã Claim</th><th>Chiến dịch · Khách · Đơn</th><th>Loại · SL · Giá trị</th><th>Trạng thái</th></tr></thead><tbody>' + claims.map(cl => '<tr><td><strong>' + esc(cl.claimCode || cl.claimId) + '</strong></td><td>' + esc(cl.campaignCode) + ' · ' + esc(cl.customerName) + (cl.orderCode ? ' (' + esc(cl.orderCode) + ')' : '') + '</td><td>' + esc(cl.claimType) + ' × ' + Number(cl.claimQuantity) + (cl.claimValue !== '' ? ' (' + money(cl.claimValue) + ')' : '') + '</td><td>' + statusBadge(cl.claimStatus) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+          (dispatches.length ? '<div class="mn-table-wrap mn-mt-sm"><table><thead><tr><th>Đợt gửi</th><th>Chiến dịch · Kênh</th><th>Mục tiêu / Đã gửi / Lỗi</th><th>Trạng thái</th></tr></thead><tbody>' + dispatches.map(dp => '<tr><td><strong>' + esc(dp.dispatchName) + '</strong></td><td>' + esc(dp.campaignCode) + ' · ' + esc(dp.channel) + '</td><td>' + dp.targetCount + ' / ' + dp.sentCount + ' / ' + dp.failedCount + '</td><td>' + statusBadge(dp.dispatchStatus) + '</td></tr>').join('') + '</tbody></table></div>' : '')
+        : '');
     }
 
     p.innerHTML =
@@ -4051,27 +4211,30 @@
 
   async function renderStaffAdminTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.sys || 'staff';
-    const [staffList, crmList] = await Promise.all([ensureStaffUsers(!keepCache), ensureCrmCustomers(!keepCache)]);
+    const [staffList, crmList, catWs] = await Promise.all([ensureStaffUsers(!keepCache), ensureCrmCustomers(!keepCache), ensureCatalogWorkspace().catch(() => ({}))]);
     if (seq !== state.staffLoadSeq) return;
     const salesUsers = staffList.filter(u => u.status === 'ACTIVE' && (u.roleCodes || []).includes('SALES'));
+    const tierRules = state.crmTierRules || [];
+    const sysSettings = (catWs && catWs.systemSettings) || [];
 
     let bodyHtml = '';
     if (sub === 'staff') {
       const sq = state.adminFilters.staff || '';
-      const fStaff = staffList.filter(u => filterMatch([u.fullName, u.phone, u.email, (u.roleCodes || []).join(' ')].join(' '), sq));
+      const fStaff = staffList.filter(u => filterMatch([u.fullName, u.username, u.phone, u.email, (u.roleCodes || []).join(' ')].join(' '), sq));
       bodyHtml =
         '<div class="mn-panel-title"><h4>Tài khoản Nhân sự &amp; Admin (' + fStaff.length + ' / ' + staffList.length + ')</h4>' +
           '<div class="mn-row-actions">' +
-            '<input id="mn-sys-staff-search" class="mn-inline-search" type="search" value="' + esc(sq) + '" placeholder="Tìm tên, SĐT, email, vai trò…">' +
+            '<input id="mn-sys-staff-search" class="mn-inline-search" type="search" value="' + esc(sq) + '" placeholder="Tìm tên, username, SĐT, email, vai trò…">' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="sys-staff-create-modal">+ Tạo nhân viên mới</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Họ tên · Loại</th><th>Điện thoại · Email</th><th>Vai trò đang bật</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Họ tên · Username · Loại</th><th>Điện thoại · Email</th><th>Vai trò đang bật</th><th>Đăng nhập cuối · Tạo</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fStaff.map(u => {
           const isAct = u.status === 'ACTIVE';
-          return '<tr><td><strong>' + esc(u.fullName) + '</strong> ' + statusBadge(u.userType) + '</td>' +
+          return '<tr><td><strong>' + esc(u.fullName) + '</strong> ' + statusBadge(u.userType) + (u.username ? '<br><small>@' + esc(u.username) + '</small>' : '') + '</td>' +
             '<td>' + esc(u.phone) + (u.email ? '<br><small>' + esc(u.email) + '</small>' : '') + '</td>' +
             '<td>' + ((u.roleCodes || []).map(rc => '<span class="mn-sku-pill">' + esc(rc) + '</span>').join(' ') || '—') + '</td>' +
+            '<td><small>' + (u.lastLoginAt ? 'Login: ' + esc(shortDate(u.lastLoginAt)) : 'Chưa login') + (u.createdAt ? '<br>Tạo: ' + esc(shortDate(u.createdAt)) : '') + '</small></td>' +
             '<td>' + statusBadge(u.status) + '</td>' +
             '<td><div class="mn-row-actions">' +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="sys-staff-edit-modal" data-id="' + esc(u.userId) + '">Sửa</button>' +
@@ -4081,22 +4244,24 @@
         }).join('') + '</tbody></table></div>';
     } else if (sub === 'crm') {
       const cq = state.adminFilters.crm || '';
-      const fCrm = crmList.filter(c => filterMatch([c.customerName, c.customerCode, c.phone, c.taxCode, c.customerType].join(' '), cq));
+      const fCrm = crmList.filter(c => filterMatch([c.customerName, c.customerCode, c.companyName, c.phone, c.taxCode, c.customerType, c.tierCode, c.addressLine].join(' '), cq));
       bodyHtml =
         '<div class="mn-panel-title"><h4>Khách hàng CRM (' + fCrm.length + ' / ' + crmList.length + ')</h4>' +
           '<div class="mn-row-actions">' +
-            '<input id="mn-sys-crm-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên, mã KH, SĐT, MST…">' +
+            '<input id="mn-sys-crm-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên, mã KH, công ty, SĐT, MST…">' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-bulk-modal">📥 Nhập KH hàng loạt</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-export-csv">📥 Xuất CSV</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="crm-modal-new">+ Tạo khách hàng</button>' +
           '</div>' +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên khách hàng</th><th>Nhóm · Sales · MST</th><th>Liên hệ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên · Công ty</th><th>Nhóm · Nguồn · Sales · MST</th><th>Hạng · Doanh số</th><th>Liên hệ · Địa chỉ mặc định</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
         fCrm.map(c => {
           const nextSt = c.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-          return '<tr><td><strong>' + esc(c.customerName) + '</strong><br><small>' + esc(c.customerCode) + (c.tierCode ? ' · ' + esc(c.tierCode) : '') + '</small></td>' +
-            '<td>' + esc(c.customerType) + (c.salesUserName ? '<br><small>Sales: ' + esc(c.salesUserName) + '</small>' : '') + (c.taxCode ? '<br><small>MST: ' + esc(c.taxCode) + '</small>' : '') + '</td>' +
-            '<td>' + esc(c.phone || '—') + (c.email ? '<br><small>' + esc(c.email) + '</small>' : '') + '</td>' +
+          const fullAddr = [c.addressLine, c.ward, c.district, c.province].filter(Boolean).join(', ');
+          return '<tr><td><strong>' + esc(c.customerName) + '</strong><br><small>' + esc(c.customerCode) + (c.companyName ? ' · ' + esc(c.companyName) : '') + '</small>' + (c.notes ? '<br><small class="mn-muted">' + esc(c.notes) + '</small>' : '') + '</td>' +
+            '<td>' + esc(c.customerType) + (c.customerSource ? ' <small>(' + esc(c.customerSource) + ')</small>' : '') + (c.salesUserName ? '<br><small>Sales: ' + esc(c.salesUserName) + '</small>' : '') + (c.taxCode ? '<br><small>MST: ' + esc(c.taxCode) + '</small>' : '') + '</td>' +
+            '<td>' + (c.tierCode ? '<span class="mn-badge-tier">' + esc(c.tierCode) + '</span><br>' : '') + '<strong>' + money(c.totalEligiblePurchase || 0) + '</strong>' + (c.tierApprovedAt ? '<br><small>' + esc(shortDate(c.tierApprovedAt)) + '</small>' : '') + '</td>' +
+            '<td>' + esc(c.phone || '—') + (c.email ? '<br><small>' + esc(c.email) + '</small>' : '') + (c.contactName ? '<br><small>LH: ' + esc(c.contactName) + (c.contactRole ? ' (' + esc(c.contactRole) + ')' : '') + '</small>' : '') + (fullAddr ? '<br><small class="mn-muted">' + esc(fullAddr) + '</small>' : '') + '</td>' +
             '<td>' + statusBadge(c.status) + '</td>' +
             '<td><div class="mn-row-actions">' +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-detail-modal" data-id="' + esc(c.customerId) + '">Địa chỉ · Nợ</button>' +
@@ -4104,23 +4269,28 @@
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-assign-modal" data-id="' + esc(c.customerId) + '">Gán Sales</button>' +
               '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-toggle-status" data-id="' + esc(c.customerId) + '" data-next="' + nextSt + '">' + (nextSt === 'INACTIVE' ? 'Ngừng' : 'Kích hoạt') + '</button>' +
             '</div></td></tr>';
-        }).join('') + '</tbody></table></div>';
+        }).join('') + '</tbody></table></div>' +
+        (tierRules.length
+          ? '<h4 class="mn-mt">Bảng quy tắc Hạng thành viên (CustomerTierRules · ' + tierRules.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Hạng</th><th>Tên hạng</th><th>Doanh số tối thiểu</th><th>Kỳ xét</th><th>Trạng thái</th></tr></thead><tbody>' +
+            tierRules.map(tr => '<tr><td><span class="mn-badge-tier">' + esc(tr.tierCode) + '</span></td><td>' + esc(tr.tierName) + '</td><td><strong>' + money(tr.minPurchaseAmount) + '</strong></td><td>' + esc(tr.evaluationPeriod) + '</td><td>' + statusBadge(tr.status) + '</td></tr>').join('') +
+            '</tbody></table></div>'
+          : '');
     } else {
       const snapTables = [
         'Categories', 'Units', 'Products', 'PriceLists', 'PriceListItems', 'TaxRules', 'DeliveryFeeRules',
-        'Customers', 'CustomerAddresses', 'CustomerContacts', 'SalesAssignments', 'Users',
+        'Customers', 'CustomerAddresses', 'CustomerContacts', 'SalesAssignments', 'CustomerTierRules', 'Users', 'SystemSettings',
         'SalesOrders', 'SalesOrderItems', 'SalesOrderEvents',
-        'Warehouses', 'StockReceipts', 'StockReceiptItems', 'StockMovements', 'StockAdjustmentRequests', 'StockReservations', 'Allocations',
-        'Vehicles', 'Shipments', 'ShipmentItems', 'DeliveryProofs',
-        'Receipts', 'ReceiptAllocations', 'CustomerLedger', 'SupplierLedger', 'VATRequests', 'EInvoices', 'PointTransactions', 'RewardCatalog', 'RewardRedemptions',
-        'PromotionNotices', 'PromotionCampaigns', 'PromotionWindows', 'PromotionRules', 'PromotionBenefits', 'PromotionOrderEvaluations',
-        'KVSourceOrders', 'KVSourceCustomers', 'AuditLogs'
+        'Warehouses', 'StockReceipts', 'StockReceiptItems', 'StockMovements', 'StockAdjustmentRequests', 'StockReservations', 'InboundReservations', 'Allocations', 'AllocationEvents',
+        'Vehicles', 'Shipments', 'ShipmentItems', 'DeliveryProofs', 'DriverLocationLogs',
+        'Receipts', 'ReceiptAllocations', 'CustomerLedger', 'SupplierLedger', 'VATRequests', 'EInvoices', 'PointTransactions', 'RewardCatalog', 'RewardRedemptions', 'LoyaltyPrograms',
+        'PromotionNotices', 'PromotionCampaigns', 'PromotionWindows', 'PromotionRules', 'PromotionRuleProducts', 'PromotionBenefits', 'PromotionStackingRules', 'PromotionAudienceRules', 'PromotionDispatches', 'PromotionDeliveryLogs', 'PromotionOrderEvaluations', 'PromotionClaims', 'CustomerChannelPreferences',
+        'WorkSchedules', 'SalesBacklog', 'SubmissionBatches', 'SubmissionBatchItems', 'KVSourceOrders', 'KVSourceCustomers', 'Notifications', 'Files', 'AuditLogs'
       ];
       bodyHtml =
         '<div class="mn-panel-grid">' +
           '<form class="mn-form-grid" data-form="snapshot-start">' +
             '<h4 class="mn-span-2">Xuất Snapshot JSON lên Drive riêng tư</h4>' +
-            '<label>Bảng dữ liệu<select name="table_name" required>' +
+            '<label>Bảng dữ liệu (' + snapTables.length + ')<select name="table_name" required>' +
               snapTables.map(tb => '<option value="' + tb + '">' + tb + '</option>').join('') +
             '</select></label>' +
             '<label>Kỳ xuất<select name="period"><option value="MONTH">MONTH</option><option value="WEEK">WEEK</option><option value="QUARTER">QUARTER</option><option value="MASTER">MASTER</option></select></label>' +
@@ -4132,6 +4302,11 @@
             '<button class="mn-btn mn-outline" type="submit">Chạy tiếp batch Snapshot</button>' +
           '</form>' +
         '</div>' +
+        (sysSettings.length
+          ? '<h4 class="mn-mt">Cấu hình hệ thống công khai (SystemSettings · ' + sysSettings.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Key</th><th>Nhóm</th><th>Giá trị</th><th>Mô tả · Cập nhật</th></tr></thead><tbody>' +
+            sysSettings.map(ss => '<tr><td><code>' + esc(ss.settingKey) + '</code></td><td>' + esc(ss.settingGroup) + ' (' + esc(ss.valueType) + ')</td><td><small>' + esc(String(ss.settingValue || '').slice(0, 120)) + (String(ss.settingValue || '').length > 120 ? '…' : '') + '</small></td><td>' + esc(ss.description || '—') + '<br><small>' + esc(shortDate(ss.updatedAt)) + '</small></td></tr>').join('') +
+            '</tbody></table></div>'
+          : '') +
         '<p class="mn-muted mn-mt">Sales đang hoạt động để phân công CRM: <strong>' + salesUsers.length + ' nhân sự</strong>.</p>';
     }
 
@@ -4560,15 +4735,109 @@
     const act = a.dataset.action;
 
     if (act === 'modal-close') { closeModal(); return; }
-    if (act === 'add-cart') {
+    if (act === 'add-cart' || act === 'cust-prod-modal-add') {
       const x = state.products[Number(a.dataset.index)];
       if (x) {
+        const qInput = act === 'cust-prod-modal-add' ? $('#mn-cust-modal-qty') : null;
+        const addQty = qInput ? Math.max(1, Math.min(999, Math.floor(Number(qInput.value) || 1))) : 1;
         const old = state.cart.find(z => z.productId === x.productId);
-        if (old) old.quantity = Math.min(999, Number(old.quantity) + 1);
-        else state.cart.push({ productId: x.productId, productName: x.productName, sku: x.sku, unitId: x.unitId, quantity: 1 });
+        if (old) {
+          old.quantity = Math.min(999, Number(old.quantity) + addQty);
+          if (x.refPrice != null) old.refPrice = x.refPrice;
+          if (x.cartonQuantity != null) old.cartonQuantity = x.cartonQuantity;
+        } else {
+          state.cart.push({
+            productId: x.productId, productName: x.productName, sku: x.sku, unitId: x.unitId,
+            unitName: x.unitName || '', refPrice: x.refPrice != null ? x.refPrice : null,
+            cartonQuantity: x.cartonQuantity || '', quantity: addQty
+          });
+        }
         saveCart();
         refreshCartBadge();
-        note('Đã thêm "' + x.productName + '" vào giỏ.');
+        if (act === 'cust-prod-modal-add') closeModal();
+        note('Đã thêm "' + x.productName + '" (SL: ' + addQty + ') vào giỏ.');
+      }
+      return;
+    }
+    if (act === 'cust-prod-detail') {
+      const idx = Number(a.dataset.index);
+      const x = state.products[idx];
+      if (!x) return;
+      let gal = [];
+      if (x.galleryJson) {
+        try { const arr = JSON.parse(x.galleryJson); if (Array.isArray(arr)) gal = arr.map(u => String(u || '').trim()).filter(Boolean); }
+        catch (_) { gal = String(x.galleryJson).split(/[\r\n,;]+/).map(u => u.trim()).filter(Boolean); }
+      }
+      const allImgs = [x.mainImageUrl].concat(gal).map(u => fastImageUrl(u, 600) || safeImageUrl(u)).filter((v, i, arr) => v && arr.indexOf(v) === i);
+      const dims = (x.lengthMm || x.widthMm || x.heightMm) ? [x.lengthMm || '?', x.widthMm || '?', x.heightMm || '?'].join(' × ') + ' mm' : '—';
+      let extraSpecs = [];
+      if (x.specificationsJson) {
+        try {
+          const sp = JSON.parse(x.specificationsJson);
+          if (sp && typeof sp === 'object') {
+            Object.keys(sp).forEach(k => { if (k !== 'i18n' && sp[k] !== '' && typeof sp[k] !== 'object') extraSpecs.push([k, sp[k]]); });
+          }
+        } catch (_) {}
+      }
+      const tiers = Array.isArray(x.priceTiers) ? x.priceTiers : [];
+      openModal(x.productName + ' (' + x.sku + ')',
+        '<div style="display:grid;grid-template-columns:minmax(180px,230px) 1fr;gap:16px;align-items:start;">' +
+          '<div>' +
+            (allImgs[0] ? '<img id="mn-cust-modal-main-img" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--mn-line);" src="' + esc(allImgs[0]) + '" alt="' + esc(x.productName) + '">' : '<div class="mn-thumb-fallback" style="width:100%;height:180px;">Lotus Glass</div>') +
+            (allImgs.length > 1 ? '<div class="mn-gallery-strip">' + allImgs.map((u, gi) => '<img class="mn-gallery-thumb' + (gi === 0 ? ' active' : '') + '" data-action="cust-gal-pick" data-src="' + esc(u) + '" src="' + esc(u) + '" alt="">').join('') + '</div>' : '') +
+          '</div>' +
+          '<div>' +
+            (x.refPrice != null ? '<div style="font-size:20px;font-weight:800;color:var(--mn-primary);">' + money(x.refPrice) + ' <small style="font-size:12px;color:var(--mn-muted);">/' + esc(x.unitName || 'đv') + '</small></div>' : '<p class="mn-muted">' + esc(t('priceAuto')) + '</p>') +
+            (x.refPrice != null && x.cartonQuantity ? '<p style="font-size:13px;margin:2px 0 8px;">Giá tham khảo 1 thùng (' + Number(x.cartonQuantity) + ' ' + esc(x.unitName || 'sp') + '): <strong>' + money(Math.round(Number(x.refPrice) * Number(x.cartonQuantity))) + '</strong></p>' : '') +
+            '<table class="mn-detail-specs"><tbody>' +
+              '<tr><th>Mã SKU / Barcode</th><td>' + esc(x.sku) + (x.barcode ? ' · ' + esc(x.barcode) : '') + '</td></tr>' +
+              '<tr><th>Danh mục / ĐVT</th><td>' + esc(x.categoryName || '—') + ' (' + esc(x.categoryCode || '') + ') · ' + esc(x.unitName || '—') + '</td></tr>' +
+              '<tr><th>Thương hiệu / Chất liệu</th><td>' + esc([x.brand, x.material].filter(Boolean).join(' · ') || '—') + '</td></tr>' +
+              '<tr><th>Dung tích / Kích thước</th><td>' + (x.volumeMl ? Number(x.volumeMl) + ' ml · ' : '') + esc(dims) + '</td></tr>' +
+              '<tr><th>Trọng lượng / Quy cách thùng</th><td>' + (x.weightGram ? Number(x.weightGram) + ' g · ' : '') + (x.cartonQuantity ? Number(x.cartonQuantity) + ' sp/thùng' : '—') + (x.cartonWeightKg ? ' (' + Number(x.cartonWeightKg) + ' kg/thùng)' : '') + '</td></tr>' +
+              extraSpecs.map(([k, v]) => '<tr><th>' + esc(k) + '</th><td>' + esc(String(v)) + '</td></tr>').join('') +
+            '</tbody></table>' +
+            (tiers.length ? '<h4>Bảng giá theo số lượng</h4><div class="mn-table-wrap"><table><thead><tr><th>Bậc SL</th><th>ĐVT</th><th>Đơn giá</th></tr></thead><tbody>' + tiers.map(tr => '<tr><td>' + tr.minQuantity + (tr.maxQuantity ? ' – ' + tr.maxQuantity : '+') + '</td><td>' + esc(tr.unitName || x.unitName) + '</td><td><strong>' + money(tr.unitPrice) + '</strong></td></tr>').join('') + '</tbody></table></div>' : '') +
+            (x.description ? '<p class="mn-mt-sm" style="font-size:13px;">' + esc(x.description) + '</p>' : '') +
+            '<div class="mn-row-actions mn-mt-sm"><input id="mn-cust-modal-qty" type="number" min="1" max="999" value="1" style="width:76px;min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--mn-line);">' +
+            '<button type="button" class="mn-btn mn-primary" data-action="cust-prod-modal-add" data-index="' + idx + '">' + esc(t('addCart')) + '</button></div>' +
+          '</div>' +
+        '</div>'
+      );
+      return;
+    }
+    if (act === 'cust-gal-pick') {
+      const mImg = $('#mn-cust-modal-main-img');
+      if (mImg && a.dataset.src) mImg.src = a.dataset.src;
+      document.querySelectorAll('.mn-gallery-thumb').forEach(el => el.classList.toggle('active', el === a));
+      return;
+    }
+    if (act === 'cust-copy-cart' || act === 'copy-cust-order' || act === 'copy-staff-order' || act === 'pos-copy-summary') {
+      let summaryText = '';
+      if (act === 'cust-copy-cart') {
+        summaryText = 'ĐƠN HÀNG DỰ KIẾN LOTUS GLASS:\n' + state.cart.map((it, idx) => (idx + 1) + '. [' + it.sku + '] ' + it.productName + ' × ' + it.quantity + (it.refPrice ? ' (' + money(it.refPrice) + ')' : '')).join('\n');
+      } else if (act === 'pos-copy-summary') {
+        const tab = activePosTab();
+        const q = tab.quote;
+        summaryText = 'BÁO GIÁ POS LOTUS GLASS (' + (tab.customer ? tab.customer.customerName + ' - ' + tab.customer.phone : 'Khách lẻ') + '):\n' +
+          tab.items.map((it, idx) => (idx + 1) + '. [' + it.sku + '] ' + it.productName + ' × ' + it.quantity).join('\n') +
+          (q ? '\nTổng thanh toán: ' + money(q.grandTotal) + ' (VAT ' + money(q.taxTotal) + ', Ship ' + money(q.deliveryFee) + ')' : '');
+      } else if (act === 'copy-cust-order' && window.__mnLastCustOrder) {
+        const d = window.__mnLastCustOrder;
+        const o = d.order || {}, rec = d.recipient || {};
+        summaryText = 'ĐƠN HÀNG ' + (o.order_code || '') + ' (' + (rec.recipient_name || '') + ' - ' + (rec.recipient_phone || '') + '):\n' +
+          (d.items || []).map((it, idx) => (idx + 1) + '. [' + it.sku_snapshot + '] ' + it.product_name_snapshot + ' × ' + it.quantity_ordered + ' = ' + money(it.line_total)).join('\n') +
+          '\nTổng thanh toán: ' + money(o.grand_total) + ' (Đã thanh toán: ' + money(o.paid_amount_cache) + ')';
+      } else if (window.__mnLastPrintOrder) {
+        const d = window.__mnLastPrintOrder;
+        const o = d.order || {}, rec = d.recipient || {};
+        summaryText = 'ĐƠN HÀNG ' + (o.order_code || '') + ' (' + (rec.recipient_name || rec.customer_name || '') + ' - ' + (rec.recipient_phone || '') + '):\n' +
+          (d.items || []).map((it, idx) => (idx + 1) + '. [' + it.sku_snapshot + '] ' + it.product_name_snapshot + ' × ' + it.quantity_ordered + ' = ' + money(it.line_total)).join('\n') +
+          '\nTổng thanh toán: ' + money(o.grand_total) + ' (Đã thu: ' + money(o.paid_amount_cache) + ')';
+      }
+      if (summaryText) {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(summaryText).catch(() => {});
+        note('Đã copy tóm tắt đơn hàng để gửi Zalo/nhắn tin.');
       }
       return;
     }
@@ -5140,17 +5409,22 @@
         const entries = ledRes.entries || [];
         openModal('Hồ sơ & Công nợ · ' + (cust.customerName || a.dataset.id),
           '<div class="mn-address">' +
-            '<p><strong>' + esc(cust.customerCode || '') + '</strong> · ' + esc(cust.customerType || '') + (cust.tierCode ? ' · Hạng: ' + esc(cust.tierCode) : '') + (cust.salesUserName ? ' · Sales: ' + esc(cust.salesUserName) : '') + '</p>' +
-            '<p>Dư nợ phải thu: <strong>' + money(ledRes.balance || 0) + '</strong>' + (cust.notes ? ' · Ghi chú: ' + esc(cust.notes) : '') + '</p>' +
+            '<p><strong>' + esc(cust.customerCode || '') + '</strong> · ' + esc(cust.customerType || '') + (cust.customerSource ? ' (' + esc(cust.customerSource) + ')' : '') + (cust.tierCode ? ' · <span class="mn-badge-tier">Hạng ' + esc(cust.tierCode) + '</span>' : '') + (cust.salesUserName ? ' · Sales: ' + esc(cust.salesUserName) : '') + '</p>' +
+            (cust.companyName || cust.taxCode ? '<p>Công ty: <strong>' + esc(cust.companyName || '—') + '</strong> · MST: <strong>' + esc(cust.taxCode || '—') + '</strong></p>' : '') +
+            '<p>Doanh số xét hạng: <strong>' + money(cust.totalEligiblePurchase || 0) + '</strong>' + (cust.tierApprovedAt ? ' (Duyệt hạng: ' + esc(shortDate(cust.tierApprovedAt)) + ')' : '') + ' · Dư nợ phải thu: <strong>' + money(ledRes.balance || 0) + '</strong></p>' +
+            (cust.contactName || cust.contactVerifiedAt ? '<p>Người liên hệ chính (' + Number(cust.contactCount || 1) + '): <strong>' + esc(cust.contactName || cust.customerName) + '</strong>' + (cust.contactRole ? ' · ' + esc(cust.contactRole) : '') + (cust.contactVerifiedAt ? ' · ✓ Xác thực: ' + esc(shortDate(cust.contactVerifiedAt)) : '') + '</p>' : '') +
+            (cust.notes ? '<p class="mn-muted">Ghi chú: ' + esc(cust.notes) + '</p>' : '') +
           '</div>' +
           '<div class="mn-panel-title mn-mt"><h4>Địa chỉ giao hàng (' + addrs.length + ')</h4><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="crm-add-addr-modal" data-id="' + esc(a.dataset.id) + '">+ Thêm địa chỉ</button></div>' +
           (addrs.length
-            ? '<div class="mn-address-list">' + addrs.map(x =>
-                '<article class="mn-address"><strong>' + esc(x.recipient_name) + ' · ' + esc(x.recipient_phone) + '</strong>' + (x.is_default ? ' <span class="mn-pill">Mặc định</span>' : '') +
-                '<p>' + esc([x.address_line, x.ward, x.district, x.province].filter(Boolean).join(', ')) + '</p>' +
-                '<p class="mn-muted" style="font-size:12px;">' + esc([x.truck_access === true ? 'Xe tải OK' : '', x.delivery_time_note, x.parking_notes, x.fragile_handling_note, x.access_instructions].filter(Boolean).join(' · ') || 'Không có lưu ý riêng') + '</p>' +
-                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-edit-addr-modal" data-id="' + esc(x.address_id) + '" data-cust="' + esc(a.dataset.id) + '">Sửa địa chỉ</button></article>'
-              ).join('') + '</div>'
+            ? '<div class="mn-address-list">' + addrs.map(x => {
+                const hasGeo = x.latitude !== '' && x.latitude != null && x.longitude !== '' && x.longitude != null;
+                return '<article class="mn-address"><strong>' + esc(x.recipient_name) + ' · ' + esc(x.recipient_phone) + '</strong>' + (x.is_default ? ' <span class="mn-pill">Mặc định</span>' : '') +
+                  '<p>' + esc([x.address_line, x.ward, x.district, x.province].filter(Boolean).join(', ')) + '</p>' +
+                  (hasGeo ? '<p style="font-size:12px;">📍 GPS: ' + esc(x.latitude + ', ' + x.longitude) + ' · <a href="https://maps.google.com/?q=' + encodeURIComponent(x.latitude + ',' + x.longitude) + '" target="_blank" rel="noopener noreferrer">Google Maps</a></p>' : '') +
+                  '<p class="mn-muted" style="font-size:12px;">' + esc([x.truck_access === true ? 'Xe tải OK' : '', x.delivery_time_note, x.parking_notes, x.fragile_handling_note, x.access_instructions].filter(Boolean).join(' · ') || 'Không có lưu ý riêng') + '</p>' +
+                  '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-edit-addr-modal" data-id="' + esc(x.address_id) + '" data-cust="' + esc(a.dataset.id) + '">Sửa địa chỉ</button></article>';
+              }).join('') + '</div>'
             : '<p class="mn-muted">Chưa có địa chỉ giao hàng.</p>') +
           '<h4 class="mn-mt">Bút toán công nợ gần nhất (' + entries.length + ')</h4>' +
           (entries.length
@@ -5181,6 +5455,22 @@
     }
 
     // Inventory Actions
+    if (act === 'inv-receipt-detail-modal' && state.invWorkspace) {
+      const rc = (state.invWorkspace.receipts || []).find(r => String(r.receiptId) === String(a.dataset.id));
+      if (!rc) return;
+      const items = rc.items || [];
+      openModal('Chi tiết Phiếu nhập kho · ' + rc.receiptCode,
+        '<div class="mn-address">' +
+          '<p>Kho: <strong>' + esc(rc.warehouseCode + ' · ' + rc.warehouseName) + '</strong> · Nguồn: ' + esc(rc.sourceType) + (rc.sourceReferenceId ? ' (' + esc(rc.sourceReferenceId) + ')' : '') + ' · ' + statusBadge(rc.receiptStatus) + '</p>' +
+          '<p>Nhân viên nhận: ' + esc(rc.receivedByName || '—') + ' · Kiểm đếm: ' + esc(rc.checkedByName || '—') + (rc.receivedAt ? ' · Ngày nhập: ' + esc(shortDate(rc.receivedAt)) : '') + '</p>' +
+          (rc.notes ? '<p class="mn-muted">Ghi chú: ' + esc(rc.notes) + '</p>' : '') +
+        '</div>' +
+        '<div class="mn-table-wrap mn-mt"><table><thead><tr><th>SKU · Sản phẩm</th><th>ĐVT</th><th>Dự kiến</th><th>Thực nhận</th><th>Hỏng / Vỡ</th><th>Từ chối</th><th>Ghi chú</th></tr></thead><tbody>' +
+        items.map(it => '<tr><td><strong>' + esc(it.sku) + '</strong> · ' + esc(it.productName) + '</td><td>' + esc(it.unitName || it.unitCode) + '</td><td>' + Number(it.quantityExpected) + '</td><td><strong>' + Number(it.quantityReceived) + '</strong></td><td>' + Number(it.quantityDamaged) + '</td><td>' + Number(it.quantityRejected) + '</td><td>' + esc(it.notes || '—') + '</td></tr>').join('') +
+        '</tbody></table></div>'
+      );
+      return;
+    }
     if (act === 'inv-confirm-receipt-row') {
       const reason = window.prompt('Ghi chú kiểm đếm xác nhận nhập kho:', 'Đã kiểm đếm đủ hàng thực nhận');
       if (!reason || !reason.trim()) return;
@@ -5544,7 +5834,9 @@
           '<label>Số tiền quyền lợi (VND)<input name="benefit_amount" type="number" min="0" step="1"></label>' +
           '<label>Quà tặng SP (nếu FREE_GOODS)<select name="gift_product_id"><option value="">-- Không chọn --</option>' + optHtml(actProds, 'productId', p => p.sku + ' · ' + p.productName) + '</select></label>' +
           '<label>Số lượng quà<input name="gift_quantity" type="number" min="0" step="0.001"></label>' +
+          '<label>SKU quà gốc<input name="gift_source_sku"></label>' +
           '<label>ĐVT quà<input name="gift_unit" placeholder="Cái / Bộ"></label>' +
+          '<label>Trần quyền lợi (VND)<input name="benefit_cap" type="number" min="0" step="1"></label>' +
           '<label>Tiền tố mã Voucher<input name="voucher_code_prefix" placeholder="LOTUS-"></label>' +
           '<label>Cách thức áp dụng<input name="fulfillment_method" value="APPLY_ON_ORDER" required></label>' +
           '<label class="mn-span-2">Nguyên văn điều khoản quyền lợi<input name="source_wording"></label>' +
@@ -5688,6 +5980,8 @@
             changes: {
               recipient_name: d.recipient_name, recipient_phone: d.recipient_phone,
               province: d.province, district: d.district || '', ward: d.ward || '', address_line: d.address_line,
+              latitude: d.latitude === '' ? '' : Number(d.latitude),
+              longitude: d.longitude === '' ? '' : Number(d.longitude),
               access_instructions: d.access_instructions || '', truck_access: !!(truckChk && truckChk.checked),
               parking_notes: d.parking_notes || '', delivery_time_note: d.delivery_time_note || '',
               fragile_handling_note: d.fragile_handling_note || ''
@@ -5770,6 +6064,8 @@
             changes: {
               recipient_name: d.recipient_name, recipient_phone: d.recipient_phone,
               province: d.province, district: d.district, ward: d.ward, address_line: d.address_line,
+              latitude: d.latitude === '' ? '' : Number(d.latitude),
+              longitude: d.longitude === '' ? '' : Number(d.longitude),
               access_instructions: d.access_instructions || '', truck_access: !!(truckChk && truckChk.checked),
               parking_notes: d.parking_notes || '', delivery_time_note: d.delivery_time_note || '',
               fragile_handling_note: d.fragile_handling_note || ''

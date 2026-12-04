@@ -231,6 +231,15 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
     if(!fallbackAddrByCustomer[cid] || ad.is_default===true) fallbackAddrByCustomer[cid]=ad;
   });
 
+  const primaryContactByCustomer={};
+  const contactCountByCustomer={};
+  MN_DB.all('CustomerContacts').forEach(ct=>{
+    if(String(ct.status||'ACTIVE')!=='ACTIVE') return;
+    const cid=String(ct.customer_id);
+    contactCountByCustomer[cid]=(contactCountByCustomer[cid]||0)+1;
+    if(!primaryContactByCustomer[cid] || ct.is_primary===true) primaryContactByCustomer[cid]=ct;
+  });
+
   const rows=MN_DB.all('Customers').filter(row=>{
     if(!includeInactive && String(row.status)!=='ACTIVE') return false;
     if(!(mnAuthzCanAccessCustomer_(principal,row.customer_id)||mnAuthzHasRole_(principal,'ACCOUNTANT'))) return false;
@@ -245,27 +254,49 @@ function mnCrmSearchCustomersForPrincipal_(filters,principal) {
   }).sort((a,b)=>String(a.customer_name).localeCompare(String(b.customer_name),'vi'));
   const offset=Math.max(0,Math.floor(Number(filters.offset)||0));
   const limit=Math.min(500,Math.max(1,Math.floor(Number(filters.limit)||25)));
-  return {success:true,total:rows.length,offset,limit,items:rows.slice(offset,offset+limit).map(row=>{
+  return {success:true,total:rows.length,offset,limit,tierRules:MN_DB.all('CustomerTierRules').map(r=>({
+    tierRuleId:String(r.tier_rule_id||''),tierCode:String(r.tier_code||''),tierName:String(r.tier_name||''),
+    minPurchaseAmount:Number(r.min_purchase_amount||0),evaluationPeriod:String(r.evaluation_period||''),
+    benefitsJson:String(r.benefits_json||''),retentionRulesJson:String(r.retention_rules_json||''),
+    downgradeRulesJson:String(r.downgrade_rules_json||''),validFrom:String(r.valid_from||''),
+    validTo:String(r.valid_to||''),status:String(r.status||'')
+  })),items:rows.slice(offset,offset+limit).map(row=>{
     const cid=String(row.customer_id);
     const linked=row.user_id?usersById[String(row.user_id)]:null;
     const defAddr=(row.default_address_id && addrById[String(row.default_address_id)]) || fallbackAddrByCustomer[cid] || null;
+    const pContact=primaryContactByCustomer[cid]||null;
     return {
       customerId:cid,customerCode:row.customer_code,
       customerName:row.customer_name,
       phone:phoneByCustomer[cid]||(linked&&linked.phone)||'',
       email:emailByCustomer[cid]||(linked&&linked.email)||'',
       customerType:row.customer_type,
+      customerSource:row.customer_source||'',
       taxCode:row.tax_code||'',
       companyName:row.company_name||'',
       notes:row.notes||'',
       tierCode:row.tier_code||'',
+      tierApprovedAt:row.tier_approved_at||'',
       totalEligiblePurchase:Number(row.total_eligible_purchase||0),
       defaultAddressId:row.default_address_id||'',
       province:defAddr?String(defAddr.province||''):'',
       district:defAddr?String(defAddr.district||''):'',
       ward:defAddr?String(defAddr.ward||''):'',
       addressLine:defAddr?String(defAddr.address_line||''):'',
+      latitude:defAddr&&defAddr.latitude!==''&&defAddr.latitude!=null?Number(defAddr.latitude):'',
+      longitude:defAddr&&defAddr.longitude!==''&&defAddr.longitude!=null?Number(defAddr.longitude):'',
+      accessInstructions:defAddr?String(defAddr.access_instructions||''):'',
+      truckAccess:defAddr?String(defAddr.truck_access||''):'',
+      parkingNotes:defAddr?String(defAddr.parking_notes||''):'',
+      deliveryTimeNote:defAddr?String(defAddr.delivery_time_note||''):'',
+      fragileHandlingNote:defAddr?String(defAddr.fragile_handling_note||''):'',
+      contactName:pContact?String(pContact.contact_name||''):'',
+      contactRole:pContact?String(pContact.contact_role||''):'',
+      contactVerifiedAt:pContact?String(pContact.verified_at||''):'',
+      contactCount:contactCountByCustomer[cid]||0,
       status:row.status,
+      createdAt:row.created_at||'',
+      updatedAt:row.updated_at||'',
       salesUserId:salesByCustomer[cid]||'',
       salesUserName:(salesByCustomer[cid]&&usersById[salesByCustomer[cid]]?usersById[salesByCustomer[cid]].full_name:'')||''
     };

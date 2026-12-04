@@ -1555,3 +1555,87 @@ html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }
 .mn-panel-ready {
   animation: mnFadeInFast 0.1s ease-out;
 }
+
+.mn-badge-tier {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mn-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: var(--mn-muted);
+  margin: 4px 0;
+}
+
+.mn-detail-specs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0 12px;
+}
+
+.mn-detail-specs th,
+.mn-detail-specs td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--mn-line);
+  text-align: left;
+}
+
+.mn-detail-specs th {
+  width: 38%;
+  color: var(--mn-muted);
+  font-weight: 600;
+}
+
+.mn-json-pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-x: auto;
+  max-height: 180px;
+}
+
+.mn-proof-thumb {
+  width: 100%;
+  max-width: 240px;
+  height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--mn-line);
+  margin-top: 6px;
+  display: block;
+}
+
+.mn-gallery-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mn-gallery-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 2px solid var(--mn-line);
+  cursor: pointer;
+}
+
+.mn-gallery-thumb.active {
+  border-color: var(--mn-primary);
+}

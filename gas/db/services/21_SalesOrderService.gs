@@ -354,7 +354,11 @@ function mnOrderList_(filters,principal) {
     try { if(row.pricing_snapshot_json) pricing=JSON.parse(row.pricing_snapshot_json); } catch(_) {}
     const summary={
       sales_order_id:row.sales_order_id,order_code:row.order_code,
+      order_source:row.order_source||'',
       order_date:row.order_date,requested_delivery_at:row.requested_delivery_at,
+      confirmed_at:row.confirmed_at||'',
+      cancelled_at:row.cancelled_at||'',cancel_reason:row.cancel_reason||'',
+      updated_at:row.updated_at||'',
       subtotal:row.subtotal,discount_amount:row.discount_amount,
       tax_amount:row.tax_amount,delivery_fee:row.delivery_fee,
       grand_total:row.grand_total,paid_amount_cache:row.paid_amount_cache,
@@ -422,9 +426,13 @@ function mnOrderGetDetail_(orderId,principal) {
   });
   if (principal.userType==='CUSTOMER') {
     const publicOrder={
-      order_code:order.order_code,order_date:order.order_date,
+      order_code:order.order_code,order_source:order.order_source||'',
+      order_date:order.order_date,
       requested_delivery_at:order.requested_delivery_at,
+      confirmed_at:order.confirmed_at||'',
+      cancelled_at:order.cancelled_at||'',cancel_reason:order.cancel_reason||'',
       recipient_snapshot_json:order.recipient_snapshot_json,
+      delivery_fee_snapshot_json:order.delivery_fee_snapshot_json||'',
       subtotal:order.subtotal,discount_amount:order.discount_amount,
       tax_amount:order.tax_amount,delivery_fee:order.delivery_fee,
       grand_total:order.grand_total,paid_amount_cache:order.paid_amount_cache,
@@ -469,9 +477,18 @@ function mnOrderGetDetail_(orderId,principal) {
       allocatedAt:ra.allocated_at||'',status:ra.status
     };
   });
+  const actorUsersById={};
+  MN_DB.all('Users').forEach(u=>{actorUsersById[String(u.user_id)]=u;});
   return {
     success:true,order:order,items:items,
-    events:rawEvents.map(row=>({eventType:row.event_type,eventAt:row.event_at,reason:row.reason||''})),
+    events:rawEvents.map(row=>{
+      const actor=actorUsersById[String(row.actor_user_id)]||{};
+      return {
+        eventType:row.event_type,eventAt:row.event_at,reason:row.reason||'',
+        actorUserId:row.actor_user_id||'',actorName:actor.full_name||actor.username||'',
+        oldValueJson:row.old_value_json||'',newValueJson:row.new_value_json||''
+      };
+    }),
     allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,vatRequest:vatRequest
   };
 }
