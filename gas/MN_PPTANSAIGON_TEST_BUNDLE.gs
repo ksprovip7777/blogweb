@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: b93c8f8aa6862805c86f52f0e5ce6f2781f4752af194ef8ba4b367d7689830ec
+ * Source SHA-256: 5ec237161987ea7e1f7b85cf408cf6c8270261c7e8c86ccf78b428ac843a96ac
  */
 
 
