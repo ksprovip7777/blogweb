@@ -612,13 +612,15 @@ function mnKvProcessOrderBatch_(batchId,principal) {
   rows.forEach((row,index)=>{
     if (String(row[ix.import_batch_id])!==String(batchId) ||
         row[ix.entity_type]!=='ORDER_ITEM' || row[ix.stage_status]!=='READY') return;
+    const normalized=JSON.parse(String(row[ix.normalized_json]||'{}'));
     selected.push({
       sheetRow:index+2,stageId:String(row[ix.stage_id]),
       sourceFileId:String(row[ix.source_file_id]||''),
       sourceRowNumber:Number(row[ix.source_row_number]),
       sourceOrderCode:String(row[ix.source_key]||''),
-      raw:JSON.parse(String(row[ix.raw_json]||'')),
-      normalized:JSON.parse(String(row[ix.normalized_json]||''))
+      raw:JSON.parse(String(row[ix.raw_json]||'{}')),
+      normalized:normalized,
+      item:normalized.item||null
     });
   });
   const groups={};

@@ -35,7 +35,9 @@ function mnCatalogMoney_(value, label, allowZero) {
 
 function mnCatalogDateMs_(value, fallback) {
   if (value === '' || value === null || value === undefined) return fallback;
-  const n = value instanceof Date ? value.getTime() : Date.parse(value);
+  const n = typeof value === 'number'
+    ? value
+    : (value instanceof Date ? value.getTime() : Date.parse(value));
   mnAssert_(Number.isFinite(n), 'Ngày hiệu lực không hợp lệ.');
   return n;
 }
@@ -465,6 +467,18 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
   input=input||{};
   const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
   const customer=mnCatalogResolveCustomer_(input,principal);
+  const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
+  const at=input.at||mnNow_();
+  if (deliveryType==='COUNTER_PICKUP' && !String(input.address_id||'').trim()) {
+    return {
+      success:true,feeRuleId:'',ruleName:'Nhận tại kho / Bán tại quầy',
+      deliveryType:'COUNTER_PICKUP',zoneCode:'COUNTER',
+      distanceKm:null,merchandiseSubtotal:subtotal,
+      baseFee:0,feePerKm:0,minFee:0,
+      freeShippingThreshold:0,feeBeforeFreeShipping:0,
+      deliveryFee:0,freeShipping:true,validAt:at
+    };
+  }
   const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
   const address=MN_DB.byId('CustomerAddresses',addressId);
   mnAssert_(address && String(address.customer_id)===String(customer.customer_id) && String(address.status)==='ACTIVE',
@@ -472,8 +486,6 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
   const zone=mnCatalogResolveDeliveryZone_(address);
   const distance= input.distance_km === '' || input.distance_km == null ? null : Number(input.distance_km);
   if (distance !== null) mnAssert_(Number.isFinite(distance)&&distance>=0,'Khoảng cách giao hàng không hợp lệ.');
-  const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
-  const at=input.at||mnNow_();
   const matches=MN_DB.all('DeliveryFeeRules').filter(rule=>
     mnCatalogActive_(rule) &&
     String(rule.delivery_type).toUpperCase()===deliveryType &&
@@ -538,7 +550,7 @@ function mnCatalogStorefrontCacheKey_(lang) {
   let dbId = 'DEFAULT';
   try { dbId = typeof mnDbId_ === 'function' ? String(mnDbId_() || 'DEFAULT') : 'DEFAULT'; } catch (_) {}
   const normLang = mnCatalogNormalizeLang_(lang);
-  return 'MN_PUBLIC_STOREFRONT_V2_' + dbId + '_' + normLang;
+  return 'MN_PUBLIC_STOREFRONT_V3_' + dbId + '_' + normLang;
 }
 
 function mnCatalogInvalidateStorefrontCache_() {
@@ -559,7 +571,7 @@ function mnCatalogTextCacheKey_(targetLang, text) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
   }
-  return 'MN_I18N_T1_' + targetLang + '_' + str.length + '_' + h.toString(36);
+  return 'MN_I18N_T2_' + targetLang + '_' + str.length + '_' + h.toString(36);
 }
 
 function mnCatalogParseI18nOverride_(rawJson, targetLang) {
@@ -581,6 +593,32 @@ function mnCatalogParseI18nOverride_(rawJson, targetLang) {
  * backed by per-string ScriptCache (6h) and batched chunk calls for speed.
  * Always falls back safely to original Vietnamese if LanguageApp is unavailable or rate-limited.
  */
+const MN_PUBLIC_I18N_GLOSSARY = Object.freeze({
+  'cái': { en: 'pc', 'zh-TW': '個', 'zh-CN': '个' },
+  'chiếc': { en: 'pc', 'zh-TW': '只', 'zh-CN': '只' },
+  'bộ': { en: 'set', 'zh-TW': '組', 'zh-CN': '套' },
+  'bộ 6': { en: 'Set of 6', 'zh-TW': '6入組', 'zh-CN': '6件套' },
+  'bộ 12': { en: 'Set of 12', 'zh-TW': '12入組', 'zh-CN': '12件套' },
+  'thùng': { en: 'carton', 'zh-TW': '箱', 'zh-CN': '箱' },
+  'hộp': { en: 'box', 'zh-TW': '盒', 'zh-CN': '盒' },
+  'lốc': { en: 'pack', 'zh-TW': '組', 'zh-CN': '组' },
+  'cặp': { en: 'pair', 'zh-TW': '對', 'zh-CN': '对' },
+  'chén': { en: 'bowl', 'zh-TW': '小碗', 'zh-CN': '小碗' },
+  'tô': { en: 'bowl', 'zh-TW': '大碗', 'zh-CN': '大碗' },
+  'bát': { en: 'bowl', 'zh-TW': '飯碗', 'zh-CN': '饭碗' },
+  'dĩa': { en: 'plate', 'zh-TW': '盤子', 'zh-CN': '盘子' },
+  'đĩa': { en: 'plate', 'zh-TW': '盤子', 'zh-CN': '盘子' },
+  'bình': { en: 'pitcher', 'zh-TW': '水壺', 'zh-CN': '水壶' },
+  'hũ': { en: 'jar', 'zh-TW': '儲物罐', 'zh-CN': '储物罐' },
+  'lọ': { en: 'vase', 'zh-TW': '花瓶', 'zh-CN': '花瓶' },
+  'ly quai': { en: 'handled mug', 'zh-TW': '帶柄玻璃杯', 'zh-CN': '带柄玻璃杯' },
+  'ly rượu': { en: 'wine glass', 'zh-TW': '酒杯', 'zh-CN': '酒杯' },
+  'thủy tinh': { en: 'Glass', 'zh-TW': '玻璃', 'zh-CN': '玻璃' },
+  'thủy tinh cao cấp': { en: 'Crystal-Clear Glassware', 'zh-TW': '高級玻璃', 'zh-CN': '高级玻璃' },
+  'thủy tinh chịu nhiệt': { en: 'Heat-Resistant Glass', 'zh-TW': '耐熱玻璃', 'zh-CN': '耐热玻璃' },
+  'pha lê': { en: 'Crystal Glass', 'zh-TW': '水晶玻璃', 'zh-CN': '水晶玻璃' }
+});
+
 function mnCatalogTranslateBatch_(texts, targetLang) {
   const map = {};
   const unique = [];
@@ -589,6 +627,15 @@ function mnCatalogTranslateBatch_(texts, targetLang) {
     const s = String(t || '').trim();
     if (!s || seen[s]) return;
     seen[s] = true;
+    const gloss = MN_PUBLIC_I18N_GLOSSARY[s.toLowerCase()];
+    if (gloss && (gloss[targetLang] || gloss.en)) {
+      map[s] = gloss[targetLang] || gloss.en;
+      return;
+    }
+    if (/^\s*[\d.,+\-/*×xX\s]+(ml|mm|cm|g|kg|l)?\s*$/i.test(s) || /^[A-Z0-9_-]{2,20}$/.test(s)) {
+      map[s] = s;
+      return;
+    }
     unique.push(s);
   });
   if (!unique.length || targetLang === 'vi') return { map: map, status: 'SOURCE' };
@@ -1343,6 +1390,9 @@ function mnCatalogListCustomerDeliveryOptions_(input,principal) {
   mnAuthzRequirePermission_(principal,'ORDER.CREATE');
   input=input||{};
   const customer=mnCatalogResolveCustomer_(input,principal);
+  if (!String(input.address_id||'').trim()) {
+    return {success:true,zoneCode:'COUNTER',items:[{deliveryType:'COUNTER_PICKUP'}]};
+  }
   const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
   const address=MN_DB.byId('CustomerAddresses',addressId);
   mnAssert_(address && String(address.customer_id)===String(customer.customer_id) &&
@@ -1409,10 +1459,10 @@ function mnCatalogQuoteOrder_(input, principal) {
 
   let delivery = null;
   let deliveryFee = 0;
-  if (input.address_id && input.delivery_type) {
+  if (String(input.delivery_type || '').toUpperCase() === 'COUNTER_PICKUP' || (input.address_id && input.delivery_type)) {
     delivery = mnCatalogQuoteDeliveryFee_({
       customer_id: customer.customer_id,
-      address_id: input.address_id,
+      address_id: input.address_id || '',
       delivery_type: input.delivery_type,
       merchandise_subtotal: subtotal,
       at: at

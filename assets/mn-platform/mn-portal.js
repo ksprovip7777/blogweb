@@ -499,11 +499,13 @@
     custOrdersCache: null,
     custPointsCache: null,
     custAddressesCache: null,
+    kvWorkspace: null,
+    opsWorkspace: null,
     cacheAt: {},
     inflight: {},
     staffPrefetched: false,
     customerPrefetched: false,
-    staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', cat: 'products', sys: 'staff' },
+    staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', cat: 'products', sys: 'staff', kv: 'customers', ops: 'notifications' },
     posTabs: [],
     activePosTabId: '',
     posEntryMode: 'fast',
@@ -1041,6 +1043,7 @@
     if (isAdmin || isWh || isSales) nav += '<button type="button" data-staff="inventory">Kho &amp; Tồn</button>';
     if (isAdmin || isWh || isDriver) nav += '<button type="button" data-staff="shipments">Giao vận</button>';
     if (isAdmin || isAcc) nav += '<button type="button" data-staff="finance">Kế toán &amp; VAT</button>';
+    if (isAdmin || isSales || isWh || isDriver || isAcc) nav += '<button type="button" data-staff="operations">📅 Vận hành &amp; KPI</button>';
     if (isAdmin) {
       nav += '<button type="button" data-staff="catalog-admin">Danh mục, Giá &amp; KM</button>';
       nav += '<button type="button" data-staff="users">Hệ thống &amp; CRM</button>';
@@ -1179,85 +1182,116 @@
           : '<p class="mn-empty">' + esc(t('promoEmpty')) + '</p>');
       } else if (tab === 'cart') {
         const rows = state.cart;
-        const estSum = rows.reduce((s, x) => {
-          const prod = state.products.find(pr => pr.productId === x.productId);
-          const uPrice = prod && prod.refPrice != null ? Number(prod.refPrice) : null;
-          return s + (uPrice != null ? Math.round(uPrice * Number(x.quantity || 0)) : 0);
-        }, 0);
-        p.innerHTML = '<h3>' + esc(t('cartHeading')) + ' (' + cartCount() + ')</h3>' + (rows.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
-            rows.map((x, i) => {
-              const prod = state.products.find(pr => pr.productId === x.productId) || {};
-              const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
-              const cQty = prod.cartonQuantity || x.cartonQuantity;
-              return '<tr><td><strong>' + esc(x.productName) + '</strong></td>' +
-              '<td>' + esc(x.sku || '') + (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '') + '</td>' +
-              '<td><div class="mn-qty-stepper">' +
-                '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
-                '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
-                '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
-              '</div></td>' +
-              '<td>' + (uPrice != null ? money(uPrice) + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá khi đặt</small>') + '</td>' +
-              '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>';
-            }).join('') + '</tbody></table></div>' +
-            (estSum > 0 ? '<p class="mn-mt-sm"><strong>Tạm tính tham khảo: ' + money(estSum) + '</strong></p>' : '') +
-            '<p class="mn-muted mn-mt-sm">' + esc(t('cartHint')) + '</p>' +
-            '<div class="mn-actions-row mn-mt-sm">' +
-              '<button type="button" class="mn-btn mn-primary" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>' +
-              '<button type="button" class="mn-btn mn-outline" data-action="cust-copy-cart">📋 Copy đơn hàng</button>' +
-            '</div>'
-          : '<p class="mn-empty">' + esc(t('cartEmpty')) + '</p>');
+        if (!state.products.length) await coalescedFetch('custCatalogCache', false, () => mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } })).then(cr => { state.products = (cr && cr.items) || []; }).catch(() => {});
+        let estSum = 0, totalGrams = 0, totalCartons = 0;
+        const tierTips = [];
+        rows.forEach(x => {
+          const prod = state.products.find(pr => pr.productId === x.productId) || {};
+          const qty = Number(x.quantity || 0);
+          const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
+          if (uPrice != null) estSum += Math.round(uPrice * qty);
+          totalGrams += Number(prod.weightGram || 0) * qty;
+          if (prod.cartonQuantity && Number(prod.cartonQuantity) > 0) totalCartons += qty / Number(prod.cartonQuantity);
+          if (Array.isArray(prod.priceTiers) && prod.priceTiers.length > 1) {
+            const nextTier = prod.priceTiers.find(tr => Number(tr.minQuantity) > qty);
+            if (nextTier) {
+              tierTips.push('Mua thêm ' + (Number(nextTier.minQuantity) - qty) + ' [' + (prod.sku || x.sku) + '] để được giá ' + money(nextTier.unitPrice));
+            }
+          }
+        });
+        let wishIds = [];
+        try { wishIds = JSON.parse(localStorage.getItem('mn_wishlist_v1') || '[]'); } catch (_) { wishIds = []; }
+        const wishProds = Array.isArray(wishIds) ? wishIds.map(id => state.products.find(pr => String(pr.productId) === String(id))).filter(Boolean) : [];
+        const shipGoal = 500000;
+        const shipPct = Math.min(100, Math.round((estSum / shipGoal) * 100));
+        p.innerHTML = '<h3>' + esc(t('cartHeading')) + ' (' + cartCount() + ')</h3>' +
+          (rows.length
+            ? '<div class="mn-address" style="background:#f0fdfa;border-color:#ccfbf1;margin-bottom:10px;">' +
+                '<strong>' + (estSum >= shipGoal ? '✓ Đạt ngưỡng ưu đãi vận chuyển (≥ 500.000đ)' : '🚚 Thêm ' + money(Math.max(0, shipGoal - estSum)) + ' để chạm mốc ưu đãi vận chuyển 500.000đ') + '</strong>' +
+                '<div style="height:6px;background:#cbd5e1;border-radius:999px;overflow:hidden;margin-top:6px;"><div style="height:100%;width:' + shipPct + '%;background:#0f766e;"></div></div>' +
+                (totalGrams > 0 || totalCartons > 0 ? '<p class="mn-muted" style="margin:6px 0 0;font-size:12.5px;">Quy đổi đóng gói: ' + (totalCartons > 0 ? (Math.round(totalCartons * 100) / 100) + ' thùng · ' : '') + (totalGrams > 0 ? '~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '') + '</p>' : '') +
+                (tierTips.length ? '<p style="margin:6px 0 0;font-size:12.5px;color:#0f766e;">💡 Gợi ý giá sỉ: ' + esc(tierTips.slice(0, 2).join(' · ')) + '</p>' : '') +
+              '</div>' +
+              '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+              rows.map((x, i) => {
+                const prod = state.products.find(pr => pr.productId === x.productId) || {};
+                const uPrice = prod.refPrice != null ? Number(prod.refPrice) : (x.refPrice != null ? Number(x.refPrice) : null);
+                const cQty = prod.cartonQuantity || x.cartonQuantity;
+                return '<tr><td><strong>' + esc(x.productName) + '</strong>' +
+                  (prod.volumeMl ? '<br><small class="mn-muted">' + prod.volumeMl + ' ml' + (prod.material ? ' · ' + esc(prod.material) : '') + '</small>' : '') + '</td>' +
+                  '<td>' + esc(x.sku || prod.sku || '') + (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '') + '</td>' +
+                  '<td><div class="mn-qty-stepper">' +
+                    '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
+                    '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
+                    '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
+                    (cQty && Number(cQty) > 1 ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cart-add-carton" data-index="' + i + '" data-cq="' + Number(cQty) + '" title="Cộng 1 thùng">+' + Number(cQty) + '</button>' : '') +
+                  '</div></td>' +
+                  '<td>' + (uPrice != null ? money(uPrice) + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá khi đặt</small>') + '</td>' +
+                  '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">' + esc(t('remove')) + '</button></td></tr>';
+              }).join('') + '</tbody></table></div>' +
+              (estSum > 0 ? '<p class="mn-mt-sm"><strong>Tạm tính tham khảo: ' + money(estSum) + '</strong></p>' : '') +
+              '<p class="mn-muted mn-mt-sm">' + esc(t('cartHint')) + '</p>' +
+              '<div class="mn-actions-row mn-mt-sm">' +
+                '<button type="button" class="mn-btn mn-primary" data-action="checkout-start">' + esc(t('checkoutStart')) + '</button>' +
+                '<button type="button" class="mn-btn mn-outline" data-action="cust-copy-cart">📋 Copy đơn hàng</button>' +
+              '</div>'
+            : '<p class="mn-empty">' + esc(t('cartEmpty')) + '</p>') +
+          '<details class="mn-register-box mn-mt"><summary>⚡ Nhập nhanh nhiều mã SKU (dán từ Excel: Mã_SKU [Tab] Số_lượng)</summary>' +
+            '<textarea id="mn-cust-bulk-sku" rows="4" placeholder="VTC223-1\t10\nVTC805\t6"></textarea>' +
+            '<div class="mn-row-actions mn-mt-sm"><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cust-bulk-sku-add">+ Thêm hàng loạt vào giỏ</button></div>' +
+          '</details>' +
+          (wishProds.length
+            ? '<div class="mn-address mn-mt"><div class="mn-panel-title"><h4>❤️ Danh sách quan tâm / Đặt định kỳ (' + wishProds.length + ')</h4><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cust-add-all-wish">+ Thêm tất cả vào giỏ</button></div>' +
+                '<div class="mn-chip-bar">' + wishProds.map(wp => '<button type="button" class="mn-chip-sm" data-action="cust-quick-add-id" data-id="' + esc(wp.productId) + '">+ ' + esc(wp.sku) + ' · ' + esc(wp.productName.slice(0, 28)) + '</button>').join('') + '</div></div>'
+            : '');
       } else if (tab === 'checkout') {
         const addresses = (r && r.items) || [];
-        if (!addresses.length) {
-          p.innerHTML =
-            '<p class="mn-empty">Bạn cần thêm địa chỉ giao hàng trước khi đặt hàng.</p>' +
-            '<form class="mn-form-grid mn-mt-sm" data-form="address" data-checkout-after="1">' +
-              '<label>Người nhận<input name="recipient_name" required></label>' +
-              '<label>Điện thoại<input name="recipient_phone" inputmode="tel" required></label>' +
-              '<label>Tỉnh / Thành phố<input name="province" required></label>' +
-              '<label>Quận / Huyện<input name="district"></label>' +
-              '<label>Phường / Xã<input name="ward"></label>' +
-              '<label>Địa chỉ chi tiết<input name="address_line" required></label>' +
-              '<label>Vĩ độ GPS (Latitude, tùy chọn)<input name="latitude" type="number" step="any"></label>' +
-              '<label>Kinh độ GPS (Longitude, tùy chọn)<input name="longitude" type="number" step="any"></label>' +
-              '<label class="mn-span-2">Ghi chú giao hàng<input name="access_instructions" placeholder="Cổng/lầu, đường hẻm, liên hệ bảo vệ…"></label>' +
-              '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="truck_access" value="1"> Xe tải nhỏ tiếp cận được</label>' +
-              '<label>Khung giờ nhận hàng<input name="delivery_time_note" placeholder="VD: 8h30–11h30, 14h–17h"></label>' +
-              '<label>Điểm đỗ xe<input name="parking_notes" placeholder="VD: Đỗ trước cổng 2"></label>' +
-              '<label>Lưu ý bốc xếp hàng dễ vỡ<input name="fragile_handling_note" placeholder="VD: Xin gọi trước 15p để chuẩn bị xe nâng/thang máy"></label>' +
-              '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu địa chỉ &amp; Tiếp tục báo giá</button>' +
-            '</form>';
-          return;
+        const selected = addresses.find(x => x.is_default) || addresses[0] || null;
+        let types = [];
+        if (selected) {
+          const opts = await mnBackend2Request('mnCatalogListCustomerDeliveryOptions', { input: { address_id: selected.address_id } }).catch(() => ({ items: [] }));
+          types = (opts.items || []).concat([{ deliveryType: 'COUNTER_PICKUP' }]);
+        } else {
+          types = [{ deliveryType: 'COUNTER_PICKUP' }];
         }
-        const selected = addresses.find(x => x.is_default) || addresses[0];
-        const opts = await mnBackend2Request('mnCatalogListCustomerDeliveryOptions', { input: { address_id: selected.address_id } });
-        const types = opts.items || [];
         p.innerHTML =
-          '<h3>Thông tin giao hàng</h3>' +
+          '<h3>Thông tin giao nhận hàng</h3>' +
           '<form class="mn-form-grid" data-form="checkout-quote">' +
-            '<label>Địa chỉ nhận hàng<select name="address_id" required>' +
-              addresses.map(x => '<option value="' + esc(x.address_id) + '"' + (x.address_id === selected.address_id ? ' selected' : '') + '>' +
+            '<label>Địa chỉ nhận hàng<select name="address_id">' +
+              addresses.map(x => '<option value="' + esc(x.address_id) + '"' + (selected && x.address_id === selected.address_id ? ' selected' : '') + '>' +
                 esc(x.recipient_name + ' · ' + [x.address_line, x.district, x.province].filter(Boolean).join(', ')) + '</option>').join('') +
+              '<option value=""' + (!selected ? ' selected' : '') + '>-- Nhận trực tiếp tại kho Lotus Glass (0đ) --</option>' +
             '</select></label>' +
             '<label>Hình thức giao hàng<select name="delivery_type" required>' +
-              types.map(x => '<option value="' + esc(x.deliveryType) + '">' + esc(x.deliveryType) + '</option>').join('') +
+              types.filter((v, i, arr) => arr.findIndex(z => z.deliveryType === v.deliveryType) === i).map(x => '<option value="' + esc(x.deliveryType) + '">' + esc(x.deliveryType === 'COUNTER_PICKUP' ? 'COUNTER_PICKUP (Nhận tại kho / 0đ)' : x.deliveryType) + '</option>').join('') +
             '</select></label>' +
             '<label>Thời gian mong muốn<input type="datetime-local" name="requested_delivery_at"></label>' +
             '<label class="mn-span-2">Ghi chú đơn hàng<textarea name="customer_note" rows="2"></textarea></label>' +
             '<button class="mn-btn mn-primary" type="submit"' + (!types.length ? ' disabled' : '') + '>Tính báo giá từ máy chủ</button>' +
           '</form>' +
-          (!types.length ? '<p class="mn-error mn-mt-sm">Chưa có quy tắc phí giao cho địa chỉ này. Vui lòng liên hệ cửa hàng.</p>' : '');
+          (!addresses.length
+            ? '<details class="mn-register-box mn-mt"><summary>+ Hoặc thêm địa chỉ giao hàng tận nơi</summary>' +
+                '<form class="mn-form-grid mn-mt-sm" data-form="address" data-checkout-after="1">' +
+                  '<label>Người nhận<input name="recipient_name" required></label>' +
+                  '<label>Điện thoại<input name="recipient_phone" inputmode="tel" required></label>' +
+                  '<label>Tỉnh / Thành phố<input name="province" required></label>' +
+                  '<label>Quận / Huyện<input name="district"></label>' +
+                  '<label>Phường / Xã<input name="ward"></label>' +
+                  '<label>Địa chỉ chi tiết<input name="address_line" required></label>' +
+                  '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu địa chỉ &amp; Tiếp tục</button>' +
+                '</form></details>'
+            : '');
       } else if (tab === 'orders') {
         const a = (r && r.items) || [];
         p.innerHTML = '<h3>' + esc(t('ordersHeading')) + ' (' + Number(r.total || 0) + ')</h3>' + (a.length
-          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + ' · Nguồn</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th></tr></thead><tbody>' +
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colOrderCode')) + '</th><th>' + esc(t('colOrderDate')) + ' · Nguồn</th><th>' + esc(t('colStatus')) + '</th><th>' + esc(t('colPayment')) + '</th><th>' + esc(t('colTotal')) + '</th><th>Thao tác</th></tr></thead><tbody>' +
             a.map(x =>
               '<tr><td><button type="button" class="mn-link" data-action="customer-order-detail" data-id="' + esc(x.sales_order_id) + '">' + esc(x.order_code) + '</button></td>' +
               '<td>' + esc(shortDate(x.order_date)) + (x.order_source ? '<br><small class="mn-muted">' + esc(x.order_source) + '</small>' : '') + (x.requested_delivery_at ? '<br><small>Hẹn: ' + esc(shortDate(x.requested_delivery_at)) + '</small>' : '') + '</td>' +
               '<td>' + statusBadge(x.fulfillment_status) + ' ' + statusBadge(x.delivery_status) + (x.cancel_reason ? '<br><small style="color:#b91c1c;">Hủy: ' + esc(x.cancel_reason) + '</small>' : '') + '</td>' +
               '<td>' + statusBadge(x.payment_status) + (Number(x.paid_amount_cache || 0) > 0 ? '<br><small>Đã trả: ' + money(x.paid_amount_cache) + '</small>' : '') + '</td>' +
-              '<td><strong>' + money(x.grand_total) + '</strong></td></tr>'
+              '<td><strong>' + money(x.grand_total) + '</strong></td>' +
+              '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cust-reorder" data-id="' + esc(x.sales_order_id) + '">🔁 Mua lại</button></td></tr>'
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">' + esc(t('ordersEmpty')) + '</p>');
       } else if (tab === 'points') {
@@ -1368,7 +1402,18 @@
             '<label>Họ tên<input name="full_name" value="' + esc(u.fullName || '') + '" minlength="2" maxlength="120" required></label>' +
             '<label>Email (không bắt buộc)<input name="email" type="email" value="' + esc(u.email || '') + '"></label>' +
             '<button class="mn-btn mn-primary" type="submit">Cập nhật hồ sơ</button>' +
-          '</form>';
+          '</form>' +
+          '<details class="mn-register-box mn-mt"><summary>🔐 Đổi mật khẩu tài khoản</summary>' +
+            '<form class="mn-form-grid mn-mt-sm" data-form="auth-change-password">' +
+              '<label>Mật khẩu hiện tại<input name="current_password" type="password" required></label>' +
+              '<label>Mật khẩu mới (≥ 8 ký tự)<input name="new_password" type="password" minlength="8" maxlength="128" required></label>' +
+              '<button class="mn-btn mn-primary" type="submit">Đổi mật khẩu</button>' +
+            '</form>' +
+          '</details>' +
+          '<div class="mn-address mn-mt" id="mn-cust-notif-box">' +
+            '<div class="mn-panel-title"><h4>🔔 Thông báo của tôi</h4><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cust-load-notifs">Tải thông báo</button></div>' +
+            '<div id="mn-cust-notif-list"><small class="mn-muted">Bấm "Tải thông báo" để xem các ưu đãi &amp; cập nhật mới nhất.</small></div>' +
+          '</div>';
       }
       if (cacheKey && hasWarmCache && !cacheFresh(cacheKey)) {
         setSyncPill('↻ Đồng bộ nền…', true);
@@ -1409,6 +1454,7 @@
     const p = $('#mn-customer-panel');
     p.innerHTML =
       '<div class="mn-row-actions"><button type="button" class="mn-link" data-customer="orders">← Quay lại đơn hàng</button>' +
+      '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cust-reorder" data-id="' + esc(orderId) + '">🔁 Mua lại đơn này</button>' +
       '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="copy-cust-order" data-code="' + esc(o.order_code || '') + '">📋 Copy đơn hàng</button></div>' +
       '<h3>Đơn hàng ' + esc(o.order_code || '') + '</h3>' +
       '<div class="mn-address">' +
@@ -1449,8 +1495,8 @@
             '<details class="mn-register-box" open><summary>Yêu cầu xuất hóa đơn VAT cho đơn này</summary>' +
               '<form class="mn-form-grid" data-form="customer-vat-request">' +
                 '<input type="hidden" name="sales_order_id" value="' + esc(orderId) + '">' +
-                '<label>Tên công ty / cá nhân xuất HĐ<input name="tax_name" required value="' + esc(rec.customer_name || u.fullName || '') + '"></label>' +
-                '<label>Mã số thuế<input name="tax_code" required></label>' +
+                '<label>Tên công ty / cá nhân xuất HĐ<input name="tax_name" required value="' + esc(u.companyName || rec.customer_name || u.fullName || '') + '"></label>' +
+                '<label>Mã số thuế<input name="tax_code" required value="' + esc(u.taxCode || '') + '"></label>' +
                 '<label class="mn-span-2">Địa chỉ xuất hóa đơn<input name="tax_address" required value="' + esc([rec.address_line, rec.ward, rec.district, rec.province].filter(Boolean).join(', ')) + '"></label>' +
                 '<label class="mn-span-2">Email nhận hóa đơn điện tử<input name="tax_email" type="email" required value="' + esc(u.email || '') + '"></label>' +
                 '<button class="mn-btn mn-primary" type="submit">Gửi yêu cầu VAT</button>' +
@@ -1509,7 +1555,7 @@
     const result = await mnBackend2Request('mnOrderCreateDraft', {
       input: {
         idempotency_key: key,
-        address_id: data.address_id,
+        address_id: data.address_id || '',
         delivery_type: data.delivery_type,
         requested_delivery_at: data.requested_delivery_at || '',
         customer_note: data.customer_note || '',
@@ -1816,6 +1862,14 @@
         return u ? [{ userId: u.userId || '', fullName: u.fullName || '', phone: u.phone || '', email: u.email || '', userType: u.userType || 'ADMIN', status: 'ACTIVE', roleCodes: staffRoles() }] : [];
       }
     });
+  }
+
+  async function ensureKvWorkspace(forceRefresh) {
+    return coalescedFetch('kvWorkspace', forceRefresh, () => mnBackend2StaffRequest('mnKvGetWorkspace', { filters: {} }));
+  }
+
+  async function ensureOpsWorkspace(forceRefresh) {
+    return coalescedFetch('opsWorkspace', forceRefresh, () => mnBackend2StaffRequest('mnOpsGetWorkspace', {}));
   }
 
   async function ensureOverviewOrders(forceRefresh) {
@@ -2252,7 +2306,13 @@
       if (subCat === 'media') keys.push('mediaWorkspace');
       return keys;
     }
-    if (tab === 'users') return ['staffUsersCache', 'crmCustomersCache'];
+    if (tab === 'operations') return ['opsWorkspace'];
+    if (tab === 'users') {
+      const subSys = state.staffSubTabs.sys || 'staff';
+      if (subSys === 'kiotviet') return ['kvWorkspace', 'crmCustomersCache'];
+      if (subSys === 'snapshots') return ['staffUsersCache', 'crmCustomersCache', 'opsWorkspace'];
+      return ['staffUsersCache', 'crmCustomersCache'];
+    }
     return [];
   }
 
@@ -2263,8 +2323,15 @@
     else if (tab === 'inventory') await renderStaffInventoryTab(p, seq, !forceFetch);
     else if (tab === 'shipments') await renderStaffShipmentsTab(p, seq, !forceFetch);
     else if (tab === 'finance') await renderStaffFinanceTab(p, seq, !forceFetch);
+    else if (tab === 'operations') await renderStaffOperationsTab(p, seq, !forceFetch);
     else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p, seq, !forceFetch);
     else if (tab === 'users') await renderStaffAdminTab(p, seq, !forceFetch);
+  }
+
+  function staffSkeletonHtml() {
+    return '<div class="mn-sk-grid">' +
+      [1, 2, 3, 4].map(() => '<div class="mn-sk-card"><div class="mn-sk-line" style="width:45%;"></div><div class="mn-sk-line" style="height:26px;width:70%;"></div></div>').join('') +
+      '</div><div class="mn-sk-card"><div class="mn-sk-line" style="width:90%;"></div><div class="mn-sk-line" style="width:75%;"></div><div class="mn-sk-line" style="width:82%;"></div></div>';
   }
 
   async function loadStaff(tab, opts = {}) {
@@ -2283,7 +2350,7 @@
     document.querySelectorAll('[data-staff]').forEach(x => x.classList.toggle('active', x.dataset.staff === tab));
 
     if (!allCached && !keepCache) {
-      p.innerHTML = '<div class="mn-loading">Đang tải dữ liệu…</div>';
+      p.innerHTML = staffSkeletonHtml();
     }
 
     try {
@@ -2303,6 +2370,8 @@
           if (k === 'promoWorkspace') return ensurePromoWorkspace(true);
           if (k === 'mediaWorkspace') return ensureMediaWorkspace(true);
           if (k === 'staffUsersCache') return ensureStaffUsers(true);
+          if (k === 'kvWorkspace') return ensureKvWorkspace(true);
+          if (k === 'opsWorkspace') return ensureOpsWorkspace(true);
           if (k === 'overviewOrdersCache') return ensureOverviewOrders(true);
           if (k === 'staffOrdersCache') return ensureStaffDefaultOrders(true);
           return Promise.resolve();
@@ -2688,11 +2757,11 @@
       const opt = await mnBackend2StaffRequest('mnCatalogListCustomerDeliveryOptions', {
         input: { customer_id: customerObj.customerId, address_id: tab.address_id }
       }).catch(() => ({ items: [] }));
-      tab.deliveryOptions = opt.items || [];
-      tab.delivery_type = (tab.deliveryOptions[0] && tab.deliveryOptions[0].deliveryType) || '';
+      tab.deliveryOptions = (opt.items || []).concat([{ deliveryType: 'COUNTER_PICKUP' }]);
+      tab.delivery_type = (tab.deliveryOptions[0] && tab.deliveryOptions[0].deliveryType) || 'COUNTER_PICKUP';
     } else {
-      tab.deliveryOptions = [];
-      tab.delivery_type = '';
+      tab.deliveryOptions = [{ deliveryType: 'COUNTER_PICKUP' }];
+      tab.delivery_type = 'COUNTER_PICKUP';
     }
     state.posCustQuery = '';
     savePosTabs();
@@ -2872,13 +2941,14 @@
               '<label class="mn-span-2">Địa chỉ giao' +
                 '<div style="display:flex;gap:6px;align-items:center;">' +
                   '<select id="mn-pos-address-select" style="flex:1;">' +
-                    (addrs.length ? optHtml(addrs, 'address_id', a => a.recipient_name + ' · ' + [a.address_line, a.district, a.province].filter(Boolean).join(', '), tab.address_id) : '<option value="">Khách chưa có địa chỉ — bấm + Địa chỉ</option>') +
+                    optHtml(addrs, 'address_id', a => a.recipient_name + ' · ' + [a.address_line, a.district, a.province].filter(Boolean).join(', '), tab.address_id) +
+                    '<option value=""' + (!tab.address_id ? ' selected' : '') + '>-- Nhận tại kho / Bán tại quầy (0đ) --</option>' +
                   '</select>' +
                   (tab.address_id ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="pos-edit-addr-modal">Sửa ĐC</button>' : '') +
                 '</div>' +
               '</label>' +
               '<label>Hình thức giao<select id="mn-pos-delivery-select">' +
-                (opts.length ? optHtml(opts, 'deliveryType', d => d.deliveryType, tab.delivery_type) : '<option value="">Chọn địa chỉ trước</option>') +
+                (opts.length ? optHtml(opts.filter((v, i, arr) => arr.findIndex(z => z.deliveryType === v.deliveryType) === i), 'deliveryType', d => d.deliveryType === 'COUNTER_PICKUP' ? 'COUNTER_PICKUP (Tại quầy / Kho)' : d.deliveryType, tab.delivery_type || 'COUNTER_PICKUP') : '<option value="COUNTER_PICKUP">COUNTER_PICKUP (Tại quầy / Kho)</option>') +
               '</select></label>' +
               '<label>Giờ giao dự kiến<input type="datetime-local" id="mn-pos-req-time" value="' + esc(tab.requested_delivery_at || '') + '">' +
                 '<div class="mn-chip-bar">' +
@@ -3000,14 +3070,16 @@
 
   async function posRunQuote(tab) {
     if (!tab.customer || !tab.customer.customerId) throw new Error('Vui lòng chọn khách hàng (F4) trước khi báo giá.');
-    if (!tab.address_id) throw new Error('Khách hàng chưa có địa chỉ giao hàng.');
-    if (!tab.delivery_type) throw new Error('Vui lòng chọn hình thức giao hàng.');
+    const delType = String(tab.delivery_type || (!tab.address_id ? 'COUNTER_PICKUP' : '')).toUpperCase();
+    if (!tab.address_id && delType !== 'COUNTER_PICKUP') throw new Error('Khách hàng chưa có địa chỉ giao hàng.');
+    if (!delType) throw new Error('Vui lòng chọn hình thức giao hàng.');
     if (!tab.items.length) throw new Error('Vui lòng thêm ít nhất 1 sản phẩm (F3).');
+    tab.delivery_type = delType;
     const q = await mnBackend2StaffRequest('mnCatalogQuoteOrder', {
       input: {
         customer_id: tab.customer.customerId,
-        address_id: tab.address_id,
-        delivery_type: tab.delivery_type,
+        address_id: tab.address_id || '',
+        delivery_type: delType,
         items: tab.items.map(it => ({ product_id: it.productId, unit_id: it.unitId, quantity: Number(it.quantity) }))
       }
     });
@@ -3029,7 +3101,7 @@
       input: {
         idempotency_key: key,
         customer_id: tab.customer.customerId,
-        address_id: tab.address_id,
+        address_id: tab.address_id || '',
         delivery_type: tab.delivery_type,
         requested_delivery_at: tab.requested_delivery_at || '',
         customer_note: tab.customer_note || '',
@@ -3240,7 +3312,21 @@
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">Chưa có phiếu nhập nào.</p>');
     } else if (sub === 'reservations' && canManage) {
+      const kvItems = ws.kvSourceItems || [];
+      const openOIs = ws.openOrderItems || [];
       bodyHtml =
+        '<form class="mn-form-grid mn-mb" data-form="inv-inbound-reserve">' +
+          '<h4 class="mn-span-2">Cam kết hàng chờ về KiotViet → Dòng đơn hàng (InboundReservations)</h4>' +
+          '<label>Dòng nguồn KiotViet còn trống<select name="kv_item_id" required>' +
+            (kvItems.length ? optHtml(kvItems, 'kvItemId', k => (k.sourceOrderCode || '') + ' · ' + (k.sourceSku || k.sourceProductName) + ' (Còn ' + k.availableQty + ')') : '<option value="">Chưa có dòng nguồn KiotViet khả dụng</option>') +
+          '</select></label>' +
+          '<label>Dòng đơn nội bộ chờ hàng<select name="order_item_id" required>' +
+            (openOIs.length ? optHtml(openOIs, 'orderItemId', o => o.orderCode + ' · ' + o.sku + ' (Thiếu ' + o.remainingToCommit + ')') : '<option value="">Không có đơn chờ hàng</option>') +
+          '</select></label>' +
+          '<label>Số lượng cam kết<input name="quantity_committed" type="number" min="0.001" step="0.001" required></label>' +
+          '<label>Ghi chú cam kết<input name="reason" value="Cam kết giữ hàng KiotViet chờ nhập kho"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit"' + (!kvItems.length || !openOIs.length ? ' disabled' : '') + '>Tạo cam kết hàng chờ về</button>' +
+        '</form>' +
         '<div class="mn-panel-title"><h4>Phân bổ &amp; Giữ chỗ tồn kho (Allocations · StockReservations · InboundReservations · ' + reservations.length + ')</h4></div>' +
         (reservations.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>Loại</th><th>Đơn hàng · Phiếu nhập</th><th>Kho · SKU</th><th>Tổng / Xuất / Trả</th><th>Còn giữ</th><th>Trạng thái · Ghi chú</th></tr></thead><tbody>' +
@@ -3754,6 +3840,26 @@
           ? '<h4 class="mn-mt">Quy tắc Hạng Khách hàng (CustomerTierRules · ' + tiers.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Mã hạng</th><th>Tên hạng</th><th>Doanh số tối thiểu</th><th>Kỳ xét hạng</th><th>Trạng thái</th></tr></thead><tbody>' +
             tiers.map(tr => '<tr><td><span class="mn-badge-tier">' + esc(tr.tierCode) + '</span></td><td>' + esc(tr.tierName) + '</td><td><strong>' + money(tr.minPurchaseAmount) + '</strong></td><td>' + esc(tr.evaluationPeriod) + '</td><td>' + statusBadge(tr.status) + '</td></tr>').join('') + '</tbody></table></div>'
           : '');
+      const redemptions = fin.redemptions || [];
+      if (isAdmin) {
+        bodyHtml += '<div class="mn-row-actions mn-mt">' +
+          '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="fin-reward-modal">+ Thêm / Sửa Quà tặng</button>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="fin-program-modal">+ Thêm / Sửa CT Loyalty</button>' +
+        '</div>';
+      }
+      if (redemptions.length) {
+        bodyHtml += '<h4 class="mn-mt">Yêu cầu đổi quà Khách hàng (RewardRedemptions · ' + redemptions.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Mã đổi · Ngày</th><th>Khách hàng · Quà</th><th>Điểm · Giá trị</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          redemptions.map(rd =>
+            '<tr><td><strong>' + esc(rd.redemptionCode) + '</strong><br><small>' + esc(shortDate(rd.redeemedAt)) + '</small></td>' +
+            '<td>' + esc(rd.customerName) + '<br><small>' + esc(rd.rewardCode + ' · ' + rd.rewardName) + '</small></td>' +
+            '<td><strong>' + Number(rd.pointsUsed) + '</strong> điểm<br><small>' + money(rd.rewardValue) + '</small></td>' +
+            '<td>' + statusBadge(rd.redemptionStatus) + '</td>' +
+            '<td><div class="mn-row-actions">' +
+              (isAdmin && rd.redemptionStatus === 'PENDING' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="fin-review-redemption" data-id="' + esc(rd.redemptionId) + '" data-decision="APPROVED">Duyệt</button>' : '') +
+              (isAdmin && ['PENDING', 'APPROVED'].includes(rd.redemptionStatus) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="fin-review-redemption" data-id="' + esc(rd.redemptionId) + '" data-decision="FULFILLED">Đã trao</button><button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="fin-review-redemption" data-id="' + esc(rd.redemptionId) + '" data-decision="REJECTED">Từ chối &amp; Hoàn điểm</button>' : '') +
+            '</div></td></tr>'
+          ).join('') + '</tbody></table></div>';
+      }
     }
 
     p.innerHTML =
@@ -4187,6 +4293,21 @@
           (claims.length ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã Claim</th><th>Chiến dịch · Khách · Đơn</th><th>Loại · SL · Giá trị</th><th>Trạng thái</th></tr></thead><tbody>' + claims.map(cl => '<tr><td><strong>' + esc(cl.claimCode || cl.claimId) + '</strong></td><td>' + esc(cl.campaignCode) + ' · ' + esc(cl.customerName) + (cl.orderCode ? ' (' + esc(cl.orderCode) + ')' : '') + '</td><td>' + esc(cl.claimType) + ' × ' + Number(cl.claimQuantity) + (cl.claimValue !== '' ? ' (' + money(cl.claimValue) + ')' : '') + '</td><td>' + statusBadge(cl.claimStatus) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
           (dispatches.length ? '<div class="mn-table-wrap mn-mt-sm"><table><thead><tr><th>Đợt gửi</th><th>Chiến dịch · Kênh</th><th>Mục tiêu / Đã gửi / Lỗi</th><th>Trạng thái</th></tr></thead><tbody>' + dispatches.map(dp => '<tr><td><strong>' + esc(dp.dispatchName) + '</strong></td><td>' + esc(dp.campaignCode) + ' · ' + esc(dp.channel) + '</td><td>' + dp.targetCount + ' / ' + dp.sentCount + ' / ' + dp.failedCount + '</td><td>' + statusBadge(dp.dispatchStatus) + '</td></tr>').join('') + '</tbody></table></div>' : '')
         : '');
+      bodyHtml +=
+        '<div class="mn-row-actions mn-mt">' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-ruleprod-modal">+ Sản phẩm áp dụng QT</button>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-stacking-modal">+ Quy tắc cộng dồn</button>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-audience-modal">+ Đối tượng áp dụng</button>' +
+          '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="promo-dispatch-modal">📣 Gửi thông báo chiến dịch</button>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-claim-modal">🎁 Ghi nhận Claim trả thưởng</button>' +
+        '</div>' +
+        (claims.length
+          ? '<div class="mn-row-actions mn-mt-sm">' + claims.slice(0, 8).map(cl =>
+              ['PENDING', 'RESERVED', 'APPROVED'].includes(cl.claimStatus)
+                ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="promo-claim-fulfill" data-id="' + esc(cl.claimId) + '">✓ Hoàn tất Claim ' + esc(cl.claimCode || cl.claimId.slice(0, 8)) + '</button>'
+                : ''
+            ).filter(Boolean).join('') + '</div>'
+          : '');
     }
 
     p.innerHTML =
@@ -4211,11 +4332,17 @@
 
   async function renderStaffAdminTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const sub = state.staffSubTabs.sys || 'staff';
-    const [staffList, crmList, catWs] = await Promise.all([ensureStaffUsers(!keepCache), ensureCrmCustomers(!keepCache), ensureCatalogWorkspace().catch(() => ({}))]);
+    const [staffList, crmList, catWs, kvWs, opsWs] = await Promise.all([
+      ensureStaffUsers(!keepCache),
+      ensureCrmCustomers(!keepCache),
+      ensureCatalogWorkspace().catch(() => ({})),
+      sub === 'kiotviet' ? ensureKvWorkspace(!keepCache) : Promise.resolve(state.kvWorkspace),
+      sub === 'snapshots' ? ensureOpsWorkspace(!keepCache).catch(() => ({})) : Promise.resolve(state.opsWorkspace)
+    ]);
     if (seq !== state.staffLoadSeq) return;
     const salesUsers = staffList.filter(u => u.status === 'ACTIVE' && (u.roleCodes || []).includes('SALES'));
     const tierRules = state.crmTierRules || [];
-    const sysSettings = (catWs && catWs.systemSettings) || [];
+    const sysSettings = (opsWs && opsWs.systemSettings && opsWs.systemSettings.length ? opsWs.systemSettings : ((catWs && catWs.systemSettings) || []));
 
     let bodyHtml = '';
     if (sub === 'staff') {
@@ -4249,6 +4376,7 @@
         '<div class="mn-panel-title"><h4>Khách hàng CRM (' + fCrm.length + ' / ' + crmList.length + ')</h4>' +
           '<div class="mn-row-actions">' +
             '<input id="mn-sys-crm-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên, mã KH, công ty, SĐT, MST…">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-tier-modal">+ Quy tắc Hạng</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-bulk-modal">📥 Nhập KH hàng loạt</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="crm-export-csv">📥 Xuất CSV</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="crm-modal-new">+ Tạo khách hàng</button>' +
@@ -4275,6 +4403,89 @@
             tierRules.map(tr => '<tr><td><span class="mn-badge-tier">' + esc(tr.tierCode) + '</span></td><td>' + esc(tr.tierName) + '</td><td><strong>' + money(tr.minPurchaseAmount) + '</strong></td><td>' + esc(tr.evaluationPeriod) + '</td><td>' + statusBadge(tr.status) + '</td></tr>').join('') +
             '</tbody></table></div>'
           : '');
+    } else if (sub === 'kiotviet') {
+      const kv = kvWs || {};
+      const kvSub = state.staffSubTabs.kv || 'customers';
+      const batches = kv.batches || [], sCusts = kv.sourceCustomers || [], cLinks = kv.customerLinks || [], sOrds = kv.sourceOrders || [], notes = kv.noteReviews || [];
+      let kvInner = '';
+      if (kvSub === 'customers') {
+        kvInner =
+          '<div class="mn-panel-grid">' +
+            '<form class="mn-form-grid" data-form="kv-import-cust-xlsx">' +
+              '<h4 class="mn-span-2">Import Khách hàng KiotViet từ Google Drive (.xlsx)</h4>' +
+              '<label class="mn-span-2">Google Drive File ID<input name="fileId" required placeholder="ID tệp XLSX 35 cột xuất từ KiotViet"></label>' +
+              '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="commit" value="1"> Commit luôn sau Staging</label>' +
+              '<button class="mn-btn mn-primary" type="submit">Import Khách XLSX</button>' +
+            '</form>' +
+            '<form class="mn-form-grid" data-form="kv-paste-customers">' +
+              '<h4 class="mn-span-2">Hoặc Dán CSV / TSV Khách KiotViet (35 cột chuẩn, tối đa 200 dòng/lần)</h4>' +
+              '<label class="mn-span-2">Dữ liệu có dòng Header đầu tiên<textarea id="mn-kv-cust-paste" name="raw" rows="4" required placeholder="Loại khách\tChi nhánh tạo\tMã khách hàng..."></textarea></label>' +
+              '<div class="mn-row-actions mn-span-2">' +
+                '<button class="mn-btn mn-outline mn-btn-sm" type="button" data-action="kv-tpl-cust">📥 Tải Header CSV 35 cột</button>' +
+                '<button class="mn-btn mn-primary" type="submit">Stage Khách hàng (JSON)</button>' +
+              '</div>' +
+            '</form>' +
+          '</div>' +
+          '<h4 class="mn-mt">Liên kết Khách nguồn KiotViet ↔ CRM nội bộ (' + cLinks.length + ')</h4>' +
+          (cLinks.length
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Khách KiotViet</th><th>Khách CRM</th><th>Phương thức · Độ tin cậy</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+              cLinks.map(lk => '<tr><td><strong>' + esc(lk.sourceCustomerCode) + '</strong> · ' + esc(lk.sourceCustomerName) + '<br><small>' + esc(lk.sourcePhone) + '</small></td><td><strong>' + esc(lk.customerCode) + '</strong> · ' + esc(lk.customerName) + '</td><td>' + esc(lk.matchMethod) + (lk.matchConfidence !== '' ? ' (' + Math.round(Number(lk.matchConfidence) * 100) + '%)' : '') + '</td><td>' + statusBadge(lk.linkStatus) + '</td><td><div class="mn-row-actions">' +
+                (lk.linkStatus === 'PENDING' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="kv-review-link" data-id="' + esc(lk.linkId) + '" data-decision="APPROVED">✓ Duyệt</button><button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="kv-review-link" data-id="' + esc(lk.linkId) + '" data-decision="REJECTED">Từ chối</button>' : '') +
+                (lk.linkStatus === 'APPROVED' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="kv-review-link" data-id="' + esc(lk.linkId) + '" data-decision="REVOKED">Thu hồi</button>' : '') +
+              '</div></td></tr>').join('') + '</tbody></table></div>'
+            : '<p class="mn-muted">Chưa có liên kết khách KiotViet nào.</p>') +
+          '<h4 class="mn-mt">Kho Khách hàng nguồn KiotViet (' + sCusts.length + ')</h4>' +
+          (sCusts.length
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã KV · Tên</th><th>SĐT · Nhóm · Địa chỉ</th><th>Tổng bán · Nợ nguồn</th><th>Liên kết CRM</th><th>Thao tác</th></tr></thead><tbody>' +
+              sCusts.map(kc => '<tr><td><strong>' + esc(kc.sourceCustomerCode) + '</strong> · ' + esc(kc.sourceCustomerName) + '</td><td>' + esc(kc.sourcePhone || '—') + '<br><small>' + esc(kc.sourceGroup + ' · ' + kc.sourceAddress) + '</small></td><td>' + money(kc.totalSales) + '<br><small>Nợ: ' + money(kc.currentReceivable) + '</small></td><td>' + statusBadge(kc.linkStatus) + '</td><td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="kv-suggest-matches" data-id="' + esc(kc.kvCustomerId) + '">🔍 Tìm khớp CRM</button></td></tr>').join('') + '</tbody></table></div>'
+            : '<p class="mn-empty">Chưa import khách hàng KiotViet.</p>');
+      } else if (kvSub === 'orders') {
+        kvInner =
+          '<div class="mn-panel-grid">' +
+            '<form class="mn-form-grid" data-form="kv-import-order-xlsx">' +
+              '<h4 class="mn-span-2">Import Đơn đặt hàng KiotViet từ Drive (.xlsx, 39 cột A:AM)</h4>' +
+              '<label class="mn-span-2">Google Drive File ID<input name="fileId" required placeholder="ID tệp XLSX đơn hàng KiotViet"></label>' +
+              '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="commit" value="1"> Commit luôn sau Staging</label>' +
+              '<button class="mn-btn mn-primary" type="submit">Import Đơn XLSX</button>' +
+            '</form>' +
+            '<form class="mn-form-grid" data-form="kv-paste-orders">' +
+              '<h4 class="mn-span-2">Hoặc Dán CSV / TSV Đơn hàng KiotViet (39 cột chuẩn)</h4>' +
+              '<label class="mn-span-2">Dữ liệu có dòng Header đầu tiên<textarea id="mn-kv-order-paste" name="raw" rows="4" required placeholder="Chi nhánh xử lý\tChi nhánh tạo\tMã đặt hàng..."></textarea></label>' +
+              '<div class="mn-row-actions mn-span-2">' +
+                '<button class="mn-btn mn-outline mn-btn-sm" type="button" data-action="kv-tpl-order">📥 Tải Header CSV 39 cột</button>' +
+                '<button class="mn-btn mn-primary" type="submit">Stage Đơn hàng (JSON)</button>' +
+              '</div>' +
+            '</form>' +
+          '</div>' +
+          '<h4 class="mn-mt">Đơn nguồn KiotViet đã lưu (' + sOrds.length + ')</h4>' +
+          (sOrds.length
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã đặt KV</th><th>Khách nguồn</th><th>Ngày · Trạng thái</th><th>SL dòng · Tổng · Đã trả</th></tr></thead><tbody>' +
+              sOrds.map(ko => '<tr><td><strong>' + esc(ko.sourceOrderCode) + '</strong></td><td>' + esc(ko.sourceCustomerName) + '</td><td>' + esc(shortDate(ko.sourceCreatedAt)) + ' ' + statusBadge(ko.sourceStatus) + '</td><td>' + Number(ko.itemCount) + ' dòng · <strong>' + money(ko.totalAmount) + '</strong> (Trả: ' + money(ko.paidAmount) + ')</td></tr>').join('') +
+              '</tbody></table></div>'
+            : '<p class="mn-empty">Chưa import đơn hàng nguồn KiotViet.</p>') +
+          (notes.length
+            ? '<h4 class="mn-mt">Duyệt ghi chú KiotViet (KVNoteReviews · ' + notes.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Đơn KV · Phạm vi</th><th>Nội dung ghi chú gốc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+              notes.map(nr => '<tr><td><strong>' + esc(nr.sourceOrderCode) + '</strong><br><small>' + esc(nr.noteScope) + '</small></td><td>' + esc(nr.rawNoteText) + (nr.reviewNote ? '<br><small class="mn-muted">' + esc(nr.reviewNote) + '</small>' : '') + '</td><td>' + statusBadge(nr.reviewStatus) + '</td><td><div class="mn-row-actions">' +
+                (nr.reviewStatus === 'PENDING' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="kv-review-note" data-id="' + esc(nr.noteReviewId) + '" data-decision="APPROVED">Duyệt</button><button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="kv-review-note" data-id="' + esc(nr.noteReviewId) + '" data-decision="REJECTED">Bỏ qua</button>' : '—') +
+              '</div></td></tr>').join('') + '</tbody></table></div>'
+            : '');
+      } else {
+        kvInner =
+          '<h4>Lịch sử Batch Import KiotViet (' + batches.length + ')</h4>' +
+          (batches.length
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Batch ID · Phương thức</th><th>Thời gian · Người chạy</th><th>Thống kê (Tổng / Mới / Đổi / Trùng / Lỗi)</th><th>Trạng thái</th><th>Kiểm &amp; Commit</th></tr></thead><tbody>' +
+              batches.map(b => '<tr><td><code>' + esc(b.batchId.slice(0, 12)) + '…</code><br><small>' + esc(b.importMethod) + '</small></td><td>' + esc(shortDate(b.startedAt)) + (b.initiatedByName ? '<br><small>' + esc(b.initiatedByName) + '</small>' : '') + '</td><td>' + b.totalRecords + ' / ' + b.successCount + ' / ' + b.changedCount + ' / ' + b.unchangedCount + ' / ' + b.errorCount + '</td><td>' + statusBadge(b.batchStatus) + '</td><td><div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="kv-inspect-batch" data-kind="customer" data-id="' + esc(b.batchId) + '">Audit KH</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="kv-inspect-batch" data-kind="order" data-id="' + esc(b.batchId) + '">Audit Đơn</button>' +
+                (b.batchStatus === 'STAGED' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="kv-commit-batch" data-kind="customer" data-id="' + esc(b.batchId) + '">Commit KH</button><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="kv-commit-batch" data-kind="order" data-id="' + esc(b.batchId) + '">Commit Đơn</button>' : '') +
+              '</div></td></tr>').join('') + '</tbody></table></div>'
+            : '<p class="mn-empty">Chưa có phiên import KiotViet nào.</p>');
+      }
+      bodyHtml = subnavPills('kv', kvSub, [
+        { id: 'customers', label: 'Khách KV & Liên kết CRM' },
+        { id: 'orders', label: 'Đơn hàng KV & Ghi chú' },
+        { id: 'batches', label: 'Nhật ký Batch (' + batches.length + ')' }
+      ]) + kvInner;
     } else {
       const snapTables = [
         'Categories', 'Units', 'Products', 'PriceLists', 'PriceListItems', 'TaxRules', 'DeliveryFeeRules',
@@ -4286,6 +4497,7 @@
         'PromotionNotices', 'PromotionCampaigns', 'PromotionWindows', 'PromotionRules', 'PromotionRuleProducts', 'PromotionBenefits', 'PromotionStackingRules', 'PromotionAudienceRules', 'PromotionDispatches', 'PromotionDeliveryLogs', 'PromotionOrderEvaluations', 'PromotionClaims', 'CustomerChannelPreferences',
         'WorkSchedules', 'SalesBacklog', 'SubmissionBatches', 'SubmissionBatchItems', 'KVSourceOrders', 'KVSourceCustomers', 'Notifications', 'Files', 'AuditLogs'
       ];
+      const auditLogs = (opsWs && opsWs.auditLogs) || [];
       bodyHtml =
         '<div class="mn-panel-grid">' +
           '<form class="mn-form-grid" data-form="snapshot-start">' +
@@ -4298,13 +4510,29 @@
           '</form>' +
           '<form class="mn-form-grid" data-form="snapshot-continue">' +
             '<h4 class="mn-span-2">Tiếp tục / Kiểm tra Snapshot đang chạy</h4>' +
-            '<label class="mn-span-2">Snapshot ID<input name="snapshotId" value="' + esc(state.lastSnapshotId) + '" required></label>' +
-            '<button class="mn-btn mn-outline" type="submit">Chạy tiếp batch Snapshot</button>' +
+            '<label class="mn-span-2">Snapshot ID<input id="mn-snap-id-inp" name="snapshotId" value="' + esc(state.lastSnapshotId) + '" required></label>' +
+            '<div class="mn-row-actions mn-span-2">' +
+              '<button class="mn-btn mn-outline" type="submit">Chạy tiếp batch Snapshot</button>' +
+              '<button class="mn-btn mn-outline" type="button" data-action="snapshot-check-status">🔍 Xem tiến độ</button>' +
+            '</div>' +
           '</form>' +
         '</div>' +
+        '<form class="mn-form-grid mn-mt" data-form="sys-setting-save">' +
+          '<h4 class="mn-span-2">Thêm / Sửa Cấu hình hệ thống (SystemSettings)</h4>' +
+          '<label>Khóa cấu hình (Key)<input name="setting_key" required placeholder="DELIVERY_ZONE_MAP hoặc HOTLINE"></label>' +
+          '<label>Nhóm<input name="setting_group" value="GENERAL"></label>' +
+          '<label class="mn-span-2">Giá trị (JSON hoặc chuỗi)<textarea name="setting_value" rows="2" required></textarea></label>' +
+          '<label class="mn-span-2">Mô tả<input name="description"></label>' +
+          '<button class="mn-btn mn-primary" type="submit">Lưu cấu hình</button>' +
+        '</form>' +
         (sysSettings.length
           ? '<h4 class="mn-mt">Cấu hình hệ thống công khai (SystemSettings · ' + sysSettings.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Key</th><th>Nhóm</th><th>Giá trị</th><th>Mô tả · Cập nhật</th></tr></thead><tbody>' +
-            sysSettings.map(ss => '<tr><td><code>' + esc(ss.settingKey) + '</code></td><td>' + esc(ss.settingGroup) + ' (' + esc(ss.valueType) + ')</td><td><small>' + esc(String(ss.settingValue || '').slice(0, 120)) + (String(ss.settingValue || '').length > 120 ? '…' : '') + '</small></td><td>' + esc(ss.description || '—') + '<br><small>' + esc(shortDate(ss.updatedAt)) + '</small></td></tr>').join('') +
+            sysSettings.map(ss => '<tr><td><code>' + esc(ss.settingKey) + '</code></td><td>' + esc(ss.settingGroup) + ' (' + esc(ss.valueType || 'JSON') + ')</td><td><small>' + esc(String(ss.settingValue || '').slice(0, 120)) + (String(ss.settingValue || '').length > 120 ? '…' : '') + '</small></td><td>' + esc(ss.description || '—') + '<br><small>' + esc(shortDate(ss.updatedAt)) + '</small></td></tr>').join('') +
+            '</tbody></table></div>'
+          : '') +
+        (auditLogs.length
+          ? '<h4 class="mn-mt">Nhật ký kiểm toán hệ thống (AuditLogs · ' + auditLogs.length + ' mới nhất)</h4><div class="mn-table-wrap"><table><thead><tr><th>Thời gian · Tác nhân</th><th>Phân hệ · Đối tượng</th><th>Hành động · Lý do</th></tr></thead><tbody>' +
+            auditLogs.slice(0, 40).map(al => '<tr><td>' + esc(shortDate(al.occurredAt)) + '<br><small>' + esc(al.actorName) + '</small></td><td>' + esc(al.moduleCode + ' · ' + al.entityType) + '<br><code>' + esc(String(al.entityId || '').slice(0, 14)) + '</code></td><td><strong>' + esc(al.actionCode) + '</strong>' + (al.reason ? '<br><small>' + esc(al.reason) + '</small>' : '') + '</td></tr>').join('') +
             '</tbody></table></div>'
           : '') +
         '<p class="mn-muted mn-mt">Sales đang hoạt động để phân công CRM: <strong>' + salesUsers.length + ' nhân sự</strong>.</p>';
@@ -4320,7 +4548,96 @@
       subnavPills('sys', sub, [
         { id: 'staff', label: 'Nhân sự & Phân quyền' },
         { id: 'crm', label: 'Khách hàng CRM' },
-        { id: 'snapshots', label: 'Sao lưu Snapshot Drive' }
+        { id: 'kiotviet', label: '🔄 Đồng bộ KiotViet' },
+        { id: 'snapshots', label: 'Sao lưu, Cấu hình & Audit' }
+      ]) +
+      bodyHtml;
+  }
+
+  async function renderStaffOperationsTab(p, seq = state.staffLoadSeq, keepCache = false) {
+    const ops = await ensureOpsWorkspace(!keepCache);
+    if (seq !== state.staffLoadSeq) return;
+    const isAdmin = staffHasRole('ADMIN');
+    const sub = state.staffSubTabs.ops || 'notifications';
+    const notifs = ops.notifications || [], scheds = ops.workSchedules || [], backlog = ops.salesBacklog || [], batches = ops.submissionBatches || [], elig = ops.eligibleOrders || [];
+
+    let bodyHtml = '';
+    if (sub === 'notifications') {
+      bodyHtml =
+        '<div class="mn-panel-title"><h4>Hộp thư thông báo nội bộ (' + ops.unreadCount + ' chưa đọc)</h4>' +
+          (ops.unreadCount > 0 ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="ops-read-all-notifs">✓ Đánh dấu tất cả đã đọc</button>' : '') +
+        '</div>' +
+        (notifs.length
+          ? '<div class="mn-address-list">' + notifs.map(n =>
+              '<article class="mn-address' + (n.status === 'UNREAD' ? ' mn-notif-unread' : '') + '">' +
+                '<div class="mn-panel-title"><strong>' + esc(n.title) + '</strong>' + statusBadge(n.status) + '</div>' +
+                '<p>' + esc(n.message) + '</p>' +
+                '<div class="mn-panel-title"><small class="mn-muted">' + esc(shortDate(n.createdAt)) + (n.entityType ? ' · ' + esc(n.entityType) : '') + '</small>' +
+                (n.status === 'UNREAD' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="ops-read-notif" data-id="' + esc(n.notificationId) + '">✓ Đã đọc</button>' : '') + '</div>' +
+              '</article>'
+            ).join('') + '</div>'
+          : '<p class="mn-empty">Chưa có thông báo nào.</p>');
+    } else if (sub === 'schedules') {
+      bodyHtml =
+        '<form class="mn-form-grid mn-mb" data-form="ops-save-schedule">' +
+          '<h4 class="mn-span-2">Đăng ký / Sắp xếp Ca làm việc (WorkSchedules)</h4>' +
+          '<label>Ngày làm việc<input name="work_date" type="date" required value="' + esc(localIsoDate()) + '"></label>' +
+          '<label>Mã ca<select name="shift_code"><option value="DAY">DAY (Hành chính)</option><option value="MORNING">MORNING</option><option value="AFTERNOON">AFTERNOON</option><option value="OFF">OFF (Xin nghỉ)</option></select></label>' +
+          '<label>Giờ bắt đầu<input name="start_time" type="time" value="08:00"></label>' +
+          '<label>Giờ kết thúc<input name="end_time" type="time" value="17:00"></label>' +
+          '<label class="mn-span-2">Ghi chú<input name="notes"></label>' +
+          '<button class="mn-btn mn-primary" type="submit">Lưu lịch làm việc</button>' +
+        '</form>' +
+        (scheds.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Nhân sự · Ngày</th><th>Ca · Giờ</th><th>Ghi chú</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+            scheds.map(w => '<tr><td><strong>' + esc(w.userName || w.userId) + '</strong><br><small>' + esc(w.workDate) + '</small></td><td>' + esc(w.shiftCode) + (w.startTime ? ' (' + esc(w.startTime) + '–' + esc(w.endTime) + ')' : '') + '</td><td>' + esc(w.notes || '—') + '</td><td>' + statusBadge(w.scheduleStatus) + '</td><td>' +
+              (isAdmin && w.scheduleStatus === 'REQUESTED' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="ops-review-sched" data-id="' + esc(w.scheduleId) + '" data-decision="APPROVED">Duyệt</button> <button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="ops-review-sched" data-id="' + esc(w.scheduleId) + '" data-decision="REJECTED">Từ chối</button>' : '—') +
+            '</td></tr>').join('') + '</tbody></table></div>'
+          : '<p class="mn-empty">Chưa có lịch làm việc nào.</p>');
+    } else if (sub === 'backlog') {
+      bodyHtml =
+        '<div class="mn-panel-title"><h4>Đơn đã giao đủ ĐK nộp sản lượng (' + elig.length + ')</h4>' +
+          (elig.length ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="ops-submit-backlog-all">📤 Tạo đợt nộp sản lượng (' + elig.length + ' đơn)</button>' : '') +
+        '</div>' +
+        (elig.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Đơn hàng</th><th>Sales</th><th>SL · Thùng · Tiền</th></tr></thead><tbody>' +
+            elig.map(o => '<tr><td><strong>' + esc(o.orderCode) + '</strong><br><small>' + esc(shortDate(o.orderDate)) + '</small></td><td>' + esc(o.salesUserName) + '</td><td><strong>' + o.eligibleQuantity + '</strong> sp · ' + o.eligibleCartons + ' thùng<br><small>' + money(o.grandTotal) + '</small></td></tr>').join('') +
+            '</tbody></table></div>'
+          : '<p class="mn-muted">Hiện chưa có đơn DELIVERED mới chờ nộp sản lượng.</p>') +
+        '<h4 class="mn-mt">Các đợt nộp sản lượng Sales (SubmissionBatches · ' + batches.length + ')</h4>' +
+        (batches.length
+          ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã đợt · Ngày</th><th>Sales · Chế độ</th><th>Đơn · SL · Thùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+            batches.map(sb => '<tr><td><strong>' + esc(sb.batchCode) + '</strong><br><small>' + esc(sb.submissionDate) + '</small></td><td>' + esc(sb.salesUserName || 'Tổng hợp') + '<br><small>' + esc(sb.submissionMode) + '</small></td><td>' + sb.totalOrders + ' đơn · ' + sb.totalQuantity + ' sp · ' + sb.totalCartons + ' th</td><td>' + statusBadge(sb.batchStatus) + '</td><td>' +
+              (isAdmin && sb.batchStatus === 'SUBMITTED' ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="ops-review-batch" data-id="' + esc(sb.submissionBatchId) + '" data-decision="APPROVED">✓ Duyệt</button> <button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="ops-review-batch" data-id="' + esc(sb.submissionBatchId) + '" data-decision="REJECTED">Từ chối</button>' : '—') +
+            '</td></tr>').join('') + '</tbody></table></div>'
+          : '') +
+        (backlog.length ? '<h4 class="mn-mt">Chi tiết SalesBacklog (' + backlog.length + ')</h4><div class="mn-table-wrap"><table><thead><tr><th>Đơn</th><th>Sales</th><th>SL · Thùng</th><th>Trạng thái</th></tr></thead><tbody>' + backlog.map(b => '<tr><td>' + esc(b.orderCode) + '</td><td>' + esc(b.salesUserName) + '</td><td>' + b.eligibleQuantity + ' · ' + b.eligibleCartons + '</td><td>' + statusBadge(b.backlogStatus) + '</td></tr>').join('') + '</tbody></table></div>' : '');
+    } else {
+      const u = (state.staff && state.staff.user) || {};
+      bodyHtml =
+        '<div class="mn-address">' +
+          '<p><strong>' + esc(u.fullName || '') + '</strong> · ' + esc(u.phone || '') + (u.email ? ' · ' + esc(u.email) : '') + '</p>' +
+        '</div>' +
+        '<form class="mn-form-grid mn-mt" data-form="auth-change-password">' +
+          '<h4 class="mn-span-2">🔐 Đổi mật khẩu tài khoản nội bộ</h4>' +
+          '<label>Mật khẩu hiện tại<input name="current_password" type="password" required></label>' +
+          '<label>Mật khẩu mới (≥ 12 ký tự)<input name="new_password" type="password" minlength="12" maxlength="128" required></label>' +
+          '<button class="mn-btn mn-primary" type="submit">Cập nhật mật khẩu</button>' +
+        '</form>';
+    }
+
+    p.innerHTML =
+      kpiStrip([
+        { label: 'Thông báo chưa đọc', value: ops.unreadCount || 0 },
+        { label: 'Lịch làm việc', value: scheds.length },
+        { label: 'Đơn chờ nộp KPI', value: elig.length },
+        { label: 'Đợt nộp sản lượng', value: batches.length }
+      ]) +
+      subnavPills('ops', sub, [
+        { id: 'notifications', label: '🔔 Thông báo (' + (ops.unreadCount || 0) + ')' },
+        { id: 'schedules', label: '📅 Ca trực' },
+        { id: 'backlog', label: '📊 Nộp sản lượng' },
+        { id: 'security', label: '🔐 Đổi mật khẩu' }
       ]) +
       bodyHtml;
   }
@@ -5922,6 +6239,341 @@
       await task(a, async () => { await mnBackend2StaffRequest('mnAuthSetStaffStatus', { userId: a.dataset.id, status: a.dataset.next, reason: reason.trim() }); invalidateStaffCaches(['staffUsersCache']); note('Đã đổi trạng thái tài khoản.'); await loadStaff('users', { forceRefresh: true }); });
       return;
     }
+
+    // Customer Quick Order / Reorder / Bulk SKU / Notifications
+    if (act === 'cart-add-carton') {
+      const idx = Number(a.dataset.index), cq = Number(a.dataset.cq || 1);
+      if (state.cart[idx]) {
+        state.cart[idx].quantity = Math.min(999, Number(state.cart[idx].quantity || 0) + cq);
+        saveCart(); refreshCartBadge(); await loadCustomer('cart');
+      }
+      return;
+    }
+    if (act === 'cust-quick-add-id') {
+      const prod = state.products.find(pr => String(pr.productId) === String(a.dataset.id));
+      if (prod) {
+        const old = state.cart.find(z => z.productId === prod.productId);
+        if (old) old.quantity = Math.min(999, Number(old.quantity) + 1);
+        else state.cart.push({ productId: prod.productId, productName: prod.productName, sku: prod.sku, unitId: prod.unitId, quantity: 1 });
+        saveCart(); refreshCartBadge(); note('Đã thêm ' + prod.sku + ' vào giỏ.'); await loadCustomer('cart');
+      }
+      return;
+    }
+    if (act === 'cust-add-all-wish') {
+      let wIds = [];
+      try { wIds = JSON.parse(localStorage.getItem('mn_wishlist_v1') || '[]'); } catch (_) {}
+      let added = 0;
+      (wIds || []).forEach(id => {
+        const prod = state.products.find(pr => String(pr.productId) === String(id));
+        if (!prod) return;
+        const old = state.cart.find(z => z.productId === prod.productId);
+        if (old) old.quantity = Math.min(999, Number(old.quantity) + 1);
+        else state.cart.push({ productId: prod.productId, productName: prod.productName, sku: prod.sku, unitId: prod.unitId, quantity: 1 });
+        added++;
+      });
+      if (added) { saveCart(); refreshCartBadge(); note('Đã thêm ' + added + ' sản phẩm yêu thích vào giỏ.'); await loadCustomer('cart'); }
+      return;
+    }
+    if (act === 'cust-bulk-sku-add') {
+      const pairs = parseBulkPairs($('#mn-cust-bulk-sku') ? $('#mn-cust-bulk-sku').value : '', false);
+      if (!pairs.length) { note('Chưa nhận diện được dòng SKU + Số lượng nào.', true); return; }
+      let ok = 0;
+      pairs.forEach(pr => {
+        const prod = state.products.find(x => String(x.sku || '').toUpperCase() === pr.code || String(x.barcode || '').toUpperCase() === pr.code);
+        if (!prod) return;
+        const old = state.cart.find(z => z.productId === prod.productId);
+        const q = Math.max(1, Math.min(999, Math.floor(Number(pr.value) || 1)));
+        if (old) old.quantity = Math.min(999, Number(old.quantity) + q);
+        else state.cart.push({ productId: prod.productId, productName: prod.productName, sku: prod.sku, unitId: prod.unitId, quantity: q });
+        ok++;
+      });
+      saveCart(); refreshCartBadge();
+      note(ok ? ('Đã thêm ' + ok + ' / ' + pairs.length + ' mã SKU vào giỏ.') : 'Không có mã SKU nào khớp danh mục.', ok === 0);
+      if (ok) await loadCustomer('cart');
+      return;
+    }
+    if (act === 'cust-reorder') {
+      await task(a, async () => {
+        const res = await mnBackend2Request('mnOrderGetDetail', { orderId: a.dataset.id });
+        const items = res.items || [];
+        if (!items.length) throw new Error('Đơn hàng cũ không có dòng sản phẩm.');
+        items.forEach(it => {
+          const old = state.cart.find(z => z.productId === it.product_id);
+          const q = Math.max(1, Math.min(999, Math.round(Number(it.quantity_ordered) || 1)));
+          if (old) old.quantity = Math.min(999, Number(old.quantity) + q);
+          else state.cart.push({ productId: it.product_id, productName: it.product_name_snapshot, sku: it.sku_snapshot, unitId: it.unit_id, quantity: q });
+        });
+        saveCart(); refreshCartBadge();
+        note('Đã nạp ' + items.length + ' mặt hàng từ đơn ' + ((res.order && res.order.order_code) || '') + ' vào giỏ.');
+        await loadCustomer('cart');
+      });
+      return;
+    }
+    if (act === 'cust-load-notifs') {
+      await task(a, async () => {
+        const res = await mnBackend2Request('mnOpsGetWorkspace', {});
+        const box = $('#mn-cust-notif-list');
+        if (!box) return;
+        const items = res.notifications || [];
+        box.innerHTML = items.length
+          ? items.map(n => '<div class="mn-address mn-mt-sm' + (n.status === 'UNREAD' ? ' mn-notif-unread' : '') + '"><strong>' + esc(n.title) + '</strong> ' + statusBadge(n.status) + '<p>' + esc(n.message) + '</p><small>' + esc(shortDate(n.createdAt)) + '</small></div>').join('')
+          : '<p class="mn-muted">Bạn chưa có thông báo mới nào.</p>';
+      });
+      return;
+    }
+
+    // Finance Loyalty Admin & CRM Tier Rule Modals
+    if (act === 'fin-reward-modal') {
+      openModal('Thêm / Cập nhật Quà tặng Loyalty',
+        '<form class="mn-form-grid" data-form="fin-save-reward">' +
+          '<label>Mã quà<input name="reward_code" required placeholder="RW-VOUCHER50K"></label>' +
+          '<label>Loại quà<select name="reward_type"><option value="VOUCHER">VOUCHER</option><option value="GIFT">GIFT</option><option value="DISCOUNT">DISCOUNT</option></select></label>' +
+          '<label class="mn-span-2">Tên quà tặng<input name="reward_name" required></label>' +
+          '<label>Điểm cần đổi<input name="points_required" type="number" min="1" required></label>' +
+          '<label>Giá trị quy đổi (VND)<input name="reward_value" type="number" min="0" required></label>' +
+          '<label>Tồn quà (trống = không giới hạn)<input name="stock_quantity" type="number" min="0"></label>' +
+          '<label>Trạng thái<select name="status"><option value="ACTIVE">ACTIVE</option><option value="INACTIVE">INACTIVE</option></select></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu quà tặng</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'fin-review-redemption') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnFinanceReviewRedemption', { redemptionId: a.dataset.id, decision: a.dataset.decision, notes: 'Xử lý từ Admin Loyalty' });
+        invalidateStaffCaches(['finWorkspace', 'custPointsCache']);
+        note('Đã cập nhật trạng thái đổi quà -> ' + a.dataset.decision);
+        await loadStaff('finance', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'fin-program-modal') {
+      openModal('Cấu hình Chương trình tích điểm Loyalty',
+        '<form class="mn-form-grid" data-form="fin-save-program">' +
+          '<label>Mã CT<input name="program_code" required placeholder="LOY-DEFAULT"></label>' +
+          '<label>Đơn vị phát hành<select name="program_issuer"><option value="NPP_INTERNAL">NPP_INTERNAL</option><option value="PLVT_COMPANY">PLVT_COMPANY</option><option value="OTHER">OTHER</option></select></label>' +
+          '<label class="mn-span-2">Tên chương trình<input name="program_name" required></label>' +
+          '<label>Số tiền = 1 điểm (VND)<input name="base_amount_per_point" type="number" min="1000" value="100000"></label>' +
+          '<label>Trạng thái<select name="program_status"><option value="ACTIVE">ACTIVE</option><option value="DRAFT">DRAFT</option><option value="SUSPENDED">SUSPENDED</option></select></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu chương trình Loyalty</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'crm-tier-modal') {
+      openModal('Thêm / Sửa Quy tắc Hạng thành viên (CustomerTierRules)',
+        '<form class="mn-form-grid" data-form="crm-save-tier">' +
+          '<label>Mã hạng<input name="tier_code" required placeholder="GOLD"></label>' +
+          '<label>Tên hạng<input name="tier_name" required placeholder="Khách hàng Vàng"></label>' +
+          '<label>Doanh số tối thiểu (VND)<input name="min_purchase_amount" type="number" min="0" required></label>' +
+          '<label>Kỳ xét hạng<select name="evaluation_period"><option value="YEARLY">YEARLY</option><option value="QUARTERLY">QUARTERLY</option><option value="MONTHLY">MONTHLY</option></select></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu quy tắc hạng</button>' +
+        '</form>');
+      return;
+    }
+
+    // Promotions Sub-Entity Modals
+    if (act === 'promo-ruleprod-modal') {
+      const prm = state.promoWorkspace || {};
+      const cat = state.catalogWorkspace || {};
+      openModal('Gán sản phẩm cho Quy tắc khuyến mãi',
+        '<form class="mn-form-grid" data-form="promo-add-ruleprod">' +
+          '<label class="mn-span-2">Quy tắc<select name="promotion_rule_id" required>' + optHtml(prm.rules || [], 'ruleId', rl => rl.ruleCode + ' · ' + rl.ruleName) + '</select></label>' +
+          '<label>Sản phẩm nội bộ<select name="product_id"><option value="">-- Khớp theo SKU / Nhóm --</option>' + optHtml(cat.products || [], 'productId', pr => pr.sku + ' · ' + pr.productName) + '</select></label>' +
+          '<label>Kiểu khớp<select name="match_mode"><option value="INTERNAL_PRODUCT">INTERNAL_PRODUCT</option><option value="EXACT_SKU">EXACT_SKU</option><option value="PRODUCT_GROUP">PRODUCT_GROUP</option></select></label>' +
+          '<label>SKU nguồn (tùy chọn)<input name="source_sku"></label>' +
+          '<label>SL tối thiểu<input name="min_quantity" type="number" min="1" value="1"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu gán sản phẩm</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'promo-stacking-modal') {
+      const prm = state.promoWorkspace || {};
+      openModal('Thêm Quy tắc cộng dồn (PromotionStackingRules)',
+        '<form class="mn-form-grid" data-form="promo-add-stacking">' +
+          '<label>Chiến dịch chính<select name="campaign_id" required>' + optHtml(prm.campaigns || [], 'campaignId', c => c.campaignCode + ' · ' + c.campaignName) + '</select></label>' +
+          '<label>Mã chiến dịch đối chiếu<input name="other_campaign_code" required placeholder="KM-KHAC"></label>' +
+          '<label>Tương thích<select name="compatibility"><option value="DENY">DENY (Không cộng dồn)</option><option value="ALLOW">ALLOW (Cho phép)</option><option value="ALLOW_WITH_LIMIT">ALLOW_WITH_LIMIT</option></select></label>' +
+          '<label>Độ ưu tiên<input name="precedence" type="number" value="1"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu quy tắc cộng dồn</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'promo-audience-modal') {
+      const prm = state.promoWorkspace || {};
+      openModal('Thêm Đối tượng áp dụng (PromotionAudienceRules)',
+        '<form class="mn-form-grid" data-form="promo-add-audience">' +
+          '<label>Chiến dịch<select name="campaign_id" required>' + optHtml(prm.campaigns || [], 'campaignId', c => c.campaignCode + ' · ' + c.campaignName) + '</select></label>' +
+          '<label>Phạm vi đối tượng<select name="audience_type"><option value="ALL_CUSTOMERS">ALL_CUSTOMERS</option><option value="CUSTOMER_TYPE">CUSTOMER_TYPE</option><option value="CUSTOMER_TIER">CUSTOMER_TIER</option><option value="HORECA">HORECA</option></select></label>' +
+          '<label>Nhóm KH (nếu có)<input name="customer_type" placeholder="WHOLESALE / HORECA"></label>' +
+          '<label>Hạng KH (nếu có)<input name="tier_code" placeholder="GOLD"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu đối tượng</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'promo-dispatch-modal') {
+      const prm = state.promoWorkspace || {};
+      openModal('Gửi thông báo chiến dịch (PromotionDispatches)',
+        '<form class="mn-form-grid" data-form="promo-create-dispatch">' +
+          '<label class="mn-span-2">Chiến dịch<select name="campaign_id" required>' + optHtml(prm.campaigns || [], 'campaignId', c => c.campaignCode + ' · ' + c.campaignName) + '</select></label>' +
+          '<label>Tên đợt gửi<input name="dispatch_name" required value="Gửi thông báo ưu đãi mới"></label>' +
+          '<label>Kênh<select name="channel"><option value="IN_APP">IN_APP (Trong cổng KH)</option><option value="WEBSITE">WEBSITE</option><option value="ZALO">ZALO</option><option value="MANUAL_EXPORT">MANUAL_EXPORT</option></select></label>' +
+          '<label class="mn-span-2">Nội dung gửi khách<textarea name="message" rows="2" required></textarea></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Tạo &amp; Gửi thông báo</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'promo-claim-modal') {
+      const prm = state.promoWorkspace || {};
+      await ensureCrmCustomers();
+      openModal('Ghi nhận Claim trả thưởng khuyến mãi',
+        '<form class="mn-form-grid" data-form="promo-save-claim">' +
+          '<label>Chiến dịch<select name="campaign_id" required>' + optHtml(prm.campaigns || [], 'campaignId', c => c.campaignCode) + '</select></label>' +
+          '<label>Quyền lợi<select name="promotion_benefit_id" required>' + optHtml(prm.benefits || [], 'benefitId', b => b.benefitType + ' · ' + money(b.benefitAmount || 0)) + '</select></label>' +
+          '<label class="mn-span-2">Khách hàng<select name="customer_id" required>' + optHtml(state.crmCustomersCache || [], 'customerId', custLabel) + '</select></label>' +
+          '<label>Số lượng<input name="claim_quantity" type="number" min="1" value="1" required></label>' +
+          '<label>Giá trị (VND)<input name="claim_value" type="number" min="0"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Ghi nhận Claim</button>' +
+        '</form>');
+      return;
+    }
+    if (act === 'promo-claim-fulfill') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnPromotionSaveClaim', { input: { promotion_claim_id: a.dataset.id, claim_status: 'FULFILLED' } });
+        invalidateStaffCaches(['promoWorkspace']);
+        note('Đã hoàn tất Claim trả thưởng.');
+        await loadStaff('catalog-admin', { forceRefresh: true });
+      });
+      return;
+    }
+
+    // KiotViet Actions
+    if (act === 'kv-tpl-cust' && state.kvWorkspace) {
+      exportCsvFile('mau-kiotviet-khach-hang-35cot.csv', state.kvWorkspace.customerHeaders || [], []);
+      return;
+    }
+    if (act === 'kv-tpl-order' && state.kvWorkspace) {
+      exportCsvFile('mau-kiotviet-don-hang-39cot.csv', state.kvWorkspace.orderHeaders || [], []);
+      return;
+    }
+    if (act === 'kv-inspect-batch') {
+      const route = a.dataset.kind === 'order' ? 'mnKvInspectOrderImport' : 'mnKvInspectCustomerImport';
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest(route, { batchId: a.dataset.id });
+        openModal('Audit trước Commit · Batch ' + a.dataset.id.slice(0, 12), '<pre class="mn-json-pre">' + esc(JSON.stringify(res, null, 2)) + '</pre>');
+      });
+      return;
+    }
+    if (act === 'kv-commit-batch') {
+      if (!window.confirm('Commit chính thức batch staging này vào kho lưu trữ KiotViet?')) return;
+      const route = a.dataset.kind === 'order' ? 'mnKvCommitOrderImport' : 'mnKvCommitCustomerImport';
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest(route, { batchId: a.dataset.id });
+        invalidateStaffCaches(['kvWorkspace']);
+        note('Đã Commit batch KiotViet (' + (res.created || 0) + ' mới, ' + (res.changed || 0) + ' đổi).');
+        await loadStaff('users', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'kv-suggest-matches') {
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnKvSuggestCustomerMatches', { kvCustomerId: a.dataset.id });
+        const cands = res.candidates || [];
+        openModal('Gợi ý khớp khách hàng CRM',
+          cands.length
+            ? '<div class="mn-table-wrap"><table><thead><tr><th>Mã · Tên CRM</th><th>Phương thức · Điểm khớp</th><th>Thao tác</th></tr></thead><tbody>' +
+              cands.map(c => '<tr><td><strong>' + esc(c.customerCode) + '</strong> · ' + esc(c.customerName) + '<br><small>' + esc((c.reasons || []).join(', ')) + '</small></td><td>' + esc(c.matchMethod) + ' (' + Math.round(Number(c.score) * 100) + '%)</td><td><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="kv-create-link" data-kv="' + esc(a.dataset.id) + '" data-cust="' + esc(c.customerId) + '" data-method="' + esc(c.matchMethod) + '" data-score="' + esc(c.score) + '">Tạo liên kết</button></td></tr>').join('') +
+              '</tbody></table></div>'
+            : '<p class="mn-empty">Chưa tìm thấy khách hàng CRM trùng SĐT, MST hoặc tên.</p>');
+      });
+      return;
+    }
+    if (act === 'kv-create-link') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnKvCreateCustomerLink', {
+          kvCustomerId: a.dataset.kv, customerId: a.dataset.cust,
+          matchMethod: a.dataset.method || 'MANUAL', confidence: Number(a.dataset.score || 1)
+        });
+        invalidateStaffCaches(['kvWorkspace']);
+        closeModal();
+        note('Đã tạo yêu cầu liên kết khách hàng KiotViet ↔ CRM.');
+        await loadStaff('users', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'kv-review-link') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnKvReviewCustomerLink', { linkId: a.dataset.id, decision: a.dataset.decision, note: 'Xử lý từ Admin' });
+        invalidateStaffCaches(['kvWorkspace']);
+        note('Đã cập nhật liên kết CRM -> ' + a.dataset.decision);
+        await loadStaff('users', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'kv-review-note') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnKvReviewNote', { noteReviewId: a.dataset.id, decision: a.dataset.decision, reviewNote: 'Rà soát từ Admin' });
+        invalidateStaffCaches(['kvWorkspace']);
+        note('Đã cập nhật KVNoteReview.');
+        await loadStaff('users', { forceRefresh: true });
+      });
+      return;
+    }
+
+    // Operations & Snapshots Actions
+    if (act === 'snapshot-check-status') {
+      const sid = ($('#mn-snap-id-inp') && $('#mn-snap-id-inp').value) || state.lastSnapshotId;
+      if (!sid) { note('Nhập Snapshot ID để kiểm tra.', true); return; }
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnSnapshotGetStatus', { snapshotId: sid.trim() });
+        openModal('Trạng thái Snapshot ' + sid, '<pre class="mn-json-pre">' + esc(JSON.stringify(res, null, 2)) + '</pre>');
+      });
+      return;
+    }
+    if (act === 'ops-read-notif') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnOpsMarkNotificationRead', { notificationId: a.dataset.id });
+        invalidateStaffCaches(['opsWorkspace']);
+        await loadStaff('operations', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'ops-read-all-notifs') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnOpsMarkNotificationRead', { markAll: true });
+        invalidateStaffCaches(['opsWorkspace']);
+        note('Đã đánh dấu tất cả thông báo là đã đọc.');
+        await loadStaff('operations', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'ops-review-sched') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnOpsSaveWorkSchedule', { input: { action: 'REVIEW', scheduleId: a.dataset.id, decision: a.dataset.decision } });
+        invalidateStaffCaches(['opsWorkspace']);
+        note('Đã cập nhật trạng thái ca làm việc.');
+        await loadStaff('operations', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'ops-submit-backlog-all') {
+      const ids = ((state.opsWorkspace && state.opsWorkspace.eligibleOrders) || []).map(o => o.orderId).slice(0, 100);
+      if (!ids.length) return;
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnOpsManageBacklogBatch', { input: { orderIds: ids, submission_mode: 'CONSOLIDATED', notes: 'Nộp tổng hợp từ cổng nội bộ' } });
+        invalidateStaffCaches(['opsWorkspace']);
+        note('Đã tạo đợt nộp ' + res.batchCode + ' (' + res.totalOrders + ' đơn).');
+        await loadStaff('operations', { forceRefresh: true });
+      });
+      return;
+    }
+    if (act === 'ops-review-batch') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnOpsManageBacklogBatch', { input: { action: 'REVIEW', submissionBatchId: a.dataset.id, decision: a.dataset.decision } });
+        invalidateStaffCaches(['opsWorkspace']);
+        note('Đã duyệt đợt nộp sản lượng.');
+        await loadStaff('operations', { forceRefresh: true });
+      });
+      return;
+    }
   }
 
   async function onSubmit(e) {
@@ -6653,6 +7305,92 @@
         } else if (ft === 'snapshot-continue') {
           const res = await mnBackend2StaffRequest('mnSnapshotContinueTableExport', { snapshotId: d.snapshotId.trim() });
           note(res.completed ? 'Snapshot hoàn tất! Đã xuất ' + res.exportedRows + ' dòng.' : 'Đang xuất tiếp… đã quét ' + res.scannedRows + ' dòng.');
+        } else if (ft === 'auth-change-password') {
+          const isCust = f.closest('#mn-customer-panel') !== null || state.view === 'customer';
+          const caller = isCust ? mnBackend2Request : mnBackend2StaffRequest;
+          await caller('mnAuthChangePassword', { input: { current_password: d.current_password, new_password: d.new_password } });
+          f.reset();
+          note('Đã đổi mật khẩu thành công!');
+        } else if (ft === 'inv-inbound-reserve') {
+          await mnBackend2StaffRequest('mnInventoryCreateInboundReservation', { input: { idempotency_key: genKey('INB'), kv_item_id: d.kv_item_id, order_item_id: d.order_item_id, quantity_committed: Number(d.quantity_committed), reason: d.reason } });
+          invalidateStaffCaches(['invWorkspace']);
+          note('Đã tạo cam kết hàng chờ về.');
+          await loadStaff('inventory', { forceRefresh: true });
+        } else if (ft === 'fin-save-reward') {
+          await mnBackend2StaffRequest('mnFinanceSaveReward', { input: d });
+          invalidateStaffCaches(['finWorkspace', 'custPointsCache']);
+          closeModal(); note('Đã lưu quà tặng Loyalty.');
+          await loadStaff('finance', { forceRefresh: true });
+        } else if (ft === 'fin-save-program') {
+          await mnBackend2StaffRequest('mnFinanceSaveLoyaltyProgram', { input: d });
+          invalidateStaffCaches(['finWorkspace', 'promoWorkspace']);
+          closeModal(); note('Đã lưu chương trình Loyalty.');
+          await loadStaff('finance', { forceRefresh: true });
+        } else if (ft === 'crm-save-tier') {
+          await mnBackend2StaffRequest('mnCrmSaveTierRule', { input: d });
+          invalidateStaffCaches(['crmCustomersCache', 'finWorkspace']);
+          closeModal(); note('Đã lưu quy tắc hạng thành viên.');
+          await loadStaff('users', { forceRefresh: true });
+        } else if (ft === 'promo-add-ruleprod') {
+          await mnBackend2StaffRequest('mnPromotionAddRuleProduct', { input: d });
+          invalidateStaffCaches(['promoWorkspace']);
+          closeModal(); note('Đã gán sản phẩm vào quy tắc khuyến mãi.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'promo-add-stacking') {
+          await mnBackend2StaffRequest('mnPromotionAddStackingRule', { input: d });
+          invalidateStaffCaches(['promoWorkspace']);
+          closeModal(); note('Đã thêm quy tắc cộng dồn.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'promo-add-audience') {
+          await mnBackend2StaffRequest('mnPromotionAddAudienceRule', { input: d });
+          invalidateStaffCaches(['promoWorkspace']);
+          closeModal(); note('Đã thêm đối tượng áp dụng.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'promo-create-dispatch') {
+          const res = await mnBackend2StaffRequest('mnPromotionCreateDispatch', { input: d });
+          invalidateStaffCaches(['promoWorkspace', 'opsWorkspace']);
+          closeModal(); note('Đã gửi thông báo chiến dịch cho ' + res.sentCount + ' khách hàng.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'promo-save-claim') {
+          await mnBackend2StaffRequest('mnPromotionSaveClaim', { input: d });
+          invalidateStaffCaches(['promoWorkspace']);
+          closeModal(); note('Đã ghi nhận Claim trả thưởng.');
+          await loadStaff('catalog-admin', { forceRefresh: true });
+        } else if (ft === 'sys-setting-save') {
+          await mnBackend2StaffRequest('mnOpsSaveSystemSetting', { input: d });
+          invalidateStaffCaches(['opsWorkspace', 'catalogWorkspace']);
+          f.reset(); note('Đã lưu cấu hình hệ thống.');
+          await loadStaff('users', { forceRefresh: true });
+        } else if (ft === 'ops-save-schedule') {
+          await mnBackend2StaffRequest('mnOpsSaveWorkSchedule', { input: d });
+          invalidateStaffCaches(['opsWorkspace']);
+          note('Đã lưu lịch làm việc.');
+          await loadStaff('operations', { forceRefresh: true });
+        } else if (ft === 'kv-import-cust-xlsx') {
+          const res = await mnBackend2StaffRequest('mnKvImportCustomerXlsx', { fileId: d.fileId.trim(), options: { commit: d.commit === '1' } });
+          invalidateStaffCaches(['kvWorkspace']);
+          note('Import Khách KiotViet XLSX hoàn tất (Batch: ' + (res.batchId || '') + ').');
+          await loadStaff('users', { forceRefresh: true });
+        } else if (ft === 'kv-import-order-xlsx') {
+          const res = await mnBackend2StaffRequest('mnKvImportOrderXlsx', { fileId: d.fileId.trim(), options: { commit: d.commit === '1' } });
+          invalidateStaffCaches(['kvWorkspace']);
+          note('Import Đơn KiotViet XLSX hoàn tất (Batch: ' + (res.batchId || '') + ').');
+          await loadStaff('users', { forceRefresh: true });
+        } else if (ft === 'kv-paste-customers' || ft === 'kv-paste-orders') {
+          const matrix = parseSpreadsheetMatrix(d.raw);
+          if (matrix.length < 2) throw new Error('Cần ít nhất 1 dòng Header và 1 dòng dữ liệu.');
+          const hdrs = matrix[0];
+          const objs = matrix.slice(1).slice(0, 200).map(cols => {
+            const o = {};
+            hdrs.forEach((h, i) => { if (h) o[h] = cols[i] != null ? cols[i] : ''; });
+            return o;
+          });
+          const isOrder = ft === 'kv-paste-orders';
+          const st = await mnBackend2StaffRequest(isOrder ? 'mnKvStartOrderImport' : 'mnKvStartCustomerImport', { options: { importMethod: 'MANUAL' } });
+          const stg = await mnBackend2StaffRequest(isOrder ? 'mnKvStageOrderRows' : 'mnKvStageCustomerRows', { batchId: st.batchId, rows: objs, options: {} });
+          invalidateStaffCaches(['kvWorkspace']);
+          note('Đã Stage ' + (stg.readyCount || 0) + ' dòng hợp lệ (lỗi: ' + (stg.invalidCount || 0) + ', lọc ngoài CN: ' + (stg.filteredOutOfScope || 0) + '). Batch: ' + st.batchId);
+          await loadStaff('users', { forceRefresh: true });
         }
       }, { allowExpired: !isAuthForm });
     } finally {
@@ -6810,11 +7548,16 @@
       const tab = activePosTab();
       tab.address_id = e.target.value;
       tab.quote = null;
-      savePosTabs();
       if (tab.customer && tab.address_id) {
         mnBackend2StaffRequest('mnCatalogListCustomerDeliveryOptions', { input: { customer_id: tab.customer.customerId, address_id: tab.address_id } })
-          .then(r => { tab.deliveryOptions = r.items || []; tab.delivery_type = (tab.deliveryOptions[0] && tab.deliveryOptions[0].deliveryType) || ''; savePosTabs(); renderPosCustArea(); renderPosCartAndSummary(); })
+          .then(r => { tab.deliveryOptions = (r.items || []).concat([{ deliveryType: 'COUNTER_PICKUP' }]); tab.delivery_type = (tab.deliveryOptions[0] && tab.deliveryOptions[0].deliveryType) || 'COUNTER_PICKUP'; savePosTabs(); renderPosCustArea(); renderPosCartAndSummary(); })
           .catch(err => note(err.message, true));
+      } else {
+        tab.deliveryOptions = [{ deliveryType: 'COUNTER_PICKUP' }];
+        tab.delivery_type = 'COUNTER_PICKUP';
+        savePosTabs();
+        renderPosCustArea();
+        renderPosCartAndSummary();
       }
       return;
     }
@@ -6823,10 +7566,16 @@
     if (e.target.id === 'mn-pos-confirm-now') { activePosTab().confirmNow = !!e.target.checked; savePosTabs(); renderPosShell(); return; }
     if (e.target.name === 'address_id' && e.target.closest('form[data-form="checkout-quote"]')) {
       (async () => {
-        const r = await mnBackend2Request('mnCatalogListCustomerDeliveryOptions', { input: { address_id: e.target.value } });
         const s = e.target.form.querySelector('[name="delivery_type"]');
-        s.innerHTML = (r.items || []).map(x => '<option value="' + esc(x.deliveryType) + '">' + esc(x.deliveryType) + '</option>').join('');
-        s.disabled = !(r.items || []).length;
+        if (!e.target.value) {
+          s.innerHTML = '<option value="COUNTER_PICKUP">COUNTER_PICKUP (Nhận tại kho / 0đ)</option>';
+          s.disabled = false;
+          return;
+        }
+        const r = await mnBackend2Request('mnCatalogListCustomerDeliveryOptions', { input: { address_id: e.target.value } });
+        const list = (r.items || []).concat([{ deliveryType: 'COUNTER_PICKUP' }]).filter((v, i, arr) => arr.findIndex(z => z.deliveryType === v.deliveryType) === i);
+        s.innerHTML = list.map(x => '<option value="' + esc(x.deliveryType) + '">' + esc(x.deliveryType === 'COUNTER_PICKUP' ? 'COUNTER_PICKUP (Nhận tại kho / 0đ)' : x.deliveryType) + '</option>').join('');
+        s.disabled = !list.length;
       })().catch(err => note(err.message, true));
       return;
     }
@@ -6980,6 +7729,14 @@
       loadCustomer('cart');
     } else {
       note(t('cartHeading') + ': ' + cartCount() + ' ' + t('cartLoginHint'));
+    }
+  });
+
+  window.addEventListener('mn:cart-sync-from-drawer', () => {
+    loadCart();
+    refreshCartBadge();
+    if (state.view === 'customer' && state.customer && state.activeCustomerTab === 'cart') {
+      loadCustomer('cart');
     }
   });
 

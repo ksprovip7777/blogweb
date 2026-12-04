@@ -16,6 +16,7 @@ const MN_API = Object.freeze({
     mnAuthListStaff:{method:'POST',handler:'BUSINESS'},
     mnAuthUpdateStaff:{method:'POST',handler:'BUSINESS'},
     mnAuthSetStaffStatus:{method:'POST',handler:'BUSINESS'},
+    mnAuthChangePassword:{method:'POST',handler:'BUSINESS'},
     mnAuthLogout:{method:'POST',handler:'AUTH'},
 
     mnCrmCreateCustomer:{method:'POST',handler:'BUSINESS'},
@@ -31,6 +32,11 @@ const MN_API = Object.freeze({
     mnKvCommitCustomerImport:{method:'POST',handler:'BUSINESS'},
     mnKvReviewCustomerLink:{method:'POST',handler:'BUSINESS'},
     mnKvSuggestCustomerMatches:{method:'POST',handler:'BUSINESS'},
+    mnKvStartCustomerImport:{method:'POST',handler:'BUSINESS'},
+    mnKvStageCustomerRows:{method:'POST',handler:'BUSINESS'},
+    mnKvCreateCustomerLink:{method:'POST',handler:'BUSINESS'},
+    mnKvGetWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnKvReviewNote:{method:'POST',handler:'BUSINESS'},
     mnKvStartOrderImport:{method:'POST',handler:'BUSINESS'},
     mnKvStageOrderRows:{method:'POST',handler:'BUSINESS'},
     mnKvInspectOrderImport:{method:'POST',handler:'BUSINESS'},
@@ -137,7 +143,21 @@ const MN_API = Object.freeze({
     mnMediaList:{method:'POST',handler:'BUSINESS'},
     mnMediaSaveDriveAsset:{method:'POST',handler:'BUSINESS'},
     mnMediaBindToEntity:{method:'POST',handler:'BUSINESS'},
-    mnMediaExportManifest:{method:'POST',handler:'BUSINESS'}
+    mnMediaExportManifest:{method:'POST',handler:'BUSINESS'},
+    mnCrmSaveTierRule:{method:'POST',handler:'BUSINESS'},
+    mnFinanceSaveReward:{method:'POST',handler:'BUSINESS'},
+    mnFinanceReviewRedemption:{method:'POST',handler:'BUSINESS'},
+    mnFinanceSaveLoyaltyProgram:{method:'POST',handler:'BUSINESS'},
+    mnPromotionAddRuleProduct:{method:'POST',handler:'BUSINESS'},
+    mnPromotionAddStackingRule:{method:'POST',handler:'BUSINESS'},
+    mnPromotionAddAudienceRule:{method:'POST',handler:'BUSINESS'},
+    mnPromotionCreateDispatch:{method:'POST',handler:'BUSINESS'},
+    mnPromotionSaveClaim:{method:'POST',handler:'BUSINESS'},
+    mnOpsGetWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnOpsSaveWorkSchedule:{method:'POST',handler:'BUSINESS'},
+    mnOpsManageBacklogBatch:{method:'POST',handler:'BUSINESS'},
+    mnOpsMarkNotificationRead:{method:'POST',handler:'BUSINESS'},
+    mnOpsSaveSystemSetting:{method:'POST',handler:'BUSINESS'}
   })
 });
 
@@ -237,6 +257,8 @@ function mnApiBusinessDispatch_(body) {
       return mnAuthUpdateStaff_(body.userId,body.changes,body.reason,principal);
     case 'mnAuthSetStaffStatus':
       return mnAuthSetStaffStatus_(body.userId,body.status,body.reason,principal);
+    case 'mnAuthChangePassword':
+      return mnAuthChangePassword_(input,principal);
     case 'mnCrmCreateCustomer':
       return mnCrmCreateCustomerForPrincipal_(input,principal);
     case 'mnCrmUpdateCustomer':
@@ -274,6 +296,16 @@ function mnApiBusinessDispatch_(body) {
       return mnKvCommitOrderImportBatch(body.batchId,principal);
     case 'mnKvImportOrderXlsx':
       return mnKvImportOrderXlsx(body.fileId,body.options,principal);
+    case 'mnKvStartCustomerImport':
+      return mnKvStartCustomerImportForPrincipal_(body.options,principal);
+    case 'mnKvStageCustomerRows':
+      return mnKvStageCustomerRowsForPrincipal_(body.batchId,body.rows,body.options,principal);
+    case 'mnKvCreateCustomerLink':
+      return mnKvCreateCustomerLinkForPrincipal_(body.kvCustomerId,body.customerId,body.matchMethod,body.confidence,principal);
+    case 'mnKvGetWorkspace':
+      return mnKvGetWorkspaceForPrincipal_(body.filters,principal);
+    case 'mnKvReviewNote':
+      return mnKvReviewNoteForPrincipal_(body.noteReviewId,body.decision,body.reviewNote,principal);
 
     case 'mnCatalogListProducts':
       return mnCatalogListProducts_(body.filters,principal);
@@ -469,6 +501,34 @@ function mnApiBusinessDispatch_(body) {
       return mnMediaBindToEntity_(input,principal);
     case 'mnMediaExportManifest':
       return mnMediaExportManifest_(body.filters,principal);
+    case 'mnCrmSaveTierRule':
+      return mnCrmSaveTierRule_(input,principal);
+    case 'mnFinanceSaveReward':
+      return mnFinanceSaveReward_(input,principal);
+    case 'mnFinanceReviewRedemption':
+      return mnFinanceReviewRedemption_(body.redemptionId,body.decision,body.notes,principal);
+    case 'mnFinanceSaveLoyaltyProgram':
+      return mnFinanceSaveLoyaltyProgram_(input,principal);
+    case 'mnPromotionAddRuleProduct':
+      return mnPromotionAddRuleProduct_(input,principal);
+    case 'mnPromotionAddStackingRule':
+      return mnPromotionAddStackingRule_(input,principal);
+    case 'mnPromotionAddAudienceRule':
+      return mnPromotionAddAudienceRule_(input,principal);
+    case 'mnPromotionCreateDispatch':
+      return mnPromotionCreateDispatch_(input,principal);
+    case 'mnPromotionSaveClaim':
+      return mnPromotionSaveClaim_(input,principal);
+    case 'mnOpsGetWorkspace':
+      return mnOpsGetWorkspace_(principal);
+    case 'mnOpsSaveWorkSchedule':
+      return mnOpsSaveWorkSchedule_(input,principal);
+    case 'mnOpsManageBacklogBatch':
+      return mnOpsManageBacklogBatch_(input,principal);
+    case 'mnOpsMarkNotificationRead':
+      return mnOpsMarkNotificationRead_(body.notificationId,body.markAll,principal);
+    case 'mnOpsSaveSystemSetting':
+      return mnOpsSaveSystemSetting_(input,principal);
     default:
       throw new Error('API action không được hỗ trợ.');
   }

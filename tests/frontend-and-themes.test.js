@@ -314,7 +314,7 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-sync-pill/);
   assert.match(portalCss, /\.mn-io-toolbar/);
   assert.match(portalJs, /summarizeBulkSkipped/);
-  assert.match(customerTheme, /mn_public_storefront_v2:/);
+  assert.match(customerTheme, /mn_public_storefront_v3:/);
   assert.match(customerTheme, /LotusGlassVN/);
   assert.match(customerTheme, /renderSearchFilter/);
   assert.match(customerTheme, /getDescendantCatIds/);
@@ -340,6 +340,21 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-badge-tier/);
   assert.match(portalCss, /\.mn-json-pre/);
   assert.match(portalCss, /\.mn-proof-thumb/);
+  assert.match(portalCss, /\.mn-sk-card/);
+  assert.match(portalCss, /\.mn-notif-unread/);
+
+  // New storefront & full business/ops UI controls
+  assert.match(customerTheme, /id="mn-cart-drawer"/);
+  assert.match(customerTheme, /id="mn-recent-sec"/);
+  assert.match(customerTheme, /id="mn-search-product-hits"/);
+  assert.match(customerTheme, /data-mn-act="toggle-wish"/);
+  assert.match(portalJs, /data-staff="operations"/);
+  assert.match(portalJs, /mnKvGetWorkspace/);
+  assert.match(portalJs, /mnOpsGetWorkspace/);
+  assert.match(portalJs, /mnInventoryCreateInboundReservation/);
+  assert.match(portalJs, /cust-reorder/);
+  assert.match(portalJs, /cust-bulk-sku-add/);
+  assert.match(portalJs, /COUNTER_PICKUP/);
 });
 
 test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {

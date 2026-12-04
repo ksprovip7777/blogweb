@@ -942,3 +942,32 @@ function mnAuthSetStaffStatus_(userId, nextStatus, reason, principal) {
     return { success: true, userId: String(userId), status: nextStatus };
   });
 }
+
+function mnAuthChangePassword_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  input = input || {};
+  const currentPassword = String(input.currentPassword || input.current_password || '');
+  const newPassword = String(input.newPassword || input.new_password || '');
+  mnAssert_(currentPassword.length > 0, 'Vui lòng nhập mật khẩu hiện tại.');
+  const minLen = principal.userType === 'CUSTOMER' ? 8 : 12;
+  mnAssert_(newPassword.length >= minLen && newPassword.length <= 128,
+    'Mật khẩu mới phải dài từ ' + minLen + ' đến 128 ký tự.');
+  mnAssert_(newPassword !== currentPassword, 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+
+  return MN_DB.withLock(() => {
+    const user = MN_DB.byId('Users', principal.userId);
+    mnAssert_(user && String(user.status) === 'ACTIVE', 'Tài khoản không hoạt động.', 'UNAUTHORIZED');
+    const expected = String(user.password_hash || '');
+    const actual = mnAuthPasswordHash_(currentPassword, String(user.password_salt || ''));
+    mnAssert_(mnAuthConstantTimeEqual_(actual, expected), 'Mật khẩu hiện tại không đúng.', 'UNAUTHORIZED');
+    const nextSalt = mnAuthRandomSalt_();
+    const nextHash = mnAuthPasswordHash_(newPassword, nextSalt);
+    MN_DB.updateUnlocked_('Users', principal.userId, {
+      password_hash: nextHash,
+      password_salt: nextSalt,
+      updated_at: mnNow_(),
+      updated_by: principal.userId
+    }, principal.userId, 'User changed own password');
+    return { success: true, userId: String(principal.userId), changedAt: mnNow_() };
+  });
+}

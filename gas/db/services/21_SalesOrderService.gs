@@ -73,10 +73,13 @@ function mnOrderResolveSalesOwner_(customerId,inputSalesUserId,principal) {
 
 function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHash) {
   const customer=mnCatalogResolveCustomer_(input,principal);
-  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
-  const address=MN_DB.byId('CustomerAddresses',addressId);
-  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) &&
-    String(address.status)==='ACTIVE','Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+  const isCounterPickup=String(input.delivery_type||'').trim().toUpperCase()==='COUNTER_PICKUP' && !String(input.address_id||'').trim();
+  const addressId=isCounterPickup ? '' : mnCatalogText_(input.address_id,'địa chỉ giao hàng');
+  const address=isCounterPickup ? null : MN_DB.byId('CustomerAddresses',addressId);
+  if (!isCounterPickup) {
+    mnAssert_(address && String(address.customer_id)===String(customer.customer_id) &&
+      String(address.status)==='ACTIVE','Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+  }
 
   mnAssert_(Array.isArray(input.items) && input.items.length>0 && input.items.length<=100,
     'Đơn hàng phải có từ 1 đến 100 dòng hàng.');
@@ -117,7 +120,7 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
   });
 
   const delivery=mnCatalogQuoteDeliveryFee_({
-    customer_id:customer.customer_id,address_id:address.address_id,
+    customer_id:customer.customer_id,address_id:address?address.address_id:'',
     delivery_type:input.delivery_type,
     merchandise_subtotal:subtotal
     // distance_km is intentionally omitted. A later trusted route provider may
@@ -130,7 +133,8 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
   const grandTotal=mnOrderMoney_(lineTotal+deliveryFee,'Tổng thanh toán');
   const now=mnNow_();
   const salesOwner=mnOrderResolveSalesOwner_(customer.customer_id,input.sales_user_id,principal);
-  const recipient={
+  const primaryContact=address ? null : MN_DB.all('CustomerContacts').find(c=>String(c.customer_id)===String(customer.customer_id)&&c.is_primary);
+  const recipient=address ? {
     customer_id:customer.customer_id,customer_code:customer.customer_code,
     customer_name:customer.customer_name,address_id:address.address_id,
     recipient_name:address.recipient_name,recipient_phone:address.recipient_phone,
@@ -139,6 +143,15 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
     access_instructions:address.access_instructions,truck_access:address.truck_access,
     parking_notes:address.parking_notes,delivery_time_note:address.delivery_time_note,
     fragile_handling_note:address.fragile_handling_note
+  } : {
+    customer_id:customer.customer_id,customer_code:customer.customer_code,
+    customer_name:customer.customer_name,address_id:'',
+    recipient_name:primaryContact?primaryContact.contact_name:customer.customer_name,
+    recipient_phone:primaryContact?primaryContact.phone:'',
+    province:'',district:'',ward:'',
+    address_line:'Nhận tại kho / Bán tại quầy (MN_PPTANSAIGON)',
+    latitude:'',longitude:'',access_instructions:'Nhận hàng trực tiếp tại kho/quầy',
+    truck_access:true,parking_notes:'',delivery_time_note:'',fragile_handling_note:''
   };
   const pricingSnapshot={
     version:1,idempotency_key_hash:keyHash,request_hash:requestHash,
@@ -173,15 +186,15 @@ function mnOrderBuildDraft_(input,principal,orderId,orderCode,requestHash,keyHas
     tax_total:taxTotal
   };
   const deliverySnapshot=Object.assign({},delivery,{
-    customer_address_id:address.address_id,
-    zone_source:'SYSTEM_SETTINGS_DELIVERY_ZONE_MAP',
+    customer_address_id:address?address.address_id:'',
+    zone_source:address?'SYSTEM_SETTINGS_DELIVERY_ZONE_MAP':'COUNTER_PICKUP',
     distance_source:'NOT_APPLIED_NO_TRUSTED_ROUTE_DISTANCE'
   });
   return {
     order:{
       sales_order_id:String(orderId),order_code:orderCode,
       customer_id:customer.customer_id,sales_user_id:salesOwner,
-      created_by:principal.userId,address_id:address.address_id,
+      created_by:principal.userId,address_id:address?address.address_id:'',
       order_source:principal.userType==='CUSTOMER'?'WEBSITE':
         (mnAuthzHasRole_(principal,'SALES')?'SALES':String(input.order_source||'INTERNAL')),
       order_date:now,requested_delivery_at:input.requested_delivery_at||'',

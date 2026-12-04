@@ -800,6 +800,48 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-compare-bar.is-open { display: inline-flex; }
 @media (max-width: 819px) { .mn-compare-bar { bottom: 70px; max-width: calc(100vw - 24px); border-radius: 14px; } }
+.mn-drawer-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 240;
+  display: none; justify-content: flex-end;
+}
+.mn-drawer-backdrop.is-open { display: flex; }
+.mn-drawer-panel {
+  width: min(440px, 100vw); height: 100%; background: #ffffff;
+  display: flex; flex-direction: column; box-shadow: -12px 0 36px rgba(15, 23, 42, 0.25);
+}
+.mn-drawer-head {
+  padding: 14px 16px; border-bottom: 1px solid $(border.color);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.mn-drawer-head h3 { margin: 0; font-size: 17px; font-weight: 800; color: $(text.color); }
+.mn-ship-meter {
+  padding: 10px 16px; background: #f0fdfa; border-bottom: 1px solid #ccfbf1;
+  font-size: 13px; font-weight: 700; color: #0f766e;
+}
+.mn-ship-bar-track { height: 7px; background: #cbd5e1; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.mn-ship-bar-fill { height: 100%; background: $(brand.primary); transition: width .25s ease; }
+.mn-drawer-quick-sku {
+  padding: 10px 16px; border-bottom: 1px solid $(border.color); background: #f8fafc;
+  display: flex; gap: 6px; align-items: center; flex-wrap: nowrap;
+}
+.mn-drawer-quick-sku input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid $(border.color); border-radius: 8px; font-size: 13px; }
+.mn-drawer-quick-sku input.is-qty { max-width: 72px; text-align: center; }
+.mn-drawer-body { flex: 1; overflow-y: auto; padding: 12px 16px; display: grid; gap: 10px; align-content: start; }
+.mn-drawer-item {
+  display: grid; grid-template-columns: 56px 1fr; gap: 10px;
+  border: 1px solid $(border.color); border-radius: 10px; padding: 10px; background: #ffffff;
+}
+.mn-drawer-item img { width: 56px; height: 56px; object-fit: contain; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.mn-drawer-foot { padding: 14px 16px; border-top: 1px solid $(border.color); background: #ffffff; display: grid; gap: 8px; }
+.mn-drawer-totals { display: flex; justify-content: space-between; font-size: 13.5px; color: $(text.muted); }
+.mn-recent-sec { padding: 26px 0; background: #ffffff; border-top: 1px solid $(border.color); }
+.mn-recent-strip { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+.mn-recent-card {
+  flex: 0 0 185px; scroll-snap-align: start; border: 1px solid $(border.color); border-radius: 12px;
+  padding: 10px; background: #ffffff; display: grid; gap: 6px; cursor: pointer; text-align: left;
+}
+.mn-recent-card img { width: 100%; height: 110px; object-fit: contain; border-radius: 8px; background: #f8fafc; }
+.mn-wish-btn.is-active { border-color: #e11d48; background: #fff1f2; color: #be123c; }
 ]]></b:skin>
 
   <!-- Giao diện quản trị Bố cục (Layout Admin) -->
@@ -891,11 +933,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 <li expr:class="data:view.isHomepage ? &quot;selected&quot; : &quot;&quot;">
                   <a data-i18n="navHome" expr:href="data:blog.homepageUrl">🏠 Trang chủ</a>
                 </li>
-                <li><a data-i18n="navCatalogue" href="#section-catalogue">Danh mục Catalogue</a></li>
-                <li><a data-i18n="navNew" href="#section-new-products">Sản phẩm mới</a></li>
-                <li><a data-i18n="navBest" href="#section-best-sellers">Bán chạy</a></li>
-                <li><a data-i18n="navPromo" href="#section-promotions">Khuyến mãi</a></li>
-                <li><a data-i18n="navNews" href="#section-news">Tin tức</a></li>
+                <li><a data-i18n="navCatalogue" expr:href="data:blog.homepageUrl + &quot;#section-catalogue&quot;">Danh mục Catalogue</a></li>
+                <li><a data-i18n="navNew" expr:href="data:blog.homepageUrl + &quot;#section-new-products&quot;">Sản phẩm mới</a></li>
+                <li><a data-i18n="navBest" expr:href="data:blog.homepageUrl + &quot;#section-best-sellers&quot;">Bán chạy</a></li>
+                <li><a data-i18n="navPromo" expr:href="data:blog.homepageUrl + &quot;#section-promotions&quot;">Khuyến mãi</a></li>
+                <li><a data-i18n="navNews" expr:href="data:blog.homepageUrl + &quot;#section-news&quot;">Tin tức</a></li>
                 <b:loop values="data:links" var="link">
                   <b:if cond="data:link.href != data:blog.homepageUrl and data:link.title != &quot;Trang chủ&quot; and data:link.title != &quot;Home&quot;">
                     <li expr:class="data:link.isCurrentPage ? &quot;selected&quot; : &quot;&quot;">
@@ -998,6 +1040,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
               <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="featured" type="button">⭐ Nổi bật</button>
               <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="bestseller" type="button">🔥 Bán chạy</button>
               <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="tiered" type="button">🏷️ Giá sỉ bậc thang</button>
+              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="wishlist" type="button">❤️ Yêu thích (<span id="mn-wl-pill-count">0</span>)</button>
             </div>
             <div class="mn-sf-controls">
               <select aria-label="Chất liệu" id="mn-flt-material"><option value="">Mọi chất liệu</option></select>
@@ -1069,6 +1112,18 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <div class="mn-sk-card"><div class="mn-sk-box" style="aspect-ratio:1/1"></div><div class="mn-sk-box" style="height:18px;width:75%"></div><div class="mn-sk-box" style="height:20px;width:60%"></div></div>
             <div class="mn-sk-card"><div class="mn-sk-box" style="aspect-ratio:1/1"></div><div class="mn-sk-box" style="height:18px;width:80%"></div><div class="mn-sk-box" style="height:20px;width:50%"></div></div>
           </div>
+        </div>
+      </section>
+
+      <!-- Dải sản phẩm Đã xem gần đây -->
+      <section aria-label="Sản phẩm đã xem gần đây" class="mn-recent-sec" hidden="hidden" id="mn-recent-sec">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2 data-i18n="secRecentTitle">🕒 Sản Phẩm Đã Xem Gần Đây</h2>
+            <p data-i18n="secRecentDesc">Xem lại nhanh các mẫu thủy tinh vừa mở chi tiết trong phiên duyệt web</p>
+            <div class="mn-heading-line"></div>
+          </div>
+          <div class="mn-recent-strip" id="mn-grid-recent"></div>
         </div>
       </section>
 
@@ -1276,6 +1331,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                       <h1 data-i18n="ftLinkSearch">Tìm kiếm</h1>
                     </b:if>
                     <p><a data-i18n="btnClearSearch" expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
+                    <div id="mn-search-product-hits" style="margin:18px 0;text-align:left;"></div>
                   <b:else/>
                     <h2 data-i18n="secNewsTitle">Tin Tức</h2>
                     <p data-i18n="secNewsDesc">Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
@@ -1390,6 +1446,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             <button class="mn-btn-big is-accent" data-i18n="modalAddCart" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="mn-card-btn" hidden="hidden" id="mn-modal-add-carton" data-mn-act="modal-add-carton" style="flex:1;" type="button"></button>
+              <button class="mn-card-btn mn-wish-btn" id="mn-modal-wish-btn" data-mn-act="modal-toggle-wish" style="flex:1;" type="button">♡ Yêu thích</button>
               <button class="mn-card-btn" id="mn-modal-compare-btn" data-mn-act="modal-toggle-compare" style="flex:1;" type="button">⚖️ So sánh</button>
               <button class="mn-card-btn" data-mn-act="modal-copy-specs" style="flex:1;" type="button">📋 Copy thông số</button>
             </div>
@@ -1412,6 +1469,37 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <button aria-label="Đóng so sánh" class="mn-modal-close" data-mn-act="close-compare" type="button">&#10005;</button>
       </div>
       <div id="mn-compare-body" style="padding:18px;overflow:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Ngăn kéo Giỏ hàng nhanh & Đạt ngưỡng Freeship / Đóng thùng / Báo giá Zalo -->
+  <div aria-modal="true" class="mn-drawer-backdrop" id="mn-cart-drawer" role="dialog">
+    <div class="mn-drawer-panel">
+      <div class="mn-drawer-head">
+        <h3 data-i18n="drawerTitle">🛒 Giỏ hàng Lotus Glass</h3>
+        <button aria-label="Đóng giỏ hàng" class="mn-modal-close" data-mn-act="close-drawer" type="button">&#10005;</button>
+      </div>
+      <div class="mn-ship-meter" id="mn-drawer-ship-meter">
+        <div id="mn-drawer-ship-text">🚚 Miễn phí vận chuyển cho đơn từ 500.000đ</div>
+        <div class="mn-ship-bar-track"><div class="mn-ship-bar-fill" id="mn-drawer-ship-fill" style="width:0%"></div></div>
+      </div>
+      <div class="mn-drawer-quick-sku">
+        <input id="mn-drawer-sku-input" placeholder="Nhập nhanh mã SKU (vd: VTC223-1)…" type="text" />
+        <input class="is-qty" id="mn-drawer-sku-qty" min="1" max="999" type="number" value="1" />
+        <button class="mn-cmp-btn is-active" data-mn-act="drawer-sku-add" type="button">+ Thêm</button>
+      </div>
+      <div class="mn-drawer-body" id="mn-drawer-items"></div>
+      <div class="mn-drawer-foot">
+        <div class="mn-drawer-totals">
+          <span id="mn-drawer-pack-info">0 SP · 0 kg</span>
+          <strong id="mn-drawer-est-total" style="color:#0f172a;font-size:15px;">0đ</strong>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="mn-card-btn" data-mn-act="drawer-copy-zalo" style="flex:1;" type="button">📋 Copy Zalo</button>
+          <button class="mn-card-btn" data-mn-act="drawer-clear" style="flex:0 0 auto;border-color:#cbd5e1;color:#475569;background:#fff;" type="button">🗑️ Xóa</button>
+          <button class="mn-btn-big is-accent" data-i18n="drawerCheckout" data-mn-act="drawer-checkout" style="flex:2;" type="button">🛍️ Đặt hàng ngay</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1525,6 +1613,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     var activeFilterCatId = '';
     var sfFilters = { mode: 'all', material: '', brand: '', vol: '', sort: 'default', priced: false, vat: false, carton: false };
     var compareIds = [];
+    var WISH_KEY = 'mn_wishlist_v1';
+    var RECENT_KEY = 'mn_recent_viewed_v1';
+    var wishlistIds = [];
+    var recentIds = [];
+    try { wishlistIds = JSON.parse(localStorage.getItem(WISH_KEY) || '[]'); if (!Array.isArray(wishlistIds)) wishlistIds = []; } catch (e) { wishlistIds = []; }
+    try { recentIds = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (!Array.isArray(recentIds)) recentIds = []; } catch (e) { recentIds = []; }
     var LANG_KEY = 'mn_lang_v1';
     var LANG_MANUAL_KEY = 'mn_lang_manual_v1';
     var currentLang = 'vi';
@@ -1673,6 +1767,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         specWeight: 'Trọng lượng',
         specCarton: 'Quy cách thùng',
         specSold: 'Đã đặt mua',
+        secRecentTitle: '🕒 Sản Phẩm Đã Xem Gần Đây',
+        secRecentDesc: 'Xem lại nhanh các mẫu thủy tinh vừa mở chi tiết trong phiên duyệt web',
+        drawerTitle: '🛒 Giỏ hàng Lotus Glass',
+        drawerEmpty: 'Giỏ hàng của bạn đang trống. Hãy chọn sản phẩm hoặc nhập mã SKU phía trên.',
+        drawerCheckout: '🛍️ Đặt hàng ngay',
+        drawerFreeShipReady: '✓ Tuyệt vời! Đơn hàng đã đủ ngưỡng Miễn phí vận chuyển (≥ 500.000đ).',
+        drawerFreeShipNeed: '🚚 Mua thêm {left}đ để nhận Miễn phí vận chuyển (500.000đ).',
         terms: {
           'Trang chủ': 'Trang chủ', 'Home': 'Trang chủ',
           'Giới thiệu': 'Giới thiệu', 'Liên hệ': 'Liên hệ',
@@ -1824,6 +1925,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         specWeight: 'Weight',
         specCarton: 'Carton packing',
         specSold: 'Total ordered',
+        secRecentTitle: '🕒 Recently Viewed Products',
+        secRecentDesc: 'Quickly revisit Lotus Glass items you opened in this session',
+        drawerTitle: '🛒 Lotus Glass Cart',
+        drawerEmpty: 'Your cart is empty. Pick a product card or enter an SKU code above.',
+        drawerCheckout: '🛍️ Proceed to Order',
+        drawerFreeShipReady: '✓ Unlocked! This cart qualifies for Free Shipping (≥ 500,000 VND).',
+        drawerFreeShipNeed: '🚚 Add {left}đ more to unlock Free Shipping (500,000đ).',
         terms: {
           'Trang chủ': 'Home', 'Home': 'Home',
           'Giới thiệu': 'About Us', 'Liên hệ': 'Contact',
@@ -1975,6 +2083,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         specWeight: '重量',
         specCarton: '裝箱規格',
         specSold: '已訂購數量',
+        secRecentTitle: '🕒 最近瀏覽商品',
+        secRecentDesc: '快速回看您本次瀏覽過的 Lotus Glass 玻璃製品',
+        drawerTitle: '🛒 Lotus Glass 購物車',
+        drawerEmpty: '購物車目前是空的，請點選商品或輸入上方 SKU 編號加入。',
+        drawerCheckout: '🛍️ 立即前往下單',
+        drawerFreeShipReady: '✓ 已達標！此筆訂單可享免運優惠（滿 500,000 越盾）。',
+        drawerFreeShipNeed: '🚚 再加購 {left}đ 即可享免運優惠（滿 500,000 越盾）。',
         terms: {
           'Trang chủ': '首頁', 'Home': '首頁',
           'Giới thiệu': '關於我們', 'Liên hệ': '聯絡我們',
@@ -2374,7 +2489,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     });
     if (cartBtn) {
       cartBtn.addEventListener('click', function() {
-        window.dispatchEvent(new CustomEvent('mn:open-cart'));
+        openCartDrawer();
       });
     }
 
@@ -2440,8 +2555,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var raw = unitPriceOverride != null ? Number(unitPriceOverride) : Number(p.publicUnitPrice || 0);
       if (!(raw > 0)) return null;
       var price = raw;
-      if (sfFilters.vat && p.taxRate && !p.taxIncluded) {
-        price = Math.round(price * (1 + Number(p.taxRate) / 100));
+      var effTax = Number(p.taxRate || 0) > 0 ? Number(p.taxRate) : 8;
+      if (sfFilters.vat && !p.taxIncluded) {
+        price = Math.round(price * (1 + effTax / 100));
       }
       return price;
     }
@@ -2464,6 +2580,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }
       var hasTiers = Array.isArray(p.priceTiers) && p.priceTiers.length > 1;
       var isCmp = compareIds.indexOf(String(p.productId)) !== -1;
+      var isWish = wishlistIds.indexOf(String(p.productId)) !== -1;
       return '<article class="mn-shop-card">' +
         '<button type="button" class="mn-shop-media" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' +
           (badgeText ? '<span class="mn-badge-tag ' + esc(badgeClass) + '">' + esc(badgeText) + '</span>' : '') +
@@ -2481,7 +2598,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           '</div>' +
           '<div class="mn-cmp-row">' +
             '<span class="mn-sku-pill" style="background:#f8fafc;color:#475569;border:1px solid #e2e8f0;">' + (p.weightGram ? p.weightGram + 'g' : esc(p.brand || 'Lotus')) + '</span>' +
-            '<button type="button" class="mn-cmp-btn' + (isCmp ? ' is-active' : '') + '" data-mn-act="toggle-compare" data-mn-id="' + esc(p.productId) + '">' + (isCmp ? '✓ Đang so sánh' : '⚖️ So sánh') + '</button>' +
+            '<div style="display:flex;gap:4px;">' +
+              '<button type="button" class="mn-cmp-btn mn-wish-btn' + (isWish ? ' is-active' : '') + '" data-mn-act="toggle-wish" data-mn-id="' + esc(p.productId) + '">' + (isWish ? '♥' : '♡') + '</button>' +
+              '<button type="button" class="mn-cmp-btn' + (isCmp ? ' is-active' : '') + '" data-mn-act="toggle-compare" data-mn-id="' + esc(p.productId) + '">' + (isCmp ? '✓ So sánh' : '⚖️ So sánh') + '</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
       '</article>';
@@ -2491,6 +2611,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var p = productMap[String(productId)];
       if (!p) return;
       activeModalProduct = p;
+      recentIds = [String(p.productId)].concat(recentIds.filter(function(x) { return x !== String(p.productId); })).slice(0, 8);
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds)); } catch (e) {}
+      renderRecentStrip();
       try { if (p.sku) history.replaceState(null, '', '#product/' + encodeURIComponent(p.sku)); } catch (e) {}
       document.getElementById('mn-modal-title').textContent = p.productName;
       var mainUrl = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
@@ -2558,6 +2681,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         var inCmp = compareIds.indexOf(String(p.productId)) !== -1;
         cmpBtn.classList.toggle('is-active', inCmp);
         cmpBtn.textContent = inCmp ? '✓ Đang so sánh' : '⚖️ So sánh';
+      }
+      var wBtn = document.getElementById('mn-modal-wish-btn');
+      if (wBtn) {
+        var inWish = wishlistIds.indexOf(String(p.productId)) !== -1;
+        wBtn.classList.toggle('is-active', inWish);
+        wBtn.textContent = inWish ? '♥ Đã thích' : '♡ Yêu thích';
       }
       document.getElementById('mn-product-modal').classList.add('is-open');
     }
@@ -2672,6 +2801,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         if (sfFilters.mode === 'featured' && !p.isFeatured) return false;
         if (sfFilters.mode === 'bestseller' && !(Number(p.soldCount || 0) > 0 || p.isFeatured)) return false;
         if (sfFilters.mode === 'tiered' && !(Array.isArray(p.priceTiers) && p.priceTiers.length > 1)) return false;
+        if (sfFilters.mode === 'wishlist' && wishlistIds.indexOf(String(p.productId)) === -1) return false;
         if (sfFilters.material && String(p.material || '') !== sfFilters.material) return false;
         if (sfFilters.brand && String(p.brand || '') !== sfFilters.brand) return false;
         if (sfFilters.vol) {
@@ -2807,6 +2937,21 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         brandSel.innerHTML = '<option value="">Mọi thương hiệu</option>' + brands.map(function(b) { return '<option value="' + esc(b) + '"' + (sfFilters.brand === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('');
       }
       syncCompareBar();
+      syncWishlistPills();
+      renderRecentStrip();
+      var searchHitBox = document.getElementById('mn-search-product-hits');
+      if (searchHitBox) {
+        var sq = String(new URLSearchParams(window.location.search).get('q') || '').trim();
+        var sqNorm = normSearchText(sq);
+        var sMatches = sqNorm
+          ? allProds.filter(function(p) { return normSearchText([p.sku, p.barcode, p.productName, p.categoryName, p.brand, p.material].join(' ')).indexOf(sqNorm) !== -1; })
+          : [];
+        searchHitBox.innerHTML = sMatches.length
+          ? '<h3>🛍️ Sản phẩm Lotus Glass khớp "' + esc(sq) + '" (' + sMatches.length + ')</h3><div class="mn-feed-grid">' +
+            sMatches.slice(0, 12).map(function(p) { return renderProductCard(p, p.isFeatured ? d('badgeFeatured') : '', 'mn-badge-best'); }).join('') +
+            '</div>'
+          : (sq ? '<div class="mn-feed-empty">Không tìm thấy sản phẩm có mã/tên "' + esc(sq) + '" trong danh mục hiện có.</div>' : '');
+      }
       if (window.location.hash && window.location.hash.indexOf('#product/') === 0 && !activeModalProduct) {
         var targetSku = decodeURIComponent(window.location.hash.slice(9)).toUpperCase();
         var matchProd = allProds.find(function(p) { return String(p.sku || '').toUpperCase() === targetSku; });
@@ -2827,6 +2972,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (!actEl) {
         if (ev.target && ev.target.id === 'mn-product-modal') closeProductModal();
         if (ev.target && ev.target.id === 'mn-compare-modal') ev.target.classList.remove('is-open');
+        if (ev.target && ev.target.id === 'mn-cart-drawer') closeCartDrawer();
         return;
       }
       var act = actEl.getAttribute('data-mn-act');
@@ -2878,6 +3024,73 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (act === 'open-compare') { openCompareModal(); return; }
       if (act === 'close-compare') { var cw = document.getElementById('mn-compare-modal'); if (cw) cw.classList.remove('is-open'); return; }
       if (act === 'clear-compare') { compareIds = []; syncCompareBar(); var cw2 = document.getElementById('mn-compare-modal'); if (cw2) cw2.classList.remove('is-open'); return; }
+      if (act === 'close-drawer') { closeCartDrawer(); return; }
+      if (act === 'drawer-inc' || act === 'drawer-dec' || act === 'drawer-remove') {
+        var cartArr = getLocalCart();
+        var itemIdx = cartArr.findIndex(function(x) { return String(x.productId) === String(id); });
+        if (itemIdx !== -1) {
+          if (act === 'drawer-remove') cartArr.splice(itemIdx, 1);
+          else {
+            var nq = Math.max(0, Number(cartArr[itemIdx].quantity || 1) + (act === 'drawer-inc' ? 1 : -1));
+            if (nq <= 0) cartArr.splice(itemIdx, 1);
+            else cartArr[itemIdx].quantity = Math.min(999, nq);
+          }
+          setLocalCart(cartArr);
+        }
+        return;
+      }
+      if (act === 'drawer-clear') { setLocalCart([]); return; }
+      if (act === 'drawer-sku-add') {
+        var skuInp = document.getElementById('mn-drawer-sku-input');
+        var qtyInp = document.getElementById('mn-drawer-sku-qty');
+        var qCode = String((skuInp && skuInp.value) || '').trim().toUpperCase();
+        var qNum = Math.max(1, Math.min(999, parseInt((qtyInp && qtyInp.value) || '1', 10) || 1));
+        var prodFound = (sfData.products || []).find(function(x) { return String(x.sku || '').toUpperCase() === qCode || String(x.barcode || '').toUpperCase() === qCode; });
+        if (prodFound) {
+          addProductToCart(prodFound, qNum);
+          if (skuInp) skuInp.value = '';
+          renderCartDrawer();
+        } else if (skuInp) {
+          skuInp.focus();
+          skuInp.style.borderColor = '#ef4444';
+          setTimeout(function() { if (skuInp) skuInp.style.borderColor = ''; }, 1500);
+        }
+        return;
+      }
+      if (act === 'drawer-copy-zalo') {
+        var curCart = getLocalCart();
+        var msgLines = curCart.map(function(it) {
+          var pInfo = productMap[String(it.productId)] || {};
+          return '- [' + (it.sku || pInfo.sku || '') + '] ' + (it.productName || pInfo.productName || '') + ' x ' + it.quantity;
+        });
+        var summaryTxt = 'Báo giá Lotus Glass (' + curCart.length + ' mặt hàng):\n' + msgLines.join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(summaryTxt).catch(function() {});
+        actEl.textContent = '✓ Đã copy Zalo';
+        setTimeout(function() { actEl.textContent = '📋 Copy Zalo'; }, 2000);
+        return;
+      }
+      if (act === 'drawer-checkout') {
+        closeCartDrawer();
+        window.dispatchEvent(new CustomEvent('mn:open-cart'));
+        return;
+      }
+      if (act === 'toggle-wish' || act === 'modal-toggle-wish') {
+        var wid = String(act === 'modal-toggle-wish' && activeModalProduct ? activeModalProduct.productId : id);
+        if (!wid) return;
+        var wPos = wishlistIds.indexOf(wid);
+        if (wPos !== -1) wishlistIds.splice(wPos, 1);
+        else wishlistIds.unshift(wid);
+        wishlistIds = wishlistIds.slice(0, 60);
+        try { localStorage.setItem(WISH_KEY, JSON.stringify(wishlistIds)); } catch (e) {}
+        syncWishlistPills();
+        if (act === 'modal-toggle-wish') {
+          var wNow = wishlistIds.indexOf(wid) !== -1;
+          actEl.classList.toggle('is-active', wNow);
+          actEl.textContent = wNow ? '♥ Đã thích' : '♡ Yêu thích';
+        }
+        if (sfFilters.mode === 'wishlist') applyCombinedFilters(false);
+        return;
+      }
       if (act === 'sf-mode') {
         sfFilters.mode = actEl.getAttribute('data-mn-mode') || 'all';
         document.querySelectorAll('#mn-sf-quick-pills .mn-sf-pill').forEach(function(b) { b.classList.toggle('is-active', b === actEl); });
@@ -2951,13 +3164,133 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     document.addEventListener('keydown', function(ev) {
       if (ev.key === 'Escape') {
         closeProductModal();
+        closeCartDrawer();
         var cw = document.getElementById('mn-compare-modal');
         if (cw) cw.classList.remove('is-open');
       }
     });
 
+    function getLocalCart() {
+      try {
+        var arr = JSON.parse(localStorage.getItem('mn_customer_cart_v1') || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    }
+
+    function setLocalCart(arr) {
+      try { localStorage.setItem('mn_customer_cart_v1', JSON.stringify(arr || [])); } catch (e) {}
+      var totalCount = (arr || []).reduce(function(s, i) { return s + (Number(i && i.quantity) || 0); }, 0);
+      syncHeaderCart(totalCount);
+      try { window.dispatchEvent(new CustomEvent('mn:cart-sync-from-drawer')); } catch (e) {}
+      renderCartDrawer();
+    }
+
+    function renderCartDrawer() {
+      var listEl = document.getElementById('mn-drawer-items');
+      var shipText = document.getElementById('mn-drawer-ship-text');
+      var shipFill = document.getElementById('mn-drawer-ship-fill');
+      var packEl = document.getElementById('mn-drawer-pack-info');
+      var totalEl = document.getElementById('mn-drawer-est-total');
+      if (!listEl) return;
+      var items = getLocalCart();
+      var totalEst = 0, totalQty = 0, totalGrams = 0;
+      if (!items.length) {
+        listEl.innerHTML = '<div class="mn-feed-empty">' + esc(d('drawerEmpty')) + '</div>';
+      } else {
+        listEl.innerHTML = items.map(function(it) {
+          var p = productMap[String(it.productId)] || {};
+          var qty = Math.max(1, Number(it.quantity || 1));
+          var unitP = Number(p.publicUnitPrice || 0);
+          var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
+          totalQty += qty;
+          totalEst += unitP * qty;
+          totalGrams += Number(p.weightGram || 0) * qty;
+          return '<div class="mn-drawer-item">' +
+            '<img src="' + esc(img) + '" alt="' + esc(it.productName || p.productName || '') + '" />' +
+            '<div>' +
+              '<strong style="font-size:13.5px;display:block;line-height:1.3;">' + esc(it.productName || p.productName || it.sku) + '</strong>' +
+              '<div style="font-size:12px;color:#64748b;margin:2px 0;">SKU: ' + esc(it.sku || p.sku || '') + (unitP ? ' · ' + fmtVnd(unitP) : '') + '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">' +
+                '<div style="display:flex;align-items:center;gap:4px;">' +
+                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-dec" data-mn-id="' + esc(it.productId) + '">−</button>' +
+                  '<strong style="min-width:26px;text-align:center;">' + qty + '</strong>' +
+                  '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-inc" data-mn-id="' + esc(it.productId) + '">+</button>' +
+                '</div>' +
+                '<button type="button" class="mn-cmp-btn" style="color:#be123c;" data-mn-act="drawer-remove" data-mn-id="' + esc(it.productId) + '">✕</button>' +
+              '</div>' +
+            '</div></div>';
+        }).join('');
+      }
+      var shipTarget = 500000;
+      var pct = Math.min(100, Math.round((totalEst / shipTarget) * 100));
+      if (shipFill) shipFill.style.width = pct + '%';
+      if (shipText) {
+        if (totalEst >= shipTarget) shipText.textContent = d('drawerFreeShipReady');
+        else shipText.textContent = String(d('drawerFreeShipNeed')).replace('{left}', new Intl.NumberFormat('vi-VN').format(Math.max(0, shipTarget - totalEst)));
+      }
+      if (packEl) packEl.textContent = totalQty + ' ' + d('unitProducts') + (totalGrams > 0 ? ' · ~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '');
+      if (totalEl) totalEl.textContent = totalEst > 0 ? fmtVnd(totalEst) : '—';
+    }
+
+    function openCartDrawer() {
+      var dr = document.getElementById('mn-cart-drawer');
+      if (!dr) { window.dispatchEvent(new CustomEvent('mn:open-cart')); return; }
+      renderCartDrawer();
+      dr.classList.add('is-open');
+    }
+
+    function closeCartDrawer() {
+      var dr = document.getElementById('mn-cart-drawer');
+      if (dr) dr.classList.remove('is-open');
+    }
+
+    function syncWishlistPills() {
+      var cntEl = document.getElementById('mn-wl-pill-count');
+      if (cntEl) cntEl.textContent = String(wishlistIds.length);
+      document.querySelectorAll('.mn-wish-btn[data-mn-id]').forEach(function(btn) {
+        var on = wishlistIds.indexOf(String(btn.getAttribute('data-mn-id'))) !== -1;
+        btn.classList.toggle('is-active', on);
+        btn.textContent = on ? '♥' : '♡';
+      });
+    }
+
+    function renderRecentStrip() {
+      var sec = document.getElementById('mn-recent-sec');
+      var grid = document.getElementById('mn-grid-recent');
+      if (!sec || !grid) return;
+      var items = recentIds.map(function(id) { return productMap[id]; }).filter(Boolean);
+      if (!items.length) { sec.hidden = true; return; }
+      sec.hidden = false;
+      grid.innerHTML = items.map(function(p) {
+        var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
+        var unitP = effectiveDisplayPrice(p);
+        return '<button type="button" class="mn-recent-card" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' +
+          '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(p.productName) + '" />' +
+          '<strong style="font-size:12.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">' + esc(p.productName) + '</strong>' +
+          '<span style="font-size:12px;color:#0f766e;font-weight:800;">' + (unitP ? fmtVnd(unitP) : esc(p.sku)) + '</span>' +
+        '</button>';
+      }).join('');
+    }
+
+    // Hỗ trợ /search?q=... chạy thẳng Storefront Search trên Blog
+    var _origLoadPublicStorefront = loadPublicStorefront;
+    function loadPublicStorefrontForAllPages(langOverride) {
+      if (!document.getElementById('mn-db-catalogue') && !document.getElementById('mn-search-product-hits')) return;
+      if (document.getElementById('mn-db-catalogue')) { _origLoadPublicStorefront(langOverride); return; }
+      var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
+      if (!baseUrl) return;
+      var url = new URL(baseUrl);
+      url.searchParams.set('action', 'storefront');
+      var reqLang = toApiLang(langOverride || currentLang);
+      if (reqLang && reqLang !== 'vi') url.searchParams.set('lang', reqLang);
+      fetch(url.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(json) { if (json && json.success !== false) renderStorefront(json); })
+        .catch(function() {});
+    }
+
     // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront&lang=... + SWR localStorage cache hiển thị tức thì)
-    var SF_CACHE_PREFIX = 'mn_public_storefront_v2:';
+    var SF_CACHE_PREFIX = 'mn_public_storefront_v3:';
     var SF_CACHE_TTL_MS = 1800000;
     function loadPublicStorefront(langOverride) {
       if (!document.getElementById('mn-db-catalogue')) return;
@@ -3035,7 +3368,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       } catch (e) {}
       normalizeNavLinks();
       applyI18n(initialLang);
-      loadPublicStorefront(initialLang);
+      loadPublicStorefrontForAllPages(initialLang);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootStorefrontAndI18n, { once: true });

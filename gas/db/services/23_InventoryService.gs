@@ -1391,5 +1391,59 @@ function mnInventoryGetStaffWorkspace_(principal) {
     reservations=reservations.slice(0,120);
   }
 
-  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements,reservations};
+  let kvSourceItems=[],openOrderItems=[];
+  if(canManageOps) {
+    const kvOrdersById={};
+    MN_DB.all('KVSourceOrders').forEach(ko=>{kvOrdersById[String(ko.kv_order_id)]=ko;});
+    const inbByKvItem={},inbByOrderItem={},allocByOrderItem={};
+    MN_DB.all('InboundReservations').forEach(ir=>{
+      if(['RELEASED','CANCELLED'].includes(String(ir.reservation_status))) return;
+      const comm=Number(ir.quantity_committed||0),rcv=Number(ir.quantity_received_linked||0);
+      inbByKvItem[String(ir.kv_item_id)]=(inbByKvItem[String(ir.kv_item_id)]||0)+comm;
+      if(['ACTIVE','PARTIAL'].includes(String(ir.reservation_status))) {
+        inbByOrderItem[String(ir.order_item_id)]=(inbByOrderItem[String(ir.order_item_id)]||0)+Math.max(0,comm-rcv);
+      }
+    });
+    MN_DB.all('Allocations').forEach(a=>{
+      const rem=Math.max(0,Number(a.quantity_allocated||0)-Number(a.quantity_fulfilled||0)-Number(a.quantity_released||0));
+      allocByOrderItem[String(a.order_item_id)]=(allocByOrderItem[String(a.order_item_id)]||0)+rem;
+    });
+    const kvOrdMap={},oiOrdMap={};
+    MN_DB.all('SalesOrders').forEach(o=>{oiOrdMap[String(o.sales_order_id)]=o;});
+    MN_DB.all('KVSourceItems').forEach(ki=>{
+      const ko=kvOrdersById[String(ki.kv_order_id)]||{};
+      if(String(ko.source_scope_code)!=='MN_PPTANSAIGON') return;
+      const available=Math.max(0,Number(ki.source_quantity||0)-(inbByKvItem[String(ki.kv_item_id)]||0));
+      if(available<=0) return;
+      kvOrdMap[String(ki.kv_item_id)]={
+        kvItemId:ki.kv_item_id,kvOrderId:ki.kv_order_id,
+        sourceOrderCode:ko.source_order_code||ko.source_order_id||'',
+        sourceCustomerName:ko.source_customer_name||'',
+        sourceSku:ki.source_sku||'',sourceProductName:ki.source_product_name||'',
+        sourceUnit:ki.source_unit||'',sourceQuantity:Number(ki.source_quantity||0),
+        availableQty:available
+      };
+    });
+    kvSourceItems=Object.values(kvOrdMap).slice(0,150);
+    MN_DB.all('SalesOrderItems').forEach(oi=>{
+      const o=oiOrdMap[String(oi.sales_order_id)]||{};
+      if(!['CONFIRMED','WAITING_INBOUND','PARTIALLY_ALLOCATED','ALLOCATED'].includes(String(o.fulfillment_status))) return;
+      const pr=productsById[String(oi.product_id)]||{};
+      const target=Math.max(0,Number(oi.quantity_confirmed||0)-Number(oi.quantity_delivered||0)-Number(oi.quantity_returned||0));
+      const committed=(allocByOrderItem[String(oi.order_item_id)]||0)+(inbByOrderItem[String(oi.order_item_id)]||0);
+      const remainingToCommit=Math.max(0,target-committed);
+      if(remainingToCommit<=0) return;
+      openOrderItems.push({
+        orderItemId:oi.order_item_id,orderId:oi.sales_order_id,
+        orderCode:o.order_code||oi.sales_order_id,
+        productId:oi.product_id,sku:pr.sku||oi.sku_snapshot||'',
+        productName:pr.product_name||oi.product_name_snapshot||'',
+        unitCode:oi.unit_snapshot||'',quantityConfirmed:Number(oi.quantity_confirmed||0),
+        remainingToCommit:remainingToCommit
+      });
+    });
+    openOrderItems=openOrderItems.slice(0,150);
+  }
+
+  return {success:true,warehouses,balances,productTotals,receipts,adjustments,movements,reservations,kvSourceItems,openOrderItems};
 }

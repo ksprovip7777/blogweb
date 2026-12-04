@@ -709,11 +709,152 @@ function mnFinanceGetStaffWorkspace_(principal) {
     evaluationPeriod:r.evaluation_period||'',status:r.status||''
   }));
 
+  const _custMap={},_rewardMap={};
+  MN_DB.all('Customers').forEach(c=>{_custMap[String(c.customer_id)]=c;});
+  MN_DB.all('RewardCatalog').forEach(r=>{_rewardMap[String(r.reward_id)]=r;});
+  const redemptions=MN_DB.all('RewardRedemptions').slice().sort((a,b)=>
+    Date.parse(b.redeemed_at||0)-Date.parse(a.redeemed_at||0)
+  ).slice(0,100).map(rd=>{
+    const c=_custMap[String(rd.customer_id)]||{};
+    const rw=_rewardMap[String(rd.reward_id)]||{};
+    return {
+      redemptionId:rd.redemption_id,redemptionCode:rd.redemption_code||'',
+      customerId:rd.customer_id,customerName:c.customer_name||'',customerCode:c.customer_code||'',
+      rewardId:rd.reward_id,rewardCode:rw.reward_code||'',rewardName:rw.reward_name||'',
+      pointsUsed:Number(rd.points_used||0),rewardValue:Number(rd.reward_value||0),
+      redeemedAt:rd.redeemed_at||'',redemptionStatus:rd.redemption_status||'',
+      notes:rd.notes||''
+    };
+  });
+
   return {
     success:true,receipts,allocations,vatRequests,
     openOrders:openOrders.slice(0,150),
     supplierSummaries:Object.values(supMap),
     supplierEntries:supEntries.slice(0,80),
-    rewards,loyaltyPrograms,tierRules
+    rewards,loyaltyPrograms,tierRules,redemptions
   };
+}
+
+function mnFinanceSaveReward_(input,principal) {
+  mnFinanceRequire_(principal,'LOYALTY.ADJUST');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được quản lý danh mục quà tặng.');
+  input=input||{};
+  const code=mnCatalogText_(input.reward_code||input.rewardCode,'mã quà tặng').toUpperCase();
+  const name=mnCatalogText_(input.reward_name||input.rewardName,'tên quà tặng');
+  const rewardType=String(input.reward_type||input.rewardType||'VOUCHER').trim().toUpperCase();
+  mnAssert_(['GIFT','VOUCHER','DISCOUNT'].includes(rewardType),'Loại quà phải là GIFT, VOUCHER hoặc DISCOUNT.');
+  const pointsReq=Math.floor(Number(input.points_required!=null?input.points_required:input.pointsRequired));
+  mnAssert_(Number.isFinite(pointsReq)&&pointsReq>0,'Điểm quy đổi phải lớn hơn 0.');
+  const rewardVal=Number(input.reward_value!=null?input.reward_value:input.rewardValue||0);
+  mnAssert_(Number.isFinite(rewardVal)&&rewardVal>=0,'Giá trị quà không được âm.');
+  const stockRaw=input.stock_quantity!==undefined?input.stock_quantity:input.stockQuantity;
+  const stock=(stockRaw===''||stockRaw===null||stockRaw===undefined)?'':Math.floor(Number(stockRaw));
+  if(stock!=='') mnAssert_(Number.isFinite(stock)&&stock>=0,'Tồn quà không được âm.');
+  const validFrom=String(input.valid_from||input.validFrom||mnNow_()).trim();
+  const validTo=String(input.valid_to||input.validTo||'').trim();
+  const status=String(input.status||'ACTIVE').trim().toUpperCase();
+  mnAssert_(['ACTIVE','INACTIVE'].includes(status),'Trạng thái quà phải là ACTIVE hoặc INACTIVE.');
+
+  return MN_DB.withLock(()=>{
+    const id=String(input.reward_id||input.rewardId||'').trim();
+    const existing=id
+      ?MN_DB.byId('RewardCatalog',id)
+      :MN_DB.all('RewardCatalog').find(r=>String(r.reward_code).toUpperCase()===code);
+    if(existing) {
+      const updated=MN_DB.updateUnlocked_('RewardCatalog',existing.reward_id,{
+        reward_code:code,reward_name:name,reward_type:rewardType,
+        points_required:pointsReq,reward_value:rewardVal,stock_quantity:stock,
+        valid_from:existing.valid_from||validFrom,valid_to:validTo,status:status
+      },principal.userId,String(input.reason||'Cập nhật quà tặng Loyalty')).data;
+      return {success:true,rewardId:updated.reward_id,rewardCode:updated.reward_code,status:updated.status};
+    }
+    const created=MN_DB.insertUnlocked_('RewardCatalog',{
+      reward_id:mnId_(),reward_code:code,reward_name:name,reward_type:rewardType,
+      points_required:pointsReq,reward_value:rewardVal,stock_quantity:stock,
+      valid_from:validFrom,valid_to:validTo,status:status
+    },principal.userId).data;
+    return {success:true,rewardId:created.reward_id,rewardCode:created.reward_code,status:created.status};
+  });
+}
+
+function mnFinanceReviewRedemption_(redemptionId,decision,notes,principal) {
+  mnFinanceRequire_(principal,'LOYALTY.ADJUST');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được xử lý đổi quà.');
+  const nextStatus=String(decision||'').trim().toUpperCase();
+  mnAssert_(['APPROVED','FULFILLED','REJECTED','CANCELLED'].includes(nextStatus),
+    'Trạng thái đổi quà phải là APPROVED, FULFILLED, REJECTED hoặc CANCELLED.');
+  return MN_DB.withLock(()=>{
+    const rd=MN_DB.byId('RewardRedemptions',mnCatalogText_(redemptionId,'mã yêu cầu đổi quà'));
+    mnAssert_(rd,'Không tìm thấy yêu cầu đổi quà.');
+    const cur=String(rd.redemption_status||'PENDING');
+    if(cur===nextStatus) return {success:true,unchanged:true,redemptionId:rd.redemption_id,status:cur};
+    mnAssert_(['PENDING','APPROVED'].includes(cur),'Yêu cầu đổi quà đã đóng, không thể đổi trạng thái.');
+    MN_DB.updateUnlocked_('RewardRedemptions',rd.redemption_id,{
+      redemption_status:nextStatus,
+      processed_by:principal.userId,
+      notes:[rd.notes,String(notes||'').trim()].filter(Boolean).join(' · ')
+    },principal.userId,'Xử lý đổi quà Loyalty -> '+nextStatus);
+    if(['REJECTED','CANCELLED'].includes(nextStatus)) {
+      const refundId=rd.redemption_id+':REFUND';
+      if(!MN_DB.byId('PointTransactions',refundId)) {
+        const balance=mnFinanceGetLoyaltyBalance_(rd.customer_id,principal).balance;
+        const pts=Number(rd.points_used||0);
+        MN_DB.insertUnlocked_('PointTransactions',{
+          point_transaction_id:refundId,customer_id:rd.customer_id,sales_order_id:'',
+          transaction_type:'ADJUSTMENT',points_change:pts,
+          points_before:balance,points_after:balance+pts,eligible_amount:'',
+          transaction_at:mnNow_(),reference_id:rd.redemption_id,
+          reason:'Hoàn điểm do '+nextStatus+' đổi quà '+rd.redemption_code
+        },principal.userId);
+      }
+    }
+    return {success:true,redemptionId:rd.redemption_id,status:nextStatus};
+  });
+}
+
+function mnFinanceSaveLoyaltyProgram_(input,principal) {
+  mnFinanceRequire_(principal,'LOYALTY.ADJUST');
+  mnAssert_(mnAuthzHasRole_(principal,'ADMIN'),'Chỉ Admin được cấu hình chương trình Loyalty.');
+  input=input||{};
+  const code=mnCatalogText_(input.program_code||input.programCode,'mã chương trình').toUpperCase();
+  const name=mnCatalogText_(input.program_name||input.programName,'tên chương trình');
+  const issuer=String(input.program_issuer||input.programIssuer||'NPP_INTERNAL').trim().toUpperCase();
+  mnAssert_(['NPP_INTERNAL','PLVT_COMPANY','OTHER'].includes(issuer),'Đơn vị phát hành không hợp lệ.');
+  const baseAmtRaw=input.base_amount_per_point!==undefined?input.base_amount_per_point:input.baseAmountPerPoint;
+  const baseAmt=(baseAmtRaw===''||baseAmtRaw===null||baseAmtRaw===undefined)?'':Number(baseAmtRaw);
+  if(baseAmt!=='') mnAssert_(Number.isFinite(baseAmt)&&baseAmt>0,'Mức tiền quy đổi phải > 0.');
+  const basePtsRaw=input.base_points_per_unit!==undefined?input.base_points_per_unit:input.basePointsPerUnit;
+  const basePts=(basePtsRaw===''||basePtsRaw===null||basePtsRaw===undefined)?'':Number(basePtsRaw);
+  const status=String(input.program_status||input.programStatus||'ACTIVE').trim().toUpperCase();
+  mnAssert_(['DRAFT','ACTIVE','SUSPENDED','ENDED','NEEDS_OFFICIAL_RULES'].includes(status),'Trạng thái CT không hợp lệ.');
+  const validFrom=String(input.valid_from||input.validFrom||mnNow_()).trim();
+  const validTo=String(input.valid_to||input.validTo||'').trim();
+
+  return MN_DB.withLock(()=>{
+    const id=String(input.loyalty_program_id||input.loyaltyProgramId||'').trim();
+    const existing=id
+      ?MN_DB.byId('LoyaltyPrograms',id)
+      :MN_DB.all('LoyaltyPrograms').find(p=>String(p.program_code).toUpperCase()===code);
+    const patch={
+      program_code:code,program_name:name,program_issuer:issuer,
+      currency_basis:String(input.currency_basis||'VND').trim().toUpperCase()||'VND',
+      base_amount_per_point:baseAmt,base_points_per_unit:basePts,
+      calculation_formula_json:String(input.calculation_formula_json||'{}'),
+      qualifying_event:String(input.qualifying_event||'DELIVERED_AND_FULLY_PAID').trim(),
+      requires_successful_delivery:input.requires_successful_delivery!==false&&input.requires_successful_delivery!=='false',
+      requires_full_payment:input.requires_full_payment!==false&&input.requires_full_payment!=='false',
+      return_reversal_policy_json:String(input.return_reversal_policy_json||'{}'),
+      valid_from:existing?(existing.valid_from||validFrom):validFrom,
+      valid_to:validTo,program_status:status,
+      source_notice_id:String(input.source_notice_id||'').trim(),
+      notes:String(input.notes||'').trim()
+    };
+    if(existing) {
+      const updated=MN_DB.updateUnlocked_('LoyaltyPrograms',existing.loyalty_program_id,patch,principal.userId,'Cập nhật chương trình Loyalty').data;
+      return {success:true,loyaltyProgramId:updated.loyalty_program_id,programCode:updated.program_code,status:updated.program_status};
+    }
+    const created=MN_DB.insertUnlocked_('LoyaltyPrograms',Object.assign({loyalty_program_id:mnId_()},patch),principal.userId).data;
+    return {success:true,loyaltyProgramId:created.loyalty_program_id,programCode:created.program_code,status:created.program_status};
+  });
 }

@@ -603,3 +603,45 @@ function mnCrmBulkCreateCustomers_(input, principal) {
   });
 }
 
+function mnCrmSaveTierRule_(input, principal) {
+  mnAuthzRequirePermission_(principal, 'CUSTOMER.UPDATE');
+  mnAssert_(mnAuthzHasRole_(principal, 'ADMIN'), 'Chỉ Admin được cấu hình quy tắc hạng khách hàng.');
+  input = input || {};
+  const tierCode = mnCatalogText_(input.tier_code || input.tierCode, 'mã hạng').toUpperCase();
+  const tierName = mnCatalogText_(input.tier_name || input.tierName, 'tên hạng');
+  const minPurchase = Number(input.min_purchase_amount != null ? input.min_purchase_amount : input.minPurchaseAmount);
+  mnAssert_(Number.isFinite(minPurchase) && minPurchase >= 0, 'Doanh số tối thiểu phải là số không âm.');
+  const evalPeriod = mnCatalogText_(input.evaluation_period || input.evaluationPeriod || 'YEARLY', 'kỳ xét hạng').toUpperCase();
+  const status = String(input.status || 'ACTIVE').trim().toUpperCase();
+  mnAssert_(['ACTIVE', 'INACTIVE'].includes(status), 'Trạng thái quy tắc hạng phải là ACTIVE hoặc INACTIVE.');
+  const validFrom = String(input.valid_from || input.validFrom || mnNow_()).trim();
+  const validTo = String(input.valid_to || input.validTo || '').trim();
+  const benefitsJson = typeof input.benefits_json === 'string' && input.benefits_json.trim()
+    ? input.benefits_json.trim() : JSON.stringify(input.benefits || {});
+
+  return MN_DB.withLock(() => {
+    const now = mnNow_();
+    const ruleId = String(input.tier_rule_id || input.tierRuleId || '').trim();
+    const existing = ruleId
+      ? MN_DB.byId('CustomerTierRules', ruleId)
+      : MN_DB.all('CustomerTierRules').find(r => String(r.tier_code).toUpperCase() === tierCode);
+    if (existing) {
+      const updated = MN_DB.updateUnlocked_('CustomerTierRules', existing.tier_rule_id, {
+        tier_code: tierCode, tier_name: tierName, min_purchase_amount: minPurchase,
+        evaluation_period: evalPeriod, benefits_json: benefitsJson,
+        valid_from: existing.valid_from || validFrom, valid_to: validTo,
+        status: status, updated_at: now, updated_by: principal.userId
+      }, principal.userId, String(input.reason || 'Cập nhật quy tắc hạng khách hàng')).data;
+      return { success: true, tierRuleId: updated.tier_rule_id, tierCode: updated.tier_code, status: updated.status };
+    }
+    const created = MN_DB.insertUnlocked_('CustomerTierRules', {
+      tier_rule_id: mnId_(), tier_code: tierCode, tier_name: tierName,
+      min_purchase_amount: minPurchase, evaluation_period: evalPeriod,
+      benefits_json: benefitsJson, retention_rules_json: '{}', downgrade_rules_json: '{}',
+      valid_from: validFrom, valid_to: validTo, status: status,
+      created_at: now, created_by: principal.userId, updated_at: now, updated_by: principal.userId
+    }, principal.userId).data;
+    return { success: true, tierRuleId: created.tier_rule_id, tierCode: created.tier_code, status: created.status };
+  });
+}
+

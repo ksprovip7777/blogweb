@@ -1284,3 +1284,388 @@ test('Full-schema serializer enrichments expose every backend domain entity & co
   assert.ok(Array.isArray(promoWs.claims));
   assert.ok(Array.isArray(promoWs.loyaltyPrograms));
 });
+
+test('Storefront zh-TW glossary/numeric guard, COUNTER_PICKUP without address & self-service change password', () => {
+  const { gas, admin, customer } = setupFullEnvironment();
+
+  gas.ctx.LanguageApp = {
+    calls: 0,
+    translate(text, _src, dst) {
+      this.calls++;
+      return String(text).split('\n[[MN_I18N_SEP_91]]\n').map(part => '[' + dst + '] ' + part).join('\n[[MN_I18N_SEP_91]]\n');
+    }
+  };
+
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'GLS-1', category_name: 'Ly thủy tinh' } });
+  const uCai = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'CAI', unit_name: 'Cái' } });
+  const uBo = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'BO', unit_name: 'Bộ' } });
+  const uHop = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'HOP', unit_name: 'Hộp' } });
+  assert.equal(cat.success && uCai.success && uBo.success && uHop.success, true);
+
+  const p1 = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: { sku: 'LG-GLS-205', product_name: 'Ly thủy tinh 205ml', category_id: cat.id, unit_id: uCai.id, volume_ml: 205, description: '205 ml' }
+  });
+  const p2 = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: { sku: 'LG-SET-06', product_name: 'Bộ ly 6 chiếc', category_id: cat.id, unit_id: uBo.id }
+  });
+  const p3 = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: { sku: 'LG-BOX-01', product_name: 'Hộp quà pha lê', category_id: cat.id, unit_id: uHop.id }
+  });
+  const pl = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: { price_list_code: 'PL-RET', price_list_name: 'Bảng giá lẻ', customer_type: 'RETAIL', priority: 10, valid_from: '2026-01-01T00:00:00Z' }
+  });
+  assert.equal(pl.success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreateTaxRule',
+    sessionToken: admin,
+    input: { rule_name: 'VAT 8% Retail', customer_type: 'RETAIL', tax_rate: 8, tax_included: false, valid_from: '2026-01-01T00:00:00Z' }
+  }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: p1.id, unit_id: uCai.id, unit_price: 25000 } }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: p2.id, unit_id: uBo.id, unit_price: 150000 } }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: p3.id, unit_id: uHop.id, unit_price: 220000 } }).success, true);
+
+  const sfZh = gas.get({ action: 'storefront', lang: 'zh-TW' });
+  assert.equal(sfZh.success, true);
+  assert.equal(sfZh.language, 'zh-TW');
+  const zh1 = sfZh.products.find(p => p.sku === 'LG-GLS-205');
+  const zh2 = sfZh.products.find(p => p.sku === 'LG-SET-06');
+  const zh3 = sfZh.products.find(p => p.sku === 'LG-BOX-01');
+  assert.equal(zh1.unitName, '個');
+  assert.equal(zh1.description, '205 ml');
+  assert.equal(zh2.unitName, '組');
+  assert.equal(zh3.unitName, '盒');
+
+  // COUNTER_PICKUP option works without customer address
+  const opts = gas.post({ action: 'mnCatalogListCustomerDeliveryOptions', sessionToken: customer.sessionToken, input: {} });
+  assert.equal(opts.success, true);
+  assert.ok(opts.items.some(o => o.deliveryType === 'COUNTER_PICKUP'));
+
+  const quotePickup = gas.post({
+    action: 'mnCatalogQuoteOrder',
+    sessionToken: customer.sessionToken,
+    input: { delivery_type: 'COUNTER_PICKUP', items: [{ product_id: p1.id, unit_id: uCai.id, quantity: 3 }] }
+  });
+  assert.equal(quotePickup.success, true);
+  assert.equal(quotePickup.deliveryFee, 0);
+
+  const draftPickup = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: { idempotency_key: 'PICKUP-NOADDR-001', delivery_type: 'COUNTER_PICKUP', items: [{ product_id: p1.id, unit_id: uCai.id, quantity: 3 }] }
+  });
+  assert.equal(draftPickup.success, true);
+  assert.equal(gas.post({ action: 'mnOrderConfirm', sessionToken: admin, orderId: draftPickup.orderId, reason: 'Khách lấy tại quầy' }).success, true);
+
+  // Self-service password change enforces min length and rotates hash
+  assert.equal(gas.post({
+    action: 'mnAuthChangePassword',
+    sessionToken: customer.sessionToken,
+    input: { currentPassword: 'CustomerPass123', newPassword: 'short' }
+  }).success, false);
+  assert.equal(gas.post({
+    action: 'mnAuthChangePassword',
+    sessionToken: customer.sessionToken,
+    input: { currentPassword: 'CustomerPass123', newPassword: 'CustomerPass456!' }
+  }).success, true);
+  assert.equal(gas.post({ action: 'mnAuthLogin', phone: '0988777666', password: 'CustomerPass123' }).success, false);
+  assert.equal(gas.post({ action: 'mnAuthLogin', phone: '0988777666', password: 'CustomerPass456!' }).success, true);
+});
+
+test('KiotViet JSON staging, customer links, InboundReservations, TierRules, Loyalty Redemptions, Promo extensions & Operations workspace', () => {
+  const { gas, admin, warehouse, driver1, customer } = setupFullEnvironment();
+
+  // Setup master data + 1 delivered order (for SalesBacklog) + 1 open confirmed order (for InboundReservations)
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'CAT-OP', category_name: 'Ly Khuyến Mãi' } });
+  const unit = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'THUNG', unit_name: 'Thùng' } });
+  const prod = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: { sku: 'SKU-KV-01', product_name: 'Thùng 24 Ly Lotus', category_id: cat.id, unit_id: unit.id, carton_quantity: 1, weight_gram: 4000 }
+  });
+  const pl = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: { price_list_code: 'PL-OPS', price_list_name: 'Bảng giá vận hành', customer_type: 'RETAIL', priority: 1, valid_from: '2026-01-01T00:00:00Z' }
+  });
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: prod.id, unit_id: unit.id, unit_price: 200000 } }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreateTaxRule',
+    sessionToken: admin,
+    input: { rule_name: 'VAT 8% OPS', customer_type: 'RETAIL', tax_rate: 8, tax_included: false, valid_from: '2026-01-01T00:00:00Z' }
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogSetDeliveryZoneMap',
+    sessionToken: admin,
+    rules: [{ province: 'TP.HCM', district: 'Quận 5', zone_code: 'HCM_Q5' }]
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnCatalogCreateDeliveryFeeRule',
+    sessionToken: admin,
+    input: { rule_name: 'Nội thành OPS', delivery_type: 'STANDARD', zone_code: 'HCM_Q5', base_fee: 20000, valid_from: '2026-01-01T00:00:00Z', priority: 1 }
+  }).success, true);
+
+  const addr = gas.post({
+    action: 'mnCrmAddCustomerAddress',
+    sessionToken: customer.sessionToken,
+    input: { idempotency_key: 'ADDR-OPS-0001', recipient_name: 'Chị Lan', recipient_phone: '0988777666', address_line: '88 Hải Thượng Lãn Ông', ward: 'Phường 10', district: 'Quận 5', province: 'TP.HCM', is_default: true }
+  });
+  assert.equal(addr.success, true);
+  const addrOpts = gas.post({ action: 'mnCatalogListCustomerDeliveryOptions', sessionToken: customer.sessionToken, input: { address_id: addr.addressId } });
+  assert.equal(addrOpts.success, true, 'Delivery options with address failed: ' + JSON.stringify(addrOpts));
+  assert.ok(addrOpts.items.some(o => o.deliveryType === 'STANDARD'));
+  const wh = gas.post({ action: 'mnInventoryCreateWarehouse', sessionToken: admin, input: { warehouse_code: 'WH-OPS', warehouse_name: 'Kho Chợ Lớn', address_text: '88 Hải Thượng Lãn Ông, Q5' } });
+  assert.equal(wh.success, true);
+  const rcv = gas.post({
+    action: 'mnInventoryCreateStockReceipt',
+    sessionToken: warehouse.token,
+    input: { idempotency_key: 'RCV-OPS-0001', warehouse_id: wh.id, source_type: 'PURCHASE', items: [{ product_id: prod.id, unit_id: unit.id, quantity_received: 5, quantity_expected: 5 }] }
+  });
+  assert.equal(rcv.success, true);
+  assert.equal(gas.post({ action: 'mnInventoryConfirmStockReceipt', sessionToken: warehouse.token, receiptId: rcv.receiptId, reason: 'Đủ hàng' }).success, true);
+
+  const ordDone = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: { idempotency_key: 'ORD-DONE-0001', address_id: addr.addressId, delivery_type: 'STANDARD', items: [{ product_id: prod.id, unit_id: unit.id, quantity: 2 }] }
+  });
+  assert.equal(gas.post({ action: 'mnOrderConfirm', sessionToken: admin, orderId: ordDone.orderId, reason: 'Xác nhận đơn 1' }).success, true);
+  assert.equal(gas.post({ action: 'mnInventoryAllocateOrder', sessionToken: warehouse.token, orderId: ordDone.orderId, warehouseId: wh.id, idempotencyKey: 'ALLOC-DONE-01' }).success, true);
+  const doneDetail = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: ordDone.orderId });
+  const veh = gas.post({ action: 'mnDeliveryCreateVehicle', sessionToken: admin, input: { vehicle_code: 'VAN-OPS', license_plate: '51D-99999', vehicle_type: 'VAN', payload_capacity_kg: 800 } });
+  const shp = gas.post({
+    action: 'mnDeliveryPlanShipment',
+    sessionToken: warehouse.token,
+    input: { idempotency_key: 'SHP-OPS-0001', warehouse_id: wh.id, vehicle_id: veh.id, driver_user_id: driver1.userId, items: [{ order_item_id: doneDetail.items[0].order_item_id, quantity_loaded: 2 }] }
+  });
+  assert.equal(gas.post({ action: 'mnDeliveryDispatchShipment', sessionToken: warehouse.token, shipmentId: shp.shipmentId }).success, true);
+  const shpDet = gas.post({ action: 'mnDeliveryGetShipment', sessionToken: driver1.token, shipmentId: shp.shipmentId });
+  assert.equal(gas.post({
+    action: 'mnDeliveryUpdateItem',
+    sessionToken: driver1.token,
+    shipmentItemId: shpDet.items[0].shipment_item_id,
+    input: { quantity_delivered: 2, quantity_failed: 0, quantity_returned: 0, notes: 'Giao đủ' }
+  }).shipmentStatus, 'DELIVERED');
+
+  // 1. KiotViet 35-col customer & 39-col order JSON staging -> inspect -> commit -> link -> note review
+  const kvCustHeaders = [
+    'Loại khách', 'Chi nhánh tạo', 'Mã khách hàng', 'Tên khách hàng', 'Điện thoại',
+    'Địa chỉ', 'Khu vực giao hàng', 'Phường/Xã', 'Ngày sinh', 'Giới tính', 'Email',
+    'Facebook', 'Nhóm khách hàng', 'Ghi chú', 'Tên người mua (xuất HĐ)',
+    'Tên công ty (xuất HĐ)', 'Địa chỉ chi tiết (xuất HĐ)',
+    'Tỉnh/Thành phố (xuất HĐ)', 'Phường/Xã (xuất HĐ)', 'MST (xuất HĐ)',
+    'Số CCCD/CMND (xuất HĐ)', 'Số hộ chiếu (xuất HĐ)', 'MSĐVCQHVNS (xuất HĐ)',
+    'Email (xuất HĐ)', 'SĐT (xuất HĐ)', 'Ngân hàng (xuất HĐ)',
+    'Số TK ngân hàng (xuất HĐ)', 'Người phụ trách', 'Người tạo', 'Ngày tạo',
+    'Ngày giao dịch cuối', 'Nợ cần thu hiện tại', 'Tổng bán',
+    'Tổng bán trừ trả hàng', 'Trạng thái'
+  ];
+  const makeKvCustRow = overrides => Object.assign(Object.fromEntries(kvCustHeaders.map(h => [h, ''])), overrides);
+  const kvCStart = gas.post({ action: 'mnKvStartCustomerImport', sessionToken: admin, options: { importMethod: 'MANUAL' } });
+  assert.equal(kvCStart.success, true);
+  const kvCStage = gas.post({
+    action: 'mnKvStageCustomerRows',
+    sessionToken: admin,
+    batchId: kvCStart.batchId,
+    rows: [
+      makeKvCustRow({ 'Loại khách': 'Công ty', 'Chi nhánh tạo': 'MN_PPTANSAIGON', 'Mã khách hàng': 'KV-C001', 'Tên khách hàng': 'Công Ty Thủy Tinh Minh Anh', 'Điện thoại': '0988777666', 'Trạng thái': 'Đang hoạt động' }),
+      makeKvCustRow({ 'Loại khách': 'Cá nhân', 'Chi nhánh tạo': 'CHI_NHANH_KHAC', 'Mã khách hàng': 'KV-OTHER', 'Tên khách hàng': 'Ngoài phạm vi', 'Điện thoại': '0911000999' })
+    ]
+  });
+  assert.equal(kvCStage.stagedCount, 1);
+  assert.equal(kvCStage.filteredOutOfScope, 1);
+  assert.equal(gas.post({ action: 'mnKvInspectCustomerImport', sessionToken: admin, batchId: kvCStart.batchId }).success, true);
+  assert.equal(gas.post({ action: 'mnKvCommitCustomerImport', sessionToken: admin, batchId: kvCStart.batchId }).success, true);
+
+  const kvOrdHeaders = [
+    'Chi nhánh xử lý', 'Chi nhánh tạo', 'Mã đặt hàng', 'Mã hóa đơn', 'Thời gian',
+    'Thời gian tạo', 'Mã khách hàng', 'Tên khách hàng', 'Điện thoại',
+    'Địa chỉ (Khách hàng)', 'Khu vực (Khách hàng)', 'Phường/Xã (Khách hàng)',
+    'Người nhận đặt', 'Kênh bán', 'Người tạo', 'Ghi chú', 'Tổng tiền hàng',
+    'Giảm giá phiếu đặt', 'Khách cần trả', 'Khách đã trả', 'Tiền mặt', 'Thẻ', 'ĐVT',
+    'Chuyển khoản', 'Ví', 'Điểm', 'Thời gian giao hàng', 'Trạng thái', 'Mã hàng',
+    'Mã vạch', 'Tên hàng', 'Thương hiệu', 'Ghi chú hàng hóa', 'Số lượng',
+    'Đơn giá', 'Giảm giá %', 'Giảm giá', 'Giá bán', 'Thành tiền'
+  ];
+  const makeKvOrdRow = overrides => Object.assign(Object.fromEntries(kvOrdHeaders.map(h => [h, ''])), overrides);
+  const kvOStart = gas.post({ action: 'mnKvStartOrderImport', sessionToken: admin, options: { importMethod: 'MANUAL' } });
+  assert.equal(kvOStart.success, true);
+  const kvOStage = gas.post({
+    action: 'mnKvStageOrderRows',
+    sessionToken: admin,
+    batchId: kvOStart.batchId,
+    rows: [makeKvOrdRow({
+      'Chi nhánh xử lý': 'MN_PPTANSAIGON', 'Chi nhánh tạo': 'MN_PPTANSAIGON',
+      'Mã đặt hàng': 'DH-KV-9001', 'Thời gian': '2026-12-04 09:00:00',
+      'Mã khách hàng': 'KV-C001', 'Tên khách hàng': 'Công Ty Thủy Tinh Minh Anh', 'Điện thoại': '0988777666',
+      'Ghi chú': 'Khách cần xuất hóa đơn riêng cuối tuần',
+      'Tổng tiền hàng': 1000000, 'Khách cần trả': 1000000, 'ĐVT': 'Thùng',
+      'Trạng thái': 'Phiếu tạm', 'Mã hàng': 'SKU-KV-01', 'Tên hàng': 'Thùng 24 Ly Lotus',
+      'Số lượng': 5, 'Đơn giá': 200000, 'Giá bán': 200000, 'Thành tiền': 1000000
+    })]
+  });
+  assert.equal(kvOStage.readyCount, 1);
+  const kvOInsp = gas.post({ action: 'mnKvInspectOrderImport', sessionToken: admin, batchId: kvOStart.batchId });
+  assert.equal(kvOInsp.success, true, 'Inspect order failed: ' + JSON.stringify(kvOInsp));
+  const kvOCommit = gas.post({ action: 'mnKvCommitOrderImport', sessionToken: admin, batchId: kvOStart.batchId });
+  assert.equal(kvOCommit.success, true, 'Commit order failed: ' + JSON.stringify(kvOCommit));
+
+  const kvWs1 = gas.post({ action: 'mnKvGetWorkspace', sessionToken: admin });
+  assert.equal(kvWs1.success, true);
+  assert.equal(kvWs1.sourceCustomers.length, 1);
+  assert.equal(kvWs1.sourceOrders.length, 1);
+  assert.equal(kvWs1.sourceItems.length, 1);
+  assert.ok(kvWs1.noteReviews.length >= 1);
+
+  const matches = gas.post({ action: 'mnKvSuggestCustomerMatches', sessionToken: admin, kvCustomerId: kvWs1.sourceCustomers[0].kvCustomerId });
+  assert.ok(matches.candidates.some(c => c.customerId === customer.user.customerId));
+
+  const linkRes = gas.post({
+    action: 'mnKvCreateCustomerLink',
+    sessionToken: admin,
+    kvCustomerId: kvWs1.sourceCustomers[0].kvCustomerId,
+    customerId: customer.user.customerId,
+    matchMethod: 'PHONE',
+    confidence: 0.95
+  });
+  assert.equal(linkRes.success, true);
+  assert.equal(gas.post({ action: 'mnKvReviewCustomerLink', sessionToken: admin, linkId: linkRes.linkId, decision: 'APPROVED', note: 'Khớp SĐT 0988777666' }).success, true);
+  assert.equal(gas.post({ action: 'mnKvReviewNote', sessionToken: admin, noteReviewId: kvWs1.noteReviews[0].noteReviewId, decision: 'APPROVED', reviewNote: 'Đã ghi chú kế toán' }).success, true);
+
+  // InboundReservation linking KVSourceItem -> new open SalesOrderItem
+  const ordOpen = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: customer.sessionToken,
+    input: { idempotency_key: 'ORD-INB-0001', delivery_type: 'COUNTER_PICKUP', items: [{ product_id: prod.id, unit_id: unit.id, quantity: 3 }] }
+  });
+  assert.equal(gas.post({ action: 'mnOrderConfirm', sessionToken: admin, orderId: ordOpen.orderId, reason: 'Chờ hàng từ KiotViet' }).success, true);
+  const openDetail = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: ordOpen.orderId });
+  const inbRes = gas.post({
+    action: 'mnInventoryCreateInboundReservation',
+    sessionToken: warehouse.token,
+    input: {
+      idempotency_key: 'INB-RES-0001',
+      kv_item_id: kvWs1.sourceItems[0].kvItemId,
+      order_item_id: openDetail.items[0].order_item_id,
+      quantity_committed: 2
+    }
+  });
+  assert.equal(inbRes.success, true, 'InboundReservation failed: ' + JSON.stringify(inbRes));
+  const invWs = gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: warehouse.token });
+  assert.ok(invWs.kvSourceItems.length >= 1 && invWs.openOrderItems.length >= 1 && invWs.reservations.some(r => r.type === 'INBOUND' && r.remaining === 2));
+
+  // 2. CRM Tier Rule + Finance Loyalty Program, Reward Catalog & Redemption Review with Point Refund
+  assert.equal(gas.post({
+    action: 'mnCrmSaveTierRule',
+    sessionToken: admin,
+    input: { tier_code: 'GOLD', tier_name: 'Hạng Vàng', min_purchase_amount: 50000000, evaluation_period: 'YEARLY' }
+  }).success, true);
+  assert.equal(gas.post({
+    action: 'mnFinanceSaveLoyaltyProgram',
+    sessionToken: admin,
+    input: { program_code: 'LOYAL-2026', program_name: 'Tích điểm Lotus 2026', program_issuer: 'NPP_INTERNAL', base_amount_per_point: 10000, base_points_per_unit: 1 }
+  }).success, true);
+  const rw = gas.post({
+    action: 'mnFinanceSaveReward',
+    sessionToken: admin,
+    input: { reward_code: 'VOUCHER-50K', reward_name: 'Voucher 50.000đ', reward_type: 'VOUCHER', points_required: 20, reward_value: 50000, stock_quantity: '' }
+  });
+  assert.equal(rw.success, true);
+  const adj = gas.post({
+    action: 'mnFinanceAdjustLoyalty',
+    sessionToken: admin,
+    input: { customer_id: customer.user.customerId, points_change: 50, idempotency_key: 'PTS-SEED-0001', reason: 'Thưởng khai trương' }
+  });
+  assert.equal(adj.success, true, 'Adjust failed: ' + JSON.stringify(adj));
+  assert.equal(adj.balanceAfter, 50);
+  const rdm = gas.post({
+    action: 'mnFinanceRedeemReward',
+    sessionToken: customer.sessionToken,
+    input: { reward_id: rw.rewardId, idempotency_key: 'RDM-TEST-0001' }
+  });
+  assert.equal(rdm.success, true, 'Redeem failed: ' + JSON.stringify(rdm));
+  assert.equal(rdm.balanceAfter, 30);
+  // Rejecting a redemption must refund the 20 points back to 50
+  const rdmRev = gas.post({
+    action: 'mnFinanceReviewRedemption',
+    sessionToken: admin,
+    redemptionId: rdm.redemptionId,
+    decision: 'REJECTED',
+    notes: 'Hết đợt phát hành voucher'
+  });
+  assert.equal(rdmRev.success, true, 'Review redemption failed: ' + JSON.stringify(rdmRev));
+  assert.equal(rdmRev.status, 'REJECTED');
+  assert.equal(gas.post({ action: 'mnFinanceGetLoyaltyBalance', sessionToken: customer.sessionToken }).balance, 50);
+
+  // 3. Promotions extended schema tables + IN_APP Dispatch notification
+  const notice = gas.post({
+    action: 'mnPromotionCreateNotice',
+    sessionToken: admin,
+    input: { notice_code: 'TB-EXT-01', issuer_name: 'Lotus Glass HQ', notice_title: 'KM Mở rộng', source_checksum: 'b'.repeat(64), source_format: 'PDF', transcription_text: 'Chi tiết KM mở rộng' }
+  });
+  assert.equal(gas.post({ action: 'mnPromotionReviewNotice', sessionToken: admin, noticeId: notice.id, decision: 'APPROVE' }).success, true);
+  const camp = gas.post({
+    action: 'mnPromotionCreateCampaign',
+    sessionToken: admin,
+    input: { notice_id: notice.id, campaign_code: 'CAMP-EXT-01', campaign_name: 'Chiến dịch Mở rộng', campaign_type: 'SEASONAL', stacking_mode: 'ALLOW_LIST_ONLY', source_rule_completeness: 'COMPLETE' }
+  });
+  assert.equal(camp.success, true, 'Camp failed: ' + JSON.stringify(camp));
+  const nowMs = Date.now();
+  assert.equal(gas.post({ action: 'mnPromotionCreateWindow', sessionToken: admin, input: { campaign_id: camp.id, window_type: 'ORDER', starts_at: new Date(nowMs - 3600000).toISOString(), ends_at: new Date(nowMs + 86400000).toISOString() } }).success, true);
+  const rule = gas.post({ action: 'mnPromotionCreateRule', sessionToken: admin, input: { campaign_id: camp.id, rule_code: 'R-EXT-1', rule_name: 'Giảm SP KV', rule_type: 'FIXED_DISCOUNT', rule_group: 'SKU', conditions_json: '{}', calculation_json: '{"amount":10000}', source_clause: 'Điều 1 TB-EXT-01' } });
+  assert.equal(rule.success, true, 'Rule failed: ' + JSON.stringify(rule));
+  const benefit = gas.post({ action: 'mnPromotionCreateBenefit', sessionToken: admin, input: { promotion_rule_id: rule.id, benefit_type: 'DIRECT_DISCOUNT', benefit_value: 10000, fulfillment_method: 'INVOICE_DEDUCTION', source_wording: 'Giảm 10k trực tiếp', is_confirmed: true } });
+  assert.equal(benefit.success, true, 'Benefit failed: ' + JSON.stringify(benefit));
+  assert.equal(gas.post({ action: 'mnPromotionReviewRule', sessionToken: admin, ruleId: rule.id, decision: 'CONFIRM' }).success, true);
+  assert.equal(gas.post({ action: 'mnPromotionApproveCampaign', sessionToken: admin, campaignId: camp.id }).success, true);
+  assert.equal(gas.post({ action: 'mnPromotionSetCampaignStatus', sessionToken: admin, campaignId: camp.id, status: 'ACTIVE', reason: 'Kích hoạt' }).success, true);
+
+  assert.equal(gas.post({ action: 'mnPromotionAddRuleProduct', sessionToken: admin, input: { promotion_rule_id: rule.id, product_id: prod.id, match_mode: 'EXACT_SKU', min_quantity: 1 } }).success, true);
+  assert.equal(gas.post({ action: 'mnPromotionAddStackingRule', sessionToken: admin, input: { campaign_id: camp.id, other_campaign_code: 'DEC-2026-PROMO', compatibility: 'ALLOW', precedence: 1 } }).success, true);
+  assert.equal(gas.post({ action: 'mnPromotionAddAudienceRule', sessionToken: admin, input: { campaign_id: camp.id, audience_type: 'ALL_CUSTOMERS', is_confirmed: true } }).success, true);
+  assert.equal(gas.post({ action: 'mnPromotionCreateDispatch', sessionToken: admin, input: { campaign_id: camp.id, dispatch_name: 'Gửi App toàn bộ', channel: 'IN_APP', message: 'Ưu đãi mới đã mở!' } }).sentCount >= 1, true);
+  const claim = gas.post({ action: 'mnPromotionSaveClaim', sessionToken: admin, input: { campaign_id: camp.id, promotion_benefit_id: benefit.id, customer_id: customer.user.customerId, claim_quantity: 1, claim_value: 10000 } });
+  assert.equal(claim.success, true);
+  assert.equal(gas.post({ action: 'mnPromotionSaveClaim', sessionToken: admin, input: { promotion_claim_id: claim.claimId, claim_status: 'FULFILLED' } }).claimStatus, 'FULFILLED');
+
+  const promoWs = gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: admin });
+  assert.equal(promoWs.ruleProducts.length, 1);
+  assert.equal(promoWs.stackingRules.length, 1);
+  assert.equal(promoWs.audienceRules.length, 1);
+  assert.equal(promoWs.dispatches.length, 1);
+  assert.equal(promoWs.claims.length, 1);
+
+  // 4. Operations Workspace: WorkSchedules, SalesBacklog/SubmissionBatches, Notifications, SystemSettings guard
+  const schedReq = gas.post({
+    action: 'mnOpsSaveWorkSchedule',
+    sessionToken: warehouse.token,
+    input: { work_date: '2026-12-20', shift_code: 'DAY', is_working_day: true, start_time: '08:00', end_time: '17:30', notes: 'Trực kho kiểm cuối năm' }
+  });
+  assert.equal(schedReq.status, 'REQUESTED');
+  assert.equal(gas.post({ action: 'mnOpsSaveWorkSchedule', sessionToken: admin, input: { action: 'REVIEW', scheduleId: schedReq.scheduleId, decision: 'APPROVED', notes: 'OK' } }).status, 'APPROVED');
+
+  const opsStaffWs1 = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: admin });
+  assert.ok(opsStaffWs1.eligibleOrders.some(o => o.orderId === ordDone.orderId));
+  const subBatch = gas.post({ action: 'mnOpsManageBacklogBatch', sessionToken: admin, input: { orderIds: [ordDone.orderId], submission_mode: 'CONSOLIDATED', notes: 'Chốt đợt 1' } });
+  assert.equal(subBatch.totalOrders, 1);
+  assert.equal(gas.post({ action: 'mnOpsManageBacklogBatch', sessionToken: admin, input: { action: 'REVIEW', submissionBatchId: subBatch.submissionBatchId, decision: 'APPROVED' } }).status, 'APPROVED');
+
+  const custOps1 = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: customer.sessionToken });
+  assert.ok(custOps1.unreadCount >= 1);
+  assert.equal(gas.post({ action: 'mnOpsMarkNotificationRead', sessionToken: customer.sessionToken, markAll: true }).success, true);
+  assert.equal(gas.post({ action: 'mnOpsGetWorkspace', sessionToken: customer.sessionToken }).unreadCount, 0);
+
+  // Security guard on secret system settings + allowed update on public setting
+  assert.equal(gas.post({ action: 'mnOpsSaveSystemSetting', sessionToken: admin, input: { setting_key: 'MN_AUTH_PASSWORD_PEPPER_V1', setting_value: 'hacked' } }).success, false);
+  assert.equal(gas.post({ action: 'mnOpsSaveSystemSetting', sessionToken: admin, input: { setting_key: 'STORE_HOTLINE', setting_value: '1800 6639', setting_group: 'STOREFRONT', description: 'Hotline chính thức' } }).success, true);
+  const opsAfterSet = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: admin });
+  assert.ok(opsAfterSet.systemSettings.some(s => s.settingKey === 'STORE_HOTLINE'));
+  assert.ok(!opsAfterSet.systemSettings.some(s => /PEPPER|SECRET|PASSWORD|TOKEN/i.test(s.settingKey)));
+});
