@@ -13,6 +13,7 @@ Fail closed when:
 from __future__ import annotations
 import hashlib
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -184,6 +185,31 @@ def main() -> None:
                             errors.append(f"{theme_name} <Variable name='{vname}' type='font'> has non-standard Blogger font format: {vdef}")
                         if vtype == "length" and vdef and not re.match(r"^\d+(px|em|rem|%)$", vdef):
                             errors.append(f"{theme_name} <Variable name='{vname}' type='length'> must include valid CSS unit: {vdef}")
+        if (ROOT / ".git").exists():
+            cdn_refs = re.findall(
+                r"https://cdn\.jsdelivr\.net/gh/[^/\"']+/[^/@\"']+@([0-9a-f]{40})/([^\s\"'<>]+)",
+                theme_text,
+            )
+            if theme_name in ("theme-customer.xml", "theme-internal.xml") and len(cdn_refs) < 3:
+                errors.append(f"{theme_name} expected at least 3 immutable 40-char jsDelivr CDN pins, found {len(cdn_refs)}")
+            for sha, asset_rel in cdn_refs:
+                chk = subprocess.run(
+                    ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                if chk.returncode != 0:
+                    errors.append(f"{theme_name} pins non-existent git commit SHA: {sha}")
+                else:
+                    blob_chk = subprocess.run(
+                        ["git", "cat-file", "-e", f"{sha}:{asset_rel}"],
+                        cwd=ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if blob_chk.returncode != 0:
+                        errors.append(f"{theme_name} pins missing asset '{asset_rel}' at commit {sha}")
 
     if errors:
         for error in errors:
