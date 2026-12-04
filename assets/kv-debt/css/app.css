@@ -1,0 +1,225 @@
+/* ============================================================
+       KV DEBT V2.5 - MODERN MOBILE-FIRST DESIGN SYSTEM
+       ============================================================ */
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    body, html {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #kv-debt-app {
+      min-height: 100vh;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 14px;
+      padding-bottom: 96px;
+    }
+
+    /* Cards & Panels */
+    .app-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+    .clickable { cursor: pointer; transition: transform 0.1s ease, border-color 0.15s ease; }
+    .clickable:active { transform: scale(0.99); background-color: #f8fafc; }
+
+    /* Inputs, Buttons & Controls */
+    input, select, textarea {
+      font-size: 15px !important;
+      border-radius: 10px !important;
+      border: 1px solid var(--border) !important;
+      padding: 8px 12px;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: #93c5fd !important;
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+    }
+    .btn {
+      font-weight: 600;
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn:active { transform: scale(0.98); }
+
+    /* KPI Mini Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (min-width: 768px) {
+      .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .kpi-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-box::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 3px;
+      background: var(--primary);
+    }
+    .kpi-box.paid::before { background: var(--success); }
+    .kpi-box.debt::before { background: var(--danger); }
+    .kpi-box.vat::before { background: var(--warning); }
+    .kpi-box small {
+      display: block; font-size: 11px;
+      font-weight: 700; color: var(--muted);
+      letter-spacing: 0.03em; text-transform: uppercase;
+    }
+    .kpi-box strong {
+      display: block; font-size: clamp(16px, 3.5vw, 21px);
+      font-weight: 800; margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Filter Chips */
+    .chips-scroller {
+      display: flex; gap: 6px;
+      overflow-x: auto; scrollbar-width: none;
+      padding-bottom: 6px; margin-bottom: 8px;
+    }
+    .chips-scroller::-webkit-scrollbar { display: none; }
+    .chip {
+      white-space: nowrap; border-radius: 20px;
+      font-size: 12px; font-weight: 600;
+      padding: 6px 12px; border: 1px solid var(--border);
+      background: #f1f5f9; color: #475569;
+      cursor: pointer; user-select: none;
+    }
+    .chip.active {
+      background: var(--primary); color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    /* Bottom Navigation Bar for Mobile */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+      z-index: 1040;
+      box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+    }
+    .nav-btn {
+      background: none; border: none;
+      padding: 4px 2px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 3px; font-size: 10px; font-weight: 600;
+      color: var(--muted); cursor: pointer;
+    }
+    .nav-btn i { font-size: 17px; }
+    .nav-btn.active { color: var(--primary); }
+    .nav-btn.active i { transform: scale(1.1); }
+
+    /* Quantity Controls */
+    .qty-ctrl { display: flex; align-items: center; gap: 4px; }
+    .qty-btn {
+      width: 32px; height: 32px; padding: 0;
+      border-radius: 6px; font-weight: bold;
+      border: 1px solid var(--border); background: #ffffff;
+    }
+
+    /* Toast Notification Stack */
+    .toast-container-fixed {
+      position: fixed; top: 12px; right: 12px; left: 12px;
+      z-index: 9999; pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    @media (min-width: 600px) {
+      .toast-container-fixed { left: auto; width: 380px; }
+    }
+    .toast-pill {
+      background: #0f172a; color: #fff;
+      padding: 10px 14px; border-radius: 10px;
+      font-size: 13px; box-shadow: 0 10px 25px rgba(0,0,0,0.18);
+      display: flex; align-items: center; justify-content: space-between;
+      pointer-events: auto;
+    }
+    .toast-pill.success { background: var(--success); }
+    .toast-pill.danger { background: var(--danger); }
+    .toast-pill.warning { background: var(--warning); color: #000; }
+
+    /* Loading Overlay */
+    .app-loading-mask {
+      position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(4px);
+      z-index: 9000;
+      display: none; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .app-loading-box {
+      background: #ffffff; border-radius: var(--radius-lg);
+      padding: 24px; text-align: center;
+      max-width: 340px; width: 100%;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+    }
+
+    .import-status-card { background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .import-progress-track { height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+    .import-progress-fill { height: 100%; width: 0; background: linear-gradient(90deg,#2563eb,#16a34a); transition: width .25s ease; }
+    .import-metric { font-size: 12px; color: var(--muted); }
+    @media (min-width: 900px) { #kv-debt-app { padding: 22px; } .app-card { padding: 20px; } }
+    @media (max-width: 575.98px) { #kv-debt-app { padding: 8px; padding-bottom: calc(88px + env(safe-area-inset-bottom)); } .app-card { padding: 12px; border-radius: 13px; } }
+    @media (min-width: 900px) {
+      #kv-debt-app { max-width: 1500px; margin: 0 auto; padding: 92px 28px 36px; }
+      .bottom-nav {
+        top: 14px; bottom: auto; left: 50%; right: auto;
+        transform: translateX(-50%); width: min(760px, calc(100% - 48px));
+        border: 1px solid var(--border); border-radius: 16px;
+        padding: 8px 12px; grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+      .nav-btn { flex-direction: row; gap: 8px; font-size: 12px; }
+      .nav-btn i { font-size: 16px; }
+    }
+    @media (min-width: 576px) and (max-width: 899.98px) {
+      #kv-debt-app { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+    }
+
+    .sticky-bar {
+      position: sticky; bottom: 0;
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      padding: 10px 0; margin-top: 12px;
+      display: flex; gap: 8px; z-index: 10;
+    }

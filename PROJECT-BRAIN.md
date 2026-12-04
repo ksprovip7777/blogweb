@@ -1,0 +1,199 @@
+# PROJECT BRAIN — NỀN TẢNG MN_PPTANSAIGON (LOTUSGLASS)
+
+> **Mục đích:** Đây là **bộ não sống (Institutional Memory)** của dự án `MN_PPTANSAIGON`. Mọi kỹ sư mới nhận bàn giao hoặc mọi mô hình AI (Antigravity, Claude, Gemini, Codex, Cursor…) **PHẢI đọc tệp này trước khi sửa mã nguồn** và **PHẢI cập nhật lại mục Bài học rút ra / Trạng thái** sau mỗi sự cố thực tế, quyết định kiến trúc hoặc nâng cấp lớn.
+
+---
+
+## 1. Tổng quan Kiến trúc & Phạm vi Hệ thống
+
+Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô hình 3 lớp tách biệt hoàn toàn:
+
+1. **Lớp Giao diện Blogger 2 Cổng Độc Lập (Static HTML/XML + jsDelivr CDN):**
+   - **Cổng Khách hàng (Công khai + Chuẩn SEO / AI SEO):** `theme-customer.xml` (`data-portal-mode="customer"`).
+   - **Cổng Vận hành Nội bộ (5 vai trò, chặn index tuyệt đối):** `theme-internal.xml` (`data-portal-mode="staff"`).
+   - **Client SDK & UI:** `api.js` (đồng bộ 1:1 với `assets/js/api.js`), `assets/mn-platform/mn-portal.js` (**POS KiotViet + quản trị nội bộ**), `assets/mn-platform/mn-portal.css`.
+   - Mọi tệp tĩnh trên Blogger được ghim theo **commit SHA 40 ký tự** qua `https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@<SHA>/...` để tránh cache cũ và đảm bảo rollback tức thì.
+2. **Lớp Proxy & Bảo vệ Biên (Cloudflare Workers):**
+   - Mã nguồn: `workers/backend2-proxy.js` (kèm `workers/package.json` đặt `"type": "module"`).
+   - Biến môi trường runtime (**Workers & Pages → Settings → Variables and Secrets**):
+     - `BACKEND2_GAS_URL` (hoặc bí danh `GAS_WEBAPP_URL`): URL Web App `/exec` của Backend 2 GAS.
+     - `ALLOWED_ORIGINS` (hoặc bí danh `ALLOWED_ORIGIN`): danh sách origin thuần ngăn cách bằng dấu phẩy `,` (VD: `https://lythuytinhvietnam.blogspot.com`).
+     - `UPSTREAM_TIMEOUT_MS` *(tùy chọn, 5000–30000ms, mặc định 25000ms)*.
+3. **Lớp Backend 2 & Cơ sở dữ liệu Google Sheets (Google Apps Script V8):**
+   - Nguồn sự thật duy nhất (Source of Truth): thư mục `gas/db/` (37 tệp) + `gas/MN_PPTANSAIGON_TEST_RUNNERS.gs` (1 tệp) → gộp tất định bằng `scripts/build_gas_bundle.py` ra `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` (**38 tệp nguồn, 0 hàm trùng lặp**).
+   - Cơ sở dữ liệu: **78 bảng nghiệp vụ** + **4 bảng hạ tầng** (`_SchemaMigrations`, `_Idempotency`, `_TransactionJournal`, `_SchemaRegistry`), **220 ràng buộc khóa ngoại (FK)**, **117 API Gateway routes** (`5 auth + 1 public + 111 business/admin`).
+   - 6 vai trò chuẩn RBAC: `CUSTOMER`, `SALES`, `WAREHOUSE_DISPATCH`, `DRIVER`, `ACCOUNTANT`, `ADMIN` (77 quyền, 140 liên kết vai trò–quyền).
+
+---
+
+## 2. Ranh giới Bất Khả Xâm Phạm (Non-Negotiable Rules)
+
+1. **Backend 1 (`gas/src/`) và `test.gs` ĐÓNG BĂNG TUYỆT ĐỐI:** Không sửa, không gộp, không xóa, không nhúng vào bundle Backend 2.
+2. **Ứng dụng Legacy KV Debt (`theme.xml`, `assets/kv-debt/`) giữ nguyên trạng:** Không làm ảnh hưởng tới vận hành cũ.
+3. **Phạm vi đơn NPP (`MN_PPTANSAIGON`):** KiotViet chỉ đồng bộ **1 chiều đi vào (inbound-only)**; tuyệt đối không ghi ngược KiotViet.
+4. **Tách biệt sổ công nợ:** `CustomerLedger` (công nợ khách hàng) và `SupplierLedger` (công nợ nhà cung cấp/hãng) luôn tách rời hoàn toàn.
+5. **Quy trình Git & An toàn dữ liệu:**
+   - Chỉ làm việc và đẩy fast-forward lên nhánh `feature/blogger-cdn-assets`.
+   - **Không merge vào `main`**, **không force-push**, **không commit mật khẩu, session token, bootstrap secret hay URL `/exec` production** vào repo.
+6. **Kiểm chứng bắt buộc trước mọi commit:** Chạy `npm run check` (build bundle + kiểm tra hợp đồng 117 routes / frontend actions / 3 XML themes / SHA-256 + chạy toàn bộ bộ test tự động Node.js).
+
+---
+
+## 3. Sổ Bài Học Thực Chiến (Lessons Learned — KHÔNG ĐƯỢC LẶP LẠI)
+
+### Bài học #1 — Giới hạn 6 phút của Google Apps Script khi tạo 78 bảng (`mnCreateBusinessTables`)
+- **Sự cố thực tế:** Tạo mới + định dạng + filter + bảo vệ cho toàn bộ 78 tab Google Sheets liên tiếp phát sinh >1.200 lệnh RPC tới Sheets, chạm trần 6 phút của GAS (`Exceeded maximum execution time`). Bản cũ còn format lại cả các tab đã tạo trước đó.
+- **Giải pháp đã áp dụng (`gas/db/04_BusinessTables.gs`):** Đọc danh sách sheet 1 lần (`ss.getSheets()`), bỏ qua định dạng lại các tab đã khớp header, và tự tạm dừng an toàn ở mốc **4 phút** (`maxDurationMs = 240000`) trả về `completed: false, remainingCount` để chạy nối tiếp.
+- **Kết quả đo thực tế trên GAS TEST:** Xác minh đủ 78/78 bảng chỉ mất **53 giây** (`elapsedMs: 53485`).
+
+### Bài học #2 — Ghi từng dòng lẻ trong vòng lặp gây timeout trên GAS (`mnSeedAuthorizationCatalog_`)
+- **Sự cố thực tế:** Seed 6 vai trò + 77 quyền + 140 liên kết = 223 dòng bằng 223 lệnh `MN_DB.insert()` lẻ (mỗi lệnh lại khóa lock + đọc lại bảng + ghi journal + ghi `AuditLogs`) tốn >2.000 RPC và bị ngắt đúng phút thứ 6.
+- **Giải pháp đã áp dụng (`gas/db/services/19_AuthorizationSeed.gs`):** Dùng `mnAuthzBatchAppend_()` ghi lô 1 lần bằng `setValues()` cho từng bảng dưới 1 lock duy nhất và 1 dòng audit tổng hợp, vẫn giữ nguyên tính idempotent (bảo toàn grant đã thu hồi).
+- **Kết quả đo thực tế trên GAS TEST:** Giảm từ **>360 giây (timeout)** xuống còn **4,08 giây (`elapsedMs: 4084`)** — nhanh hơn **~90 lần**.
+- **Nguyên tắc thiết kế rút ra:** Mọi tác vụ khởi tạo/nhập liệu nhiều dòng trên GAS **phải ghi theo lô (`setValues`)**, không gọi `MN_DB.insert()` từng dòng lẻ trong vòng lặp lớn.
+
+### Bài học #3 — Hàm có đuôi `_` bị Google Apps Script Editor ẩn khỏi danh sách Run
+- **Sự cố thực tế:** Người vận hành không tìm thấy `mnSeedAuthorizationCatalog_` và `mnAuthBootstrapFirstAdmin_` trong dropdown Run của GAS Editor.
+- **Nguyên nhân:** Quy ước của GAS ẩn mọi hàm kết thúc bằng `_` khỏi Run dropdown.
+- **Giải pháp đã áp dụng:**
+  - Cung cấp hàm public `mnSeedAuthorizationCatalogAndLog()` trong `gas/MN_PPTANSAIGON_TEST_RUNNERS.gs` cho bước nạp phân quyền.
+  - Cố ý giữ `mnAuthBootstrapFirstAdmin_(input)` ở dạng private (không public, không qua API Gateway) để đảm bảo bảo mật: chạy 1 lần duy nhất qua hàm wrapper tạm đọc `MN_AUTH_BOOTSTRAP_SECRET` (>= 32 ký tự) trên workbook có tên bắt đầu `TEST_MN_PPTANSAIGON_DB_`, chạy xong tự xóa secret và xóa wrapper tạm.
+
+### Bài học #4 — `Utilities.computeHmacSha256Signature` × 10.000 vòng làm Đăng nhập/Đăng ký quá thời gian chờ
+- **Sự cố thực tế:** Đăng nhập và đăng ký khách hàng bị treo và báo lỗi `Backend 2 phản hồi quá thời gian chờ` (timeout 15 giây tại `api.js`).
+- **Nguyên nhân gốc:** Trong Google Apps Script V8, mỗi lần gọi `Utilities.computeHmacSha256Signature()` đi qua cầu nối V8 ↔ Java (~1,2–2ms/lần). Vòng lặp PBKDF2 **10.000 lần** tốn **12–20 giây** chỉ riêng cho việc băm mật khẩu, cộng thêm cold-start và đọc/ghi Sheets vượt quá `timeoutMs: 15000` của `api.js`.
+- **Giải pháp đã áp dụng (`gas/db/services/16_AuthenticationService.gs`, `api.js`, `assets/js/api.js`):**
+  - Cài đặt thuật toán **Pure-JS V8 PBKDF2-HMAC-SHA256** tối ưu với `Uint32Array` và precompute trước trạng thái SHA-256 của `ipad`/`opad` (giảm số lần nén từ 40.000 xuống 20.000, chỉ gọi `Utilities.newBlob` đúng 2 lần thay vì 10.000 lần).
+  - **Tương thích 100% từng bit** với mật khẩu đã tạo trước đó (được chứng minh bằng test đối chiếu trực tiếp với `crypto.pbkdf2Sync(..., 10000, 32, 'sha256')` của Node.js cho cả ASCII, tiếng Việt UTF-8 và khóa >64 byte).
+  - Giảm thời gian băm mật khẩu trên GAS từ **~15.000ms xuống ~20–50ms** (nhanh hơn **~300–500 lần**).
+  - Memoize `MN_AUTH_PASSWORD_PEPPER_V1` trong bộ nhớ phiên để tránh đọc lặp `PropertiesService`.
+  - Nâng `MN_BACKEND2_API.timeoutMs` trong `api.js` từ `15000ms` → `28000ms` (cao hơn timeout upstream `25000ms` của Worker để tránh client tự hủy sớm lúc GAS cold-start).
+
+### Bài học #5 — Giảm thiểu Sheets RPC trên mọi API Request (`MN_DB` + RBAC `CacheService`)
+- **Vấn đề:** Mỗi API POST từng đọc lặp `Roles`, `Permissions`, `RolePermissions` (3 bảng gần như tĩnh), đồng thời `MN_DB.withLock()` xóa trắng cả `_sheetCache`, `_headerCache` và đóng lại `SpreadsheetApp.openById()`, còn `MN_DB.updateUnlocked_()` quét lại toàn bộ bảng nhiều cột.
+- **Giải pháp đã áp dụng (`gas/db/02_Database.gs`, `gas/db/services/17_AuthorizationService.gs`):**
+  - Cache danh mục RBAC (`Roles`, `Permissions`, `RolePermissions`) vào `CacheService.getScriptCache()` (TTL 5 phút), **tự động hủy cache tức thì** mỗi khi `Roles`/`Permissions`/`RolePermissions` được ghi hoặc chạy seed; vẫn đọc trực tiếp `Users`, `Customers`, `UserRoles` để việc khóa tài khoản / thu hồi vai trò có hiệu lực ngay lập tức (**giảm ~60% số lượt đọc Sheets mỗi request**).
+  - Tách `clearDataCache()` khỏi `clearCache()` để `withLock()` giữ ấm kết nối `SpreadsheetApp.openById()`, handle sheet (kể cả `_TransactionJournal`, `_Idempotency`) và dòng tiêu đề.
+  - Bổ sung `_rowIndexCache` giúp `updateUnlocked_()` định vị dòng vật lý **O(1)** (chỉ kiểm tra 1 ô PK) và **write-through cache** cập nhật bản ghi tại chỗ khi `insert`/`update`/`audit`.
+
+### Bài học #6 — Lỗi CORS `403 ORIGIN_NOT_ALLOWED` trên Cloudflare Worker
+- **Sự cố thực tế:** Gọi trực tiếp Worker URL trả `READY`, nhưng gọi từ Blogger báo `403 CORS Missing Allow Origin` với `configuredOriginCount: 0`.
+- **Nguyên nhân:** Giá trị biến `ALLOWED_ORIGINS` dán dính định dạng Markdown (`[https://...](https://...)`), hoặc thừa dấu `/` cuối, hoặc khai báo sai mục (Build variables thay vì Runtime Variables and Secrets) / quên bấm Deploy.
+- **Giải pháp đã áp dụng (`workers/backend2-proxy.js`):**
+  - Chuẩn hóa mọi mục trong `ALLOWED_ORIGINS` / `ALLOWED_ORIGIN` bằng `new URL(...).origin.toLowerCase()` (tự xử lý `/` cuối, path, hoa/thường, dấu ngoặc kép, ngăn cách `,`/`;`/xuống dòng) mà vẫn chặn tuyệt đối wildcard `*`.
+  - Trả JSON chẩn đoán rõ `receivedOrigin`, `configuredOriginCount` và `hint` khi trả 403.
+- **Quy tắc cấu hình:** Luôn chạy `location.origin` trong DevTools Console của trang Blogger và dán **đúng URL thuần** (không có `[...]`) vào **Workers & Pages → Settings → Variables and Secrets → `ALLOWED_ORIGINS`** rồi bấm **Deploy**.
+
+### Bài học #7 — Lệch SHA-256 Bundle giữa Windows (CRLF) và Linux GitHub Actions (LF)
+- **Sự cố thực tế:** Đẩy từ Windows xong thì bot GitHub Actions tạo thêm commit `build: regenerate Backend 2 TEST bundle` vì hàm băm đọc raw bytes (`\r\n` vs `\n`).
+- **Giải pháp đã áp dụng (`scripts/build_gas_bundle.py`, `scripts/validate_backend2_contract.py`):** Chuẩn hóa `.replace(b"\r\n", b"\n")` khi tính SHA-256 và xuất bundle với `newline="\n"`.
+
+### Bài học #8 — Chuẩn hóa Theme Blogger Không Cần Code + SEO Truyền Thống & AI SEO (GEO/AEO)
+- **Vấn đề trước đây:** `theme-customer.xml` và `theme-internal.xml` chỉ là khung trống 23 dòng, không dùng được **Chủ đề → Tùy chỉnh (Theme Designer)**, không kéo-thả được widget trong **Bố cục (Layout)**, không có bài viết Blog SEO và thiếu Structured Data cho Google & AI Search.
+- **Giải pháp đã áp dụng (`theme-customer.xml`, `theme-internal.xml`):**
+  - **Không cần code:** Định nghĩa đầy đủ `<b:skin>` Variables (màu thương hiệu, nền, chữ, viền, font, độ rộng, bo góc) ánh xạ trực tiếp sang `--mn-*` của `mn-portal.css` + hệ thống `<b:section showaddelement="yes">` (Thanh thông báo, Header/Logo, PageList Menu, Hero Trang chủ, Blog Bài viết SEO, Khối FAQ/Entity, Footer 3 cột) + `<b:template-skin>` hiển thị gọn gàng trong trình quản trị Bố cục Blogger.
+  - **SEO Truyền thống (`theme-customer.xml`):** Dynamic `<title>` & `<meta description>`, `<link rel="canonical">`, `noindex, follow` cho trang tìm kiếm/lưu trữ, Open Graph + Twitter Card, `preconnect` CDN, `defer` script (tối ưu Core Web Vitals), ảnh `resizeImage(..., 640, "16:9")` + `loading="lazy"`.
+  - **AI SEO / GEO / AEO (`theme-customer.xml`):** JSON-LD `@graph` kết nối thực thể (`WholesaleStore` + `Organization` `#organization`, `WebSite` + `SearchAction` `#website`, `WebPage` + `speakable` `#webpage`, `FAQPage` `#faq`, và `BlogPosting` động cho từng bài viết), khối FAQ `<details>/<summary>` sửa trực tiếp trong Layout, và `<noscript>` ngữ nghĩa cho crawler không chạy JS.
+  - **Bảo vệ Cổng Nội bộ (`theme-internal.xml`):** Khóa cứng `noindex, nofollow, noarchive, nosnippet, noimageindex` kèm chặn rõ `googlebot`, `GPTBot`, `CCBot`, `PerplexityBot`, `ClaudeBot` + `Referrer-Policy: no-referrer`.
+
+### Bài học #9 — Thiết kế Sàn TMĐT Thủy tinh gia dụng Lotus Glass tối ưu cho Khách hàng lớn tuổi
+- **Tệp khách hàng mục tiêu:** Phần lớn là người lớn tuổi, mắt kém, không rành công nghệ, thao tác gõ bàn phím điện thoại chậm và dễ nhầm.
+- **Chuẩn UX đã tích hợp vào `theme-customer.xml`, `mn-portal.js`, `mn-portal.css`:**
+  1. **Giảm tối đa thao tác gõ phím (Zero-Typing / Tap-First):** Thanh **8 ô danh mục hình to** kiểu Shopee (`Ly uống nước`, `Ly trà & Cà phê`, `Bình & Ca nước`, `Chén & Tô`, `Dĩa thủy tinh`, `Hộp thực phẩm`, `Bộ quà tặng`, `Đặt hàng ngay`), nút lọc nhanh theo loại sản phẩm, **tìm kiếm bằng giọng nói tiếng Việt (`🎤 Nói` — Web Speech API `vi-VN`)**, và cụm nút **`−` / `+` to `44×44px`** trong giỏ hàng thay vì bắt gõ số.
+  2. **Chỉnh cỡ chữ 1 chạm (`Vừa / Lớn / Rất lớn`):** Lưu `localStorage` (`mn_font_size_v1`), tự phóng to đồng bộ cả giao diện Blogger lẫn `#mn-platform-root`.
+  3. **Hỗ trợ tức thì khi khách ngại thao tác:** Thanh đáy cố định trên điện thoại (`🏠 Trang chủ · 🛍️ Đặt hàng · 📞 Gọi ngay · 💬 Zalo`) sửa số điện thoại/Zalo ngay trong Blogger Layout (`HTML7`) không cần sửa code.
+  4. **Đầy đủ chuẩn Blogger Post + Page:** Tách giao diện rõ ràng cho Trang chủ (`isHomepage`), Bài viết sản phẩm (`isPost`), Trang tĩnh (`isPage`: Giới thiệu, Hướng dẫn mua hàng, Chính sách đổi bể vỡ, Liên hệ), Danh mục Nhãn (`isLabelSearch`), Tìm kiếm (`isSearch`) và 404 thân thiện (`isError`).
+  5. **Hòa quyện bản sắc `lotusglass.vn` + bố cục 5 khu vực của `lotusglass.blogspot.com`:**
+     - Trang chủ hiển thị tuần tự: **Hero Slider 3 slide (thuần JS, không dùng jQuery/Owl)** → **Khu 1: Danh mục Catalogue** (4 nhóm lớn `Đồ uống`, `Đồ dùng bàn ăn`, `Đồ chứa / Trang trí`, `Bộ sản phẩm` đồng đều tỉ lệ 4:3 + 6 nút chạm nhanh) → **Khu 2: Sản phẩm mới** (nhãn `Sản phẩm mới`) → **Khu 3: Sản phẩm bán chạy** (nhãn `Bán chạy`) → **Khu 4: Sản phẩm đang khuyến mãi** (nhãn `Khuyến mãi`) → **Cổng Đặt Hàng Backend 2** → **Khu 5: Tin tức (bài đăng Blogger 3 cột)** → **FAQ/AI SEO** → **Footer 4 cột tối `#232323`** + cụm nút liên hệ nổi Desktop & thanh đáy Mobile (`0981 500 400`, `hieu.vq@phaleviettiep.com`).
+     - Cơ chế nạp 3 kệ sản phẩm trang chủ dùng Vanilla JS gọi Blogger Public Feed (`/feeds/posts/summary/-/Nhãn?alt=json`) an toàn XSS, không bao giờ dính lỗi `thumb is not defined` hay xung đột jQuery/Bootstrap như theme cũ. Khi đăng bài Blogger chỉ cần gắn đúng nhãn (`Sản phẩm mới`, `Bán chạy`, `Khuyến mãi`) là sản phẩm tự lên kệ No-Code!
+
+### Bài học #10 — Tránh lỗi `InvalidVariableException` trong `<b:skin>` của Blogger & Mô-đun hóa No-Code
+- **Sự cố thực tế:** Khi dán `theme-customer.xml` vào Blogger, trình biên dịch skin của Blogger báo `com.google.blogger.b2.layouts.framework.skin.InvalidVariableException: The skin variables could not be parsed as they are not well-formed`.
+- **Nguyên nhân gốc:** Trình phân tích XML ngoài của tệp theme bỏ qua nội dung bên trong `<b:skin><![CDATA[...]]></b:skin>`, nhưng máy chủ Blogger **tách riêng các thẻ `<Group>`/`<Variable>` ra bọc vào `<SkinVariables>...</SkinVariables>` và parse XML nghiêm ngặt**. Ký tự `&` chưa escape (`&amp;`) trong `description="Màu nền thẻ & khung sản phẩm"` và `description="Kiểu chữ & Bố cục..."` làm vỡ XML ngay lập tức; đồng thời `type="font"` chuẩn Blogger nên dùng `normal normal <size>px <family>` thay vì số `400`.
+- **Giải pháp triệt để đã áp dụng:**
+  1. Sửa toàn bộ `<Group>`/`<Variable>` trong `theme-customer.xml` và `theme-internal.xml` (loại bỏ `&` thô, dùng chuẩn `normal normal 16px Arial, Helvetica, sans-serif`, bổ sung nhóm màu nút Gọi/Zalo/Nhãn).
+  2. Tích hợp **trình giả lập kiểm tra `<SkinVariables>` của Blogger ngay trong `scripts/validate_backend2_contract.py`** → `npm run check` và GitHub Actions CI tự động bắt lỗi `InvalidVariableException` trước khi đẩy code, không bao giờ tái diễn.
+  3. Nâng cấp kiến trúc No-Code mở rộng: tách `Blog1` thành các `<b:includable>` tái sử dụng (`mnBreadcrumb`, `mnPostCard`, `mnPostSchema`), bổ sung khe cắm mở rộng `mn-before-portal` & `mn-after-blog`, và thêm widget ẩn `HTML8`/`HTML3` (`mn-system-config`) cho phép đổi URL Worker ngay trong Blogger **Bố cục (Layout)** mà không cần sửa HTML/XML.
+
+### Bài học #11 — Hiển thị Đúng Dữ Liệu Thật Từ Database Trên Trang Chủ Công Khai (`mnPublicStorefront`) & Chuẩn Blogger Từ Kiểm Toán
+- **Yêu cầu cốt lõi:** Trang chủ phải phản ánh **chính xác 100% dữ liệu trong Database Backend 2** (`Categories`, `Products`, `Units`, bảng giá `RETAIL` công khai, tổng lượt bán từ `SalesOrderItems` không hủy, và `PromotionCampaigns` đang trong khung giờ `ACTIVE`) ngay cả khi khách chưa đăng nhập — tuyệt đối không cứng hóa dữ liệu mẫu hay tách rời Blogger Label khỏi kho dữ liệu thật.
+- **Giải pháp kiến trúc đã triển khai (`06_ApiGateway.gs`, `20_CatalogPricingService.gs`, `02_Database.gs`, `workers/backend2-proxy.js`, `api.js`, `theme-customer.xml`, `mn-portal.js`):**
+  1. Thêm route công khai chỉ-đọc **`mnPublicStorefront`** (hỗ trợ cả `GET ?action=storefront` — không cần preflight `OPTIONS` — lẫn `POST mnPublicStorefront`, tổng **105 routes: 5 auth + 1 public + 99 business/admin**).
+  2. **An toàn tuyệt đối:** Chỉ xuất DTO công khai (`Categories`, `Products`, giá niêm yết `RETAIL`, tổng `soldCount` tổng hợp, `PromotionCampaigns` đang hoạt động) — tuyệt đối không lộ PII, đơn hàng, giá sỉ/VIP riêng hay tồn kho nội bộ.
+  3. **Cache thông minh 3 phút (`CacheService`):** Lượt tải tiếp theo đạt **0 lượt đọc Google Sheets**, và `MN_DB._cacheUpsertRow_()` tự động hủy cache tức thì mỗi khi Admin tạo/sửa `Categories`, `Units`, `Products`, `PriceLists`, `PriceListItems`, `PromotionCampaigns`, `PromotionWindows`.
+  4. **Áp dụng kiến thức chuẩn Blogger từ kho kiểm toán (`E:\Project\Aloading\giaodienblog`):**
+     - Chuẩn hóa toàn bộ `<b:section id="...">` sang **chỉ gồm chữ cái và chữ số** (không dấu gạch ngang `-`) và tự động kiểm tra trong `validate_backend2_contract.py`.
+     - Áp dụng `noindex, follow` + canonical về trang chủ cho trang tìm kiếm/nhãn/lưu trữ để tránh loãng SEO; thêm `prefers-reduced-motion`, modal xem chi tiết thông số kỹ thuật sản phẩm dùng **100% delegated click (`data-mn-act`) không có inline `onclick`**, thời gian đọc ước tính và nút chia sẻ bài viết.
+     - Cho phép khách chưa đăng nhập bấm **`+ Giỏ hàng`** ngay trên thẻ sản phẩm hoặc Modal thông số (đồng bộ thẳng vào `mn-portal.js` qua `mn:external-cart-add`) trước khi đăng nhập SĐT để chốt đơn.
+
+### Bài học #12 — Đa ngôn ngữ VI (mặc định) / EN / ZH-TW & SEO 3 ngôn ngữ chuẩn Blogger (Nghiên cứu & Nâng cấp từ `2falive`)
+- **Bài toán thực tế:** Người vận hành Lotus Glass đăng bài viết, tạo trang tĩnh và nhập sản phẩm **100% bằng Tiếng Việt**, nhưng website bán hàng cần phục vụ song song khách Việt (mặc định), khách nói Tiếng Anh và khách nói Tiếng Trung — đồng thời phải **chuẩn SEO quốc tế cho cả 3 ngôn ngữ** (không bị lỗi cloaking, không trùng lặp nội dung, không rò rỉ nhãn kỹ thuật `auto-i18n` / `i18n-*`).
+- **Kiến trúc 3 tầng đã triển khai (tiến hóa từ `2falive` trong `E:\Project\Aloading\giaodienblog`):**
+  1. **Tầng Database Storefront tự động dịch (`20_CatalogPricingService.gs`, `06_ApiGateway.gs`, `workers/backend2-proxy.js`):**
+     - `GET ?action=storefront&lang=vi|en|zh-TW` (và `POST mnPublicStorefront` kèm `filters.lang`): mặc định `vi` không tốn chi phí dịch; khi gọi `en` hoặc `zh-TW`, ưu tiên bản dịch chỉnh tay trong `specifications_json.i18n[lang]` nếu có, còn lại tự động gom chuỗi tiếng Việt theo batch (`<= 2.200` ký tự/lần gọi `LanguageApp.translate`) và cache từng chuỗi 6 giờ + cache payload storefront theo từng ngôn ngữ trong `CacheService`. Mọi ghi mới/cập nhật danh mục/sản phẩm/giá/khuyến mãi tự hủy sạch cache cả 3 ngôn ngữ.
+  2. **Tầng Giao diện & SEO 3 ngôn ngữ (`theme-customer.xml`, `mn-portal.js`):**
+     - Thanh chuyển ngôn ngữ 1 chạm (`🇻🇳 VI | 🇬🇧 EN | 🇹🇼 中文`) đặt cạnh nút cỡ chữ ở đầu trang, mặc định `vi`, đồng bộ hai chiều với `mn-portal.js` qua sự kiện `mn:lang-changed` (riêng Cổng Nội Bộ `staff` giữ nguyên 100% Tiếng Việt).
+     - **Chuẩn SEO đa ngôn ngữ Blogger:**
+       - Khai báo `og:locale` + `og:locale:alternate` (`vi_VN`, `en_US`, `zh_TW`), `Organization.contactPoint.availableLanguage`, `WebSite.inLanguage`, và `BlogPosting.inLanguage` tự động khớp nhãn `i18n-en` / `i18n-zh-TW` / `vi-VN` bằng biểu thức Blogger v3.
+       - Tự nhận diện ngôn ngữ bài viết/trang qua `detectPostLanguage()` (khớp pathname trong `.auto-i18n-language-nav`, nhãn `i18n-*`, hoặc marker trang `MN-I18N-PAGE`), gắn `lang` & `data-post-lang` lên `<article>`, và tự đồng bộ `<link rel="alternate" hreflang="vi|en|zh-TW|x-default">` vào `<head>`.
+       - Ẩn triệt để nhãn kỹ thuật (`auto-i18n`, `i18n-*`, `id-*`) bằng cả CSS và `hideTechnicalLabels()` trên **mọi view**; bài viết trên lưới Tin tức lọc phía client (HTML gốc giữ đủ 3 ngôn ngữ cho crawler, tuyệt đối không cloaking, không `noindex` bài dịch).
+       - Test tự động `tests/frontend-and-themes.test.js` kiểm tra **100% key `data-i18n`** tồn tại đầy đủ ở cả 3 bộ từ điển `vi` / `en` / `zh`.
+  3. **Tầng Tự động dịch Bài viết & Trang tĩnh Blogger (`gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs` + `gas/MN_BLOGGER_I18N_APPSSCRIPT.json`):**
+     - Script GAS độc lập (tách khỏi Backend 2 Web App để không phải xin thêm OAuth Blogger trên hệ thống vận hành), nâng cấp so với `2falive`: dịch tự động **cả Bài viết (`/posts`) LẪN Trang tĩnh (`/pages`)**, bảo vệ tên thương hiệu (`Lotus Glass`, `MN_PPTANSAIGON`, `Zalo`, `VAT`, `0981 500 400`), không ghi đè bài đã chỉnh tay, và gắn thanh điều hướng `rel="alternate" hreflang` 2 chiều cho cả 3 bản.
+
+### Bài học #13 — Lỗi Race Condition tạo trùng User (`SpreadsheetApp.flush()`) & Tăng tốc luồng xử lý dữ liệu GAS / Portal
+- **Sự cố thực tế trên môi trường TEST (`Users`):**
+  1. Tạo nhân viên `STAFF` (`0938141966` / `hieuvq.viettiep@gmail.com`) phát sinh **2 dòng trùng nhau** cách nhau 1,7 giây (`feb47c47...` lúc `03:18:51.723Z` và `17197e2c...` lúc `03:18:53.430Z`).
+  2. Mỗi lệnh `MN_DB.update` / `MN_DB.insert` đơn lẻ mất tới **~3 giây** (VD: `Admin TEST` cập nhật `last_login_at` từ `03:17:19.883Z` đến `03:17:22.944Z` = **3.061ms**).
+- **Nguyên nhân gốc đã xác định:**
+  1. `mnAuthCreateStaffUser_` (`16_AuthenticationService.gs`) kiểm tra trùng ngoài lock, không bọc `MN_DB.withLock()`, không có `idempotency_key`, và chèn `Users` + `UserRoles` ở các lock rời nhau.
+  2. `MN_DB.withLock()` (`02_Database.gs`) nhả `ScriptLock` **mà không gọi `SpreadsheetApp.flush()`**: trong GAS, `setValues()` bị đệm lại tới khi kết thúc script hoặc có lệnh đọc ép flush, nên request đến sau kịp lấy lock và đọc bảng `Users` cũ trước khi dòng vừa ghi được flush xuống Google Sheets. Đồng thời `Users` trong `00_Platform.gs` trước đây chỉ khai báo `UK('username')`, chưa khóa `UK('phone')` và `UK('email')`.
+  3. Mỗi thao tác `MN_DB.insert`/`update` phát sinh **~20–24 RPC Google Sheets**: `formatTextColumns_` lặp `setNumberFormat('@')` 3–5 lần cho cả bảng đích lẫn `AuditLogs` (dù bảng đã định dạng `@` sẵn từ `04_BusinessTables.gs`), `journalStart_`/`idempotencyPut_` dùng `appendRow()` (ép flush đồng bộ), `journalFinish_` gọi `getLastRow()` + `getValue()` + 2 lần `setValue()`, `updateUnlocked_` gọi thêm `getLastRow()` + `getValue()` dù `_rowIndexCache` vừa đọc trong cùng lock, `doPost` gọi `MN_DB.clearCache()` xóa cả kết nối/header ấm, và `mnDbId_()` đọc `PropertiesService` lặp lại hàng chục lần mỗi request.
+  4. Các thao tác nhiều dòng (`mnOrderCreateDraft_`, `mnOrderConfirm_`, `mnOrderCancel_`, `mnCrmCreateCustomer`, `mnCrmAddCustomerAddressForPrincipal_`, `mnKvProcessCustomerBatch`) lặp `MN_DB.insert`/`update` rời rạc từng dòng; phía Frontend (`mn-portal.js`) gọi `mnBackend2Health()` nối tiếp `mnAuthMe`, gọi lại `mnAuthMe` sau khi login/register đã trả đủ `user`, và báo giá giỏ hàng tuần tự `2N + 1` request.
+- **Giải pháp triệt để đã triển khai:**
+  1. **An toàn đồng thời & chống trùng:** Bắt buộc `SpreadsheetApp.flush()` trước khi nhả `ScriptLock` khi có ghi (`_dirtyInLock` trong `MN_DB.withLock()`); bọc `mnAuthCreateStaffUser_` trong 1 lock duy nhất với kiểm tra trùng chuẩn hóa SĐT/email (`CONFLICT`), `idempotency_key`, bù trừ nếu gán `UserRoles` lỗi; bổ sung `UK('phone')` và `UK('email')` (nullable SQL-like) vào `00_Platform.gs`; khóa form (`dataset.submitting`), nút (`dataset.busy`) và gắn `idempotency_key` ở `mn-portal.js`.
+  2. **Giảm mạnh RPC trên `MN_DB` (`00_Config.gs`, `02_Database.gs`, `06_ApiGateway.gs`):** Memoize `mnDbId_()`, dùng `MN_DB.beginRequest_()` giữ ấm Spreadsheet/Sheet/Header giữa các request; kiểm tra định dạng `@` tại dòng 2 đúng 1 lần (`_formattedMaxRows`); thay `appendRow`/`setValue` lẻ bằng `setValues` có bộ đếm hàng trong lock để GAS tự gộp lô rồi flush 1 lần; cung cấp `MN_DB.batchInsertUnlocked_()` và `MN_DB.batchUpdateUnlocked_()` (dùng cho `UserRoles`, `SalesOrderItems`, `CustomerAddresses`, `StockReceiptItems`, `ShipmentItems`); rút gọn `AuditLogs` của `Users` bằng cách che `[REDACTED]` cho `password_hash`/`password_salt`.
+  3. **Tăng tốc Auth/Catalog/Portal (`16_AuthenticationService.gs`, `17_AuthorizationService.gs`, `mn-portal.js`):** Cache phiên đọc qua `CacheService` (vẫn hủy tức thì khi logout/hết hạn), đặt cooldown 600s cho `mnAuthPruneExpiredSessions_`, kiểm tra catalog `CUSTOMER` từ `mnAuthzLoadCatalog_()`, bỏ qua `mnAuthzEnsureCustomerRole_` nếu khách đã có role `CUSTOMER` hoạt động; song song hóa `init()`, `mnCheckoutQuote()`, `mnStaffOrderQuote()`, `mnStaffSelectCustomer()`, `renderStaffInventoryTab()` và bỏ gọi `mnAuthMe` dư thừa sau login/register.
+
+### Bài học #14 — Nâng cấp Cổng Nội Bộ chuẩn POS KiotViet & Xóa bỏ nhập tay UUID (`117 routes`)
+- **Nhu cầu vận hành:** Phân tích luồng POS KiotViet (`sale/#/`) cho thấy nhân sự cần lên nhiều đơn song song, tìm nhanh không dấu theo tên/SKU/SĐT bằng phím tắt (`F1`/`F3`/`F4`/`F8`/`F9`/`Enter`), báo giá toàn đơn trong 1 lượt gọi, xem tồn kho khả dụng trực tiếp khi chọn món, và thao tác **Thêm / Sửa / Bật-Ngừng** toàn bộ danh mục, nhân sự, khách hàng, phiếu thu, hóa đơn VAT, vận đơn và khuyến mãi bằng modal/dropdown thay vì copy-paste UUID.
+- **Lưu ý lược đồ đã phát hiện:** Bảng `Customers` **không có cột `phone`** (`phone` lưu ở `CustomerContacts` và `Users`), đồng thời một số hàm nội bộ cũ từng kiểm tra `principal.userType === 'STAFF'` (vô tình chặn `ADMIN`). Đã sửa triệt để ở `18_CRMAccessService.gs` (join `CustomerContacts`/`Users` và hỗ trợ cập nhật `phone`/`email` ngay trong `mnCrmUpdateCustomer`) và `20_CatalogPricingService.gs` (`['ADMIN', 'STAFF'].includes(principal.userType)`).
+- **12 route Backend 2 bổ sung (`06_ApiGateway.gs` → 117 routes = 5 auth + 1 public + 111 business):**
+  - Nhân sự & CRM: `mnAuthListStaff` (che mật khẩu), `mnAuthUpdateStaff`, `mnAuthSetStaffStatus` (chống tự khóa và khóa ADMIN cuối cùng), `mnCrmUpdateCustomer`, `mnCrmUpdateCustomerAddress`.
+  - POS & Danh mục: `mnCatalogQuoteOrder` (báo giá trọn đơn gồm sản phẩm + VAT + phí giao trong 1 request — dùng cho cả Khách hàng & POS), `mnCatalogGetAdminWorkspace`, `mnCatalogUpdatePriceListItem`.
+  - Tồn kho, Vận tải, Kế toán & Khuyến mãi: `mnInventoryGetStaffWorkspace`, `mnDeliveryListStaffResources`, `mnFinanceGetStaffWorkspace`, `mnPromotionGetAdminWorkspace` (kèm mở rộng tìm kiếm `mnOrderList` theo tên khách, SĐT và ghi chú).
+- **Nâng cấp UI (`assets/mn-platform/mn-portal.js`, `assets/mn-platform/mn-portal.css`):** Tab `📊 Tổng quan` (báo cáo doanh số ngày, hàng sắp hết tồn, đơn chờ duyệt), Workspace POS chia 2 cột kèm multi-tab lưu `localStorage` (`mn_staff_pos_tabs_v1`), Mẫu đơn POS (`mn_staff_pos_presets_v1`), Dán nhanh SKU+SL từ Excel, chip ngày giao thông minh, điều hướng phím tắt `F1`/`F3`/`F4`/`F8`/`F9`/`Alt+Q`/`Alt+S`/`↑/↓/Enter`, chế độ Thêm nhanh / Nhập SL trước, thao tác đơn hàng loạt (Duyệt/Xuất CSV/In nhiều phiếu/Nhân bản sang POS), lọc ngày, Công cụ Nhập/Sửa bảng giá hàng loạt (`-X%`/`+X%`/Làm tròn 1.000đ/Excel), xuất Excel `.csv` UTF-8 BOM ở mọi bảng chính, modal thêm/sửa tức thời, dải KPI tổng quan, sub-tab gọn gàng và in phiếu `@media print` (`npm run check` vượt toàn bộ 17/17 test).
+
+---
+
+## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao
+
+### Đã xác nhận hoàn tất trên môi trường TEST thật
+- **GAS TEST Workbook:** Đã tạo đủ **78/78 bảng** (`mnCreateBusinessTables`), seed đủ **6 roles / 77 permissions / 140 grants** (`mnSeedAuthorizationCatalogAndLog`, 4,08s), bootstrap xong tài khoản `ADMIN` đầu tiên (`0981500400`).
+- **Cloudflare Worker TEST (`lotusglass.ksprovip7777.workers.dev`):** Đã nối thông sang GAS Backend 2 `/exec` (`status: "READY"`). Đã kiểm tra thực tế endpoint `mnCatalogQuoteOrder` trả `ROUTE_NOT_FOUND`, chứng tỏ bản GAS `/exec` đang chạy sau Worker vẫn là bản cũ (105 routes) — cần cập nhật ngay. Lưu ý `ALLOWED_ORIGINS` cần bao gồm đủ origin của cả blog Khách hàng lẫn blog Nội bộ (ngăn cách dấu phẩy, chuỗi thuần).
+- **Cần cập nhật ngay sau bản nâng cấp này:**
+  1. Dán bản `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` mới nhất vào GAS TEST → **Deploy → Manage deployments → Edit → New version** (kích hoạt `SpreadsheetApp.flush()` trước khi nhả lock, batch ghi lô `MN_DB`, cache phiên/RBAC, chống trùng tạo nhân viên và đủ **117 routes** phục vụ POS/Quản trị mới).
+  2. Nếu bảng `Users` trên Google Sheet TEST đang còn dòng nhân viên bị trùng từ sự cố cũ (VD: `17197e2c068441548a829974765b2077`), kiểm tra tab `UserRoles` xem `user_id` nào đang gắn role rồi xóa/vô hiệu hóa dòng thừa trước khi chạy `mnAuditRelationalIntegrityReadOnlyAndLog()`.
+  3. Đẩy commit đã ghim SHA CDN mới trong `theme-customer.xml` & `theme-internal.xml` lên `feature/blogger-cdn-assets` rồi dán XML theme vào 2 blog Blogger TEST.
+
+### Gợi ý tối ưu AI SEO (GEO/AEO) vận hành hàng ngày trên Blogger (Không cần code)
+1. **Trang tĩnh giới thiệu nguồn trích dẫn chuẩn AI:** Vào Blogger → **Trang → Trang mới**, tạo trang *Giới thiệu & Bảng năng lực cung cấp MN_PPTANSAIGON* (ghi rõ: tên pháp nhân/thương hiệu, danh mục sản phẩm chính, quy cách đóng gói, khu vực giao hàng TP.HCM/Miền Nam, chính sách VAT, thông tin liên hệ NAP nhất quán) rồi gắn vào widget **Menu điều hướng (PageList1)**.
+2. **Tùy biến giao diện:** Vào **Chủ đề → Tùy chỉnh → Nâng cao** để đổi màu chủ đạo, font chữ, độ bo góc mà không sửa XML.
+3. **Sửa nội dung banner, thông báo, FAQ, Footer:** Vào **Bố cục (Layout)** → bấm biểu tượng bút chì trên từng khối (`Thông báo trên cùng`, `Menu điều hướng`, `Tóm tắt thương hiệu & FAQ`, `Footer Cột 1–3`) để cập nhật trực tiếp.
+4. **Viết bài chuẩn AEO/GEO:** Mỗi bài viết trên Blogger nên điền **Mô tả tìm kiếm (Search Description)**, mở đầu bằng đoạn tóm tắt trả lời trực diện 40–60 từ, dùng tiêu đề `H2/H3` dạng câu hỏi, bảng thông số rõ ràng (dung tích ml, đường kính, chất liệu, quy cách thùng) và gắn nhãn (Label) nhất quán.
+
+---
+
+## 5. Lệnh Kiểm chứng Bắt buộc cho Kỹ sư & AI Tiếp quản
+
+```bash
+# Chạy toàn bộ: build GAS bundle -> kiểm tra hợp đồng & XML -> chạy toàn bộ test tự động
+npm run check
+
+# Chạy riêng từng bước
+npm run build:bundle
+npm run validate
+npm test
+```
+
+> **Quy tắc cập nhật Brain:** Bất cứ khi nào phát hiện lỗi thực tế trên GAS/Cloudflare/Blogger, thay đổi schema, thêm route/action, hoặc thay đổi quy trình deploy, hãy bổ sung ngay 1 mục mới vào **Mục 3 (Sổ Bài Học Thực Chiến)** và cập nhật **Mục 4 (Trạng thái)** của tệp `PROJECT-BRAIN.md` này trước khi kết thúc phiên làm việc.

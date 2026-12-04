@@ -11,6 +11,28 @@ class AuthModals {
     init() {
         this.createModals();
         this.bindEvents();
+        this.restoreCustomerSession();
+    }
+
+    async restoreCustomerSession() {
+        if (typeof getCurrentCustomerSession !== 'function') return;
+        try {
+            const result = await getCurrentCustomerSession();
+            if (result && result.authenticated && result.user) {
+                setCurrentUser({
+                    id:result.user.userId,
+                    customerId:result.user.customerId,
+                    name:result.user.fullName,
+                    phone:result.user.phone,
+                    userType:result.user.userType,
+                    memberLevel:'Đồng'
+                });
+            } else {
+                setCurrentUser(null);
+            }
+        } catch (error) {
+            console.warn('Không thể khôi phục phiên khách hàng:', error);
+        }
     }
 
     createModals() {
@@ -31,13 +53,13 @@ class AuthModals {
                                 <div class="mb-3">
                                     <label class="lotus-form-label required">
                                         <i class="fas fa-envelope me-1"></i>
-                                        Email hoặc số điện thoại
+                                        Số điện thoại
                                     </label>
                                     <input type="text" 
                                            class="lotus-form-control" 
                                            name="username" 
                                            required
-                                           placeholder="Nhập email hoặc số điện thoại"
+                                           placeholder="Nhập số điện thoại của bạn"
                                            autocomplete="username">
                                     <div class="lotus-form-error" id="loginUsernameError"></div>
                                 </div>
@@ -63,12 +85,6 @@ class AuthModals {
                                     <div class="lotus-form-error" id="loginPasswordError"></div>
                                 </div>
                                 
-                                <div class="mb-3 form-check">
-                                    <input type="checkbox" class="form-check-input" id="rememberMe" name="rememberMe">
-                                    <label class="form-check-label" for="rememberMe">
-                                        Ghi nhớ đăng nhập
-                                    </label>
-                                </div>
                                 
                                 <div class="d-grid mb-3">
                                     <button type="submit" class="lotus-btn lotus-btn-primary lotus-btn-lg">
@@ -156,15 +172,14 @@ class AuthModals {
                                     
                                     <div class="col-md-12">
                                         <div class="lotus-form-group">
-                                            <label class="lotus-form-label required">
+                                            <label class="lotus-form-label">
                                                 <i class="fas fa-envelope me-1"></i>
-                                                Email
+                                                Email (không bắt buộc)
                                             </label>
                                             <input type="email" 
                                                    class="lotus-form-control" 
                                                    name="email" 
-                                                   required
-                                                   placeholder="email@example.com"
+                                                   placeholder="Nếu có, nhập email để bổ sung sau"
                                                    autocomplete="email">
                                             <div class="lotus-form-error" id="registerEmailError"></div>
                                         </div>
@@ -350,20 +365,12 @@ class AuthModals {
         this.toggleFormLoading(form, true);
         
         try {
-            // Simulate API call
-            await new Promise(resolve => setTimeout(resolve, 1500));
-            
-            // Mock successful login
+            const result = await loginCustomer(data.username, data.password);
             const user = {
-                id: generateId(),
-                name: 'Khách hàng',
-                email: data.username.includes('@') ? data.username : 'customer@example.com',
-                phone: data.username.includes('@') ? '0123456789' : data.username,
-                memberLevel: 'Đồng',
-                loginAt: new Date().toISOString()
+                id: result.user.userId, customerId: result.user.customerId,
+                name: result.user.fullName, phone: result.user.phone,
+                userType: result.user.userType, loginAt: new Date().toISOString()
             };
-            
-            // Save user
             setCurrentUser(user);
             
             // Close modal
@@ -373,7 +380,7 @@ class AuthModals {
             showToast('Đăng nhập thành công!', 'success');
             
         } catch (error) {
-            showToast('Có lỗi xảy ra khi đăng nhập', 'error');
+            showToast(error.message || 'Có lỗi xảy ra khi đăng nhập', 'error');
         } finally {
             this.toggleFormLoading(form, false);
         }
@@ -395,20 +402,14 @@ class AuthModals {
         this.toggleFormLoading(form, true);
         
         try {
-            // Simulate API call
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            
-            // Mock successful registration
+            const result = await registerCustomer({
+                name:data.name, phone:data.phone, email:data.email || '', password:data.password
+            });
             const user = {
-                id: generateId(),
-                name: data.name,
-                email: data.email,
-                phone: data.phone,
-                memberLevel: 'Đồng',
-                registeredAt: new Date().toISOString()
+                id:result.user.userId, customerId:result.user.customerId,
+                name:result.user.fullName, phone:result.user.phone, email:data.email || '',
+                userType:result.user.userType, registeredAt:new Date().toISOString()
             };
-            
-            // Save user
             setCurrentUser(user);
             
             // Close modal
@@ -418,7 +419,7 @@ class AuthModals {
             showToast('Đăng ký thành công! Chào mừng bạn đến với Lotus Glass!', 'success');
             
         } catch (error) {
-            showToast('Có lỗi xảy ra khi đăng ký', 'error');
+            showToast(error.message || 'Có lỗi xảy ra khi đăng ký', 'error');
         } finally {
             this.toggleFormLoading(form, false);
         }
@@ -451,7 +452,7 @@ class AuthModals {
         
         // Validate username
         if (!data.username.trim()) {
-            this.showFieldError('loginUsernameError', 'Vui lòng nhập email hoặc số điện thoại');
+            this.showFieldError('loginUsernameError', 'Vui lòng nhập số điện thoại');
             isValid = false;
         }
         
@@ -489,10 +490,7 @@ class AuthModals {
         }
         
         // Validate email
-        if (!data.email.trim()) {
-            this.showFieldError('registerEmailError', 'Vui lòng nhập email');
-            isValid = false;
-        } else if (!validateEmail(data.email)) {
+        if (data.email && !validateEmail(data.email)) {
             this.showFieldError('registerEmailError', 'Email không hợp lệ');
             isValid = false;
         }

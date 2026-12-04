@@ -1,0 +1,104 @@
+name: Build and validate Backend 2 GAS bundle, Worker and Blogger portal
+
+on:
+  push:
+    branches:
+      - feature/blogger-cdn-assets
+    paths:
+      - "gas/db/**/*.gs"
+      - "gas/MN_PPTANSAIGON_TEST_RUNNERS.gs"
+      - "api.js"
+      - "assets/js/api.js"
+      - "assets/mn-platform/**/*.js"
+      - "assets/mn-platform/**/*.css"
+      - "workers/**/*.js"
+      - "workers/**/*.md"
+      - "gas/db/BLOGGER-PORTAL-TEST-RUNBOOK.md"
+      - "theme.xml"
+      - "theme-customer.xml"
+      - "theme-internal.xml"
+      - "scripts/build_gas_bundle.py"
+      - "scripts/validate_backend2_contract.py"
+      - "tests/**/*.js"
+      - "package.json"
+      - ".github/workflows/build-gas-bundle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backend2-gas-bundle
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/blogger-cdn-assets
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate bundle
+        run: python scripts/build_gas_bundle.py
+
+      - name: Validate JavaScript syntax
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          files = (
+              sorted(Path('gas/db').rglob('*.gs'))
+              + [Path('gas/MN_PPTANSAIGON_TEST_RUNNERS.gs'), Path('gas/MN_PPTANSAIGON_TEST_BUNDLE.gs'), Path('api.js'), Path('assets/js/api.js')]
+              + sorted(Path('assets/mn-platform').rglob('*.js'))
+              + sorted(Path('workers').rglob('*.js'))
+          )
+          for path in files:
+              command = ['node', '--input-type=module', '--check'] if 'workers/' in path.as_posix() else ['node', '--check']
+              result = subprocess.run(command, input=path.read_text(encoding='utf-8'), text=True, capture_output=True)
+              if result.returncode:
+                  print(f'SYNTAX ERROR: {path}')
+                  print(result.stderr)
+                  raise SystemExit(result.returncode)
+          print(f'JavaScript syntax OK: {len(files)} files')
+          PY
+
+      - name: Validate Blogger theme XML
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          for name in ('theme.xml', 'theme-customer.xml', 'theme-internal.xml'):
+              ET.parse(name)
+              print(f'{name}: XML well-formed')
+          PY
+
+      - name: Validate API and bundle contract
+        run: python scripts/validate_backend2_contract.py
+
+      - name: Run automated test suite
+        run: npm test
+
+      - name: Commit generated bundle
+        run: |
+          if git diff --quiet -- gas/MN_PPTANSAIGON_TEST_BUNDLE.gs; then
+            echo "Bundle is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gas/MN_PPTANSAIGON_TEST_BUNDLE.gs
+          git commit -m "build: tạo lại bundle TEST Backend 2"
+          git push

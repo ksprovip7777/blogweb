@@ -1,0 +1,271 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function createDomStub() {
+  class El {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.children = [];
+      this.attrs = {};
+      this.listeners = {};
+      this._text = '';
+      this._innerHtmlUsed = false;
+    }
+    set textContent(v) { this._text = String(v); this.children = []; }
+    get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+    set innerHTML(_v) { this._innerHtmlUsed = true; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    addEventListener(ev, fn) { this.listeners[ev] = fn; }
+    appendChild(child) { this.children.push(child); return child; }
+    remove() {}
+  }
+
+  const body = new El('body');
+  const rootEl = new El('div');
+  return {
+    El,
+    body,
+    rootEl,
+    document: {
+      readyState: 'complete',
+      body,
+      createElement: tag => new El(tag),
+      getElementById: id => (id === 'mn-platform-root' ? rootEl : null),
+      addEventListener() {}
+    }
+  };
+}
+
+test('api.js showError and showSuccess neutralize XSS payloads without using innerHTML', () => {
+  const dom = createDomStub();
+  let fetchCalled = false;
+  const ctx = vm.createContext({
+    window: { MN_BACKEND2_API_URL: '', location: { reload() {} } },
+    document: dom.document,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Intl,
+    console,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    fetch: async () => { fetchCalled = true; return { ok: true, json: async () => ({ success: true }) }; }
+  });
+
+  const apiCode = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
+  vm.runInContext(apiCode, ctx, { filename: 'api.js' });
+
+  // Because #mn-platform-root is present, initializeAPI must NOT ping the legacy Worker
+  assert.equal(fetchCalled, false);
+
+  const container = new dom.El('div');
+  const payload = '<img src=x onerror=alert(1)>';
+  ctx.showError(container, payload);
+  assert.equal(container._innerHtmlUsed, false);
+  assert.ok(container.textContent.includes(payload));
+
+  ctx.showSuccess(payload);
+  assert.equal(dom.body.children.length, 1);
+  assert.equal(dom.body.children[0]._innerHtmlUsed, false);
+  assert.ok(dom.body.children[0].textContent.includes(payload));
+});
+
+test('api.js mnBackend2Call enforces HTTPS and propagates structured error codes & requestId', async () => {
+  const dom = createDomStub();
+  const ctx = vm.createContext({
+    window: { MN_BACKEND2_API_URL: 'http://insecure.example/' },
+    document: dom.document,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Intl,
+    console,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'X-Request-Id': 'req-123' }),
+      text: async () => JSON.stringify({
+        success: false,
+        code: 'UNAUTHORIZED',
+        message: 'Yêu cầu đăng nhập hợp lệ.',
+        requestId: 'gas-req-456'
+      })
+    })
+  });
+
+  const apiCode = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
+  vm.runInContext(apiCode, ctx, { filename: 'api.js' });
+
+  await assert.rejects(
+    () => ctx.mnBackend2Call('mnAuthMe', {}),
+    err => err.code === 'INSECURE_ENDPOINT'
+  );
+
+  ctx.window.MN_BACKEND2_API_URL = 'https://test-worker.example/';
+  await assert.rejects(
+    () => ctx.mnBackend2Call('mnOrderList', {}),
+    err => err.code === 'UNAUTHORIZED' && err.requestId === 'gas-req-456'
+  );
+});
+
+test('All active platform JS/GS files compile cleanly in V8 and Blogger themes isolate portals', () => {
+  const portalJs = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.js'), 'utf8');
+  assert.doesNotThrow(() => new vm.Script(portalJs, { filename: 'mn-portal.js' }));
+
+  // Ensure all critical P0 operational links are wired into the portal UI
+  const requiredOpsActions = [
+    'mnOrderConfirm',
+    'mnOrderCancel',
+    'mnInventoryCreateStockReceipt',
+    'mnInventoryConfirmStockReceipt',
+    'mnInventoryAllocateOrder',
+    'mnDeliveryDispatchShipment',
+    'mnDeliveryCloseShipment',
+    'mnDeliveryAddProof',
+    'mnFinanceCreateReceipt',
+    'mnFinanceConfirmReceipt',
+    'mnFinanceAllocateReceipt',
+    'mnFinanceReviewVatRequest',
+    'mnFinanceRecordEInvoice',
+    'mnAuthUpdateProfile'
+  ];
+  for (const act of requiredOpsActions) {
+    assert.ok(portalJs.includes(act), 'Missing P0 operational action in mn-portal.js: ' + act);
+  }
+
+  const customerTheme = fs.readFileSync(path.join(ROOT, 'theme-customer.xml'), 'utf8');
+  const staffTheme = fs.readFileSync(path.join(ROOT, 'theme-internal.xml'), 'utf8');
+  const apiJs = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
+
+  // Client timeout must exceed Cloudflare Worker upstream timeout (25s)
+  const timeoutMatch = apiJs.match(/timeoutMs:\s*(\d+)/);
+  assert.ok(timeoutMatch && Number(timeoutMatch[1]) >= 25000, 'api.js timeoutMs must be >= 25000ms');
+
+  // Customer theme: Blogger Theme Designer variables, drag-and-drop Layout widgets, traditional SEO & AI SEO (GEO/AEO)
+  assert.match(customerTheme, /data-portal-mode=['"]customer['"]/);
+  assert.match(customerTheme, /MN_BACKEND2_API_URL/);
+  assert.match(customerTheme, /<Variable\s+name="brand\.primary"/);
+  assert.match(customerTheme, /showaddelement="yes"/);
+  assert.match(customerTheme, /type="Header"/);
+  assert.match(customerTheme, /type="PageList"/);
+  assert.match(customerTheme, /type="Blog"/);
+  assert.match(customerTheme, /rel="canonical"/);
+  assert.match(customerTheme, /property="og:title"/);
+  assert.match(customerTheme, /application\/ld\+json/);
+  assert.match(customerTheme, /WholesaleStore/);
+  assert.match(customerTheme, /FAQPage/);
+  assert.match(customerTheme, /SpeakableSpecification/);
+  assert.match(customerTheme, /BlogPosting/);
+  assert.match(customerTheme, /data:view\.isPost/);
+  assert.match(customerTheme, /data:view\.isPage/);
+  assert.match(customerTheme, /id="section-catalogue"/);
+  assert.match(customerTheme, /id="section-new-products"/);
+  assert.match(customerTheme, /id="section-best-sellers"/);
+  assert.match(customerTheme, /id="section-promotions"/);
+  assert.match(customerTheme, /id="section-news"/);
+  assert.match(customerTheme, /id="mn-db-catalogue"/);
+  assert.match(customerTheme, /id="mn-product-modal"/);
+  assert.match(customerTheme, /action',\s*'storefront'/);
+  assert.match(customerTheme, /prefers-reduced-motion/);
+  assert.match(customerTheme, /data-mn-font="xl"/);
+  assert.match(customerTheme, /mn-site-voice-btn/);
+  assert.match(customerTheme, /mn-mobile-bar/);
+  assert.ok(portalJs.includes('cart-inc') && portalJs.includes('cart-dec') && portalJs.includes('voice-search'));
+
+  // 3-language support (VI default / EN / ZH-TW) & multi-language Blogger SEO checks
+  assert.match(customerTheme, /data-mn-lang="vi"/);
+  assert.match(customerTheme, /data-mn-lang="en"/);
+  assert.match(customerTheme, /data-mn-lang="zh"/);
+  assert.match(customerTheme, /property="og:locale:alternate"/);
+  assert.match(customerTheme, /hreflang="x-default"/);
+  assert.match(customerTheme, /"availableLanguage":\s*\["Vietnamese",\s*"English",\s*"Chinese"\]/);
+  assert.match(customerTheme, /function classifyLabels/);
+  assert.match(customerTheme, /function hideTechnicalLabels/);
+  assert.match(customerTheme, /function detectPostLanguage/);
+  assert.match(customerTheme, /function syncHeadHreflang/);
+  assert.match(customerTheme, /function syncStorefrontSchema/);
+  assert.match(customerTheme, /auto-i18n-language-nav/);
+  assert.match(portalJs, /PORTAL_I18N/);
+  assert.match(portalJs, /mn:lang-changed/);
+
+  // Verify EVERY data-i18n attribute in theme-customer.xml exists in ALL 3 language dictionaries (vi, en, zh)
+  const i18nBlockMatch = customerTheme.match(/var I18N = (\{[\s\S]*?\n    \});/);
+  assert.ok(i18nBlockMatch, 'I18N dictionary object not found in theme-customer.xml');
+  const i18nDict = vm.runInNewContext('(' + i18nBlockMatch[1] + ')');
+  const usedKeys = new Set();
+  for (const m of customerTheme.matchAll(/data-i18n="([A-Za-z0-9_]+)"/g)) usedKeys.add(m[1]);
+  assert.ok(usedKeys.size >= 40, 'Expected >= 40 data-i18n keys in theme-customer.xml, got ' + usedKeys.size);
+  for (const langCode of ['vi', 'en', 'zh']) {
+    for (const key of usedKeys) {
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(i18nDict[langCode], key) && String(i18nDict[langCode][key]).length > 0,
+        `Missing data-i18n key "${key}" in theme-customer.xml I18N.${langCode}`
+      );
+    }
+    const viKeys = Object.keys(i18nDict.vi);
+    for (const key of viKeys) {
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(i18nDict[langCode], key),
+        `Key parity mismatch: "${key}" missing in theme-customer.xml I18N.${langCode}`
+      );
+    }
+  }
+
+  // Standalone GAS Blogger Auto-Translate worker parses cleanly and supports BOTH Posts & Pages
+  const bloggerI18nGs = fs.readFileSync(path.join(ROOT, 'gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs'), 'utf8');
+  new vm.Script(bloggerI18nGs, { filename: 'gas/MN_BLOGGER_I18N_AUTO_TRANSLATE.gs' });
+  assert.match(bloggerI18nGs, /function mnI18nRunBatch/);
+  assert.match(bloggerI18nGs, /function mnI18nProcessPosts_/);
+  assert.match(bloggerI18nGs, /function mnI18nProcessPages_/);
+  assert.match(bloggerI18nGs, /rel="alternate" hreflang="/);
+  assert.match(bloggerI18nGs, /MN-I18N-PAGE:/);
+
+  // Internal staff theme: Blogger no-code skin/layout + strict search engine & AI crawler blocking
+  assert.match(staffTheme, /data-portal-mode=['"]staff['"]/);
+  assert.match(staffTheme, /MN_BACKEND2_API_URL/);
+  assert.match(staffTheme, /<Variable\s+name="brand\.primary"/);
+  assert.match(staffTheme, /noindex,\s*nofollow/);
+  assert.match(staffTheme, /name="GPTBot"/);
+  assert.match(staffTheme, /name="ClaudeBot"/);
+  assert.match(staffTheme, /name="PerplexityBot"/);
+
+  // Portal optimizations, double-submit protection & KiotViet-inspired POS workspace
+  assert.match(portalJs, /dataset\.submitting/);
+  assert.match(portalJs, /dataset\.busy/);
+  assert.match(portalJs, /dataset\.idemKey/);
+  assert.match(portalJs, /Promise\.allSettled/);
+  assert.match(portalJs, /mnCatalogQuoteOrder/);
+  assert.match(portalJs, /mnCatalogGetAdminWorkspace/);
+  assert.match(portalJs, /mnInventoryGetStaffWorkspace/);
+  assert.match(portalJs, /mnDeliveryListStaffResources/);
+  assert.match(portalJs, /mnFinanceGetStaffWorkspace/);
+  assert.match(portalJs, /mnPromotionGetAdminWorkspace/);
+  assert.match(portalJs, /mnAuthListStaff/);
+  assert.match(portalJs, /mn_staff_pos_tabs_v1/);
+  assert.match(portalJs, /mn_staff_pos_presets_v1/);
+  assert.match(portalJs, /exportCsvFile/);
+  assert.match(portalJs, /parseBulkPairs/);
+  assert.match(portalJs, /renderStaffOverviewTab/);
+  assert.match(portalJs, /switch-portal-mode/);
+  assert.match(portalJs, /allowExpired/);
+  assert.match(customerTheme, /topbarFreeShip/);
+  assert.match(customerTheme, /scroll-margin-top/);
+
+  const portalCss = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.css'), 'utf8');
+  assert.match(portalCss, /\.mn-pos-workspace/);
+  assert.match(portalCss, /\.mn-modal-backdrop/);
+  assert.match(portalCss, /\.mn-kpi-strip/);
+  assert.match(portalCss, /\.mn-bulk-bar/);
+});
