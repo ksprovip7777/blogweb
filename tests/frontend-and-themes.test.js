@@ -170,7 +170,11 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(customerTheme, /BlogPosting/);
   assert.match(customerTheme, /data:view\.isPost/);
   assert.match(customerTheme, /data:view\.isPage/);
-  assert.match(customerTheme, /mn-cat-tile/);
+  assert.match(customerTheme, /id="section-catalogue"/);
+  assert.match(customerTheme, /id="section-new-products"/);
+  assert.match(customerTheme, /id="section-best-sellers"/);
+  assert.match(customerTheme, /id="section-promotions"/);
+  assert.match(customerTheme, /id="section-news"/);
   assert.match(customerTheme, /data-mn-font="xl"/);
   assert.match(customerTheme, /mn-site-voice-btn/);
   assert.match(customerTheme, /mn-mobile-bar/);

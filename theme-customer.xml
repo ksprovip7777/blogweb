@@ -10,7 +10,7 @@
 
   <!-- Dynamic Title chuẩn SEO theo ngữ cảnh trang -->
   <b:if cond="data:view.isHomepage">
-    <title><data:blog.title/> — Thủy Tinh Gia Dụng Lotus Glass Chính Hãng · Đặt Hàng Dễ Dàng</title>
+    <title><data:blog.title/> — Thủy Tinh Gia Dụng Lotus Glass Chính Hãng · Việt Tiệp</title>
   <b:elseif cond="data:view.isPost"/>
     <title><data:blog.pageName/> | <data:blog.title/></title>
   <b:elseif cond="data:view.isPage"/>
@@ -29,7 +29,7 @@
   <b:if cond="data:blog.metaDescription">
     <meta expr:content="data:blog.metaDescription" name="description" />
   <b:else/>
-    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Cốc ly uống nước, ly trà cà phê, cốc bia, bình nước, hũ hộp thủy tinh, lọ hoa pha lê và bộ quà tặng. Chữ to dễ đọc, bấm chọn nhanh, đổi mới 100% nếu bể vỡ, xuất hóa đơn VAT điện tử." name="description" />
+    <meta content="Lotus Glass (Thủy tinh Pha lê Việt Tiệp từ 2008 — Công nghệ Cộng hòa Czech) phân phối bởi MN_PPTANSAIGON. Danh mục Đồ uống, Đồ dùng bàn ăn, Đồ chứa trang trí, Bộ sản phẩm, Sản phẩm mới, Bán chạy, Khuyến mãi và Tin tức. Giao nhanh, đổi mới 100% bể vỡ, hỗ trợ xuất VAT." name="description" />
   </b:if>
 
   <!-- Canonical & Robots chuẩn Google Search + AI Search (GEO/AEO) -->
@@ -89,19 +89,18 @@
         "alternateName": "Lotus Glass — MN_PPTANSAIGON (Thủy tinh Pha lê Việt Tiệp)",
         "url": "<data:blog.homepageUrl.jsonEscaped/>",
         "logo": "https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png",
+        "telephone": "+84-981-500-400",
+        "email": "hieu.vq@phaleviettiep.com",
         "areaServed": {
           "@type": "Country",
           "name": "Vietnam"
         },
         "knowsAbout": [
           "Thủy tinh gia dụng Lotus Glass (Việt Tiệp, công nghệ Cộng hòa Czech từ 2008)",
-          "Cốc và ly uống nước thủy tinh cao cấp",
-          "Ly tách trà và cà phê thủy tinh",
-          "Cốc bia và ly rượu Whisky thủy tinh",
-          "Bình nước, bình ngâm và chai lọ thủy tinh",
-          "Hũ, lọ và hộp thủy tinh bảo quản thực phẩm an toàn",
-          "Chén, tô, đĩa, lọ hoa pha lê và bộ quà tặng doanh nghiệp",
-          "Phân phối sỉ lẻ TP.HCM và toàn quốc, xuất hóa đơn VAT điện tử"
+          "Đồ uống thủy tinh: cốc giải khát, ly trà cà phê, cốc bia, ly rượu",
+          "Đồ dùng bàn ăn thủy tinh: chén, tô, đĩa, bộ bàn ăn",
+          "Đồ chứa và trang trí: bình nước, bình ngâm, hũ hộp thực phẩm, lọ hoa pha lê",
+          "Bộ sản phẩm và quà tặng thủy tinh doanh nghiệp xuất hóa đơn VAT điện tử"
         ]
       },
       {
@@ -142,26 +141,26 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Thủy tinh Lotus Glass có xuất xứ từ đâu và có an toàn cho sức khỏe không?",
+            "name": "Thủy tinh Lotus Glass gồm những nhóm sản phẩm nào?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Lotus Glass là thương hiệu thủy tinh gia dụng của Công ty TNHH Thủy tinh Pha lê Việt Tiệp (từ năm 2008), sản xuất trên dây chuyền công nghệ Cộng hòa Czech từ nguồn cát tinh khiết, sáng bóng, không ám mùi và an toàn tuyệt đối cho sức khỏe gia đình."
+              "text": "Lotus Glass (Thủy tinh Pha lê Việt Tiệp, công nghệ Cộng hòa Czech từ năm 2008) chia thành 4 nhóm chính: Đồ uống (cốc, ly trà cà phê, cốc bia, ly rượu), Đồ dùng bàn ăn (chén, tô, đĩa), Đồ chứa và trang trí (bình nước, bình ngâm, hũ hộp thực phẩm, lọ hoa pha lê) và Bộ sản phẩm quà tặng."
             }
           },
           {
             "@type": "Question",
-            "name": "Người lớn tuổi không quen gõ điện thoại thì mua hàng Lotus Glass bằng cách nào dễ nhất?",
+            "name": "Người lớn tuổi không quen gõ điện thoại thì mua hàng Lotus Glass như thế nào cho dễ?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cô/Chú có thể bấm nút Cỡ chữ Lớn/Rất lớn ở đầu trang, chạm trực tiếp vào 8 ô hình danh mục sản phẩm (Cốc ly, Bình nước, Chén tô, Hộp thực phẩm...), bấm nút Micro để nói tên món cần mua hoặc bấm nút Gọi ngay / Zalo ở cuối màn hình để nhân viên lên đơn giúp."
+              "text": "Cô/Chú có thể bấm nút Cỡ chữ Lớn hoặc Rất lớn ở đầu trang, chạm vào các ô danh mục hình to, bấm nút Micro để nói tên sản phẩm cần tìm, hoặc bấm nút Gọi ngay 0981 500 400 / Zalo để nhân viên hỗ trợ lên đơn."
             }
           },
           {
             "@type": "Question",
-            "name": "Giao hàng thủy tinh đi xa có sợ bể vỡ không và có xuất hóa đơn VAT không?",
+            "name": "Mua hàng thủy tinh giao đi xa có sợ bể vỡ và có xuất hóa đơn VAT không?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Mọi đơn hàng đều được đóng gói chống sốc nhiều lớp và cam kết đổi mới 100% nếu không may bể vỡ khi vận chuyển. Khách hàng doanh nghiệp và hộ kinh doanh có thể yêu cầu xuất hóa đơn VAT điện tử trực tiếp trong chi tiết đơn hàng."
+              "text": "Mọi đơn hàng đều được bọc chống sốc nhiều lớp, miễn phí vận chuyển đơn từ 500.000đ theo chính sách, cam kết đổi mới 100% nếu bể vỡ khi vận chuyển và hỗ trợ xuất hóa đơn VAT điện tử đầy đủ."
             }
           }
         ]
@@ -177,28 +176,30 @@
   <b:skin><![CDATA[
 /*
 -----------------------------------------------
-Blogger Theme Designer Variables — Lotus Glass Storefront 2026 (Chủ đề -> Tùy chỉnh)
+Blogger Theme Designer Variables — Lotus Glass Storefront (Chủ đề -> Tùy chỉnh)
 -----------------------------------------------
 <Group description="Màu sắc thương hiệu Lotus Glass">
   <Variable name="brand.primary" description="Màu chủ đạo Ngọc lục bảo" type="color" default="#0f766e" value="#0f766e"/>
   <Variable name="brand.primaryHover" description="Màu chủ đạo khi di chuột" type="color" default="#115e59" value="#115e59"/>
-  <Variable name="brand.accent" description="Màu cam nổi bật (Giỏ hàng, Khuyến mãi)" type="color" default="#f97316" value="#f97316"/>
-  <Variable name="body.background" description="Màu nền trang" type="color" default="#f8fafc" value="#f8fafc"/>
-  <Variable name="surface.background" description="Màu nền thẻ và khung sản phẩm" type="color" default="#ffffff" value="#ffffff"/>
-  <Variable name="text.color" description="Màu chữ chính tương phản cao" type="color" default="#0f172a" value="#0f172a"/>
+  <Variable name="brand.accent" description="Màu cam điểm nhấn Lotus Glass" type="color" default="#ec5f1a" value="#ec5f1a"/>
+  <Variable name="sale.color" description="Màu nhãn Khuyến mãi" type="color" default="#dc2626" value="#dc2626"/>
+  <Variable name="body.background" description="Màu nền trang" type="color" default="#ffffff" value="#ffffff"/>
+  <Variable name="surface.background" description="Màu nền thẻ và khung nội dung" type="color" default="#ffffff" value="#ffffff"/>
+  <Variable name="section.alt" description="Màu nền khu vực xen kẽ dịu mắt" type="color" default="#f8fafc" value="#f8fafc"/>
+  <Variable name="text.color" description="Màu chữ chính tương phản cao" type="color" default="#1e293b" value="#1e293b"/>
   <Variable name="text.muted" description="Màu chữ phụ" type="color" default="#475569" value="#475569"/>
   <Variable name="border.color" description="Màu đường viền" type="color" default="#e2e8f0" value="#e2e8f0"/>
-  <Variable name="topbar.background" description="Màu nền thanh trên cùng" type="color" default="#0f766e" value="#0f766e"/>
-  <Variable name="topbar.color" description="Màu chữ thanh trên cùng" type="color" default="#ffffff" value="#ffffff"/>
+  <Variable name="topbar.background" description="Màu nền thanh trên cùng" type="color" default="#e2f3f0" value="#e2f3f0"/>
+  <Variable name="topbar.color" description="Màu chữ thanh trên cùng" type="color" default="#1e3a38" value="#1e3a38"/>
 </Group>
 <Group description="Nút hỗ trợ và Nhãn danh mục">
-  <Variable name="call.background" description="Màu nút Gọi ngay" type="color" default="#ea580c" value="#ea580c"/>
+  <Variable name="call.background" description="Màu nút Gọi ngay" type="color" default="#dc2626" value="#dc2626"/>
   <Variable name="zalo.background" description="Màu nút Nhắn Zalo" type="color" default="#0068ff" value="#0068ff"/>
   <Variable name="pill.background" description="Màu nền nhãn danh mục" type="color" default="#f0fdfa" value="#f0fdfa"/>
 </Group>
 <Group description="Kiểu chữ và Bố cục thân thiện người lớn tuổi">
   <Variable name="body.font" description="Font chữ nội dung mặc định 16px" type="font" default="normal normal 16px Arial, Helvetica, sans-serif" value="normal normal 16px Arial, Helvetica, sans-serif"/>
-  <Variable name="container.width" description="Chiều rộng tối đa trang" type="length" default="1260px" min="960px" max="1440px" value="1260px"/>
+  <Variable name="container.width" description="Chiều rộng tối đa trang" type="length" default="1240px" min="960px" max="1440px" value="1240px"/>
   <Variable name="card.radius" description="Độ bo góc thẻ" type="length" default="14px" min="4px" max="24px" value="14px"/>
 </Group>
 */
@@ -208,7 +209,7 @@ html body #mn-platform-root {
   --mn-primary: $(brand.primary);
   --mn-primary-hover: $(brand.primaryHover);
   --mn-accent: $(brand.accent);
-  --mn-bg: $(body.background);
+  --mn-bg: $(section.alt);
   --mn-surface: $(surface.background);
   --mn-ink: $(text.color);
   --mn-muted: $(text.muted);
@@ -245,10 +246,11 @@ button, input, select, textarea { font-family: inherit; }
 
 .mn-wrap { max-width: $(container.width); margin: 0 auto; padding: 0 16px; }
 
-/* 1. Top Bar Ngọc Lục Bảo + Nút Chỉnh Cỡ Chữ 1 Chạm */
+/* 1. Top Utility Bar kiểu lotusglass.blogspot.com (#e2f3f0 thanh lịch) + Chỉnh cỡ chữ 1 chạm */
 .mn-topbar {
-  background: linear-gradient(90deg, $(topbar.background) 0%, #0d9488 100%);
+  background: $(topbar.background);
   color: $(topbar.color);
+  border-bottom: 1px solid #cce7e2;
   font-size: 13.5px;
 }
 .mn-topbar-inner {
@@ -259,41 +261,40 @@ button, input, select, textarea { font-family: inherit; }
   flex-wrap: wrap;
   padding: 8px 0;
 }
-.mn-topbar a { color: $(topbar.color); text-decoration: underline; font-weight: 700; }
+.mn-topbar a { color: $(topbar.color); font-weight: 700; }
 .mn-font-tools {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-.mn-font-tools span { font-size: 13px; opacity: 0.94; font-weight: 600; }
+.mn-font-tools span { font-size: 13px; font-weight: 700; }
 .mn-font-btn {
-  min-height: 34px;
-  padding: 4px 12px;
+  min-height: 32px;
+  padding: 4px 11px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255,255,255,0.55);
-  background: rgba(255,255,255,0.12);
-  color: #ffffff;
+  border: 1.5px solid $(brand.primary);
+  background: #ffffff;
+  color: $(brand.primary);
   font-weight: 700;
   font-size: 13px;
   cursor: pointer;
 }
 .mn-font-btn.is-active,
 .mn-font-btn:hover {
-  background: #ffffff;
-  color: $(topbar.background);
-  border-color: #ffffff;
+  background: $(brand.primary);
+  color: #ffffff;
 }
 
-/* 2. Sticky Frosted-Glass Header chuẩn Lotus Glass Storefront */
+/* 2. Sticky Header: Logo Lotus Glass + Tìm kiếm giọng nói + Tài khoản + Giỏ hàng */
 .mn-site-header {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.97);
   backdrop-filter: blur(10px);
-  border-bottom: 1.5px solid $(border.color);
+  border-bottom: 1px solid $(border.color);
   position: sticky;
   top: 0;
   z-index: 50;
-  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.07);
 }
 .mn-header-main {
   display: flex;
@@ -312,9 +313,9 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-brand-link:hover { text-decoration: none; }
 .mn-brand-logo {
-  height: 46px;
+  height: 50px;
   width: auto;
-  max-width: 170px;
+  max-width: 190px;
   object-fit: contain;
   display: block;
 }
@@ -330,14 +331,14 @@ button, input, select, textarea { font-family: inherit; }
   margin: 2px 0 0;
   font-size: 11.5px;
   font-weight: 700;
-  color: $(brand.primary);
+  color: $(brand.accent);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .mn-header-search {
-  flex: 1 1 320px;
-  max-width: 580px;
+  flex: 1 1 300px;
+  max-width: 520px;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -345,7 +346,6 @@ button, input, select, textarea { font-family: inherit; }
   border: 2px solid $(border.color);
   border-radius: 999px;
   padding: 4px 6px 4px 14px;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .mn-header-search:focus-within {
   background: #ffffff;
@@ -354,11 +354,11 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-header-search input {
   flex: 1 1 auto;
-  min-width: 100px;
+  min-width: 90px;
   border: 0;
   background: transparent;
   padding: 8px 4px;
-  font-size: 15.5px;
+  font-size: 15px;
   color: $(text.color);
   outline: none;
 }
@@ -367,8 +367,8 @@ button, input, select, textarea { font-family: inherit; }
   background: transparent;
   color: $(text.muted);
   font-size: 16px;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   cursor: pointer;
   display: none;
@@ -376,10 +376,10 @@ button, input, select, textarea { font-family: inherit; }
 .mn-header-voice,
 .mn-header-submit {
   min-height: 40px;
-  padding: 7px 14px;
+  padding: 6px 14px;
   border-radius: 999px;
   border: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -395,23 +395,41 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-header-submit:hover { background: $(brand.primaryHover); }
 
+.mn-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mn-header-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid $(border.color);
+  background: #ffffff;
+  color: $(text.color);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.mn-header-account-btn:hover { border-color: $(brand.primary); color: $(brand.primary); text-decoration: none; }
 .mn-header-cart-btn {
   background: $(text.color);
   color: #ffffff;
   border: 0;
-  min-height: 46px;
-  padding: 8px 18px;
+  min-height: 44px;
+  padding: 8px 16px;
   border-radius: 999px;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  transition: transform 0.14s ease, opacity 0.14s ease;
 }
-.mn-header-cart-btn:hover { transform: translateY(-1px); opacity: 0.94; }
 .mn-header-cart-badge {
   background: $(brand.accent);
   color: #ffffff;
@@ -426,6 +444,7 @@ button, input, select, textarea { font-family: inherit; }
   justify-content: center;
 }
 
+/* Main Navigation Bar kiểu lotusglass.blogspot.com */
 .mn-header-nav-bar {
   border-top: 1px solid $(border.color);
   padding: 6px 0;
@@ -436,7 +455,8 @@ button, input, select, textarea { font-family: inherit; }
   padding: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 4px;
   flex-wrap: wrap;
 }
 .mn-nav-list a {
@@ -445,7 +465,7 @@ button, input, select, textarea { font-family: inherit; }
   min-height: 40px;
   padding: 6px 14px;
   border-radius: 999px;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
   color: $(text.color);
 }
@@ -456,185 +476,244 @@ button, input, select, textarea { font-family: inherit; }
   text-decoration: none;
 }
 
-/* 3. Luxury Hero Banner + 8 Ô Danh Mục Chạm 1 Lần Chuẩn Lotus Glass */
-.mn-hero-card {
-  background: linear-gradient(125deg, #0f172a 0%, $(brand.primary) 62%, #14b8a6 100%);
+/* 3. Hero Slider Banner (Thuần JS/CSS nhẹ, không dùng jQuery/Owl) */
+.mn-slider-section {
+  background: $(section.alt);
+  padding: 18px 0 10px;
+}
+.mn-slider {
+  position: relative;
   border-radius: 18px;
-  padding: 24px 28px;
+  overflow: hidden;
+  box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.2);
+}
+.mn-slide {
+  display: none;
+  min-height: 260px;
+  padding: 36px 40px;
   color: #ffffff;
-  margin: 16px 0 14px;
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 24px;
   flex-wrap: wrap;
-  box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.2);
 }
-.mn-hero-tag {
+.mn-slide.is-active { display: flex; }
+.mn-slide-1 { background: linear-gradient(125deg, #0f172a 0%, $(brand.primary) 62%, #14b8a6 100%); }
+.mn-slide-2 { background: linear-gradient(125deg, #1e293b 0%, #9a3412 58%, $(brand.accent) 100%); }
+.mn-slide-3 { background: linear-gradient(125deg, #064e3b 0%, #0f766e 60%, #0ea5e9 100%); }
+.mn-slide-tag {
   display: inline-block;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255,255,255,0.18);
+  border: 1px solid rgba(255,255,255,0.32);
   padding: 5px 14px;
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 700;
   margin-bottom: 10px;
 }
-.mn-hero-card h1 {
+.mn-slide h1,
+.mn-slide h2 {
   margin: 0 0 8px;
-  font-size: clamp(22px, 3vw, 30px);
+  font-size: clamp(23px, 3.2vw, 34px);
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.2;
 }
-.mn-hero-card p {
-  margin: 0;
+.mn-slide p {
+  margin: 0 0 18px;
+  font-size: 15.5px;
+  max-width: 620px;
+  color: rgba(255,255,255,0.92);
+}
+.mn-slide-cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: $(text.color);
+  font-weight: 800;
   font-size: 15px;
-  color: rgba(255, 255, 255, 0.92);
-  max-width: 660px;
 }
-.mn-hero-stats {
+.mn-slide-cta:hover { background: $(brand.accent); color: #ffffff; text-decoration: none; }
+.mn-slide-badges {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
-.mn-stat-box {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+.mn-slide-stat {
+  background: rgba(255,255,255,0.14);
+  border: 1px solid rgba(255,255,255,0.26);
   border-radius: 12px;
   padding: 12px 16px;
-  min-width: 126px;
+  min-width: 122px;
 }
-.mn-stat-val { font-size: 18px; font-weight: 800; display: block; line-height: 1.2; }
-.mn-stat-lbl { font-size: 12px; opacity: 0.9; }
+.mn-slide-stat strong { display: block; font-size: 18px; }
+.mn-slide-stat span { font-size: 12px; opacity: 0.92; }
 
-.mn-cat-strip-wrap { padding: 8px 0; }
-.mn-cat-box {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  padding: 18px;
-  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.05);
-}
-.mn-cat-title {
-  margin: 0 0 12px;
-  font-size: 17px;
-  font-weight: 800;
-  color: $(text.color);
-}
-.mn-cat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
-  gap: 10px;
-}
-.mn-cat-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 6px;
-  min-height: 94px;
-  padding: 12px 8px;
-  border-radius: 12px;
-  border: 1.5px solid $(border.color);
-  background: $(body.background);
-  color: $(text.color);
-  font-weight: 700;
-  font-size: 14.5px;
-  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-.mn-cat-tile:hover {
-  border-color: $(brand.primary);
-  background: $(pill.background);
-  color: $(brand.primary);
-  text-decoration: none;
-  transform: translateY(-2px);
-}
-.mn-cat-ico { font-size: 28px; line-height: 1; }
-
-.mn-trust-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-.mn-trust-item {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: 12px;
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.mn-trust-item strong { display: block; color: $(text.color); font-size: 14.5px; }
-.mn-trust-item span { color: $(text.muted); font-size: 13px; }
-.mn-trust-ico { font-size: 24px; flex: 0 0 auto; }
-
-/* Khe cắm mở rộng No-Code */
-.mn-hero-zone,
-.mn-slot-zone { padding: 8px 0 0; }
-.mn-hero-zone .widget,
-.mn-slot-zone .widget {
-  background: $(surface.background);
-  border: 1px solid $(border.color);
-  border-radius: $(card.radius);
-  padding: 16px;
-  margin-bottom: 12px;
-}
-.mn-hero-zone img,
-.mn-slot-zone img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
-
-.mn-portal-section { padding: 8px 0 14px; }
-
-/* 4. Khu Bài viết (Post) & Trang tĩnh (Page) chuẩn Storefront 1:1 Card Grid */
-.mn-content-section { padding: 12px 0 24px; }
-.mn-section-head {
+.mn-slider-controls {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
+  pointer-events: none;
 }
-.mn-section-heading {
-  font-size: 21px;
+.mn-slider-dots {
+  display: inline-flex;
+  gap: 8px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+.mn-slider-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.mn-slider-dot.is-active { width: 28px; background: #ffffff; }
+.mn-slider-arrow {
+  pointer-events: auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,0.65);
+  background: rgba(15, 23, 42, 0.45);
+  color: #ffffff;
+  font-size: 18px;
   font-weight: 800;
-  margin: 0;
+  cursor: pointer;
+}
+.mn-slider-arrow:hover { background: rgba(15, 23, 42, 0.8); }
+
+/* 4. Kiểu tiêu đề khu vực căn giữa chuẩn lotusglass.blogspot.com */
+.mn-home-section {
+  padding: 36px 0;
+}
+.mn-home-section.is-alt {
+  background: $(section.alt);
+  border-top: 1px solid $(border.color);
+  border-bottom: 1px solid $(border.color);
+}
+.mn-heading-center {
+  text-align: center;
+  margin-bottom: 24px;
+}
+.mn-heading-center h2 {
+  margin: 0 0 6px;
+  font-size: clamp(23px, 3vw, 29px);
+  font-weight: 800;
   color: $(text.color);
 }
-.mn-btn-big {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 46px;
-  padding: 10px 18px;
-  border-radius: 10px;
+.mn-heading-center p {
+  margin: 0;
   font-size: 15px;
-  font-weight: 700;
-  border: 1.5px solid $(brand.primary);
-  background: $(brand.primary);
-  color: #ffffff;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 0.16s ease, transform 0.14s ease;
+  color: $(text.muted);
 }
-.mn-btn-big:hover { background: $(brand.primaryHover); color: #ffffff; text-decoration: none; transform: translateY(-1px); }
-.mn-btn-big.is-outline { background: $(pill.background); color: $(brand.primary); border-color: #99f6e4; }
-.mn-btn-big.is-outline:hover { background: $(brand.primary); color: #ffffff; border-color: $(brand.primary); }
-.mn-btn-big.is-accent { background: $(brand.accent); border-color: $(brand.accent); color: #ffffff; }
+.mn-heading-line {
+  width: 60px;
+  height: 4px;
+  border-radius: 999px;
+  background: $(brand.accent);
+  margin: 10px auto 0;
+}
 
-.mn-post-grid {
+/* KHU 1: DANH MỤC CATALOGUE (4 nhóm lớn đồng đều 4:3 + 8 nút chạm nhanh không cần gõ) */
+.mn-catalogue-4grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
-@media (max-width: 1080px) { .mn-post-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .mn-post-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
-@media (max-width: 440px) { .mn-post-grid { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .mn-catalogue-4grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mn-catalogue-card {
+  background: $(surface.background);
+  border: 1.5px solid $(border.color);
+  border-radius: $(card.radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  color: $(text.color);
+}
+.mn-catalogue-card:hover {
+  transform: translateY(-4px);
+  border-color: $(brand.primary);
+  box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.14);
+  text-decoration: none;
+}
+.mn-catalogue-visual {
+  aspect-ratio: 4 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  font-size: 46px;
+  background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 100%);
+}
+.mn-catalogue-card.c2 .mn-catalogue-visual { background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); }
+.mn-catalogue-card.c3 .mn-catalogue-visual { background: linear-gradient(135deg, #ecfeff 0%, #cffafe 100%); }
+.mn-catalogue-card.c4 .mn-catalogue-visual { background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%); }
+.mn-catalogue-info {
+  padding: 14px 12px 16px;
+}
+.mn-catalogue-info h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 800;
+  color: $(text.color);
+}
+.mn-catalogue-info p {
+  margin: 0;
+  font-size: 13.5px;
+  color: $(text.muted);
+}
 
-.mn-post-card {
+.mn-quick-cat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.mn-quick-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid $(border.color);
+  background: $(surface.background);
+  color: $(text.color);
+  font-weight: 700;
+  font-size: 14.5px;
+}
+.mn-quick-cat-pill:hover {
+  border-color: $(brand.primary);
+  background: $(pill.background);
+  color: $(brand.primary);
+  text-decoration: none;
+}
+
+/* KHU 2, 3, 4: Lưới Sản Phẩm Mới · Bán Chạy · Đang Khuyến Mãi (4 cột Desktop / 2 cột Mobile) */
+.mn-feed-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 1040px) { .mn-feed-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .mn-feed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+@media (max-width: 420px) { .mn-feed-grid { grid-template-columns: 1fr; } }
+
+.mn-shop-card {
   background: $(surface.background);
   border: 1px solid $(border.color);
   border-radius: $(card.radius);
@@ -643,27 +722,148 @@ button, input, select, textarea { font-family: inherit; }
   flex-direction: column;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
-.mn-post-card:hover {
+.mn-shop-card:hover {
   transform: translateY(-3px);
-  box-shadow: 0 14px 32px -8px rgba(15, 23, 42, 0.12);
   border-color: $(brand.primary);
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12);
 }
-.mn-post-thumb-wrap {
+.mn-shop-media {
+  position: relative;
   display: block;
-  background: $(body.background);
   aspect-ratio: 1 / 1;
+  background: $(section.alt);
   overflow: hidden;
 }
-.mn-post-thumb {
+.mn-shop-media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.28s ease;
+  transition: transform 0.25s ease;
 }
-.mn-post-card:hover .mn-post-thumb { transform: scale(1.04); }
-.mn-post-card-body {
-  padding: 14px 16px 16px;
+.mn-shop-card:hover .mn-shop-media img { transform: scale(1.04); }
+.mn-badge-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  z-index: 2;
+}
+.mn-badge-new { background: #2563eb; }
+.mn-badge-best { background: $(brand.accent); }
+.mn-badge-sale { background: $(sale.color); }
+
+.mn-shop-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+.mn-shop-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.38;
+  color: $(text.color);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mn-shop-title a { color: inherit; }
+.mn-shop-snippet {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: $(text.muted);
+  flex: 1 1 auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mn-shop-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+.mn-card-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 700;
+  border: 1.5px solid $(brand.primary);
+  background: $(pill.background);
+  color: $(brand.primary);
+  text-align: center;
+}
+.mn-card-btn:hover { background: $(brand.primary); color: #ffffff; text-decoration: none; }
+.mn-card-btn.is-buy {
+  background: $(brand.accent);
+  border-color: $(brand.accent);
+  color: #ffffff;
+}
+.mn-card-btn.is-buy:hover { opacity: 0.92; }
+
+.mn-section-more {
+  text-align: center;
+  margin-top: 22px;
+}
+.mn-feed-empty {
+  grid-column: 1 / -1;
+  background: $(surface.background);
+  border: 1.5px dashed $(border.color);
+  border-radius: $(card.radius);
+  padding: 24px;
+  text-align: center;
+  color: $(text.muted);
+  font-size: 15px;
+}
+
+/* KHU 5: TIN TỨC (3 cột ngang chuẩn lotusglass.blogspot.com) + Trang Bài Viết / Trang Tĩnh */
+.mn-news-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+@media (max-width: 900px) { .mn-news-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .mn-news-grid { grid-template-columns: 1fr; } }
+
+.mn-news-card {
+  background: $(surface.background);
+  border: 1px solid $(border.color);
+  border-radius: $(card.radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.mn-news-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.12);
+}
+.mn-news-thumb-wrap {
+  display: block;
+  aspect-ratio: 3 / 2;
+  background: $(section.alt);
+  overflow: hidden;
+}
+.mn-news-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mn-news-body {
+  padding: 16px 18px 18px;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -679,10 +879,39 @@ button, input, select, textarea { font-family: inherit; }
   font-weight: 700;
   border: 1px solid #ccfbf1;
 }
-.mn-post-title { margin: 0 0 8px; font-size: 17px; line-height: 1.38; color: $(text.color); font-weight: 800; }
+.mn-post-title { margin: 0 0 8px; font-size: 17.5px; line-height: 1.4; color: $(text.color); font-weight: 800; }
 .mn-post-title a { color: inherit; }
-.mn-post-meta { font-size: 13px; color: $(text.muted); margin-bottom: 10px; display: flex; gap: 12px; flex-wrap: wrap; }
+.mn-post-meta { font-size: 13px; color: $(text.muted); margin-bottom: 8px; display: flex; gap: 12px; flex-wrap: wrap; }
 .mn-post-excerpt { margin: 0 0 14px; color: $(text.muted); font-size: 14.5px; flex: 1 1 auto; }
+.mn-read-more {
+  font-weight: 800;
+  font-size: 14.5px;
+  color: $(brand.primary);
+  border-bottom: 2px solid $(brand.primary);
+  align-self: flex-start;
+  padding-bottom: 2px;
+}
+
+.mn-btn-big {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  border: 1.5px solid $(brand.primary);
+  background: $(brand.primary);
+  color: #ffffff;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mn-btn-big:hover { background: $(brand.primaryHover); color: #ffffff; text-decoration: none; }
+.mn-btn-big.is-outline { background: #ffffff; color: $(brand.primary); }
+.mn-btn-big.is-outline:hover { background: $(brand.primary); color: #ffffff; }
+.mn-btn-big.is-accent { background: $(brand.accent); border-color: $(brand.accent); color: #ffffff; }
 
 .mn-article-full,
 .mn-page-full,
@@ -701,10 +930,20 @@ button, input, select, textarea { font-family: inherit; }
 .mn-post-body table { width: 100%; border-collapse: collapse; margin: 14px 0; }
 .mn-post-body th, .mn-post-body td { border: 1px solid $(border.color); padding: 10px; text-align: left; }
 .mn-breadcrumb { font-size: 14px; color: $(text.muted); margin-bottom: 12px; }
-.mn-pager { display: flex; justify-content: space-between; margin-top: 20px; gap: 12px; flex-wrap: wrap; }
+.mn-pager { display: flex; justify-content: space-between; margin-top: 22px; gap: 12px; flex-wrap: wrap; }
 
-/* 5. Khu FAQ & AI SEO / GEO */
-.mn-ai-zone { padding: 0 0 24px; }
+/* Khe cắm No-Code */
+.mn-slot-zone { padding: 8px 0; }
+.mn-slot-zone .widget {
+  background: $(surface.background);
+  border: 1px solid $(border.color);
+  border-radius: $(card.radius);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.mn-slot-zone img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
+
+/* Khu FAQ & AI SEO / GEO */
 .mn-ai-card {
   background: $(surface.background);
   border: 1px solid $(border.color);
@@ -717,49 +956,82 @@ button, input, select, textarea { font-family: inherit; }
   border: 1.5px solid $(border.color);
   border-radius: 12px;
   padding: 14px 16px;
-  background: $(body.background);
+  background: $(section.alt);
 }
 .mn-faq-list summary { font-weight: 700; font-size: 16px; cursor: pointer; color: $(text.color); }
 .mn-faq-list p { margin: 10px 0 0; font-size: 15px; color: $(text.muted); }
 
-/* 6. Dark Luxury Footer 3 Cột Kéo-Thả */
+/* Footer tối 4 cột chuẩn lotusglass.blogspot.com */
 .mn-site-footer {
-  background: #0f172a;
-  color: #cbd5e1;
-  padding: 36px 0 24px;
-  margin-top: 20px;
+  background: #232323;
+  color: #d1d5db;
+  padding: 40px 0 24px;
 }
 .mn-footer-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 24px;
 }
+@media (max-width: 960px) { .mn-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .mn-footer-grid { grid-template-columns: 1fr; } }
 .mn-site-footer h2,
-.mn-site-footer h3 { font-size: 16.5px; margin: 0 0 10px; color: #ffffff; }
+.mn-site-footer h3 { font-size: 16px; margin: 0 0 12px; color: #ffffff; text-transform: uppercase; letter-spacing: 0.03em; }
 .mn-site-footer p,
-.mn-site-footer li { font-size: 14.5px; color: #cbd5e1; }
-.mn-site-footer a { color: #5eead4; }
+.mn-site-footer li { font-size: 14.5px; color: #cbd5e1; line-height: 1.65; }
+.mn-site-footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mn-site-footer a { color: #99f6e4; }
 .mn-footer-logo {
-  height: 40px;
+  height: 42px;
   background: #ffffff;
   padding: 4px 10px;
   border-radius: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   display: inline-block;
 }
 .mn-footer-bottom {
-  margin-top: 24px;
+  margin-top: 26px;
   padding-top: 16px;
-  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  border-top: 1px solid #374151;
   font-size: 13px;
-  color: #94a3b8;
+  color: #9ca3af;
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-/* 7. Thanh Hỗ Trợ 1 Chạm Cố Định Dưới Đáy Điện Thoại */
+/* Nút liên hệ nổi bên phải trên Desktop (Không dùng jQuery/Bootstrap modal) */
+.mn-float-contact {
+  position: fixed;
+  right: 16px;
+  bottom: 24px;
+  z-index: 55;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+@media (min-width: 820px) {
+  .mn-float-contact { display: flex; }
+}
+.mn-float-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+  transition: transform 0.15s ease;
+}
+.mn-float-btn:hover { transform: scale(1.08); color: #ffffff; text-decoration: none; }
+.mn-float-btn.is-call { background: $(call.background); }
+.mn-float-btn.is-zalo { background: $(zalo.background); }
+.mn-float-btn.is-top { background: $(brand.primary); }
+
+/* Thanh đáy điện thoại cho khách lớn tuổi */
 .mn-mobile-bar {
   position: fixed;
   left: 0;
@@ -813,13 +1085,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 <body>
   <a class="mn-skip-link" href="#mn-main-content">Chuyển tới nội dung chính</a>
 
-  <!-- 1. Thanh trên cùng: Thông báo (sửa trong Bố cục) + Chỉnh cỡ chữ 1 chạm -->
-  <div class="mn-topbar" role="region" aria-label="Thông báo và chỉnh cỡ chữ">
+  <!-- 1. Top Utility Bar kiểu lotusglass.blogspot.com + Chỉnh cỡ chữ 1 chạm -->
+  <div class="mn-topbar" role="region" aria-label="Thông tin liên hệ và chỉnh cỡ chữ">
     <div class="mn-wrap mn-topbar-inner">
       <b:section class="mn-topbar-section" id="mn-top-bar" maxwidgets="1" showaddelement="yes">
-        <b:widget id="HTML1" locked="false" title="Thông báo và Hotline trên cùng" type="HTML" version="2">
+        <b:widget id="HTML1" locked="false" title="Thanh liên hệ và khuyến mãi trên cùng (Sửa trong Bố cục)" type="HTML" version="2">
           <b:widget-settings>
-            <b:widget-setting name="content"><![CDATA[Kho Thủy Tinh Gia Dụng Lotus Glass (Việt Tiệp) · Giá Sỉ &amp; Lẻ Trực Tiếp · Đổi mới 100% nếu bể vỡ khi giao]]></b:widget-setting>
+            <b:widget-setting name="content"><![CDATA[Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a> &nbsp;|&nbsp; Hotline: <a href="tel:0981500400">0981 500 400</a> &nbsp;|&nbsp; 🚚 Miễn phí vận chuyển đơn từ 500.000đ]]></b:widget-setting>
           </b:widget-settings>
           <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
         </b:widget>
@@ -834,7 +1106,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </div>
   </div>
 
-  <!-- 2. Sticky Frosted Header: Logo Lotus Glass + Tìm kiếm giọng nói + Nút Giỏ hàng nổi bật + Menu Trang -->
+  <!-- 2. Main Header: Logo Lotus Glass + Tìm kiếm giọng nói + Tài khoản + Giỏ hàng + Menu 6 mục -->
   <header class="mn-site-header" role="banner">
     <div class="mn-wrap">
       <div class="mn-header-main">
@@ -849,38 +1121,43 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 </b:if>
                 <div>
                   <p class="mn-brand-title"><data:title/></p>
-                  <p class="mn-brand-desc">Thủy Tinh Gia Dụng Chính Hãng</p>
+                  <p class="mn-brand-desc">Thủy Tinh Gia Dụng Việt Tiệp</p>
                 </div>
               </a>
             </b:includable>
           </b:widget>
         </b:section>
 
-        <!-- Thanh tìm kiếm bo tròn + Xóa nhanh + Giọng nói tiếng Việt -->
         <form action="/search" class="mn-header-search" method="get" role="search">
-          <input aria-label="Tìm sản phẩm thủy tinh" id="mn-site-search-input" name="q" placeholder="Tìm mã VTC, cốc quai, bình ngâm, bộ tách hoặc bấm 🎤…" type="search" />
+          <input aria-label="Tìm kiếm sản phẩm thủy tinh" id="mn-site-search-input" name="q" placeholder="Tìm sản phẩm hoặc bấm 🎤 nói tên món…" type="search" />
           <button aria-label="Xóa từ tìm kiếm" class="mn-search-clear" id="mn-site-search-clear" type="button">&#10005;</button>
-          <button class="mn-header-voice" id="mn-site-voice-btn" title="Bấm để nói tên sản phẩm cần tìm" type="button">🎤 Nói</button>
+          <button class="mn-header-voice" id="mn-site-voice-btn" title="Tìm bằng giọng nói tiếng Việt" type="button">🎤 Nói</button>
           <button class="mn-header-submit" type="submit">Tìm</button>
         </form>
 
-        <!-- Nút Giỏ hàng nổi bật đồng bộ thời gian thực với Cổng Đặt Hàng -->
-        <button class="mn-header-cart-btn" id="mn-header-cart-btn" type="button">
-          <span>🛒 Giỏ hàng</span>
-          <span class="mn-header-cart-badge" id="mn-header-cart-count">0</span>
-        </button>
+        <div class="mn-header-actions">
+          <a class="mn-header-account-btn" href="#mn-portal-order">👤 Tài khoản</a>
+          <button class="mn-header-cart-btn" id="mn-header-cart-btn" type="button">
+            <span>🛒 Giỏ hàng</span>
+            <span class="mn-header-cart-badge" id="mn-header-cart-count">0</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Menu Trang tĩnh chuẩn Blogger (Chỉnh trực tiếp trong Bố cục) -->
-      <nav aria-label="Menu trang thông tin" class="mn-header-nav-bar">
+      <!-- Menu điều hướng chính kiểu lotusglass.blogspot.com (Tùy chỉnh thêm Trang trong Bố cục) -->
+      <nav aria-label="Điều hướng chính" class="mn-header-nav-bar">
         <b:section class="mn-header-nav" id="mn-header-nav" maxwidgets="2" showaddelement="yes">
-          <b:widget id="PageList1" locked="false" title="Menu Trang (Chỉnh trong Bố cục)" type="PageList" version="2">
+          <b:widget id="PageList1" locked="false" title="Menu Trang và Danh mục (Chỉnh trong Bố cục)" type="PageList" version="2">
             <b:includable id="main">
               <ul class="mn-nav-list">
                 <li expr:class="data:view.isHomepage ? &quot;selected&quot; : &quot;&quot;">
                   <a expr:href="data:blog.homepageUrl">🏠 Trang chủ</a>
                 </li>
-                <li><a href="#mn-portal-order">🛍️ Đặt hàng trực tuyến</a></li>
+                <li><a href="/search/label/%C4%90%E1%BB%93%20u%E1%BB%91ng">Đồ uống</a></li>
+                <li><a href="/search/label/%C4%90%E1%BB%93%20d%C3%B9ng%20b%C3%A0n%20%C4%83n">Đồ dùng bàn ăn</a></li>
+                <li><a href="/search/label/%C4%90%E1%BB%93%20ch%E1%BB%A9a%20trang%20tr%C3%AD">Đồ chứa / Trang trí</a></li>
+                <li><a href="/search/label/B%E1%BB%99%20s%E1%BA%A3n%20ph%E1%BA%A9m">Bộ sản phẩm</a></li>
+                <li><a href="#section-news">Tin tức</a></li>
                 <b:loop values="data:links" var="link">
                   <li expr:class="data:link.isCurrentPage ? &quot;selected&quot; : &quot;&quot;">
                     <a expr:href="data:link.href"><data:link.title/></a>
@@ -894,278 +1171,401 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </div>
   </header>
 
-  <!-- 3. Hero Banner & 8 Ô Danh Mục Chuẩn lotusglass.vn (Chạm 1 lần, không cần gõ phím) -->
-  <b:if cond="not data:view.isPage">
-    <section aria-label="Giới thiệu nhanh và danh mục thủy tinh Lotus Glass" class="mn-wrap mn-cat-strip-wrap">
-      <b:if cond="data:view.isHomepage">
-        <div class="mn-hero-card">
-          <div>
-            <span class="mn-hero-tag">Thủy tinh Pha lê Việt Tiệp · Công nghệ Cộng hòa Czech từ 2008</span>
-            <h1>Thủy Tinh Gia Dụng Lotus Glass</h1>
-            <p>Thiết kế chữ lớn dễ xem, chọn nhanh theo 8 nhóm thủy tinh hoặc nói trực tiếp vào nút 🎤. Báo giá Sỉ &amp; Lẻ minh bạch — đóng gói chống sốc, đổi mới 100% nếu bể vỡ khi giao.</p>
+  <main id="mn-main-content" role="main">
+    <!-- ==================== TRANG CHỦ: ĐÚNG BỐ CỤC 5 KHU VỰC LOTUS GLASS ==================== -->
+    <b:if cond="data:view.isHomepage">
+
+      <!-- SLIDER BANNER THƯƠNG HIỆU LOTUS GLASS (3 Slide nhẹ thuần JS, không jQuery) -->
+      <section aria-label="Banner thương hiệu Lotus Glass" class="mn-slider-section">
+        <div class="mn-wrap">
+          <div class="mn-slider" id="mn-hero-slider">
+            <div class="mn-slide mn-slide-1 is-active">
+              <div>
+                <span class="mn-slide-tag">LOTUS GLASS · THỦY TINH PHA LÊ VIỆT TIỆP TỪ 2008</span>
+                <h1>Bền Đẹp — Trong Sáng Luôn Bên Bạn</h1>
+                <p>Sản xuất theo công nghệ Cộng hòa Czech từ nguồn cát tinh khiết. Cốc ly uống nước, bình thủy tinh, chén tô và bộ quà tặng chính hãng.</p>
+                <a class="mn-slide-cta" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến ngay</a>
+              </div>
+              <div class="mn-slide-badges">
+                <div class="mn-slide-stat"><strong>Từ 2008</strong><span>Việt Tiệp · Czech</span></div>
+                <div class="mn-slide-stat"><strong>100%</strong><span>Đổi mới bể vỡ</span></div>
+                <div class="mn-slide-stat"><strong>VAT</strong><span>Hóa đơn điện tử</span></div>
+              </div>
+            </div>
+
+            <div class="mn-slide mn-slide-2">
+              <div>
+                <span class="mn-slide-tag">ƯU ĐÃI ĐẶC BIỆT · GIÁ SỈ VÀ LẺ TRỰC TIẾP</span>
+                <h2>Phong Cách Châu Âu Trong Gia Đình Việt</h2>
+                <p>Đóng gói chống sốc nhiều lớp, miễn phí vận chuyển đơn từ 500.000đ theo chính sách. Cô/Chú cần tư vấn gọi ngay 0981 500 400.</p>
+                <a class="mn-slide-cta" href="#section-promotions">🏷️ Xem sản phẩm khuyến mãi</a>
+              </div>
+              <div class="mn-slide-badges">
+                <div class="mn-slide-stat"><strong>500K+</strong><span>Miễn phí giao hàng</span></div>
+                <div class="mn-slide-stat"><strong>0981 500 400</strong><span>Hỗ trợ lên đơn</span></div>
+              </div>
+            </div>
+
+            <div class="mn-slide mn-slide-3">
+              <div>
+                <span class="mn-slide-tag">AN TOÀN SỨC KHỎE · KHÔNG ÁM MÙI NHƯ NHỰA</span>
+                <h2>Hũ, Hộp &amp; Bình Thủy Tinh Cho Mọi Nhà</h2>
+                <p>Dễ vệ sinh, bền đẹp theo thời gian. Bấm trực tiếp vào hình danh mục bên dưới hoặc dùng nút 🎤 Nói để tìm sản phẩm mà không cần gõ phím.</p>
+                <a class="mn-slide-cta" href="#section-catalogue">📂 Khám phá Catalogue</a>
+              </div>
+              <div class="mn-slide-badges">
+                <div class="mn-slide-stat"><strong>4 Nhóm</strong><span>Catalogue đầy đủ</span></div>
+                <div class="mn-slide-stat"><strong>🎤 Nói</strong><span>Tìm không cần gõ</span></div>
+              </div>
+            </div>
+
+            <div class="mn-slider-controls">
+              <button aria-label="Slide trước" class="mn-slider-arrow" id="mn-slide-prev" type="button">&#8249;</button>
+              <div class="mn-slider-dots" role="tablist">
+                <button aria-label="Slide 1" class="mn-slider-dot is-active" data-slide="0" type="button"></button>
+                <button aria-label="Slide 2" class="mn-slider-dot" data-slide="1" type="button"></button>
+                <button aria-label="Slide 3" class="mn-slider-dot" data-slide="2" type="button"></button>
+              </div>
+              <button aria-label="Slide tiếp theo" class="mn-slider-arrow" id="mn-slide-next" type="button">&#8250;</button>
+            </div>
           </div>
-          <div class="mn-hero-stats">
-            <div class="mn-stat-box">
-              <span class="mn-stat-val">Từ 2008</span>
-              <span class="mn-stat-lbl">Việt Tiệp · Czech</span>
-            </div>
-            <div class="mn-stat-box">
-              <span class="mn-stat-val">100%</span>
-              <span class="mn-stat-lbl">Đổi mới bể vỡ</span>
-            </div>
-            <div class="mn-stat-box">
-              <span class="mn-stat-val">VAT</span>
-              <span class="mn-stat-lbl">Hóa đơn điện tử</span>
-            </div>
+
+          <!-- Khe cắm Banner ảnh tùy chọn trong Blogger Bố cục -->
+          <div class="mn-slot-zone">
+            <b:section class="mn-hero-section" id="mn-hero-banner" showaddelement="yes" />
           </div>
         </div>
-      </b:if>
+      </section>
 
-      <b:section class="mn-cat-section" id="mn-category-strip" showaddelement="yes">
-        <b:widget id="HTML6" locked="false" title="Danh mục 8 ô chạm nhanh chuẩn lotusglass.vn (Sửa trong Bố cục)" type="HTML" version="2">
-          <b:widget-settings>
-            <b:widget-setting name="content"><![CDATA[
-<div class="mn-cat-box">
-  <h2 class="mn-cat-title">Chọn nhanh nhóm thủy tinh Lotus Glass (bấm vào hình, không cần gõ chữ)</h2>
-  <div class="mn-cat-grid">
-    <a class="mn-cat-tile" data-mn-cat="Ly" href="/search/label/Ly%20u%E1%BB%91ng%20n%C6%B0%E1%BB%9Bc"><span class="mn-cat-ico">🥃</span><span>Cốc &amp; Ly uống nước</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Tra" href="/search/label/Ly%20tr%C3%A0%20c%C3%A0%20ph%C3%AA"><span class="mn-cat-ico">☕</span><span>Ly Trà &amp; Cà phê</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Bia" href="/search/label/C%E1%BB%91c%20bia%20ly%20r%C6%B0%E1%BB%A3u"><span class="mn-cat-ico">🍺</span><span>Cốc Bia &amp; Ly Rượu</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Binh" href="/search/label/B%C3%ACnh%20n%C6%B0%E1%BB%9Bc%20b%C3%ACnh%20ng%C3%A2m"><span class="mn-cat-ico">🏺</span><span>Bình nước &amp; Bình ngâm</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Hop" href="/search/label/H%E1%BB%99p%20h%C5%A9%20th%E1%BB%B1c%20ph%E1%BA%A9m"><span class="mn-cat-ico">🍱</span><span>Hũ, Lọ &amp; Hộp thực phẩm</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Chen" href="/search/label/Ch%C3%A9n%20t%C3%B4%20%C4%91%C4%A9a"><span class="mn-cat-ico">🥣</span><span>Chén, Tô &amp; Đĩa</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Hoa" href="/search/label/L%E1%BB%8D%20hoa%20pha%20l%C3%AA"><span class="mn-cat-ico">💐</span><span>Lọ hoa &amp; Pha lê</span></a>
-    <a class="mn-cat-tile" data-mn-cat="Bo" href="/search/label/B%E1%BB%99%20qu%C3%A0%20t%E1%BA%B7ng"><span class="mn-cat-ico">🎁</span><span>Bộ quà tặng</span></a>
-  </div>
+      <!-- KHU 1: HIỂN THỊ DANH MỤC CATALOGUE (4 nhóm lớn chuẩn lotusglass.blogspot.com + 8 nút chạm nhanh) -->
+      <section aria-label="Danh mục Catalogue Lotus Glass" class="mn-home-section" id="section-catalogue">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2>Danh Mục Catalogue</h2>
+            <p>Chạm trực tiếp vào nhóm sản phẩm thủy tinh Lotus Glass cần xem (không cần gõ chữ)</p>
+            <div class="mn-heading-line"></div>
+          </div>
+
+          <b:section class="mn-cat-section" id="mn-category-strip" showaddelement="yes">
+            <b:widget id="HTML6" locked="false" title="Danh mục Catalogue 4 nhóm lớn và 8 nhóm nhanh (Sửa trong Bố cục)" type="HTML" version="2">
+              <b:widget-settings>
+                <b:widget-setting name="content"><![CDATA[
+<div class="mn-catalogue-4grid">
+  <a class="mn-catalogue-card c1" href="/search/label/%C4%90%E1%BB%93%20u%E1%BB%91ng">
+    <div class="mn-catalogue-visual"><span>🥃</span></div>
+    <div class="mn-catalogue-info">
+      <h3>Đồ uống</h3>
+      <p>Cốc giải khát · Ly trà cà phê · Cốc bia · Ly rượu</p>
+    </div>
+  </a>
+  <a class="mn-catalogue-card c2" href="/search/label/%C4%90%E1%BB%93%20d%C3%B9ng%20b%C3%A0n%20%C4%83n">
+    <div class="mn-catalogue-visual"><span>🥣</span></div>
+    <div class="mn-catalogue-info">
+      <h3>Đồ dùng bàn ăn</h3>
+      <p>Chén · Tô · Đĩa thủy tinh sang trọng cho bữa cơm</p>
+    </div>
+  </a>
+  <a class="mn-catalogue-card c3" href="/search/label/%C4%90%E1%BB%93%20ch%E1%BB%A9a%20trang%20tr%C3%AD">
+    <div class="mn-catalogue-visual"><span>🏺</span></div>
+    <div class="mn-catalogue-info">
+      <h3>Đồ chứa / Trang trí</h3>
+      <p>Bình nước · Bình ngâm · Hũ hộp thực phẩm · Lọ hoa</p>
+    </div>
+  </a>
+  <a class="mn-catalogue-card c4" href="/search/label/B%E1%BB%99%20s%E1%BA%A3n%20ph%E1%BA%A9m">
+    <div class="mn-catalogue-visual"><span>🎁</span></div>
+    <div class="mn-catalogue-info">
+      <h3>Bộ sản phẩm</h3>
+      <p>Bộ tách trà · Bộ ly gia đình · Quà tặng doanh nghiệp</p>
+    </div>
+  </a>
 </div>
-<div class="mn-trust-strip" aria-label="Cam kết Lotus Glass">
-  <div class="mn-trust-item"><span class="mn-trust-ico">✅</span><div><strong>Chính hãng Việt Tiệp</strong><span>Thủy tinh sáng trong, không ám mùi</span></div></div>
-  <div class="mn-trust-item"><span class="mn-trust-ico">📦</span><div><strong>Đóng gói chống sốc</strong><span>Bọc kỹ nhiều lớp khi vận chuyển xa</span></div></div>
-  <div class="mn-trust-item"><span class="mn-trust-ico">🛡️</span><div><strong>Đổi mới 100% nếu bể vỡ</strong><span>Kiểm tra hàng tận tay, yên tâm tuyệt đối</span></div></div>
-  <div class="mn-trust-item"><span class="mn-trust-ico">🧾</span><div><strong>Báo giá &amp; VAT đầy đủ</strong><span>Phục vụ gia đình, quán ăn và doanh nghiệp</span></div></div>
+<div class="mn-quick-cat-strip">
+  <a class="mn-quick-cat-pill" href="/search/label/Ly%20u%E1%BB%91ng%20n%C6%B0%E1%BB%9Bc">🥃 Ly uống nước</a>
+  <a class="mn-quick-cat-pill" href="/search/label/Ly%20tr%C3%A0%20c%C3%A0%20ph%C3%AA">☕ Ly trà &amp; Cà phê</a>
+  <a class="mn-quick-cat-pill" href="/search/label/C%E1%BB%91c%20bia">🍺 Cốc bia</a>
+  <a class="mn-quick-cat-pill" href="/search/label/B%C3%ACnh%20n%C6%B0%E1%BB%9Bc">🏺 Bình nước &amp; Bình ngâm</a>
+  <a class="mn-quick-cat-pill" href="/search/label/H%E1%BB%99p%20th%E1%BB%B1c%20ph%E1%BA%A9m">🍱 Hũ &amp; Hộp thực phẩm</a>
+  <a class="mn-quick-cat-pill" href="/search/label/L%E1%BB%8D%20hoa">💐 Lọ hoa pha lê</a>
 </div>
 ]]></b:widget-setting>
-          </b:widget-settings>
-          <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
-        </b:widget>
-      </b:section>
-    </section>
-  </b:if>
+              </b:widget-settings>
+              <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+            </b:widget>
+          </b:section>
+        </div>
+      </section>
 
-  <!-- 4. Khu Banner khuyến mãi & Khe cắm mở rộng No-Code Trang chủ -->
-  <b:if cond="data:view.isHomepage">
-    <div class="mn-wrap mn-hero-zone">
-      <b:section class="mn-hero-section" id="mn-hero-banner" showaddelement="yes" />
-    </div>
-  </b:if>
+      <!-- KHU 2: SẢN PHẨM MỚI (Tự nạp từ bài đăng gắn nhãn "Sản phẩm mới" trên Blogger) -->
+      <section aria-label="Sản phẩm mới Lotus Glass" class="mn-home-section is-alt" id="section-new-products">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2>Sản Phẩm Mới</h2>
+            <p>Cập nhật những mẫu thủy tinh Lotus Glass mới nhất vừa về kho</p>
+            <div class="mn-heading-line"></div>
+          </div>
+          <div class="mn-feed-grid" data-mn-feed-label="Sản phẩm mới" data-mn-feed-badge="Mới" data-mn-feed-class="mn-badge-new" data-mn-feed-max="8" id="mn-grid-new-products">
+            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm mới…</div>
+          </div>
+          <div class="mn-section-more">
+            <a class="mn-btn-big is-outline" href="/search/label/S%E1%BA%A3n%20ph%E1%BA%A9m%20m%E1%BB%9Bi">Xem tất cả Sản phẩm mới &#8594;</a>
+          </div>
+        </div>
+      </section>
 
-  <!-- Khe cắm mở rộng No-Code trước Cổng Đặt Hàng (Video hướng dẫn, Flash Sale, Thông báo lễ...) -->
-  <div class="mn-wrap mn-slot-zone">
-    <b:section class="mn-before-portal-sec" id="mn-before-portal" showaddelement="yes" />
-  </div>
+      <!-- KHU 3: SẢN PHẨM BÁN CHẠY (Tự nạp từ bài đăng gắn nhãn "Bán chạy" trên Blogger) -->
+      <section aria-label="Sản phẩm bán chạy Lotus Glass" class="mn-home-section" id="section-best-sellers">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2>Sản Phẩm Bán Chạy</h2>
+            <p>Những dòng ly, cốc, bình và bộ thủy tinh được khách hàng tin chọn nhiều nhất</p>
+            <div class="mn-heading-line"></div>
+          </div>
+          <div class="mn-feed-grid" data-mn-feed-label="Bán chạy" data-mn-feed-badge="🔥 Bán chạy" data-mn-feed-class="mn-badge-best" data-mn-feed-max="8" id="mn-grid-best-sellers">
+            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm bán chạy…</div>
+          </div>
+          <div class="mn-section-more">
+            <a class="mn-btn-big is-outline" href="/search/label/B%C3%A1n%20ch%E1%BA%A1y">Xem tất cả Sản phẩm bán chạy &#8594;</a>
+          </div>
+        </div>
+      </section>
 
-  <!-- 5. Nội dung chính: Cổng Đặt Hàng + Bài Viết (Post) + Trang Tĩnh (Page) -->
-  <main id="mn-main-content" role="main">
-    <b:if cond="data:view.isHomepage">
-      <section aria-label="Cổng đặt hàng trực tuyến Lotus Glass" class="mn-portal-section" id="mn-portal-order">
+      <!-- KHU 4: SẢN PHẨM ĐANG KHUYẾN MÃI (Tự nạp từ bài đăng gắn nhãn "Khuyến mãi" trên Blogger) -->
+      <section aria-label="Sản phẩm đang khuyến mãi Lotus Glass" class="mn-home-section is-alt" id="section-promotions">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2>Sản Phẩm Đang Khuyến Mãi</h2>
+            <p>Chương trình ưu đãi giá tốt và quà tặng đang áp dụng tại Lotus Glass</p>
+            <div class="mn-heading-line"></div>
+          </div>
+          <div class="mn-feed-grid" data-mn-feed-label="Khuyến mãi" data-mn-feed-badge="🏷️ Khuyến mãi" data-mn-feed-class="mn-badge-sale" data-mn-feed-max="8" id="mn-grid-promotions">
+            <div class="mn-feed-empty">Đang tải danh sách Sản phẩm đang khuyến mãi…</div>
+          </div>
+          <div class="mn-section-more">
+            <a class="mn-btn-big is-accent" href="/search/label/Khuy%E1%BA%BFn%20m%C3%A3i">Xem tất cả Ưu đãi &amp; Khuyến mãi &#8594;</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- KHE CẮM MỞ RỘNG NO-CODE TRƯỚC CỔNG ĐẶT HÀNG -->
+      <div class="mn-wrap mn-slot-zone">
+        <b:section class="mn-before-portal-sec" id="mn-before-portal" showaddelement="yes" />
+      </div>
+
+      <!-- CỔNG ĐẶT HÀNG TRỰC TUYẾN & TÀI KHOẢN KHÁCH HÀNG BACKEND 2 -->
+      <section aria-label="Cổng đặt hàng trực tuyến Lotus Glass" class="mn-home-section" id="mn-portal-order">
+        <div class="mn-wrap">
+          <div class="mn-heading-center">
+            <h2>Đặt Hàng Trực Tuyến &amp; Tra Cứu Đơn Hàng</h2>
+            <p>Đăng nhập bằng số điện thoại để xem bảng giá, thêm giỏ hàng bằng nút − / +, nhận báo giá tự động và yêu cầu hóa đơn VAT</p>
+            <div class="mn-heading-line"></div>
+          </div>
+        </div>
         <div id="mn-platform-root" data-portal-mode="customer"></div>
       </section>
     </b:if>
 
-    <!-- Widget Blog1 chuẩn Blogger mô-đun (<b:includable>) hiển thị Bài viết, Trang tĩnh, Nhãn, Tìm kiếm & 404 -->
-    <section aria-label="Sản phẩm nổi bật, bài viết và trang thông tin" class="mn-wrap mn-content-section">
-      <b:section class="main" id="main" showaddelement="yes">
-        <b:widget id="Blog1" locked="false" title="Bài viết sản phẩm và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
-          <b:includable id="mnBreadcrumb" var="post">
-            <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
-              <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
-              <b:if cond="data:post.labels">
-                <b:loop index="idx" values="data:post.labels" var="label">
-                  <b:if cond="data:idx == 0">
-                    <a expr:href="data:label.url"><data:label.name/></a> &#8250;
-                  </b:if>
-                </b:loop>
-              </b:if>
-              <span><data:post.title/></span>
-            </nav>
-          </b:includable>
-
-          <b:includable id="mnPostCard" var="post">
-            <article class="mn-post-card">
-              <b:if cond="data:post.featuredImage">
-                <a class="mn-post-thumb-wrap" expr:href="data:post.url">
-                  <img class="mn-post-thumb" expr:alt="data:post.title" expr:src="resizeImage(data:post.featuredImage, 640, &quot;1:1&quot;)" loading="lazy" />
-                </a>
-              </b:if>
-              <div class="mn-post-card-body">
+    <!-- ==================== KHU 5: TIN TỨC (BÀI ĐĂNG BLOGGER) + CHI TIẾT BÀI VIẾT / TRANG TĨNH ==================== -->
+    <section aria-label="Tin tức và bài đăng Blogger" class="mn-home-section is-alt" id="section-news">
+      <div class="mn-wrap">
+        <b:section class="main" id="main" showaddelement="yes">
+          <b:widget id="Blog1" locked="false" title="Tin tức, Bài viết sản phẩm và Trang tĩnh (Blogger Blog1)" type="Blog" version="2">
+            <b:includable id="mnBreadcrumb" var="post">
+              <nav aria-label="Đường dẫn trang" class="mn-breadcrumb">
+                <a expr:href="data:blog.homepageUrl">Trang chủ</a> &#8250;
                 <b:if cond="data:post.labels">
-                  <div class="mn-label-row">
-                    <b:loop index="idx" values="data:post.labels" var="label">
-                      <b:if cond="data:idx lt 2">
-                        <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
-                      </b:if>
-                    </b:loop>
-                  </div>
+                  <b:loop index="idx" values="data:post.labels" var="label">
+                    <b:if cond="data:idx == 0">
+                      <a expr:href="data:label.url"><data:label.name/></a> &#8250;
+                    </b:if>
+                  </b:loop>
                 </b:if>
-                <h3 class="mn-post-title"><a expr:href="data:post.url"><data:post.title/></a></h3>
-                <p class="mn-post-excerpt"><data:post.snippets.short/></p>
-                <a class="mn-btn-big is-outline" expr:href="data:post.url">Xem chi tiết &#8594;</a>
-              </div>
-            </article>
-          </b:includable>
+                <span><data:post.title/></span>
+              </nav>
+            </b:includable>
 
-          <b:includable id="mnPostSchema" var="post">
-            <script type="application/ld+json">
-            {
-              "@context": "https://schema.org",
-              "@type": "BlogPosting",
-              "headline": "<data:post.title.jsonEscaped/>",
-              "url": "<data:post.url.jsonEscaped/>",
-              "inLanguage": "vi-VN",
-              "mainEntityOfPage": {
-                "@type": "WebPage",
-                "@id": "<data:post.url.jsonEscaped/>"
-              },
-              "publisher": {
-                "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
-              }
-            }
-            </script>
-          </b:includable>
-
-          <b:includable id="main">
-            <b:if cond="data:view.isError">
-              <div class="mn-error-box">
-                <h1 class="mn-post-title">Không tìm thấy trang Cô/Chú đang mở</h1>
-                <p>Đường dẫn này có thể đã được thay đổi hoặc sản phẩm đã tạm hết. Vui lòng bấm nút bên dưới để quay lại cửa hàng Lotus Glass.</p>
-                <div class="mn-article-actions">
-                  <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ Lotus Glass</a>
-                  <a class="mn-btn-big is-outline" href="#mn-portal-order">🛍️ Mở cổng đặt hàng</a>
-                </div>
-              </div>
-
-            <b:elseif cond="data:view.isPage"/>
-              <b:loop values="data:posts" var="post">
-                <article class="mn-page-full">
-                  <b:include data="post" name="mnBreadcrumb" />
-                  <h1 class="mn-post-title"><data:post.title/></h1>
-                  <div class="mn-post-body"><data:post.body/></div>
-                  <div class="mn-article-actions">
-                    <a class="mn-btn-big" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a>
-                    <a class="mn-btn-big is-accent" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến</a>
-                  </div>
-                </article>
-              </b:loop>
-
-            <b:elseif cond="data:view.isPost"/>
-              <b:loop values="data:posts" var="post">
-                <article class="mn-article-full">
-                  <b:include data="post" name="mnBreadcrumb" />
-                  <h1 class="mn-post-title"><data:post.title/></h1>
-                  <div class="mn-post-meta">
-                    <b:if cond="data:post.author">
-                      <span>Người đăng: <strong><data:post.author.name/></strong></span>
-                    </b:if>
-                    <b:if cond="data:post.date">
-                      <time expr:datetime="data:post.date.iso8601">Cập nhật: <data:post.date/></time>
-                    </b:if>
-                  </div>
-
+            <b:includable id="mnPostCard" var="post">
+              <article class="mn-news-card">
+                <b:if cond="data:post.featuredImage">
+                  <a class="mn-news-thumb-wrap" expr:href="data:post.url">
+                    <img class="mn-news-thumb" expr:alt="data:post.title" expr:src="resizeImage(data:post.featuredImage, 640, &quot;3:2&quot;)" loading="lazy" />
+                  </a>
+                </b:if>
+                <div class="mn-news-body">
                   <b:if cond="data:post.labels">
                     <div class="mn-label-row">
-                      <b:loop values="data:post.labels" var="label">
-                        <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
+                      <b:loop index="idx" values="data:post.labels" var="label">
+                        <b:if cond="data:idx lt 2">
+                          <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
+                        </b:if>
                       </b:loop>
                     </div>
                   </b:if>
-
-                  <div class="mn-article-actions">
-                    <a class="mn-btn-big is-accent" href="#mn-portal-order">🛒 Xuống đặt mua ngay</a>
-                    <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">🏠 Xem thêm sản phẩm khác</a>
+                  <h3 class="mn-post-title"><a expr:href="data:post.url"><data:post.title/></a></h3>
+                  <div class="mn-post-meta">
+                    <b:if cond="data:post.date"><time expr:datetime="data:post.date.iso8601"><data:post.date/></time></b:if>
                   </div>
-
-                  <div class="mn-post-body"><data:post.body/></div>
-                  <b:include data="post" name="mnPostSchema" />
-                </article>
-              </b:loop>
-
-            <b:else/>
-              <div class="mn-section-head">
-                <b:if cond="data:view.isLabelSearch">
-                  <h1 class="mn-section-heading">Danh mục: <data:blog.searchLabel/></h1>
-                  <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">← Xem tất cả</a>
-                <b:elseif cond="data:view.isSearch"/>
-                  <h1 class="mn-section-heading">Kết quả tìm cho: “<data:blog.searchQuery/>”</h1>
-                  <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">← Xóa tìm kiếm</a>
-                <b:else/>
-                  <h2 class="mn-section-heading">Sản phẩm giới thiệu và Cẩm nang Lotus Glass</h2>
-                </b:if>
-              </div>
-
-              <b:if cond="data:posts.notEmpty">
-                <div class="mn-post-grid">
-                  <b:loop values="data:posts" var="post">
-                    <b:include data="post" name="mnPostCard" />
-                  </b:loop>
+                  <p class="mn-post-excerpt"><data:post.snippets.short/></p>
+                  <a class="mn-read-more" expr:href="data:post.url">Xem thêm &#8594;</a>
                 </div>
-                <b:if cond="data:newerPageUrl or data:olderPageUrl">
-                  <nav aria-label="Chuyển trang bài viết" class="mn-pager">
-                    <b:if cond="data:newerPageUrl"><a class="mn-btn-big is-outline" expr:href="data:newerPageUrl">&#8592; Trang mới hơn</a></b:if>
-                    <b:if cond="data:olderPageUrl"><a class="mn-btn-big" expr:href="data:olderPageUrl">Xem thêm bài cũ hơn &#8594;</a></b:if>
-                  </nav>
-                </b:if>
-              <b:else/>
+              </article>
+            </b:includable>
+
+            <b:includable id="mnPostSchema" var="post">
+              <script type="application/ld+json">
+              {
+                "@context": "https://schema.org",
+                "@type": "BlogPosting",
+                "headline": "<data:post.title.jsonEscaped/>",
+                "url": "<data:post.url.jsonEscaped/>",
+                "inLanguage": "vi-VN",
+                "mainEntityOfPage": {
+                  "@type": "WebPage",
+                  "@id": "<data:post.url.jsonEscaped/>"
+                },
+                "publisher": {
+                  "@id": "<data:blog.homepageUrl.jsonEscaped/>#organization"
+                }
+              }
+              </script>
+            </b:includable>
+
+            <b:includable id="main">
+              <b:if cond="data:view.isError">
                 <div class="mn-error-box">
-                  <p>Chưa có bài viết nào trong mục này. Cô/Chú có thể xem danh mục sản phẩm trực tuyến hoặc quay về trang chủ.</p>
-                  <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
+                  <h1 class="mn-post-title">Không tìm thấy trang Cô/Chú đang mở</h1>
+                  <p>Đường dẫn này có thể đã được thay đổi hoặc sản phẩm tạm hết. Vui lòng bấm nút bên dưới để quay lại trang chủ Lotus Glass.</p>
+                  <div class="mn-article-actions">
+                    <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ Lotus Glass</a>
+                    <a class="mn-btn-big is-outline" href="#mn-portal-order">🛍️ Mở cổng đặt hàng</a>
+                  </div>
                 </div>
+
+              <b:elseif cond="data:view.isPage"/>
+                <b:loop values="data:posts" var="post">
+                  <article class="mn-page-full">
+                    <b:include data="post" name="mnBreadcrumb" />
+                    <h1 class="mn-post-title"><data:post.title/></h1>
+                    <div class="mn-post-body"><data:post.body/></div>
+                    <div class="mn-article-actions">
+                      <a class="mn-btn-big" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a>
+                      <a class="mn-btn-big is-accent" href="#mn-portal-order">🛍️ Đặt hàng trực tuyến</a>
+                    </div>
+                  </article>
+                </b:loop>
+
+              <b:elseif cond="data:view.isPost"/>
+                <b:loop values="data:posts" var="post">
+                  <article class="mn-article-full">
+                    <b:include data="post" name="mnBreadcrumb" />
+                    <h1 class="mn-post-title"><data:post.title/></h1>
+                    <div class="mn-post-meta">
+                      <b:if cond="data:post.author">
+                        <span>Người đăng: <strong><data:post.author.name/></strong></span>
+                      </b:if>
+                      <b:if cond="data:post.date">
+                        <time expr:datetime="data:post.date.iso8601">Cập nhật: <data:post.date/></time>
+                      </b:if>
+                    </div>
+                    <b:if cond="data:post.labels">
+                      <div class="mn-label-row">
+                        <b:loop values="data:post.labels" var="label">
+                          <a class="mn-label-pill" expr:href="data:label.url"><data:label.name/></a>
+                        </b:loop>
+                      </div>
+                    </b:if>
+                    <div class="mn-article-actions">
+                      <a class="mn-btn-big is-accent" href="#mn-portal-order">🛒 Xuống đặt mua ngay</a>
+                      <a class="mn-btn-big is-outline" expr:href="data:blog.homepageUrl">🏠 Xem thêm sản phẩm khác</a>
+                    </div>
+                    <div class="mn-post-body"><data:post.body/></div>
+                    <b:include data="post" name="mnPostSchema" />
+                  </article>
+                </b:loop>
+
+              <b:else/>
+                <div class="mn-heading-center">
+                  <b:if cond="data:view.isLabelSearch">
+                    <h1>Danh mục: <data:blog.searchLabel/></h1>
+                    <p><a expr:href="data:blog.homepageUrl">← Quay lại toàn bộ cửa hàng Lotus Glass</a></p>
+                  <b:elseif cond="data:view.isSearch"/>
+                    <h1>Kết quả tìm cho: “<data:blog.searchQuery/>”</h1>
+                    <p><a expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
+                  <b:else/>
+                    <h2>Tin Tức</h2>
+                    <p>Cập nhật tin tức mới nhất, hướng dẫn chọn và bảo quản thủy tinh Lotus Glass</p>
+                  </b:if>
+                  <div class="mn-heading-line"></div>
+                </div>
+
+                <b:if cond="data:posts.notEmpty">
+                  <div class="mn-news-grid">
+                    <b:loop values="data:posts" var="post">
+                      <b:include data="post" name="mnPostCard" />
+                    </b:loop>
+                  </div>
+                  <b:if cond="data:newerPageUrl or data:olderPageUrl">
+                    <nav aria-label="Chuyển trang bài viết" class="mn-pager">
+                      <b:if cond="data:newerPageUrl"><a class="mn-btn-big is-outline" expr:href="data:newerPageUrl">&#8592; Trang mới hơn</a></b:if>
+                      <b:if cond="data:olderPageUrl"><a class="mn-btn-big" expr:href="data:olderPageUrl">Xem thêm bài cũ hơn &#8594;</a></b:if>
+                    </nav>
+                  </b:if>
+                <b:else/>
+                  <div class="mn-error-box">
+                    <p>Chưa có bài viết nào trong mục này. Cô/Chú có thể xem danh mục sản phẩm trực tuyến hoặc quay về trang chủ.</p>
+                    <a class="mn-btn-big" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
+                  </div>
+                </b:if>
               </b:if>
-            </b:if>
-          </b:includable>
-        </b:widget>
-      </b:section>
+            </b:includable>
+          </b:widget>
+        </b:section>
+
+        <!-- Khe cắm mở rộng No-Code sau Tin tức -->
+        <div class="mn-slot-zone">
+          <b:section class="mn-after-blog-sec" id="mn-after-blog" showaddelement="yes" />
+        </div>
+      </div>
     </section>
 
-    <!-- Khe cắm mở rộng No-Code sau danh sách bài viết -->
-    <div class="mn-wrap mn-slot-zone">
-      <b:section class="mn-after-blog-sec" id="mn-after-blog" showaddelement="yes" />
-    </div>
-
+    <!-- Ở trang Bài viết / Trang tĩnh / Danh mục / Tìm kiếm: đặt Cổng Đặt Hàng ở bên dưới để đặt mua ngay -->
     <b:if cond="not data:view.isHomepage">
-      <section aria-label="Đặt hàng nhanh Lotus Glass" class="mn-portal-section" id="mn-portal-order">
+      <section aria-label="Đặt hàng nhanh Lotus Glass" class="mn-home-section" id="mn-portal-order">
         <div id="mn-platform-root" data-portal-mode="customer"></div>
       </section>
     </b:if>
 
-    <!-- 6. Khu vực Hỏi Đáp & Tóm tắt Entity chuẩn AI SEO / GEO -->
-    <section aria-label="Hỏi đáp nhanh và thông tin Lotus Glass" class="mn-wrap mn-ai-zone">
-      <b:section class="mn-ai-section" id="mn-ai-seo-knowledge" showaddelement="yes">
-        <b:widget id="HTML2" locked="false" title="Hỏi đáp và Tóm tắt Lotus Glass (Tối ưu AI Search / GEO)" type="HTML" version="2">
-          <b:widget-settings>
-            <b:widget-setting name="content"><![CDATA[
+    <!-- Khu Hỏi Đáp & Tóm tắt Entity chuẩn AI SEO / GEO -->
+    <section aria-label="Hỏi đáp nhanh và thông tin Lotus Glass" class="mn-home-section">
+      <div class="mn-wrap">
+        <b:section class="mn-ai-section" id="mn-ai-seo-knowledge" showaddelement="yes">
+          <b:widget id="HTML2" locked="false" title="Hỏi đáp và Tóm tắt Lotus Glass (Tối ưu AI Search / GEO)" type="HTML" version="2">
+            <b:widget-settings>
+              <b:widget-setting name="content"><![CDATA[
 <div class="mn-ai-card">
-  <h2 class="mn-section-heading">Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass</h2>
-  <p class="mn-ai-summary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Sản phẩm nổi bật gồm ly cốc uống nước, ly trà cà phê, cốc bia, bình nước, hũ hộp thực phẩm, chén tô đĩa, lọ hoa pha lê và bộ quà tặng.</p>
+  <h2 class="mn-post-title">Câu hỏi thường gặp về Thủy tinh gia dụng Lotus Glass</h2>
+  <p class="mn-ai-summary"><strong>Lotus Glass</strong> là thương hiệu thủy tinh gia dụng của <strong>Công ty TNHH Thủy tinh Pha lê Việt Tiệp</strong> (từ năm 2008, công nghệ Cộng hòa Czech), phân phối bởi <strong>MN_PPTANSAIGON</strong>. Sản phẩm gồm 4 nhóm Catalogue: Đồ uống, Đồ dùng bàn ăn, Đồ chứa / Trang trí và Bộ sản phẩm quà tặng.</p>
   <div class="mn-faq-list">
     <details>
       <summary>Tôi không quen gõ điện thoại thì đặt mua như thế nào cho dễ?</summary>
-      <p>Cô/Chú chỉ cần bấm vào nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm vào 8 ô hình danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên sản phẩm cần tìm, hoặc bấm nút <strong>Gọi ngay / Zalo</strong> ở cuối màn hình để nhân viên hỗ trợ lên đơn giúp.</p>
+      <p>Cô/Chú bấm nút <strong>Lớn / Rất lớn</strong> ở đầu trang để phóng to chữ, chạm trực tiếp vào ô hình danh mục sản phẩm, bấm nút <strong>🎤 Nói</strong> để đọc tên món cần tìm, hoặc gọi ngay <strong>0981 500 400</strong> / nhắn Zalo để nhân viên lên đơn giúp.</p>
     </details>
     <details>
-      <summary>Thủy tinh giao đi xa có sợ bị bể vỡ không?</summary>
-      <p>Mọi sản phẩm thủy tinh Lotus Glass đều được đóng gói chống sốc nhiều lớp. Nếu không may xảy ra bể vỡ khi vận chuyển, cửa hàng cam kết đổi mới 100% miễn phí.</p>
+      <summary>Thủy tinh giao đi xa có sợ bể vỡ không?</summary>
+      <p>Mọi sản phẩm đều được bọc chống sốc nhiều lớp. Nếu không may bể vỡ khi giao tới nơi, Lotus Glass cam kết đổi mới 100% miễn phí.</p>
     </details>
     <details>
       <summary>Có bán sỉ nguyên thùng và xuất hóa đơn VAT điện tử không?</summary>
-      <p>Có. Hệ thống hỗ trợ đặt hàng sỉ/lẻ theo bảng giá minh bạch, theo dõi đơn hàng chi tiết, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên trang chi tiết đơn hàng.</p>
+      <p>Có. Hệ thống hỗ trợ đặt sỉ/lẻ minh bạch, tích điểm thành viên và gửi yêu cầu xuất hóa đơn VAT điện tử ngay trên màn hình chi tiết đơn hàng.</p>
     </details>
   </div>
 </div>
 ]]></b:widget-setting>
-          </b:widget-settings>
-          <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
-        </b:widget>
-      </b:section>
+            </b:widget-settings>
+            <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+          </b:widget>
+        </b:section>
+      </div>
     </section>
 
     <noscript>
@@ -1176,32 +1576,41 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </noscript>
   </main>
 
-  <!-- 7. Dark Luxury Footer 3 Cột Kéo-Thả (Sửa trực tiếp trong Bố cục) -->
+  <!-- 6. Dark Footer 4 Cột chuẩn lotusglass.blogspot.com (Sửa trực tiếp trong Bố cục) -->
   <footer class="mn-site-footer" role="contentinfo">
     <div class="mn-wrap">
       <div class="mn-footer-grid">
         <b:section class="mn-footer-col" id="mn-footer-col-1" showaddelement="yes">
-          <b:widget id="HTML3" locked="false" title="Footer Cột 1 - Thương hiệu Lotus Glass" type="HTML" version="2">
+          <b:widget id="HTML3" locked="false" title="Footer Cột 1 - Giới thiệu" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3>Kho Thủy Tinh Gia Dụng Lotus Glass</h3><p>Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Czech): ly, cốc, bình nước, hũ hộp, chén đĩa, lọ hoa pha lê và bộ quà tặng.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<img alt="Lotus Glass" class="mn-footer-logo" src="https://file.hstatic.net/200000605565/file/logo_lotus_glass_final_copy-01_5cfb8511188f400c8a985246fc22760c.png"/><h3>Giới thiệu Lotus Glass</h3><p>Phân phối chính hãng thủy tinh gia dụng Việt Tiệp (công nghệ Cộng hòa Czech từ 2008): Đồ uống, Đồ dùng bàn ăn, Đồ chứa trang trí và Bộ quà tặng.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
         <b:section class="mn-footer-col" id="mn-footer-col-2" showaddelement="yes">
-          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Chính sách bán hàng" type="HTML" version="2">
+          <b:widget id="HTML4" locked="false" title="Footer Cột 2 - Liên kết chính sách" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3>Cam kết với khách hàng</h3><p>Đổi mới 100% nếu bể vỡ khi giao · Hỗ trợ đặt hàng qua điện thoại &amp; Zalo · Báo giá sỉ/lẻ minh bạch · Xuất hóa đơn VAT điện tử đầy đủ.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3>Liên kết nhanh</h3><ul><li><a href="/">Trang chủ</a></li><li><a href="#section-catalogue">Danh mục Catalogue</a></li><li><a href="#section-new-products">Sản phẩm mới</a></li><li><a href="#section-best-sellers">Sản phẩm bán chạy</a></li><li><a href="#section-promotions">Sản phẩm khuyến mãi</a></li><li><a href="#section-news">Tin tức</a></li></ul>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
         </b:section>
 
         <b:section class="mn-footer-col" id="mn-footer-col-3" showaddelement="yes">
-          <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Liên hệ và Địa chỉ" type="HTML" version="2">
+          <b:widget id="HTML5" locked="false" title="Footer Cột 3 - Thông tin liên hệ" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3>Liên hệ đặt hàng nhanh</h3><p>Cập nhật số Hotline, link Zalo, địa chỉ kho TP.HCM và giờ làm việc ngay trong mục <strong>Bố cục (Layout)</strong> của Blogger mà không cần sửa mã nguồn.</p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3>Thông tin liên hệ</h3><p>Hotline / Zalo: <a href="tel:0981500400">0981 500 400</a><br/>Email: <a href="mailto:hieu.vq@phaleviettiep.com">hieu.vq@phaleviettiep.com</a><br/>Khu vực: TP. Hồ Chí Minh và Giao hàng toàn quốc</p>]]></b:widget-setting>
+            </b:widget-settings>
+            <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+          </b:widget>
+        </b:section>
+
+        <b:section class="mn-footer-col" id="mn-footer-col-4" showaddelement="yes">
+          <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Cam kết và Hỗ trợ" type="HTML" version="2">
+            <b:widget-settings>
+              <b:widget-setting name="content"><![CDATA[<h3>Cam kết khách hàng</h3><p>Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1209,12 +1618,19 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       </div>
       <div class="mn-footer-bottom">
         <span>&#169; 2026 <data:blog.title/> — Lotus Glass · MN_PPTANSAIGON</span>
-        <span>Giao diện thân thiện người lớn tuổi · Chuẩn SEO &amp; AI Search</span>
+        <span>Bố cục chuẩn TMĐT · Thân thiện người lớn tuổi · Chuẩn SEO &amp; AI Search</span>
       </div>
     </div>
   </footer>
 
-  <!-- 8. Thanh Hỗ Trợ 1 Chạm Cố Định Dưới Đáy Điện Thoại (Sửa SĐT & Link Zalo trong Bố cục) -->
+  <!-- Nút Liên hệ nổi bên phải trên Desktop -->
+  <div aria-label="Liên hệ nhanh" class="mn-float-contact">
+    <a class="mn-float-btn is-call" href="tel:0981500400" title="Gọi ngay 0981 500 400">📞</a>
+    <a class="mn-float-btn is-zalo" href="https://zalo.me/0981500400" rel="noopener" target="_blank" title="Nhắn Zalo 0981 500 400">💬</a>
+    <a class="mn-float-btn is-top" href="#mn-main-content" title="Lên đầu trang">↑</a>
+  </div>
+
+  <!-- Thanh Hỗ Trợ 1 Chạm Cố Định Dưới Đáy Điện Thoại (Sửa SĐT & Link Zalo trong Bố cục) -->
   <div class="mn-mobile-bar" role="navigation" aria-label="Hỗ trợ đặt hàng nhanh">
     <b:section class="mn-mobile-bar-sec" id="mn-mobile-quick-bar" maxwidgets="1" showaddelement="yes">
       <b:widget id="HTML7" locked="false" title="Thanh nút Gọi ngay / Zalo dưới đáy điện thoại (Sửa SĐT tại đây)" type="HTML" version="2">
@@ -1245,11 +1661,20 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </b:section>
   </div>
 
-  <!-- Script tiện ích: Chỉnh cỡ chữ 1 chạm + Tìm kiếm giọng nói + Đồng bộ nút Giỏ hàng Header -->
+  <!-- Script thuần Vanilla JS: Hero Slider + Nạp tự động 3 khu vực Sản phẩm (Mới / Bán chạy / Khuyến mãi) từ Nhãn Blogger + Cỡ chữ + Giọng nói + Giỏ hàng -->
   <script>
   //<![CDATA[
   (function() {
-    var KEY = 'mn_font_size_v1';
+    var FALLBACK_IMG = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f0fdfa"/><text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#0f766e" font-family="sans-serif" font-size="24" font-weight="800">LOTUS GLASS</text><text x="50%" y="57%" dominant-baseline="middle" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="13">Thủy Tinh Gia Dụng</text></svg>'
+    );
+
+    function escHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // 1. Chỉnh cỡ chữ 1 chạm cho khách lớn tuổi
+    var FONT_KEY = 'mn_font_size_v1';
     function applyFont(mode) {
       var h = document.documentElement;
       h.classList.remove('mn-font-lg', 'mn-font-xl');
@@ -1258,17 +1683,39 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       document.querySelectorAll('[data-mn-font]').forEach(function(btn) {
         btn.classList.toggle('is-active', btn.getAttribute('data-mn-font') === mode);
       });
-      try { localStorage.setItem(KEY, mode); } catch (e) {}
+      try { localStorage.setItem(FONT_KEY, mode); } catch (e) {}
     }
-    var saved = 'md';
-    try { saved = localStorage.getItem(KEY) || 'md'; } catch (e) {}
-    applyFont(saved);
+    var savedFont = 'md';
+    try { savedFont = localStorage.getItem(FONT_KEY) || 'md'; } catch (e) {}
+    applyFont(savedFont);
     document.addEventListener('click', function(ev) {
       var fb = ev.target.closest('[data-mn-font]');
       if (fb) { applyFont(fb.getAttribute('data-mn-font') || 'md'); return; }
     });
 
-    // Đồng bộ số lượng giỏ hàng trên Header
+    // 2. Hero Slider thuần JS (nhẹ, không cần jQuery / Owl Carousel)
+    var slider = document.getElementById('mn-hero-slider');
+    if (slider) {
+      var slides = slider.querySelectorAll('.mn-slide');
+      var dots = slider.querySelectorAll('.mn-slider-dot');
+      var cur = 0;
+      function showSlide(idx) {
+        if (!slides.length) return;
+        cur = (idx + slides.length) % slides.length;
+        slides.forEach(function(s, i) { s.classList.toggle('is-active', i === cur); });
+        dots.forEach(function(d, i) { d.classList.toggle('is-active', i === cur); });
+      }
+      var prevBtn = document.getElementById('mn-slide-prev');
+      var nextBtn = document.getElementById('mn-slide-next');
+      if (prevBtn) prevBtn.addEventListener('click', function() { showSlide(cur - 1); });
+      if (nextBtn) nextBtn.addEventListener('click', function() { showSlide(cur + 1); });
+      dots.forEach(function(d) {
+        d.addEventListener('click', function() { showSlide(Number(d.getAttribute('data-slide') || 0)); });
+      });
+      setInterval(function() { showSlide(cur + 1); }, 6500);
+    }
+
+    // 3. Đồng bộ nút Giỏ hàng trên Header
     var cartBadge = document.getElementById('mn-header-cart-count');
     var cartBtn = document.getElementById('mn-header-cart-btn');
     function syncHeaderCart(count) {
@@ -1289,7 +1736,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       });
     }
 
-    // Xóa nhanh ô tìm kiếm & Tìm kiếm bằng giọng nói tiếng Việt trên Header
+    // 4. Tìm kiếm & Giọng nói tiếng Việt trên Header
     var searchInput = document.getElementById('mn-site-search-input');
     var clearBtn = document.getElementById('mn-site-search-clear');
     var voiceBtn = document.getElementById('mn-site-voice-btn');
@@ -1326,6 +1773,68 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         });
       }
     }
+
+    // 5. Nạp tự động 3 khu vực: Sản phẩm mới · Sản phẩm bán chạy · Sản phẩm đang khuyến mãi từ Blogger Public JSON Feed
+    function pickEntryThumb(entry) {
+      var raw = (entry && entry['media$thumbnail'] && entry['media$thumbnail'].url) || '';
+      if (raw) return raw.replace(/\/s\d+(-c)?\//, '/w500-h500-c/').replace(/=s\d+(-c)?/, '=w500-h500-c');
+      return FALLBACK_IMG;
+    }
+    function pickEntryLink(entry) {
+      var links = (entry && entry.link) || [];
+      for (var i = 0; i < links.length; i++) {
+        if (links[i].rel === 'alternate' && links[i].href) return links[i].href;
+      }
+      return '#mn-portal-order';
+    }
+    function pickEntrySummary(entry) {
+      var raw = (entry && entry.summary && entry.summary.$t) || '';
+      return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110);
+    }
+    function renderFeedCards(box, entries, badgeText, badgeClass, labelName) {
+      if (!entries || !entries.length) {
+        box.innerHTML = '<div class="mn-feed-empty">Chưa có bài sản phẩm gắn nhãn <strong>' + escHtml(labelName) + '</strong>. Khi đăng bài mới trong Blogger, chỉ cần gắn nhãn <strong>' + escHtml(labelName) + '</strong> là sản phẩm sẽ tự động hiển thị tại đây.</div>';
+        return;
+      }
+      box.innerHTML = entries.map(function(entry) {
+        var title = (entry && entry.title && entry.title.$t) || 'Sản phẩm Lotus Glass';
+        var href = pickEntryLink(entry);
+        var thumb = pickEntryThumb(entry);
+        var summary = pickEntrySummary(entry);
+        return '<article class="mn-shop-card">' +
+          '<a class="mn-shop-media" href="' + escHtml(href) + '">' +
+            '<span class="mn-badge-tag ' + escHtml(badgeClass) + '">' + escHtml(badgeText) + '</span>' +
+            '<img loading="lazy" decoding="async" src="' + escHtml(thumb) + '" alt="' + escHtml(title) + '" onerror="this.onerror=null;this.src=\'' + FALLBACK_IMG + '\'" />' +
+          '</a>' +
+          '<div class="mn-shop-body">' +
+            '<h3 class="mn-shop-title"><a href="' + escHtml(href) + '">' + escHtml(title) + '</a></h3>' +
+            (summary ? '<p class="mn-shop-snippet">' + escHtml(summary) + '</p>' : '') +
+            '<div class="mn-shop-actions">' +
+              '<a class="mn-card-btn" href="' + escHtml(href) + '">Xem chi tiết</a>' +
+              '<a class="mn-card-btn is-buy" href="#mn-portal-order">Đặt mua</a>' +
+            '</div>' +
+          '</div>' +
+        '</article>';
+      }).join('');
+    }
+    function loadBloggerShelf(box) {
+      var label = box.getAttribute('data-mn-feed-label') || '';
+      var badge = box.getAttribute('data-mn-feed-badge') || '';
+      var badgeClass = box.getAttribute('data-mn-feed-class') || 'mn-badge-new';
+      var maxRes = Number(box.getAttribute('data-mn-feed-max') || 8);
+      if (!label) return;
+      var url = '/feeds/posts/summary/-/' + encodeURIComponent(label) + '?alt=json&max-results=' + maxRes;
+      fetch(url, { credentials: 'omit' })
+        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function(data) {
+          var entries = (data && data.feed && data.feed.entry) || [];
+          renderFeedCards(box, entries, badge, badgeClass, label);
+        })
+        .catch(function() {
+          renderFeedCards(box, [], badge, badgeClass, label);
+        });
+    }
+    document.querySelectorAll('[data-mn-feed-label]').forEach(loadBloggerShelf);
   })();
   //]]>
   </script>
