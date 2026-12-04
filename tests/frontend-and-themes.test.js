@@ -258,6 +258,10 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalJs, /exportCsvFile/);
   assert.match(portalJs, /parseBulkPairs/);
   assert.match(portalJs, /renderStaffOverviewTab/);
+  assert.match(portalJs, /switch-portal-mode/);
+  assert.match(portalJs, /allowExpired/);
+  assert.match(customerTheme, /topbarFreeShip/);
+  assert.match(customerTheme, /scroll-margin-top/);
 
   const portalCss = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.css'), 'utf8');
   assert.match(portalCss, /\.mn-pos-workspace/);

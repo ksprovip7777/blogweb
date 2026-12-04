@@ -1295,3 +1295,65 @@ html.mn-font-xl #mn-platform-root textarea { font-size: 1em; min-height: 46px; }
     color: #000000;
   }
 }
+
+.mn-auth-mode-switch {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: #f1f5f9;
+  border: 1px solid var(--mn-line);
+  border-radius: 11px;
+  width: 100%;
+}
+
+.mn-auth-mode-btn {
+  flex: 1 1 50%;
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mn-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+.mn-auth-mode-btn.active {
+  background: #ffffff;
+  color: var(--mn-primary);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+html.mn-font-lg #mn-platform-root .mn-panel p,
+html.mn-font-lg #mn-platform-root .mn-aside p,
+html.mn-font-lg #mn-platform-root label,
+html.mn-font-lg #mn-platform-root input,
+html.mn-font-lg #mn-platform-root select,
+html.mn-font-lg #mn-platform-root textarea,
+html.mn-font-lg #mn-platform-root .mn-btn,
+html.mn-font-lg #mn-platform-root td,
+html.mn-font-lg #mn-platform-root th {
+  font-size: 16px;
+}
+
+html.mn-font-lg #mn-platform-root .mn-head h1 { font-size: clamp(26px, 3.8vw, 38px); }
+html.mn-font-lg #mn-platform-root h2 { font-size: 25px; }
+html.mn-font-lg #mn-platform-root h3 { font-size: 20px; }
+
+html.mn-font-xl #mn-platform-root .mn-panel p,
+html.mn-font-xl #mn-platform-root .mn-aside p,
+html.mn-font-xl #mn-platform-root label,
+html.mn-font-xl #mn-platform-root input,
+html.mn-font-xl #mn-platform-root select,
+html.mn-font-xl #mn-platform-root textarea,
+html.mn-font-xl #mn-platform-root .mn-btn,
+html.mn-font-xl #mn-platform-root td,
+html.mn-font-xl #mn-platform-root th {
+  font-size: 18px;
+}
+
+html.mn-font-xl #mn-platform-root .mn-head h1 { font-size: clamp(28px, 4.2vw, 42px); }
+html.mn-font-xl #mn-platform-root h2 { font-size: 28px; }
+html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }

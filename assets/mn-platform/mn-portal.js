@@ -26,6 +26,9 @@
       checkingConn: 'Đang kiểm tra kết nối…',
       customerAccess: 'TÀI KHOẢN KHÁCH HÀNG',
       customerTitle: 'Tài khoản khách hàng',
+      asideTitle: 'Quyền lợi thành viên',
+      portalTabCustomer: '🛍️ Khách hàng',
+      portalTabStaff: '🔐 Nội bộ / Admin',
       phone: 'Số điện thoại',
       password: 'Mật khẩu',
       loginBtn: 'Đăng nhập',
@@ -103,6 +106,9 @@
       checkingConn: 'Checking connection…',
       customerAccess: 'CUSTOMER ACCESS',
       customerTitle: 'Customer Account',
+      asideTitle: 'Member Benefits',
+      portalTabCustomer: '🛍️ Customer',
+      portalTabStaff: '🔐 Staff / Admin',
       phone: 'Phone number',
       password: 'Password',
       loginBtn: 'Sign in',
@@ -180,6 +186,9 @@
       checkingConn: '正在檢查連線…',
       customerAccess: '會員登入',
       customerTitle: '會員帳號',
+      asideTitle: '會員專屬權益',
+      portalTabCustomer: '🛍️ 會員購買',
+      portalTabStaff: '🔐 內部管理 / Admin',
       phone: '手機號碼',
       password: '密碼',
       loginBtn: '登入',
@@ -279,7 +288,22 @@
 
   const $ = (selector, root = document) => root.querySelector(selector);
   const host = () => document.getElementById(ROOT_ID);
-  const portalMode = () => String((host() && host().dataset.portalMode) || 'customer').toLowerCase();
+  const hostPortalAttr = () => String((host() && host().dataset.portalMode) || 'customer').toLowerCase();
+  const urlWantsStaffPortal = () => {
+    try {
+      const p = new URLSearchParams(window.location.search).get('portal') || new URLSearchParams(window.location.search).get('mode') || '';
+      const v = p.trim().toLowerCase();
+      return v === 'staff' || v === 'internal';
+    } catch (_) {
+      return false;
+    }
+  };
+  const portalMode = () => {
+    if (hostPortalAttr() === 'staff') return 'staff';
+    if (state.forcedPortalMode === 'staff') return 'staff';
+    if (state.forcedPortalMode === 'customer') return 'customer';
+    return urlWantsStaffPortal() ? 'staff' : 'customer';
+  };
 
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -333,6 +357,7 @@
 
   const state = {
     view: 'customer',
+    forcedPortalMode: '',
     customer: null,
     staff: null,
     activeCustomerTab: 'catalog',
@@ -505,8 +530,13 @@
     }
   }
 
-  function handleUnauthorized(err) {
+  function handleUnauthorized(err, opts = {}) {
     if (!err || err.code !== 'UNAUTHORIZED') return false;
+    if (opts && opts.allowExpired === false) return false;
+    const hadSession = state.view === 'staff'
+      ? Boolean(state.staff && state.staff.authenticated)
+      : Boolean(state.customer && state.customer.authenticated);
+    if (!hadSession) return false;
     stopGpsWatcherLocal();
     if (state.view === 'staff') {
       if (typeof clearStaffSession_ === 'function') clearStaffSession_();
@@ -520,13 +550,13 @@
     return true;
   }
 
-  async function task(btn, fn) {
+  async function task(btn, fn, opts = {}) {
     if (btn && btn.dataset.busy === '1') return;
     btnBusy(btn, true);
     try {
       await fn();
     } catch (err) {
-      if (!handleUnauthorized(err)) {
+      if (!handleUnauthorized(err, opts)) {
         note((err && err.message) || 'Có lỗi xảy ra.', true);
       }
     } finally {
@@ -721,10 +751,48 @@
     document.addEventListener('keydown', onKeyDown);
   }
 
+  function syncPortalShellMeta() {
+    const isStaff = state.view === 'staff';
+    const sh = $('.mn-shell', host() || document);
+    if (sh) sh.classList.toggle('mn-shell-staff', isStaff);
+    const titleEl = $('#mn-shell-title');
+    const descEl = $('#mn-shell-desc');
+    if (titleEl) titleEl.textContent = isStaff ? 'Cổng vận hành & Bán hàng nội bộ' : t('storeTitle');
+    if (descEl) {
+      descEl.textContent = isStaff
+        ? 'Bán hàng POS, quản trị đơn hàng, kho vận, công nợ, hóa đơn VAT và danh mục sản phẩm'
+        : t('storeDesc');
+    }
+    if (hostPortalAttr() !== 'staff') {
+      const focusStaff = urlWantsStaffPortal() && isStaff;
+      if (document.documentElement) document.documentElement.classList.toggle('mn-portal-staff-focus', focusStaff);
+      let dynRobots = document.querySelector('meta[data-mn-dyn-robots="1"]');
+      if (isStaff) {
+        if (!dynRobots && document.head) {
+          dynRobots = document.createElement('meta');
+          dynRobots.name = 'robots';
+          dynRobots.content = 'noindex, nofollow';
+          dynRobots.setAttribute('data-mn-dyn-robots', '1');
+          document.head.appendChild(dynRobots);
+        }
+      } else if (dynRobots) {
+        dynRobots.remove();
+      }
+    }
+  }
+
   function renderAuth(isStaff) {
+    const allowSwitch = hostPortalAttr() !== 'staff';
+    const switcherHtml = allowSwitch
+      ? '<div class="mn-auth-mode-switch" role="tablist" aria-label="Chọn cổng đăng nhập">' +
+          '<button type="button" class="mn-auth-mode-btn' + (!isStaff ? ' active' : '') + '" data-action="switch-portal-mode" data-mode="customer">' + esc(t('portalTabCustomer')) + '</button>' +
+          '<button type="button" class="mn-auth-mode-btn' + (isStaff ? ' active' : '') + '" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + '</button>' +
+        '</div>'
+      : '';
     return (
       '<div class="mn-auth-grid">' +
         '<section class="mn-panel">' +
+          switcherHtml +
           '<span class="mn-kicker">' + esc(isStaff ? 'STAFF ACCESS' : t('customerAccess')) + '</span>' +
           '<h2>' + esc(isStaff ? 'Đăng nhập nhân viên / Quản trị' : t('customerTitle')) + '</h2>' +
           '<form data-form="' + (isStaff ? 'staff-login' : 'customer-login') + '">' +
@@ -733,7 +801,7 @@
             '<button class="mn-btn mn-primary" type="submit">' + esc(isStaff ? 'Đăng nhập' : t('loginBtn')) + '</button>' +
           '</form>' +
           (isStaff
-            ? '<p class="mn-muted mn-mt">Tài khoản nhân viên do Admin cấp và phân quyền trên máy chủ Backend 2.</p>'
+            ? '<p class="mn-muted mn-mt">Tài khoản nhân viên / Admin (VD: 0981500400) được phân quyền RBAC trên Backend 2.</p>'
             : '<details class="mn-register-box"><summary>' + esc(t('registerSummary')) + '</summary>' +
                 '<form data-form="register">' +
                   '<label>' + esc(t('fullName')) + '<input name="fullName" minlength="2" maxlength="120" required></label>' +
@@ -744,7 +812,7 @@
                 '</form></details>') +
         '</section>' +
         '<aside class="mn-panel mn-aside">' +
-          '<h3>' + esc(isStaff ? 'Quyền và bảo mật' : t('customerTitle')) + '</h3>' +
+          '<h3>' + esc(isStaff ? 'Quyền và bảo mật' : t('asideTitle')) + '</h3>' +
           '<p>' + esc(isStaff
             ? 'Mọi nghiệp vụ đều được kiểm tra phiên đăng nhập, phân quyền RBAC và phạm vi dữ liệu ngay tại Backend 2.'
             : t('asideDesc')) + '</p>' +
@@ -815,6 +883,7 @@
   function render() {
     const viewEl = $('#mn-view');
     if (!viewEl) return;
+    syncPortalShellMeta();
     if (state.view === 'staff') {
       viewEl.innerHTML = state.staff ? renderStaffHome() : renderAuth(true);
       if (state.staff) loadStaff(state.activeStaffTab || defaultStaffTab());
@@ -904,7 +973,18 @@
         const ar = await listCustomerAddresses();
         const addresses = ar.items || [];
         if (!addresses.length) {
-          p.innerHTML = '<p class="mn-empty">Bạn cần thêm địa chỉ giao hàng trước khi đặt hàng.</p><button type="button" class="mn-btn mn-outline" data-customer="addresses">Quản lý địa chỉ</button>';
+          p.innerHTML =
+            '<p class="mn-empty">Bạn cần thêm địa chỉ giao hàng trước khi đặt hàng.</p>' +
+            '<form class="mn-form-grid mn-mt-sm" data-form="address" data-checkout-after="1">' +
+              '<label>Người nhận<input name="recipient_name" required></label>' +
+              '<label>Điện thoại<input name="recipient_phone" inputmode="tel" required></label>' +
+              '<label>Tỉnh / Thành phố<input name="province" required></label>' +
+              '<label>Quận / Huyện<input name="district"></label>' +
+              '<label>Phường / Xã<input name="ward"></label>' +
+              '<label class="mn-span-2">Địa chỉ chi tiết<input name="address_line" required></label>' +
+              '<label class="mn-span-2">Ghi chú giao hàng<input name="access_instructions"></label>' +
+              '<button class="mn-btn mn-primary" type="submit">Lưu địa chỉ &amp; Tiếp tục báo giá</button>' +
+            '</form>';
           return;
         }
         const selected = addresses.find(x => x.is_default) || addresses[0];
@@ -3133,6 +3213,34 @@
       rec.start();
       return;
     }
+    if (act === 'switch-portal-mode' && hostPortalAttr() !== 'staff') {
+      const nextMode = a.dataset.mode === 'staff' ? 'staff' : 'customer';
+      state.forcedPortalMode = nextMode;
+      state.view = nextMode;
+      if (nextMode === 'staff' && !state.staff) {
+        render();
+        await task(a, async () => {
+          const s = await getCurrentStaffSession();
+          if (s && s.authenticated) {
+            state.staff = s;
+            state.activeStaffTab = defaultStaffTab();
+            render();
+          }
+        }, { allowExpired: false });
+      } else if (nextMode === 'customer' && !state.customer) {
+        render();
+        await task(a, async () => {
+          const s = await getCurrentCustomerSession();
+          if (s && s.authenticated) {
+            state.customer = s;
+            render();
+          }
+        }, { allowExpired: false });
+      } else {
+        render();
+      }
+      return;
+    }
     if (act === 'checkout-start') { loadCustomer('checkout'); return; }
     if (act === 'checkout-place') { await task(a, mnCheckoutPlace); return; }
     if (act === 'customer-order-detail') { await task(a, () => mnLoadCustomerOrderDetail(a.dataset.id)); return; }
@@ -3864,9 +3972,9 @@
     const d = Object.fromEntries(new FormData(f).entries());
 
     try {
+      const ft = f.dataset.form;
+      const isAuthForm = ['customer-login', 'staff-login', 'register'].includes(ft);
       await task(b, async () => {
-        const ft = f.dataset.form;
-
         if (ft === 'customer-login') {
           const res = await loginCustomer(d.phone, d.password);
           state.customer = { success: true, authenticated: true, user: res.user };
@@ -3893,9 +4001,10 @@
           await loadCustomer('profile');
           note('Đã cập nhật hồ sơ cá nhân.');
         } else if (ft === 'address') {
+          const returnCheckout = f.dataset.checkoutAfter === '1';
           await addCustomerAddress({ ...d, idempotency_key: genKey('ADDR') });
           f.reset();
-          await loadCustomer('addresses');
+          await loadCustomer(returnCheckout ? 'checkout' : 'addresses');
           note('Đã lưu địa chỉ.');
         } else if (ft === 'checkout-quote') {
           await mnCheckoutQuote(d, $('#mn-customer-panel'));
@@ -4223,7 +4332,7 @@
           const res = await mnBackend2StaffRequest('mnSnapshotContinueTableExport', { snapshotId: d.snapshotId.trim() });
           note(res.completed ? 'Snapshot hoàn tất! Đã xuất ' + res.exportedRows + ' dòng.' : 'Đang xuất tiếp… đã quét ' + res.scannedRows + ' dòng.');
         }
-      });
+      }, { allowExpired: !isAuthForm });
     } finally {
       delete f.dataset.submitting;
     }
@@ -4387,6 +4496,10 @@
       state.customer = s && s.authenticated ? s : null;
     }
     render();
+    if (hostPortalAttr() !== 'staff' && urlWantsStaffPortal()) {
+      const rootEl = host();
+      if (rootEl && rootEl.scrollIntoView) rootEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
