@@ -46,54 +46,102 @@ function mnPlanBusinessTables() {
 
 /**
  * Creates missing business tabs and headers; verifies existing tabs.
+ * Resumable under GAS 6-minute limit: skips heavy formatting on already-verified
+ * tabs (unless options.reformatExisting === true) and stops cleanly before the
+ * time budget expires so running again continues from the remaining tabs.
  * This function writes to the configured/active workbook. Do not run on
  * a production workbook until the isolated test workbook is approved.
  */
-function mnCreateBusinessTables() {
+function mnCreateBusinessTables(options) {
+  options = options || {};
+  const startedAt = Date.now();
+  const maxDurationMs = Math.max(30000, Number(options.maxDurationMs) || 240000);
+  const reformatExisting = options.reformatExisting === true;
   mnRegisterAllSchemas();
   return mnWithLock_(() => {
     const ss = mnDb_();
-    const created = [], verified = [];
-    MN_SCHEMA.names().forEach(tableName => {
+    const sheetMap = {};
+    ss.getSheets().forEach(s => { sheetMap[s.getName()] = s; });
+    const names = MN_SCHEMA.names();
+    const created = [], verified = [], remaining = [];
+    let timedOut = false;
+
+    for (let i = 0; i < names.length; i++) {
+      const tableName = names[i];
+      if (timedOut) {
+        remaining.push(tableName);
+        continue;
+      }
+      if (i > 0 && (Date.now() - startedAt) >= maxDurationMs) {
+        timedOut = true;
+        remaining.push(tableName);
+        continue;
+      }
+
       const d = MN_SCHEMA.table(tableName);
       const headers = d.columns.map(c => c.name);
-      let sh = ss.getSheetByName(tableName);
+      let sh = sheetMap[tableName] || null;
+      let isNewTab = false;
 
       if (!sh) {
         sh = ss.insertSheet(tableName);
+        sheetMap[tableName] = sh;
         mnEnsureBusinessSheetGrid_(sh,headers.length);
         sh.getRange(1,1,1,headers.length).setValues([headers]);
         created.push(tableName);
+        isNewTab = true;
       } else if (sh.getLastRow() === 0 && sh.getLastColumn() === 0) {
         mnEnsureBusinessSheetGrid_(sh,headers.length);
         sh.getRange(1,1,1,headers.length).setValues([headers]);
         created.push(tableName);
+        isNewTab = true;
       } else {
         const actual = sh.getLastColumn()
           ? sh.getRange(1,1,1,sh.getLastColumn()).getDisplayValues()[0]
           : [];
-        mnAssert_(actual.length===headers.length && headers.every((h,i)=>actual[i]===h),
+        mnAssert_(actual.length===headers.length && headers.every((h,idx)=>actual[idx]===h),
           'Header không khớp schema tại '+tableName+'. Không ghi đè tab hiện hữu; cần rà soát/migration riêng.');
         verified.push(tableName);
       }
 
-      sh.setFrozenRows(1);
-      sh.getRange(1,1,1,headers.length).setFontWeight('bold');
-      if (!sh.getFilter()) {
-        sh.getRange(1,1,Math.max(2,sh.getMaxRows()),headers.length).createFilter();
+      if (isNewTab || reformatExisting) {
+        sh.setFrozenRows(1);
+        sh.getRange(1,1,1,headers.length).setFontWeight('bold');
+        if (!sh.getFilter()) {
+          sh.getRange(1,1,Math.max(2,sh.getMaxRows()),headers.length).createFilter();
+        }
+        mnApplyBusinessTableFormatting_(sh,d);
+        mnProtectTechnicalTable_(sh,tableName);
       }
-      mnApplyBusinessTableFormatting_(sh,d);
-      mnProtectTechnicalTable_(sh,tableName);
-    });
+    }
+
     SpreadsheetApp.flush();
-    return {
+    const completed = remaining.length === 0;
+    const summary = {
       success:true,
-      totalTables:MN_SCHEMA.names().length,
+      completed:completed,
+      totalTables:names.length,
       createdCount:created.length,
       verifiedCount:verified.length,
+      remainingCount:remaining.length,
+      elapsedMs:Date.now() - startedAt,
       created:created,
-      verified:verified
+      verified:verified,
+      remaining:remaining,
+      message:completed
+        ? 'Đã hoàn tất toàn bộ ' + names.length + ' bảng nghiệp vụ.'
+        : 'Tạm dừng an toàn trước giới hạn 6 phút của GAS. Còn ' + remaining.length + ' bảng; hãy bấm Run mnCreateBusinessTables lại để chạy tiếp.'
     };
+    Logger.log(JSON.stringify({
+      completed:summary.completed,
+      totalTables:summary.totalTables,
+      createdCount:summary.createdCount,
+      verifiedCount:summary.verifiedCount,
+      remainingCount:summary.remainingCount,
+      elapsedMs:summary.elapsedMs,
+      message:summary.message
+    }, null, 2));
+    return summary;
   });
 }
 

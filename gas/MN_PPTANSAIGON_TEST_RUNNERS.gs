@@ -15,6 +15,16 @@ function mnCreateIsolatedTestWorkbookAndLog() {
   return result;
 }
 
+/**
+ * Public runner for seeding the 6 roles, 77 permissions and 140 grants
+ * directly from the Apps Script editor Run dropdown. Idempotent.
+ */
+function mnSeedAuthorizationCatalogAndLog() {
+  var result = mnSeedAuthorizationCatalog_();
+  Logger.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
 // Note: mnRunIsolatedWorkbookAcceptanceAndLog() and mnRunWorkbookSchemaTestsAndLog()
 // are already defined in gas/db/05_SchemaTests.gs and excluded here to avoid
 // duplicate top-level declarations in the generated bundle.
