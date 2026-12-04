@@ -347,16 +347,24 @@
         const r = await mnBackend2Request('mnCatalogListProducts', { filters: { limit: 100, offset: 0 } });
         state.products = r.items || [];
         p.innerHTML =
-          '<div class="mn-panel-title"><div><h3>Sản phẩm</h3><p>' + Number(r.total || 0) + ' sản phẩm đang hoạt động</p></div>' +
-          '<input id="mn-search" class="mn-search" type="search" placeholder="Tìm tên, SKU hoặc thương hiệu…"></div>' +
+          '<div class="mn-panel-title"><div><h3>Danh mục sản phẩm Lotus Glass</h3><p>' + Number(r.total || 0) + ' sản phẩm đang bán · Chạm danh mục hoặc bấm nút micro để tìm nhanh</p></div>' +
+          '<div class="mn-search-wrap">' +
+            '<input id="mn-search" class="mn-search" type="search" placeholder="Gõ hoặc bấm 🎤 để nói tên sản phẩm…">' +
+            '<button type="button" class="mn-btn mn-outline mn-voice-btn" data-action="voice-search" title="Tìm bằng giọng nói tiếng Việt">🎤 Nói</button>' +
+          '</div></div>' +
+          '<div class="mn-quick-chips" role="group" aria-label="Lọc nhanh loại thủy tinh">' +
+            ['Tất cả', 'Ly', 'Bình', 'Chén', 'Tô', 'Dĩa', 'Hộp', 'Bộ'].map((kw, idx) =>
+              '<button type="button" class="mn-chip-btn' + (idx === 0 ? ' active' : '') + '" data-action="quick-cat" data-query="' + (idx === 0 ? '' : esc(kw)) + '">' + esc(kw) + '</button>'
+            ).join('') +
+          '</div>' +
           (state.products.length
             ? '<div class="mn-product-grid">' + state.products.map((x, i) => {
                 const img = safeImageUrl(x.mainImageUrl);
                 return '<article class="mn-product"><div class="mn-product-image">' +
-                  (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>MN</span>') +
+                  (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(x.productName) + '">' : '<span>Lotus Glass</span>') +
                   '</div><div class="mn-product-body"><small>' + esc(x.sku) + '</small><h4>' + esc(x.productName) + '</h4>' +
-                  '<p>' + esc(x.brand || x.material || '') + '</p><span class="mn-muted">Giá xác định theo bảng giá áp dụng</span>' +
-                  '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + i + '">Thêm vào giỏ</button></div></article>';
+                  '<p>' + esc(x.brand || x.material || '') + '</p><span class="mn-muted">Giá tính tự động theo bảng giá áp dụng</span>' +
+                  '<button type="button" class="mn-btn mn-primary mn-add-cart" data-action="add-cart" data-index="' + i + '">+ Thêm vào giỏ</button></div></article>';
               }).join('') + '</div>'
             : '<p class="mn-empty">Chưa có sản phẩm đang hoạt động.</p>');
       } else if (tab === 'promotions') {
@@ -373,8 +381,12 @@
         p.innerHTML = '<h3>Giỏ hàng (' + cartCount() + ')</h3>' + (rows.length
           ? '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số lượng</th><th></th></tr></thead><tbody>' +
             rows.map((x, i) =>
-              '<tr><td>' + esc(x.productName) + '</td><td>' + esc(x.sku || '') + '</td>' +
-              '<td><input class="mn-cart-qty" type="number" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '"></td>' +
+              '<tr><td><strong>' + esc(x.productName) + '</strong></td><td>' + esc(x.sku || '') + '</td>' +
+              '<td><div class="mn-qty-stepper">' +
+                '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
+                '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
+                '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
+              '</div></td>' +
               '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">Xóa</button></td></tr>'
             ).join('') + '</tbody></table></div>' +
             '<p class="mn-muted mn-mt-sm">Giá, VAT và phí giao hàng sẽ được máy chủ tính chính xác ở bước tiếp theo.</p>' +
@@ -1453,6 +1465,52 @@
       loadCustomer('cart');
       return;
     }
+    if (act === 'cart-dec' || act === 'cart-inc') {
+      const idx = Number(a.dataset.index);
+      if (state.cart[idx]) {
+        const delta = act === 'cart-inc' ? 1 : -1;
+        state.cart[idx].quantity = Math.max(1, Math.min(999, Number(state.cart[idx].quantity || 1) + delta));
+        saveCart();
+        refreshCartBadge();
+        loadCustomer('cart');
+      }
+      return;
+    }
+    if (act === 'quick-cat') {
+      const q = String(a.dataset.query || '');
+      const input = $('#mn-search');
+      if (input) {
+        input.value = q;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.querySelectorAll('.mn-chip-btn').forEach(btn => btn.classList.toggle('active', btn === a));
+      return;
+    }
+    if (act === 'voice-search') {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        note('Trình duyệt này chưa hỗ trợ tìm kiếm giọng nói. Cô/Chú có thể bấm vào các nút danh mục bên dưới.', true);
+        return;
+      }
+      const rec = new SR();
+      rec.lang = 'vi-VN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      a.textContent = '🔴 Đang nghe…';
+      rec.onresult = ev => {
+        const spoken = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
+        const input = $('#mn-search');
+        if (input && spoken) {
+          input.value = spoken.trim();
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          note('Đang tìm: "' + spoken.trim() + '"');
+        }
+      };
+      rec.onerror = () => note('Chưa nghe rõ giọng nói, Cô/Chú bấm thử lại hoặc chọn danh mục bên dưới.', true);
+      rec.onend = () => { a.textContent = '🎤 Nói'; };
+      rec.start();
+      return;
+    }
     if (act === 'checkout-start') { loadCustomer('checkout'); return; }
     if (act === 'checkout-place') { await task(a, mnCheckoutPlace); return; }
     if (act === 'customer-order-detail') { await task(a, () => mnLoadCustomerOrderDetail(a.dataset.id)); return; }
@@ -2049,4 +2107,14 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
+
+  window.addEventListener('mn:filter-catalog', ev => {
+    const q = String((ev && ev.detail && ev.detail.query) || '').trim();
+    const input = $('#mn-search');
+    if (input) {
+      input.value = q;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
 })();

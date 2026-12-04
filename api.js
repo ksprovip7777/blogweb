@@ -201,7 +201,7 @@ const MN_BACKEND2_API = Object.freeze({
     get baseUrl() {
         return String(window.MN_BACKEND2_API_URL || '').trim();
     },
-    timeoutMs: 15000
+    timeoutMs: 28000
 });
 
 async function mnBackend2Call(action, payload = {}) {

@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { createGasRuntime } = require('./helpers/gas-runtime');
 
 function bootstrapTestPlatform() {
@@ -219,4 +220,32 @@ test('RBAC and record-scope isolation block unauthorized cross-account & privile
   });
   assert.equal(salesSupplier.success, false);
   assert.equal(salesSupplier.code, 'FORBIDDEN');
+});
+
+test('Pure-JS V8 PBKDF2-HMAC-SHA256 matches Node crypto.pbkdf2Sync bit-for-bit across ASCII, UTF-8, and >64B keys', () => {
+  const pepper = 'test-pepper-secret-at-least-32-characters-long';
+  const gas = createGasRuntime({
+    properties: { MN_AUTH_PASSWORD_PEPPER_V1: pepper }
+  });
+
+  const cases = [
+    { password: 'AdminPassword123!', salt: 'salt-ascii-001' },
+    { password: 'MậtKhẩuTiếngViệt@2026!', salt: 'muối-utf8-sài-gòn' },
+    { password: 'VeryLongPasswordExceedingSixtyFourBytesAfterAppendingPepperValue1234567890!', salt: 'a'.repeat(64) }
+  ];
+
+  for (const tc of cases) {
+    const t0 = Date.now();
+    const actual = gas.ctx.mnAuthPasswordHash_(tc.password, tc.salt);
+    const elapsedMs = Date.now() - t0;
+    const expected = crypto.pbkdf2Sync(
+      Buffer.from(tc.password + pepper, 'utf8'),
+      Buffer.from(tc.salt, 'utf8'),
+      10000,
+      32,
+      'sha256'
+    ).toString('hex');
+    assert.equal(actual, expected, 'PBKDF2 mismatch for password: ' + tc.password);
+    assert.ok(elapsedMs < 2000, `PBKDF2 should run fast in V8 (took ${elapsedMs}ms)`);
+  }
 });

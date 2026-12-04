@@ -147,10 +147,41 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
 
   const customerTheme = fs.readFileSync(path.join(ROOT, 'theme-customer.xml'), 'utf8');
   const staffTheme = fs.readFileSync(path.join(ROOT, 'theme-internal.xml'), 'utf8');
+  const apiJs = fs.readFileSync(path.join(ROOT, 'api.js'), 'utf8');
 
+  // Client timeout must exceed Cloudflare Worker upstream timeout (25s)
+  const timeoutMatch = apiJs.match(/timeoutMs:\s*(\d+)/);
+  assert.ok(timeoutMatch && Number(timeoutMatch[1]) >= 25000, 'api.js timeoutMs must be >= 25000ms');
+
+  // Customer theme: Blogger Theme Designer variables, drag-and-drop Layout widgets, traditional SEO & AI SEO (GEO/AEO)
   assert.match(customerTheme, /data-portal-mode=['"]customer['"]/);
   assert.match(customerTheme, /MN_BACKEND2_API_URL/);
+  assert.match(customerTheme, /<Variable\s+name="brand\.primary"/);
+  assert.match(customerTheme, /showaddelement="yes"/);
+  assert.match(customerTheme, /type="Header"/);
+  assert.match(customerTheme, /type="PageList"/);
+  assert.match(customerTheme, /type="Blog"/);
+  assert.match(customerTheme, /rel="canonical"/);
+  assert.match(customerTheme, /property="og:title"/);
+  assert.match(customerTheme, /application\/ld\+json/);
+  assert.match(customerTheme, /WholesaleStore/);
+  assert.match(customerTheme, /FAQPage/);
+  assert.match(customerTheme, /SpeakableSpecification/);
+  assert.match(customerTheme, /BlogPosting/);
+  assert.match(customerTheme, /data:view\.isPost/);
+  assert.match(customerTheme, /data:view\.isPage/);
+  assert.match(customerTheme, /mn-cat-tile/);
+  assert.match(customerTheme, /data-mn-font="xl"/);
+  assert.match(customerTheme, /mn-site-voice-btn/);
+  assert.match(customerTheme, /mn-mobile-bar/);
+  assert.ok(portalJs.includes('cart-inc') && portalJs.includes('cart-dec') && portalJs.includes('voice-search'));
 
+  // Internal staff theme: Blogger no-code skin/layout + strict search engine & AI crawler blocking
   assert.match(staffTheme, /data-portal-mode=['"]staff['"]/);
   assert.match(staffTheme, /MN_BACKEND2_API_URL/);
+  assert.match(staffTheme, /<Variable\s+name="brand\.primary"/);
+  assert.match(staffTheme, /noindex,\s*nofollow/);
+  assert.match(staffTheme, /name="GPTBot"/);
+  assert.match(staffTheme, /name="ClaudeBot"/);
+  assert.match(staffTheme, /name="PerplexityBot"/);
 });

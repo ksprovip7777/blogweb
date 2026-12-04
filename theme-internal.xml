@@ -4,20 +4,167 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f4f7fa" />
-  <title><data:blog.pageTitle/></title>
-  <b:skin><![CDATA[
-    body{margin:0;background:#f4f7fa;color:#172b3a;font-family:Inter,system-ui,sans-serif}
-  ]]></b:skin>
+  <meta name="theme-color" content="#126b68" />
+  <title><data:blog.pageTitle/> — Cổng Vận Hành Nội Bộ</title>
+
+  <!-- Bảo vệ tuyệt đối Cổng Nội Bộ khỏi Google Search & mọi AI Crawler -->
+  <meta content="noindex, nofollow, noarchive, nosnippet, noimageindex" name="robots" />
+  <meta content="noindex, nofollow, noarchive" name="googlebot" />
+  <meta content="noindex, nofollow" name="GPTBot" />
+  <meta content="noindex, nofollow" name="CCBot" />
+  <meta content="noindex, nofollow" name="PerplexityBot" />
+  <meta content="noindex, nofollow" name="ClaudeBot" />
+  <meta content="no-referrer" name="referrer" />
+
+  <!-- Core Web Vitals: Preconnect CDN -->
+  <link crossorigin="anonymous" href="https://cdn.jsdelivr.net" rel="preconnect" />
+  <link href="https://cdn.jsdelivr.net" rel="dns-prefetch" />
+
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/assets/mn-platform/mn-portal.css" />
+
+  <!-- Blogger Theme Designer Skin: Tùy biến màu sắc & giao diện Nội bộ không cần code -->
+  <b:skin><![CDATA[
+/*
+-----------------------------------------------
+Blogger Theme Designer Variables — Cổng Vận Hành Nội Bộ
+-----------------------------------------------
+<Group description="Màu sắc Cổng Nội Bộ">
+  <Variable name="brand.primary" description="Màu chủ đạo" type="color" default="#126b68" value="#126b68"/>
+  <Variable name="brand.primaryHover" description="Màu chủ đạo khi di chuột" type="color" default="#0d5452" value="#0d5452"/>
+  <Variable name="body.background" description="Màu nền trang" type="color" default="#f4f7fa" value="#f4f7fa"/>
+  <Variable name="surface.background" description="Màu nền khung" type="color" default="#ffffff" value="#ffffff"/>
+  <Variable name="text.color" description="Màu chữ chính" type="color" default="#172b3a" value="#172b3a"/>
+  <Variable name="text.muted" description="Màu chữ phụ" type="color" default="#5b6e7d" value="#5b6e7d"/>
+  <Variable name="border.color" description="Màu đường viền" type="color" default="#dce6ee" value="#dce6ee"/>
+</Group>
+<Group description="Bố cục">
+  <Variable name="body.font" description="Font chữ" type="font" default="normal 400 15px Inter, system-ui, -apple-system, sans-serif" value="normal 400 15px Inter, system-ui, -apple-system, sans-serif"/>
+  <Variable name="container.width" description="Chiều rộng tối đa" type="length" default="1240px" min="960px" max="1440px" value="1240px"/>
+  <Variable name="card.radius" description="Độ bo góc thẻ" type="length" default="14px" min="4px" max="24px" value="14px"/>
+</Group>
+*/
+
+html body,
+html body #mn-platform-root {
+  --mn-primary: $(brand.primary);
+  --mn-primary-hover: $(brand.primaryHover);
+  --mn-bg: $(body.background);
+  --mn-surface: $(surface.background);
+  --mn-ink: $(text.color);
+  --mn-muted: $(text.muted);
+  --mn-line: $(border.color);
+  --mn-radius: $(card.radius);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: $(body.background);
+  color: $(text.color);
+  font: $(body.font);
+  line-height: 1.5;
+}
+.mn-wrap { max-width: $(container.width); margin: 0 auto; padding: 0 16px; }
+.mn-internal-bar {
+  background: $(surface.background);
+  border-bottom: 1px solid $(border.color);
+  padding: 10px 0;
+}
+.mn-internal-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mn-internal-title { margin: 0; font-size: 16px; font-weight: 800; color: $(text.color); }
+.mn-internal-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(18, 107, 104, 0.12);
+  color: $(brand.primary);
+}
+.mn-notice-zone { padding: 12px 0 0; }
+.mn-notice-zone .widget {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.mn-internal-footer {
+  border-top: 1px solid $(border.color);
+  margin-top: 24px;
+  padding: 14px 0 24px;
+  font-size: 12px;
+  color: $(text.muted);
+  text-align: center;
+}
+]]></b:skin>
+
+  <b:template-skin><![CDATA[
+body#layout { background: #f1f5f9; font-family: system-ui, sans-serif; }
+body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+]]></b:template-skin>
 </head>
 <body>
-  <div id="mn-platform-root" data-portal-mode="staff"></div>
-  <b:section id="main" class="main" maxwidgets="1" showaddelement="no"></b:section>
+  <!-- 1. Thanh định danh Cổng Nội Bộ (Chỉnh tên/logo trong Blogger Bố cục) -->
+  <header class="mn-internal-bar" role="banner">
+    <div class="mn-wrap mn-internal-bar-inner">
+      <b:section class="mn-internal-header" id="mn-internal-header" maxwidgets="1" showaddelement="yes">
+        <b:widget id="Header1" locked="false" title="Tiêu đề Cổng Nội Bộ" type="Header" version="2">
+          <b:includable id="main">
+            <p class="mn-internal-title"><data:title/></p>
+          </b:includable>
+        </b:widget>
+      </b:section>
+      <span class="mn-internal-badge">Nội bộ · 5 Vai Trò Vận Hành</span>
+    </div>
+  </header>
+
+  <!-- 2. Bảng thông báo ca làm việc / chốt chuyến (Quản lý sửa trực tiếp trong Blogger Bố cục) -->
+  <div class="mn-wrap mn-notice-zone">
+    <b:section class="mn-notice-section" id="mn-internal-notice" showaddelement="yes">
+      <b:widget id="HTML1" locked="false" title="Thông báo vận hành nội bộ (Ẩn/Sửa trong Bố cục)" type="HTML" version="2">
+        <b:widget-settings>
+          <b:widget-setting name="content"><![CDATA[Cổng vận hành nội bộ MN_PPTANSAIGON (ADMIN · SALES · KHO/ĐIỀU PHỐI · TÀI XẾ · KẾ TOÁN). Chỉ sử dụng tài khoản nhân viên được cấp quyền.]]></b:widget-setting>
+        </b:widget-settings>
+        <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+      </b:widget>
+    </b:section>
+  </div>
+
+  <!-- 3. Ứng dụng Vận Hành Nội Bộ -->
+  <main role="main">
+    <div id="mn-platform-root" data-portal-mode="staff"></div>
+    <b:section class="main" id="main" maxwidgets="1" showaddelement="no"></b:section>
+  </main>
+
+  <!-- 4. Footer Nội Bộ -->
+  <footer class="mn-internal-footer" role="contentinfo">
+    <div class="mn-wrap">
+      <b:section class="mn-internal-footer-sec" id="mn-internal-footer" showaddelement="yes">
+        <b:widget id="HTML2" locked="false" title="Chân trang nội bộ" type="HTML" version="2">
+          <b:widget-settings>
+            <b:widget-setting name="content"><![CDATA[MN_PPTANSAIGON Internal Operations Portal · Protected (noindex / nofollow)]]></b:widget-setting>
+          </b:widget-settings>
+          <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
+        </b:widget>
+      </b:section>
+    </div>
+  </footer>
+
+  <!-- Cấu hình Endpoint Worker TEST (thay bằng URL Cloudflare Worker của Cổng Nội bộ) -->
   <script>
     window.MN_BACKEND2_API_URL = 'https://YOUR-INTERNAL-TEST-WORKER.example.workers.dev/';
   </script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/api.js"></script>
-  <script src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/assets/mn-platform/mn-portal.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/api.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@b09291634670cb82437304cf6f6acc2e6274c6cf/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>

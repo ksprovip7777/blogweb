@@ -548,6 +548,81 @@
 .mn-mt { margin-top: 16px; }
 .mn-mt-sm { margin-top: 8px; }
 
+/* Senior-Friendly Tap-First Controls & Font Scaling */
+html.mn-font-lg #mn-platform-root { font-size: 18px; }
+html.mn-font-xl #mn-platform-root { font-size: 20px; }
+html.mn-font-lg #mn-platform-root .mn-btn,
+html.mn-font-xl #mn-platform-root .mn-btn { min-height: 48px; font-size: 1em; padding: 12px 18px; }
+html.mn-font-lg #mn-platform-root input,
+html.mn-font-lg #mn-platform-root select,
+html.mn-font-lg #mn-platform-root textarea,
+html.mn-font-xl #mn-platform-root input,
+html.mn-font-xl #mn-platform-root select,
+html.mn-font-xl #mn-platform-root textarea { font-size: 1em; min-height: 46px; }
+
+.mn-search-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mn-voice-btn {
+  min-height: 44px;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.mn-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.mn-chip-btn {
+  min-height: 42px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--mn-line);
+  background: var(--mn-surface);
+  color: var(--mn-ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mn-chip-btn.active,
+.mn-chip-btn:hover {
+  background: var(--mn-primary);
+  border-color: var(--mn-primary);
+  color: #ffffff;
+}
+.mn-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mn-qty-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1.5px solid var(--mn-line);
+  background: var(--mn-surface);
+  color: var(--mn-ink);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.mn-qty-btn:hover {
+  border-color: var(--mn-primary);
+  color: var(--mn-primary);
+}
+.mn-cart-qty {
+  width: 64px;
+  min-height: 44px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+
 @media (max-width: 780px) {
   #mn-platform-root {
     padding: 12px 10px 32px;

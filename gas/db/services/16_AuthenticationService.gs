@@ -478,31 +478,187 @@ function mnAuthNormalizePhone_(value) {
 function mnAuthRandomSalt_() {
   return mnAuthSha256Hex_(Utilities.getUuid() + '|' + Utilities.getUuid());
 }
+let MN_AUTH_PEPPER_MEMO_ = '';
+let MN_AUTH_PEPPER_DB_ID_ = '';
+
 function mnAuthPepper_() {
+  let dbId = '';
+  try { dbId = typeof mnDbId_ === 'function' ? String(mnDbId_() || '') : ''; } catch (_) { dbId = ''; }
+  if (MN_AUTH_PEPPER_MEMO_ && MN_AUTH_PEPPER_DB_ID_ === dbId) return MN_AUTH_PEPPER_MEMO_;
   const props = PropertiesService.getScriptProperties();
   let pepper = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
-  if (pepper) return pepper;
-  return mnWithLock_(() => {
-    pepper = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
-    if (!pepper) {
-      pepper = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
-      props.setProperty(MN_AUTH.PEPPER_PROPERTY, pepper);
-    }
-    return pepper;
-  });
+  if (!pepper) {
+    pepper = mnWithLock_(() => {
+      let existing = props.getProperty(MN_AUTH.PEPPER_PROPERTY);
+      if (!existing) {
+        existing = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid();
+        props.setProperty(MN_AUTH.PEPPER_PROPERTY, existing);
+      }
+      return existing;
+    });
+  }
+  MN_AUTH_PEPPER_MEMO_ = pepper;
+  MN_AUTH_PEPPER_DB_ID_ = dbId;
+  return pepper;
 }
 
-/** PBKDF2-HMAC-SHA256, one 32-byte output block. */
-function mnAuthPasswordHash_(password, salt) {
-  const key = Utilities.newBlob(String(password) + mnAuthPepper_()).getBytes();
-  const block = Utilities.newBlob(String(salt)).getBytes().concat([0,0,0,1]);
-  let u = Utilities.computeHmacSha256Signature(block, key);
-  const result = u.map(b => b & 255);
-  for (let i=1; i<MN_AUTH.PBKDF2_ITERATIONS; i++) {
-    u = Utilities.computeHmacSha256Signature(u, key);
-    for (let j=0; j<result.length; j++) result[j] ^= (u[j] & 255);
+const MN_SHA256_K_ = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+]);
+
+function mnSha256Compress_(state, blockBytes, offset, w) {
+  for (let i = 0; i < 16; i++) {
+    const j = offset + (i << 2);
+    w[i] = ((blockBytes[j] << 24) | (blockBytes[j + 1] << 16) | (blockBytes[j + 2] << 8) | blockBytes[j + 3]) >>> 0;
   }
-  return result.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+  for (let i = 16; i < 64; i++) {
+    const w15 = w[i - 15], w2 = w[i - 2];
+    const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+    const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+    w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+  }
+  let a = state[0], b = state[1], c = state[2], d = state[3];
+  let e = state[4], f = state[5], g = state[6], h = state[7];
+  const K = MN_SHA256_K_;
+  for (let i = 0; i < 64; i++) {
+    const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+    const ch = (e & f) ^ (~e & g);
+    const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+    const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+    const maj = (a & b) ^ (a & c) ^ (b & c);
+    const t2 = (S0 + maj) >>> 0;
+    h = g; g = f; f = e; e = (d + t1) >>> 0;
+    d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+  }
+  state[0] = (state[0] + a) >>> 0; state[1] = (state[1] + b) >>> 0;
+  state[2] = (state[2] + c) >>> 0; state[3] = (state[3] + d) >>> 0;
+  state[4] = (state[4] + e) >>> 0; state[5] = (state[5] + f) >>> 0;
+  state[6] = (state[6] + g) >>> 0; state[7] = (state[7] + h) >>> 0;
+}
+
+function mnSha256Bytes_(bytes, initState, extraPrefixBytes, w) {
+  const state = new Uint32Array(initState || [
+    0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+    0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
+  ]);
+  const work = w || new Uint32Array(64);
+  const len = bytes.length;
+  const totalBitsHi = Math.floor(((len + (extraPrefixBytes || 0)) * 8) / 0x100000000);
+  const totalBitsLo = ((len + (extraPrefixBytes || 0)) * 8) >>> 0;
+  const paddedLen = ((len + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(bytes, 0);
+  buf[len] = 0x80;
+  buf[paddedLen - 8] = (totalBitsHi >>> 24) & 255;
+  buf[paddedLen - 7] = (totalBitsHi >>> 16) & 255;
+  buf[paddedLen - 6] = (totalBitsHi >>> 8) & 255;
+  buf[paddedLen - 5] = totalBitsHi & 255;
+  buf[paddedLen - 4] = (totalBitsLo >>> 24) & 255;
+  buf[paddedLen - 3] = (totalBitsLo >>> 16) & 255;
+  buf[paddedLen - 2] = (totalBitsLo >>> 8) & 255;
+  buf[paddedLen - 1] = totalBitsLo & 255;
+  for (let off = 0; off < paddedLen; off += 64) {
+    mnSha256Compress_(state, buf, off, work);
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) {
+    const v = state[i];
+    out[i << 2] = (v >>> 24) & 255;
+    out[(i << 2) + 1] = (v >>> 16) & 255;
+    out[(i << 2) + 2] = (v >>> 8) & 255;
+    out[(i << 2) + 3] = v & 255;
+  }
+  return out;
+}
+
+function mnUtf8Bytes_(str) {
+  const signed = Utilities.newBlob(String(str)).getBytes();
+  const out = new Uint8Array(signed.length);
+  for (let i = 0; i < signed.length; i++) out[i] = signed[i] & 255;
+  return out;
+}
+
+/**
+ * Pure-JS V8 PBKDF2-HMAC-SHA256 (10,000 iterations, one 32-byte block).
+ * Bit-for-bit identical to RFC 2898 / Utilities.computeHmacSha256Signature loop,
+ * while avoiding 10,000 V8-to-Java GAS bridge calls (~20ms vs ~15,000ms).
+ */
+function mnAuthPasswordHash_(password, salt) {
+  const w = new Uint32Array(64);
+  let keyBytes = mnUtf8Bytes_(String(password) + mnAuthPepper_());
+  if (keyBytes.length > 64) keyBytes = mnSha256Bytes_(keyBytes, null, 0, w);
+
+  const ipad = new Uint8Array(64);
+  const opad = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) {
+    const kb = i < keyBytes.length ? keyBytes[i] : 0;
+    ipad[i] = kb ^ 0x36;
+    opad[i] = kb ^ 0x5c;
+  }
+
+  const ipadState = new Uint32Array([
+    0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+    0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
+  ]);
+  const opadState = new Uint32Array(ipadState);
+  mnSha256Compress_(ipadState, ipad, 0, w);
+  mnSha256Compress_(opadState, opad, 0, w);
+
+  const saltBytes = mnUtf8Bytes_(String(salt));
+  const block0 = new Uint8Array(saltBytes.length + 4);
+  block0.set(saltBytes, 0);
+  block0[saltBytes.length + 3] = 1;
+
+  // U1 = HMAC(key, salt || INT(1))
+  let u = mnSha256Bytes_(mnSha256Bytes_(block0, ipadState, 64, w), opadState, 64, w);
+  const result = new Uint8Array(u);
+
+  // Reusable 64-byte padded buffer for 32-byte message blocks (64 + 32 = 96 bytes = 768 bits = 0x300)
+  const msgBlock = new Uint8Array(64);
+  msgBlock[32] = 0x80;
+  msgBlock[62] = 0x03;
+  msgBlock[63] = 0x00;
+  const st = new Uint32Array(8);
+
+  for (let iter = 1; iter < MN_AUTH.PBKDF2_ITERATIONS; iter++) {
+    // Inner hash: SHA256(ipad || u)
+    msgBlock.set(u, 0);
+    st.set(ipadState);
+    mnSha256Compress_(st, msgBlock, 0, w);
+    for (let i = 0; i < 8; i++) {
+      const v = st[i];
+      msgBlock[i << 2] = (v >>> 24) & 255;
+      msgBlock[(i << 2) + 1] = (v >>> 16) & 255;
+      msgBlock[(i << 2) + 2] = (v >>> 8) & 255;
+      msgBlock[(i << 2) + 3] = v & 255;
+    }
+    // Outer hash: SHA256(opad || inner)
+    st.set(opadState);
+    mnSha256Compress_(st, msgBlock, 0, w);
+    for (let i = 0; i < 8; i++) {
+      const v = st[i];
+      const o = i << 2;
+      const b0 = (v >>> 24) & 255;
+      const b1 = (v >>> 16) & 255;
+      const b2 = (v >>> 8) & 255;
+      const b3 = v & 255;
+      u[o] = b0; u[o + 1] = b1; u[o + 2] = b2; u[o + 3] = b3;
+      result[o] ^= b0; result[o + 1] ^= b1; result[o + 2] ^= b2; result[o + 3] ^= b3;
+    }
+  }
+
+  let hex = '';
+  for (let i = 0; i < 32; i++) {
+    hex += (result[i] < 16 ? '0' : '') + result[i].toString(16);
+  }
+  return hex;
 }
 function mnAuthSha256Hex_(value) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value))
