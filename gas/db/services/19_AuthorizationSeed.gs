@@ -76,87 +76,146 @@ const MN_AUTHZ_SEED = Object.freeze({
   }
 });
 
-function mnSeedAuthorizationCatalog_(actorUserId) {
-  mnRegisterAllSchemas();
-  if (actorUserId) {
-    const actor = MN_DB.byId('Users', actorUserId);
-    mnAssert_(actor && String(actor.status) === 'ACTIVE',
-      'Người thực hiện seed không phải tài khoản đang hoạt động.');
+function mnAuthzBatchAppend_(table, rows) {
+  if (!rows || !rows.length) return 0;
+  const d = MN_SCHEMA.table(table);
+  const cols = d.columns.map(c => c.name);
+  const headers = MN_DB.headers(table);
+  mnAssert_(headers.length === cols.length && headers.every((h, i) => h === cols[i]),
+    'Header không khớp schema tại ' + table + '. Cần migration, không tự ghi lệch cột.', 'INTERNAL_ERROR');
+
+  rows.forEach(row => MN_DB.normalizeTextColumns_(table, row));
+  const sh = MN_DB.sheet(table);
+  const startRow = sh.getLastRow() + 1;
+  const neededLastRow = startRow + rows.length - 1;
+  if (neededLastRow > sh.getMaxRows()) {
+    sh.insertRowsAfter(sh.getMaxRows(), neededLastRow - sh.getMaxRows());
   }
 
-  const now = mnNow_();
-  const roleRows = MN_DB.all('Roles');
-  const roleByCode = {};
-  MN_AUTHZ_SEED.roles.forEach(def => {
-    let row = roleRows.find(item => String(item.role_code) === def.code);
-    if (!row) {
-      const result = MN_DB.insert('Roles', {
-        role_id:mnId_(),role_code:def.code,role_name:def.name,
-        description:def.description,is_system_role:true,status:'ACTIVE',
-        created_at:now,created_by:actorUserId || '',
-        updated_at:now,updated_by:actorUserId || ''
-      }, actorUserId || null);
-      row = result.data;
+  const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+  let start = 0;
+  while (start < d.columns.length) {
+    if (!isText(d.columns[start])) { start++; continue; }
+    let end = start + 1;
+    while (end < d.columns.length && isText(d.columns[end])) end++;
+    sh.getRange(startRow, start + 1, rows.length, end - start).setNumberFormat('@');
+    start = end;
+  }
+
+  const matrix = rows.map(row => headers.map(h => row[h] === undefined ? '' : row[h]));
+  sh.getRange(startRow, 1, rows.length, headers.length).setValues(matrix);
+  MN_DB.clearCache(table);
+  return rows.length;
+}
+
+function mnSeedAuthorizationCatalog_(actorUserId) {
+  const startedAt = Date.now();
+  mnRegisterAllSchemas();
+  return MN_DB.withLock(() => {
+    if (actorUserId) {
+      const actor = MN_DB.byId('Users', actorUserId);
+      mnAssert_(actor && String(actor.status) === 'ACTIVE',
+        'Người thực hiện seed không phải tài khoản đang hoạt động.');
     }
-    mnAssert_(String(row.status) === 'ACTIVE',
-      'Role đã tồn tại nhưng đang INACTIVE: ' + def.code);
-    roleByCode[def.code] = row;
-  });
 
-  const permissionRows = MN_DB.all('Permissions');
-  const permissionByCode = {};
-  MN_AUTHZ_SEED.permissions.forEach(code => {
-    let row = permissionRows.find(item => String(item.permission_code) === code);
-    if (!row) {
-      const split = code.split('.');
-      const result = MN_DB.insert('Permissions', {
-        permission_id:mnId_(),permission_code:code,
-        module_code:split[0],action_code:split.slice(1).join('.'),
-        description:'Permission: ' + code,status:'ACTIVE',
-        created_at:now,created_by:actorUserId || '',
-        updated_at:now,updated_by:actorUserId || ''
-      }, actorUserId || null);
-      row = result.data;
-    }
-    mnAssert_(String(row.status) === 'ACTIVE',
-      'Permission đã tồn tại nhưng đang INACTIVE: ' + code);
-    permissionByCode[code] = row;
-  });
+    const now = mnNow_();
+    const roleRows = MN_DB.all('Roles');
+    const roleByCode = {};
+    roleRows.forEach(item => { roleByCode[String(item.role_code)] = item; });
 
-  const existingGrants = MN_DB.all('RolePermissions');
-  let grantsCreated = 0, grantsPreserved = 0;
-  Object.keys(MN_AUTHZ_SEED.grants).forEach(roleCode => {
-    const role = roleByCode[roleCode];
-    const codes = MN_AUTHZ_SEED.grants[roleCode] === '*'
-      ? MN_AUTHZ_SEED.permissions
-      : MN_AUTHZ_SEED.grants[roleCode];
-
-    codes.forEach(permissionCode => {
-      const permission = permissionByCode[permissionCode];
-      const existing = existingGrants.find(item =>
-        String(item.role_id) === String(role.role_id) &&
-        String(item.permission_id) === String(permission.permission_id)
-      );
-      if (existing) {
-        // Preserve revoked grants; never silently restore an explicit revocation.
-        grantsPreserved++;
-        return;
+    const rolesToInsert = [];
+    MN_AUTHZ_SEED.roles.forEach(def => {
+      let row = roleByCode[def.code];
+      if (!row) {
+        row = {
+          role_id:mnId_(),role_code:def.code,role_name:def.name,
+          description:def.description,is_system_role:true,status:'ACTIVE',
+          created_at:now,created_by:actorUserId || '',
+          updated_at:now,updated_by:actorUserId || ''
+        };
+        rolesToInsert.push(row);
+        roleByCode[def.code] = row;
       }
-      MN_DB.insert('RolePermissions', {
-        role_permission_id:mnId_(),role_id:role.role_id,
-        permission_id:permission.permission_id,granted_at:now,
-        granted_by:actorUserId || '',status:'ACTIVE'
-      }, actorUserId || null);
-      grantsCreated++;
+      mnAssert_(String(row.status) === 'ACTIVE',
+        'Role đã tồn tại nhưng đang INACTIVE: ' + def.code);
     });
-  });
+    mnAuthzBatchAppend_('Roles', rolesToInsert);
 
-  return {
-    success:true,
-    roles:MN_AUTHZ_SEED.roles.length,
-    permissions:MN_AUTHZ_SEED.permissions.length,
-    grantsCreated:grantsCreated,
-    existingOrRevokedGrantsPreserved:grantsPreserved,
-    usersAssigned:0
-  };
+    const permissionRows = MN_DB.all('Permissions');
+    const permissionByCode = {};
+    permissionRows.forEach(item => { permissionByCode[String(item.permission_code)] = item; });
+
+    const permissionsToInsert = [];
+    MN_AUTHZ_SEED.permissions.forEach(code => {
+      let row = permissionByCode[code];
+      if (!row) {
+        const split = code.split('.');
+        row = {
+          permission_id:mnId_(),permission_code:code,
+          module_code:split[0],action_code:split.slice(1).join('.'),
+          description:'Permission: ' + code,status:'ACTIVE',
+          created_at:now,created_by:actorUserId || '',
+          updated_at:now,updated_by:actorUserId || ''
+        };
+        permissionsToInsert.push(row);
+        permissionByCode[code] = row;
+      }
+      mnAssert_(String(row.status) === 'ACTIVE',
+        'Permission đã tồn tại nhưng đang INACTIVE: ' + code);
+    });
+    mnAuthzBatchAppend_('Permissions', permissionsToInsert);
+
+    const existingGrants = MN_DB.all('RolePermissions');
+    const grantKeySet = {};
+    existingGrants.forEach(item => {
+      grantKeySet[String(item.role_id) + '::' + String(item.permission_id)] = true;
+    });
+
+    const grantsToInsert = [];
+    let grantsPreserved = 0;
+    Object.keys(MN_AUTHZ_SEED.grants).forEach(roleCode => {
+      const role = roleByCode[roleCode];
+      const codes = MN_AUTHZ_SEED.grants[roleCode] === '*'
+        ? MN_AUTHZ_SEED.permissions
+        : MN_AUTHZ_SEED.grants[roleCode];
+
+      codes.forEach(permissionCode => {
+        const permission = permissionByCode[permissionCode];
+        const key = String(role.role_id) + '::' + String(permission.permission_id);
+        if (grantKeySet[key]) {
+          // Preserve revoked grants; never silently restore an explicit revocation.
+          grantsPreserved++;
+          return;
+        }
+        grantKeySet[key] = true;
+        grantsToInsert.push({
+          role_permission_id:mnId_(),role_id:role.role_id,
+          permission_id:permission.permission_id,granted_at:now,
+          granted_by:actorUserId || '',status:'ACTIVE'
+        });
+      });
+    });
+    const grantsCreated = mnAuthzBatchAppend_('RolePermissions', grantsToInsert);
+
+    if (rolesToInsert.length || permissionsToInsert.length || grantsCreated) {
+      MN_DB.audit_(actorUserId || null, 'RolePermissions', 'AUTHZ_CATALOG_SEED', 'SEED', null, {
+        rolesCreated: rolesToInsert.length,
+        permissionsCreated: permissionsToInsert.length,
+        grantsCreated: grantsCreated
+      });
+    }
+    SpreadsheetApp.flush();
+
+    return {
+      success:true,
+      roles:MN_AUTHZ_SEED.roles.length,
+      permissions:MN_AUTHZ_SEED.permissions.length,
+      rolesCreated:rolesToInsert.length,
+      permissionsCreated:permissionsToInsert.length,
+      grantsCreated:grantsCreated,
+      existingOrRevokedGrantsPreserved:grantsPreserved,
+      usersAssigned:0,
+      elapsedMs:Date.now() - startedAt
+    };
+  });
 }
