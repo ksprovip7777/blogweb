@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 9d4d606ca3a8741fd2ad0ee445813833f510f44e14acf45b4c8d3ecf60490c05
+ * Source SHA-256: a9f79aaaa9f242e0faf20dafe52a1857fa4e2cb66a47496a68a1ce3de26e8335
  */
 
 
@@ -9711,6 +9711,7 @@ function mnCatalogGetPublicStorefront_(filters) {
   }
 
   const productCountByCat = {};
+  const firstProdImgByCat = {};
   const productSpecsById = {};
   const activeProducts = MN_DB.all('Products')
     .filter(p => mnCatalogActive_(p) && !!categoryById[String(p.category_id)] && !!unitById[String(p.unit_id)])
@@ -9720,6 +9721,7 @@ function mnCatalogGetPublicStorefront_(filters) {
       const cid = String(row.category_id);
       const pid = String(row.product_id);
       productCountByCat[cid] = (productCountByCat[cid] || 0) + 1;
+      if (!firstProdImgByCat[cid] && row.main_image_url) firstProdImgByCat[cid] = String(row.main_image_url);
       if (row.specifications_json) productSpecsById[pid] = row.specifications_json;
       const priceEntry = publicPriceByProduct[pid];
       return {
@@ -9749,16 +9751,45 @@ function mnCatalogGetPublicStorefront_(filters) {
       };
     });
 
-  const categories = activeCategories.map(c => ({
-    categoryId: String(c.category_id),
-    categoryCode: String(c.category_code || ''),
-    categoryName: String(c.category_name || ''),
-    parentCategoryId: String(c.parent_category_id || ''),
-    description: String(c.description || ''),
-    imageUrl: String(c.image_url || ''),
-    sortOrder: Number(c.sort_order) || 0,
-    productCount: productCountByCat[String(c.category_id)] || 0
-  }));
+  const childCatsByParent = {};
+  activeCategories.forEach(c => {
+    const pid = String(c.parent_category_id || '');
+    if (!pid) return;
+    if (!childCatsByParent[pid]) childCatsByParent[pid] = [];
+    childCatsByParent[pid].push(String(c.category_id));
+  });
+  const catMetaCache = {};
+  const resolveCatRollup = (cid, seen) => {
+    if (catMetaCache[cid]) return catMetaCache[cid];
+    const visited = seen || new Set();
+    if (visited.has(cid)) return { count: 0, image: '' };
+    visited.add(cid);
+    const c = categoryById[cid];
+    let count = productCountByCat[cid] || 0;
+    let img = (c && c.image_url) ? String(c.image_url) : (firstProdImgByCat[cid] || '');
+    (childCatsByParent[cid] || []).forEach(childId => {
+      const sub = resolveCatRollup(childId, visited);
+      count += sub.count;
+      if (!img && sub.image) img = sub.image;
+    });
+    const out = { count: count, image: img };
+    catMetaCache[cid] = out;
+    return out;
+  };
+
+  const categories = activeCategories.map(c => {
+    const rollup = resolveCatRollup(String(c.category_id));
+    return {
+      categoryId: String(c.category_id),
+      categoryCode: String(c.category_code || ''),
+      categoryName: String(c.category_name || ''),
+      parentCategoryId: String(c.parent_category_id || ''),
+      description: String(c.description || ''),
+      imageUrl: rollup.image,
+      sortOrder: Number(c.sort_order) || 0,
+      productCount: rollup.count
+    };
+  });
 
   const newProducts = activeProducts.slice().sort((a, b) =>
     (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) ||
@@ -10482,7 +10513,31 @@ function mnCatalogBulkUpsert_(input, principal) {
       const defUnitKey = String(input.default_unit_id || '').trim();
       const defPlKey = String(input.default_price_list_id || '').trim();
       const hasInlinePrices = rows.some(r => r.unit_price !== undefined && r.unit_price !== '');
-      if (hasInlinePrices) mnCatalogRequire_(principal, 'PRICE.MANAGE');
+      if (hasInlinePrices) {
+        mnCatalogRequire_(principal, 'PRICE.MANAGE');
+        if (!pls.length) {
+          const defPlId = mnId_();
+          const defPlObj = {
+            price_list_id: defPlId,
+            price_list_code: 'PL-RETAIL',
+            price_list_name: 'Bảng giá bán lẻ mặc định',
+            customer_type: '',
+            currency: 'VND',
+            valid_from: now,
+            valid_to: '',
+            priority: 1,
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: principal.userId,
+            updated_at: now,
+            updated_by: principal.userId
+          };
+          MN_DB.batchInsertUnlocked_('PriceLists', [defPlObj], principal.userId);
+          pls.push(defPlObj);
+          plByKey[defPlId] = defPlObj;
+          plByKey['PL-RETAIL'] = defPlObj;
+        }
+      }
 
       const prodInserts = [];
       const prodUpdates = [];

@@ -28,6 +28,8 @@
   padding: 24px 16px 48px;
   line-height: 1.5;
   box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 #mn-platform-root *,
@@ -39,6 +41,14 @@
 .mn-shell {
   max-width: 1180px;
   margin: 0 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.mn-panel,
+.mn-welcome {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mn-head,
@@ -409,7 +419,10 @@
 }
 
 .mn-table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--mn-line);
   border-radius: 10px;
 }
@@ -729,9 +742,16 @@ html.mn-font-xl #mn-platform-root textarea { font-size: 1em; min-height: 46px; }
     padding: 16px;
   }
   .mn-search,
-  .mn-filter-bar select {
+  .mn-filter-bar select,
+  .mn-inline-search {
     max-width: none;
     width: 100%;
+  }
+  .mn-sync-bar,
+  .mn-row-actions,
+  .mn-io-toolbar {
+    width: 100%;
+    flex-wrap: wrap;
   }
 }
 

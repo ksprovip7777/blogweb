@@ -1274,7 +1274,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       </div>
       <div class="mn-modal-body">
         <div>
-          <img alt="Ảnh sản phẩm Lotus Glass" class="mn-modal-img" id="mn-modal-img" src="" />
+          <img alt="Ảnh sản phẩm Lotus Glass" class="mn-modal-img" id="mn-modal-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
         </div>
         <div>
           <div class="mn-shop-cat" id="mn-modal-cat"></div>
@@ -1329,7 +1329,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:section class="mn-footer-col" id="mnFooterCol4" showaddelement="yes">
           <b:widget id="HTML9" locked="false" title="Footer Cột 4 - Fanpage &amp; Cam kết" type="HTML" version="2">
             <b:widget-settings>
-              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftPromiseTitle">Fanpage</h3><p data-i18n="ftPromiseDesc">Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p><p><a class="mn-label-pill" href="/p/lien-he.html#fanpage">📘 Fanpage Thủy tinh Pha lê Việt Tiệp</a></p>]]></b:widget-setting>
+              <b:widget-setting name="content"><![CDATA[<h3 data-i18n="ftPromiseTitle">Fanpage</h3><p data-i18n="ftPromiseDesc">Đổi mới 100% nếu bể vỡ khi giao · Miễn phí vận chuyển đơn từ 500.000đ theo chính sách · Hỗ trợ xuất hóa đơn VAT điện tử.</p><p><a class="mn-label-pill" href="https://www.facebook.com/LotusGlassVN" rel="noopener noreferrer" target="_blank">📘 Fanpage Thủy tinh Pha lê Việt Tiệp</a></p>]]></b:widget-setting>
             </b:widget-settings>
             <b:includable id="main"><div class="widget-content"><data:content/></div></b:includable>
           </b:widget>
@@ -1536,10 +1536,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         emptyBest: 'Chưa có dữ liệu sản phẩm bán chạy trong cơ sở dữ liệu.',
         emptyPromos: 'Hiện chưa có chương trình khuyến mãi nào đang kích hoạt trong hệ thống.',
         emptyCatItems: 'Danh mục này chưa có sản phẩm đang hoạt động.',
+        emptySearchItems: 'Không tìm thấy sản phẩm khớp với từ khóa này.',
         promoDefaultDesc: 'Chương trình ưu đãi đang áp dụng trực tiếp cho đơn hàng trên hệ thống.',
         promoValidPrefix: 'Hiệu lực: ',
         promoCta: 'Đặt hàng nhận ưu đãi',
         catFilterPrefix: 'Danh mục: ',
+        searchFilterPrefix: 'Kết quả tìm kiếm: ',
         specSku: 'Mã SKU',
         specUnit: 'Đơn vị tính',
         specBrand: 'Thương hiệu',
@@ -1685,10 +1687,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         emptyBest: 'No best-seller records available yet.',
         emptyPromos: 'No active promotional campaigns right now.',
         emptyCatItems: 'No active products in this category yet.',
+        emptySearchItems: 'No matching glassware products found for this keyword.',
         promoDefaultDesc: 'Active promotional offer applied automatically to eligible orders.',
         promoValidPrefix: 'Valid: ',
         promoCta: 'Order with this offer',
         catFilterPrefix: 'Category: ',
+        searchFilterPrefix: 'Search results: ',
         specSku: 'SKU',
         specUnit: 'Unit',
         specBrand: 'Brand',
@@ -1834,10 +1838,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         emptyBest: '目前尚無熱銷商品資料。',
         emptyPromos: '目前尚無進行中的優惠活動。',
         emptyCatItems: '此分類目前尚無啟用商品。',
+        emptySearchItems: '找不到符合此關鍵字的商品。',
         promoDefaultDesc: '適用於本系統符合條件之訂單。',
         promoValidPrefix: '有效期間：',
         promoCta: '使用優惠下單',
         catFilterPrefix: '分類：',
+        searchFilterPrefix: '搜尋結果：',
         specSku: '商品編號 SKU',
         specUnit: '計量單位',
         specBrand: '品牌',
@@ -2249,16 +2255,34 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     }
 
     // 5. Tìm kiếm & Giọng nói đa ngôn ngữ (vi-VN / en-US / zh-TW) trên Header
+    var searchForm = document.querySelector('form.mn-header-search');
     var searchInput = document.getElementById('mn-site-search-input');
     var clearBtn = document.getElementById('mn-site-search-clear');
     var voiceBtn = document.getElementById('mn-site-voice-btn');
+    var searchDebounceTimer = null;
+    if (searchForm && searchInput) {
+      searchForm.addEventListener('submit', function(ev) {
+        if (document.getElementById('mn-db-catalogue')) {
+          ev.preventDefault();
+          var qv = String(searchInput.value || '').trim();
+          renderSearchFilter(qv, true);
+          window.dispatchEvent(new CustomEvent('mn:filter-catalog', { detail: { query: qv } }));
+        }
+      });
+    }
     if (searchInput && clearBtn) {
       searchInput.addEventListener('input', function() {
-        clearBtn.style.display = searchInput.value ? 'inline-block' : 'none';
+        var qv = String(searchInput.value || '');
+        clearBtn.style.display = qv ? 'inline-block' : 'none';
+        if (document.getElementById('mn-db-catalogue')) {
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = setTimeout(function() { renderSearchFilter(qv.trim(), false); }, 180);
+        }
       });
       clearBtn.addEventListener('click', function() {
         searchInput.value = '';
         clearBtn.style.display = 'none';
+        renderSearchFilter('', false);
         searchInput.focus();
       });
     }
@@ -2277,6 +2301,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
             if (txt) {
               searchInput.value = txt.trim();
               if (clearBtn) clearBtn.style.display = 'inline-block';
+              renderSearchFilter(txt.trim(), true);
               window.dispatchEvent(new CustomEvent('mn:filter-catalog', { detail: { query: txt.trim() } }));
             }
           };
@@ -2362,6 +2387,52 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }));
     }
 
+    function normSearchText(s) {
+      return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
+    }
+
+    function getDescendantCatIds(rootId) {
+      var res = new Set();
+      var stack = [String(rootId || '')];
+      var cats = sfData.categories || [];
+      while (stack.length) {
+        var cur = stack.pop();
+        if (!cur || res.has(cur)) continue;
+        res.add(cur);
+        cats.forEach(function(c) {
+          if (String(c.parentCategoryId || '') === cur && !res.has(String(c.categoryId))) {
+            stack.push(String(c.categoryId));
+          }
+        });
+      }
+      return res;
+    }
+
+    function renderSearchFilter(query, shouldScroll) {
+      var panel = document.getElementById('mn-cat-filter-panel');
+      var grid = document.getElementById('mn-cat-filter-grid');
+      var title = document.getElementById('mn-cat-filter-title');
+      if (!panel || !grid || !title) return;
+      var qClean = String(query || '').trim();
+      if (!qClean) {
+        if (!activeFilterCatId) panel.hidden = true;
+        return;
+      }
+      activeFilterCatId = '';
+      document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) { el.classList.remove('is-selected'); });
+      var qNorm = normSearchText(qClean);
+      var matches = (sfData.products || []).filter(function(p) {
+        var blob = [p.sku, p.productName, p.categoryName, p.brand, p.material, p.volumeMl ? p.volumeMl + 'ml' : '', p.description].join(' ');
+        return normSearchText(blob).indexOf(qNorm) !== -1;
+      });
+      title.textContent = d('searchFilterPrefix') + '"' + qClean + '" (' + matches.length + ' ' + d('unitProducts') + ')';
+      grid.innerHTML = matches.length
+        ? matches.map(function(p) { return renderProductCard(p, p.isFeatured ? d('badgeFeatured') : '', 'mn-badge-best'); }).join('')
+        : '<div class="mn-feed-empty">' + esc(d('emptySearchItems')) + '</div>';
+      panel.hidden = false;
+      if (shouldScroll) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
     function renderCategoryFilter(catId) {
       var cat = (sfData.categories || []).find(function(c) { return String(c.categoryId) === catId; });
       var panel = document.getElementById('mn-cat-filter-panel');
@@ -2372,7 +2443,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       });
       if (panel && grid && title && cat) {
         activeFilterCatId = catId;
-        var matches = (sfData.products || []).filter(function(p) { return String(p.categoryId) === catId; });
+        var allowedCats = getDescendantCatIds(catId);
+        var matches = (sfData.products || []).filter(function(p) { return allowedCats.has(String(p.categoryId)); });
         title.textContent = d('catFilterPrefix') + cat.categoryName + ' (' + matches.length + ' ' + d('unitProducts') + ')';
         grid.innerHTML = matches.length
           ? matches.map(function(p) { return renderProductCard(p, p.isFeatured ? d('badgeFeatured') : '', 'mn-badge-best'); }).join('')
@@ -2519,7 +2591,9 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (ev.key === 'Escape') closeProductModal();
     });
 
-    // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront&lang=... qua Worker proxy, 0 preflight, cache theo ngôn ngữ)
+    // Tải dữ liệu thật từ Backend 2 (GET ?action=storefront&lang=... + SWR localStorage cache hiển thị tức thì)
+    var SF_CACHE_PREFIX = 'mn_public_storefront_v1:';
+    var SF_CACHE_TTL_MS = 1800000;
     function loadPublicStorefront(langOverride) {
       if (!document.getElementById('mn-db-catalogue')) return;
       var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
@@ -2532,6 +2606,21 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         return;
       }
       var reqLang = toApiLang(langOverride || currentLang);
+      var cacheKey = SF_CACHE_PREFIX + reqLang;
+      var renderedCached = false;
+      var cachedSig = '';
+      try {
+        var rawCache = localStorage.getItem(cacheKey);
+        if (rawCache) {
+          var parsed = JSON.parse(rawCache);
+          if (parsed && parsed.ts && (Date.now() - parsed.ts) < SF_CACHE_TTL_MS && parsed.data && parsed.data.success !== false) {
+            renderedCached = true;
+            cachedSig = String(parsed.sig || '');
+            renderStorefront(parsed.data);
+          }
+        }
+      } catch (e) {}
+
       var url = new URL(baseUrl);
       url.searchParams.set('action', 'storefront');
       if (reqLang && reqLang !== 'vi') url.searchParams.set('lang', reqLang);
@@ -2539,9 +2628,15 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         .then(function(r) { return r.json(); })
         .then(function(json) {
           if (!json || json.success === false) throw new Error((json && json.message) || 'Storefront error');
-          renderStorefront(json);
+          var freshSig = JSON.stringify([json.stats, (json.categories || []).length, (json.products || []).map(function(x) { return x.productId + ':' + (x.publicUnitPrice || ''); })]);
+          try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), sig: freshSig, data: json })); } catch (e) {}
+          if (!renderedCached || freshSig !== cachedSig) {
+            renderStorefront(json);
+          }
+          if (searchInput && searchInput.value.trim()) renderSearchFilter(searchInput.value.trim(), false);
         })
         .catch(function(err) {
+          if (renderedCached) return;
           var errHtml = '<div class="mn-feed-empty">' + esc((err && err.message) || 'Connection error') + '</div>';
           ['mn-db-catalogue', 'mn-grid-new-products', 'mn-grid-best-sellers', 'mn-grid-promotions'].forEach(function(id) {
             var el = document.getElementById(id);

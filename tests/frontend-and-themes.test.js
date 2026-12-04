@@ -313,6 +313,12 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-sync-bar/);
   assert.match(portalCss, /\.mn-sync-pill/);
   assert.match(portalCss, /\.mn-io-toolbar/);
+  assert.match(portalJs, /summarizeBulkSkipped/);
+  assert.match(customerTheme, /mn_public_storefront_v1:/);
+  assert.match(customerTheme, /LotusGlassVN/);
+  assert.match(customerTheme, /renderSearchFilter/);
+  assert.match(customerTheme, /getDescendantCatIds/);
+  assert.doesNotMatch(customerTheme, /id="mn-modal-img"\s+src=""/);
 });
 
 test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {
@@ -365,27 +371,26 @@ test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel p
   assert.equal(cats[1].parentCode, 'CTG-001');
 
   const units = api.parseBulkUnits(toCsv(api.IMPORT_TEMPLATES.units.headers, api.IMPORT_TEMPLATES.units.rows));
-  assert.equal(units.length, 2);
-  assert.equal(units[0].unit_code, 'CAI');
+  assert.equal(units.length, 3);
+  assert.equal(units[0].unit_code, 'BO');
 
   const prods = api.parseBulkProducts(toCsv(api.IMPORT_TEMPLATES.products.headers, api.IMPORT_TEMPLATES.products.rows));
-  assert.equal(prods.length, 2);
-  assert.equal(prods[0].sku, 'LG-CUP-350');
-  assert.equal(prods[0].unit_price, 250000);
-  assert.equal(prods[0].length_mm, 78);
-  assert.equal(prods[0].carton_weight_kg, 6.2);
-  assert.equal(prods[0].description, 'Ly cường lực trong suốt, an toàn máy rửa chén');
+  assert.equal(prods.length, 4);
+  assert.equal(prods[0].sku, 'VTC223-1');
+  assert.equal(prods[0].unit_price, 87000);
+  assert.equal(prods[0].length_mm, 77);
+  assert.equal(prods[0].height_mm, 93);
   assert.equal(prods[0].is_featured, true);
-  assert.equal(prods[1].is_featured, false);
+  assert.equal(prods[2].is_featured, false);
 
   const prices = api.parseBulkPrices(toCsv(api.IMPORT_TEMPLATES.prices.headers, [
-    ['LG-CUP-350', '250,000', 1, 9, 'PL-RETAIL', 'THUNG', 'Ly thủy tinh, loại 1', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
-    ['LG-BAD-ROW', '', 1, '', 'PL-RETAIL']
+    ['VTC223-1', '87,000', 1, 9, 'PL-RETAIL', 'BO', 'Bộ 6 cốc Lotus VTC223, loại 1', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
+    ['VTC-BAD-ROW', '', 1, '', 'PL-RETAIL']
   ]));
   assert.equal(prices.length, 1);
-  assert.equal(prices[0].unit_price, 250000);
+  assert.equal(prices[0].unit_price, 87000);
   assert.equal(prices[0].price_list_code, 'PL-RETAIL');
-  assert.equal(prices[0].unit_code, 'THUNG');
+  assert.equal(prices[0].unit_code, 'BO');
   assert.equal(prices[0].valid_from, '2026-01-01T00:00:00Z');
 
   const custs = api.parseBulkCustomers(toCsv(api.IMPORT_TEMPLATES.customers.headers, api.IMPORT_TEMPLATES.customers.rows));

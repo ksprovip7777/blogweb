@@ -1087,6 +1087,11 @@ test('Atomic bulk upserts (Categories, Products+Prices, Prices), CRM bulk import
   const sfProd2 = sfCheck.products.find(p => p.sku === 'LG-BULK-102');
   assert.equal(sfProd1.mainImageUrl, 'https://lh3.googleusercontent.com/d/1ProdMainImgId0000000000001=w1200');
   assert.equal(sfProd2.mainImageUrl, up2.cdnUrl);
+  const sfCat1 = sfCheck.categories.find(c => c.categoryCode === 'CTG-BULK-1');
+  const sfCat2 = sfCheck.categories.find(c => c.categoryCode === 'CTG-BULK-2');
+  assert.equal(sfCat1.productCount, 2);
+  assert.equal(sfCat2.productCount, 1);
+  assert.equal(sfCat2.imageUrl, sfProd1.mainImageUrl);
 
   // 6. Atomic CRM Bulk Create Customers (Customers + Contacts + Addresses + SalesAssignments)
   gas.stats.flushCalls = 0;
@@ -1140,4 +1145,37 @@ test('Atomic bulk upserts (Categories, Products+Prices, Prices), CRM bulk import
   assert.equal(btCust.province, 'TP.HCM');
   assert.equal(btCust.district, 'Quận 1');
   assert.equal(btCust.addressLine, '71 Lê Lợi');
+
+  // 7. Auto-create default PL-RETAIL when bulk importing products with inline prices on fresh DB
+  const freshEnv = setupFullEnvironment();
+  assert.equal(freshEnv.gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: freshEnv.admin,
+    input: { entity_type: 'CATEGORIES', rows: [{ category_code: 'CTG-AUTO', category_name: 'Ly Thủy Tinh Auto' }] }
+  }).success, true);
+  assert.equal(freshEnv.gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: freshEnv.admin,
+    input: { entity_type: 'UNITS', rows: [{ unit_code: 'BO', unit_name: 'Bộ' }] }
+  }).success, true);
+  const autoPriceRes = freshEnv.gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: freshEnv.admin,
+    input: {
+      entity_type: 'PRODUCTS',
+      rows: [{
+        sku: 'VTC223-AUTO',
+        product_name: 'Bộ 6 cốc Lotus VTC223',
+        category_code: 'CTG-AUTO',
+        unit_code: 'BO',
+        unit_price: 87000
+      }]
+    }
+  });
+  assert.equal(autoPriceRes.success, true);
+  assert.equal(autoPriceRes.created, 1);
+  assert.equal(autoPriceRes.linkedPrices, 1);
+  const autoSf = freshEnv.gas.get({ action: 'storefront' });
+  const autoProd = autoSf.products.find(p => p.sku === 'VTC223-AUTO');
+  assert.equal(autoProd.publicUnitPrice, 87000);
 });

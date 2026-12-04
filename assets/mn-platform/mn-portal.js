@@ -1951,14 +1951,15 @@
       filename: 'mau-nhap-danh-muc.csv',
       headers: ['category_code', 'category_name', 'parent_code', 'description', 'image_url', 'sort_order', 'status'],
       rows: [
-        ['CTG-001', 'Đồ Uống', 'NULL', 'Bộ sưu tập ly thủy tinh gia dụng Lotus Glass', 'https://drive.google.com/file/d/1DriveFileIdMau0001/view', 1, 'ACTIVE'],
-        ['CTG-002', 'Cốc Giải Khát', 'CTG-001', 'Cốc thủy tinh thấp & cao cho nước, trà đá', '', 1, 'ACTIVE']
+        ['CTG-001', 'Đồ Uống', 'NULL', 'Bộ sưu tập ly thủy tinh gia dụng Lotus Glass', 'https://product.hstatic.net/200000605565/product/223_e6b5307d236f4a04bae3547fae4dd474_compact.png', 1, 'ACTIVE'],
+        ['CTG-002', 'Cốc Giải Khát', 'CTG-001', 'Cốc thủy tinh thấp & cao cho nước, trà đá', 'https://product.hstatic.net/200000605565/product/403_d92432d7113c409e93ffd445e3b92ab6_compact.png', 1, 'ACTIVE']
       ]
     },
     units: {
       filename: 'mau-nhap-don-vi-tinh.csv',
       headers: ['unit_code', 'unit_name', 'description', 'status'],
       rows: [
+        ['BO', 'Bộ', 'Đơn vị bộ sản phẩm Lotus Glass (6 hoặc 12 cái)', 'ACTIVE'],
         ['CAI', 'Cái', 'Đơn vị bán lẻ từng chiếc', 'ACTIVE'],
         ['THUNG', 'Thùng', 'Đơn vị đóng thùng tiêu chuẩn', 'ACTIVE']
       ]
@@ -1967,16 +1968,19 @@
       filename: 'mau-nhap-san-pham-full.csv',
       headers: ['sku', 'product_name', 'category_code', 'unit_code', 'unit_price', 'weight_gram', 'volume_ml', 'carton_quantity', 'main_image_url', 'brand', 'material', 'barcode', 'length_mm', 'width_mm', 'height_mm', 'carton_weight_kg', 'description', 'is_featured', 'status'],
       rows: [
-        ['LG-CUP-350', 'Ly thủy tinh Lotus 350ml', 'CTG-002', 'THUNG', 250000, 220, 350, 24, 'https://drive.google.com/file/d/1DriveFileIdMau0002/view', 'Lotus Glass', 'Thủy tinh', '893600000001', 78, 78, 120, 6.2, 'Ly cường lực trong suốt, an toàn máy rửa chén', 'TRUE', 'ACTIVE'],
-        ['LG-JUG-1200', 'Bình nước thủy tinh Lotus 1.2L', 'CTG-001', 'CAI', 145000, 580, 1200, 12, '1DriveFileIdMau0003', 'Lotus Glass', 'Thủy tinh chịu nhiệt', '893600000002', 110, 110, 235, 7.8, 'Bình có nắp inox kín hơi', 'FALSE', 'ACTIVE']
+        ['VTC223-1', 'Bộ 6 cốc uống nước thủy tinh Lotus Glass VTC223', 'CTG-003', 'BO', 87000, '', 260, '', 'https://product.hstatic.net/200000605565/product/223_e6b5307d236f4a04bae3547fae4dd474_compact.png', 'Lotus Glass', 'Thủy tinh cao cấp công nghệ CH Séc', '', 77, 77, 93, '', 'Bộ 6 cốc uống nước 260ml trong suốt bền đẹp', 'TRUE', 'ACTIVE'],
+        ['VTC805', 'Bộ 6 cốc uống nước thủy tinh Lotus Glass VTC805', 'CTG-003', 'BO', 146000, '', 350, '', 'https://product.hstatic.net/200000605565/product/805_07e4616b5b944820935f8b305dbbffbd_compact.png', 'Lotus Glass', 'Thủy tinh cao cấp', '', 93, 93, 96, '', 'Cốc uống sinh tố, nước giải khát 350ml', 'TRUE', 'ACTIVE'],
+        ['VTC403', 'Bộ 6 cốc nước giải khát 8 cạnh cao Lotus Glass VTC403', 'CTG-004', 'BO', 156000, '', 285, '', 'https://product.hstatic.net/200000605565/product/403_d92432d7113c409e93ffd445e3b92ab6_compact.png', 'Lotus Glass', 'Thủy tinh cao cấp', '', 74.5, 74.5, 124.5, '', 'Thiết kế 8 cạnh cao sang trọng 285ml', 'FALSE', 'ACTIVE'],
+        ['VTC093', 'Bộ 6 cốc bia thủy tinh có quai Lotus Glass VTC093', 'CTG-005', 'BO', 179000, '', 335, '', 'https://product.hstatic.net/200000605565/product/vtc-93_2828d7e06f8d422c82bb514bb78b5ca9_compact.png', 'Lotus Glass', 'Thủy tinh cao cấp', '', 84, 84, 110.5, '', 'Ly quai uống bia 335ml hạn chế truyền nhiệt từ tay', 'FALSE', 'ACTIVE']
       ]
     },
     prices: {
       filename: 'mau-nhap-bang-gia-bac-thang.csv',
       headers: ['sku', 'unit_price', 'min_quantity', 'max_quantity', 'price_list_code', 'unit_code', 'product_name', 'valid_from', 'valid_to', 'status'],
       rows: [
-        ['LG-CUP-350', 250000, 1, 9, 'PL-RETAIL', 'THUNG', 'Ly thủy tinh Lotus 350ml', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
-        ['LG-CUP-350', 230000, 10, '', 'PL-RETAIL', 'THUNG', 'Ly thủy tinh Lotus 350ml', '2026-01-01T00:00:00Z', '', 'ACTIVE']
+        ['VTC223-1', 87000, 1, 9, 'PL-RETAIL', 'BO', 'Bộ 6 cốc uống nước thủy tinh Lotus Glass VTC223', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
+        ['VTC223-1', 82000, 10, '', 'PL-RETAIL', 'BO', 'Bộ 6 cốc uống nước thủy tinh Lotus Glass VTC223', '2026-01-01T00:00:00Z', '', 'ACTIVE'],
+        ['VTC805', 146000, 1, '', 'PL-RETAIL', 'BO', 'Bộ 6 cốc uống nước thủy tinh Lotus Glass VTC805', '2026-01-01T00:00:00Z', '', 'ACTIVE']
       ]
     },
     customers: {
@@ -1991,24 +1995,24 @@
       filename: 'mau-nhap-kho-sku.csv',
       headers: ['sku', 'quantity_expected', 'quantity_received', 'quantity_damaged', 'quantity_rejected', 'notes'],
       rows: [
-        ['LG-CUP-350', 20, 20, 0, 0, 'Đủ kiện nguyên seal'],
-        ['LG-JUG-1200', 10, 9, 1, 0, 'Vỡ 1 bình khi vận chuyển']
+        ['VTC223-1', 20, 20, 0, 0, 'Đủ kiện nguyên seal'],
+        ['VTC805', 10, 9, 1, 0, 'Vỡ 1 bộ khi vận chuyển']
       ]
     },
     media: {
       filename: 'mau-gan-link-anh-drive.csv',
       headers: ['source_url', 'sku_or_category_code', 'role'],
       rows: [
-        ['https://drive.google.com/file/d/1DriveFileIdMau0002/view', 'LG-CUP-350', 'MAIN'],
-        ['1DriveFileIdMau0003', 'LG-CUP-350', 'GALLERY']
+        ['https://drive.google.com/file/d/1DriveFileIdMau0002/view', 'VTC223-1', 'MAIN'],
+        ['1DriveFileIdMau0003', 'VTC805', 'MAIN']
       ]
     },
     pos_items: {
       filename: 'mau-don-pos-sku.csv',
       headers: ['sku', 'quantity'],
       rows: [
-        ['LG-CUP-350', 12],
-        ['LG-JUG-1200', 6]
+        ['VTC223-1', 12],
+        ['VTC805', 6]
       ]
     }
   };
@@ -4231,6 +4235,22 @@
     return m[0] || [];
   }
 
+  function summarizeBulkSkipped(res) {
+    if (!res || !res.skippedCount) return '';
+    const sample = Array.isArray(res.skipped) && res.skipped.length
+      ? ' [' + res.skipped.slice(0, 3).map(s => 'Dòng ' + (s.row || '?') + (s.sku ? ' (' + s.sku + ')' : '') + ': ' + (s.reason || 'Lỗi')).join('; ') + (res.skipped.length > 3 ? '; …' : '') + ']'
+      : '';
+    return ' · Bỏ qua ' + res.skippedCount + ' dòng' + sample;
+  }
+
+  function showBulkSkippedInPreview(previewId, res) {
+    const pv = previewId && $(previewId);
+    if (!pv || !res || !Array.isArray(res.skipped) || !res.skipped.length) return;
+    pv.innerHTML = '<div class="mn-error" style="padding:10px;border-radius:8px;font-size:12.5px;"><strong>Chi tiết dòng bị bỏ qua (' + res.skippedCount + '):</strong><br>' +
+      res.skipped.slice(0, 8).map(s => '• Dòng ' + esc(s.row || '?') + (s.sku ? ' (<code>' + esc(s.sku) + '</code>)' : '') + ': ' + esc(s.reason || 'Không hợp lệ')).join('<br>') +
+      (res.skipped.length > 8 ? '<br>…' : '') + '</div>';
+  }
+
   function parseSpreadsheetNumber(v) {
     if (v === '' || v == null) return undefined;
     const raw = String(v).trim();
@@ -4425,7 +4445,7 @@
       '<form class="mn-form-grid" data-form="catalog-bulk-product-apply">' +
         '<label>Danh mục mặc định<select name="default_category_id"><option value="">Theo mã DM từng dòng</option>' + optHtml(cats, 'categoryId', c => c.categoryCode + ' · ' + c.categoryName) + '</select></label>' +
         '<label>ĐVT mặc định<select name="default_unit_id"><option value="">Theo mã ĐVT từng dòng</option>' + optHtml(units, 'unitId', u => u.unitCode + ' · ' + u.unitName) + '</select></label>' +
-        '<label class="mn-span-2">Bảng giá gắn đơn giá inline<select name="default_price_list_id"><option value="">Không gán giá</option>' + optHtml(pls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, pls[0] && pls[0].priceListId) + '</select></label>' +
+        '<label class="mn-span-2">Bảng giá gắn đơn giá inline<select name="default_price_list_id"><option value="">' + (pls.length ? 'Mặc định: ' + esc(pls[0].priceListCode) : 'Tự tạo &amp; gán Bảng giá bán lẻ (PL-RETAIL)') + '</option>' + optHtml(pls, 'priceListId', l => l.priceListCode + ' · ' + l.priceListName, pls[0] && pls[0].priceListId) + '</select></label>' +
         ioTemplateBarHtml('products', 'mn-cat-bulk-prod-text') +
         '<textarea id="mn-cat-bulk-prod-text" name="raw" class="mn-bulk-textarea mn-span-2" required placeholder="LG-CUP-350\tLy Lotus 350ml\tCTG-003\tBOX\t250000\t2000\t350\t24\t1ABC_DriveID\tLotus Glass\tThủy tinh"></textarea>' +
         '<div id="mn-cat-bulk-prod-preview" class="mn-span-2"></div>' +
@@ -5952,9 +5972,11 @@
             }
           });
           invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
-          closeModal();
-          note('Hoàn tất nhập danh mục (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + '.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          const catAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
+          if (catAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-cat-preview', res);
+          else closeModal();
+          note('Hoàn tất nhập danh mục (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + summarizeBulkSkipped(res) + '.', catAllSkipped);
+          if (!catAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-unit') {
           await mnBackend2StaffRequest('mnCatalogCreateUnit', { input: d });
           invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
@@ -5978,9 +6000,11 @@
             }
           });
           invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
-          closeModal();
-          note('Hoàn tất nhập ĐVT (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + '.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          const unitAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
+          if (unitAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-unit-preview', res);
+          else closeModal();
+          note('Hoàn tất nhập ĐVT (1 giao dịch): Tạo mới ' + (res.created || 0) + ' · Cập nhật ' + (res.updated || 0) + summarizeBulkSkipped(res) + '.', unitAllSkipped);
+          if (!unitAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-create-product' || ft === 'catalog-edit-product') {
           const isEdit = ft === 'catalog-edit-product';
           const numOrBlank = v => (v === '' || v == null ? '' : Number(v));
@@ -6148,9 +6172,11 @@
             }
           });
           invalidateStaffCaches(['catalogWorkspace', 'custCatalogCache']);
-          closeModal();
-          note('Hoàn tất (1 giao dịch): Cập nhật ' + (res.updated || 0) + ' · Tạo mới ' + (res.created || 0) + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' SKU chưa tồn tại' : '') + '.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          const prAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
+          if (prAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-preview', res);
+          else closeModal();
+          note('Hoàn tất (1 giao dịch): Cập nhật ' + (res.updated || 0) + ' · Tạo mới ' + (res.created || 0) + summarizeBulkSkipped(res) + '.', prAllSkipped);
+          if (!prAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'catalog-bulk-product-apply') {
           const rows = parseBulkProducts(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng sản phẩm hợp lệ.');
@@ -6165,9 +6191,11 @@
             }
           });
           invalidateStaffCaches(['catalogWorkspace', 'mediaWorkspace', 'custCatalogCache']);
-          closeModal();
-          note('Hoàn tất (1 giao dịch): Tạo ' + (res.created || 0) + ' SP · Sửa ' + (res.updated || 0) + ' SP · Gắn ' + (res.linkedPrices || 0) + ' giá' + (res.skippedCount ? ' · Bỏ qua ' + res.skippedCount + ' dòng lỗi DM/ĐVT' : '') + '.');
-          await loadStaff('catalog-admin', { forceRefresh: true });
+          const prodAllSkipped = !(res.created || 0) && !(res.updated || 0) && (res.skippedCount || 0) > 0;
+          if (prodAllSkipped) showBulkSkippedInPreview('#mn-cat-bulk-prod-preview', res);
+          else closeModal();
+          note('Hoàn tất (1 giao dịch): Tạo ' + (res.created || 0) + ' SP · Sửa ' + (res.updated || 0) + ' SP · Gắn ' + (res.linkedPrices || 0) + ' giá' + summarizeBulkSkipped(res) + '.', prodAllSkipped);
+          if (!prodAllSkipped) await loadStaff('catalog-admin', { forceRefresh: true });
         } else if (ft === 'crm-bulk-apply') {
           const rows = parseBulkCustomers(d.raw);
           if (!rows.length) throw new Error('Không đọc được dòng khách hàng hợp lệ.');
@@ -6180,9 +6208,11 @@
             }
           });
           invalidateStaffCaches(['crmCustomersCache']);
-          closeModal();
-          note('Đã tạo ' + (res.created || 0) + ' khách hàng trong 1 giao dịch' + (res.skippedCount ? ' (bỏ qua ' + res.skippedCount + ' trùng)' : '') + '.');
-          await loadStaff('users', { forceRefresh: true });
+          const crmAllSkipped = !(res.created || 0) && (res.skippedCount || 0) > 0;
+          if (crmAllSkipped) showBulkSkippedInPreview('#mn-crm-bulk-preview', res);
+          else closeModal();
+          note('Đã tạo ' + (res.created || 0) + ' khách hàng trong 1 giao dịch' + summarizeBulkSkipped(res) + '.', crmAllSkipped);
+          if (!crmAllSkipped) await loadStaff('users', { forceRefresh: true });
         } else if (ft === 'media-configure-folder') {
           await mnBackend2StaffRequest('mnMediaSaveDriveAsset', {
             input: { mode: 'CONFIGURE_FOLDER', root_folder_id: (d.root_folder_id || '').trim() }
