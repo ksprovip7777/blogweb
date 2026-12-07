@@ -1970,3 +1970,201 @@ test('Packaging hierarchy (6x12=72, 12x18=216, 1 Lo=12), derived unit quoting, s
   assert.equal(p216.unitOptions.find(o => o.canonicalCode === 'THUNG').unitPrice, 3100000);
   assert.equal(p216.unitOptions.find(o => o.canonicalCode === 'HOP').unitPrice, 180000);
 });
+
+test('Guest Checkout without login: reverse-geocode coordinates, strict delivery validation, RETAIL isolation & GPS persistence', () => {
+  const { createGasRuntime } = require('./helpers/gas-runtime');
+  const mockUrlFetch = {
+    fetch(url) {
+      const u = String(url || '');
+      if (u.includes('nominatim.openstreetmap.org/reverse')) {
+        return {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({
+            display_name: '136 Bãi Sậy, Phường 1, Quận 6, Thành phố Hồ Chí Minh, Việt Nam',
+            address: {
+              house_number: '136',
+              road: 'Bãi Sậy',
+              suburb: 'Phường 1',
+              city_district: 'Quận 6',
+              state: 'Thành phố Hồ Chí Minh'
+            }
+          })
+        };
+      }
+      return { getResponseCode: () => 404, getContentText: () => '{}' };
+    }
+  };
+  const gas = createGasRuntime({
+    UrlFetchApp: mockUrlFetch,
+    properties: {
+      MN_AUTH_PASSWORD_PEPPER_V1: 'test-pepper-secret-at-least-32-characters-long',
+      MN_AUTH_BOOTSTRAP_SECRET: 'bootstrap-secret-at-least-32-characters-long'
+    }
+  });
+  gas.ctx.mnCreateIsolatedTestWorkbook();
+  gas.ctx.mnRunIsolatedWorkbookAcceptance();
+  gas.ctx.mnSeedAuthorizationCatalog_();
+  const boot = gas.ctx.mnAuthBootstrapFirstAdmin_({
+    bootstrapSecret: 'bootstrap-secret-at-least-32-characters-long',
+    phone: '0900000001',
+    fullName: 'Admin Guest Flow',
+    email: 'admin-guest@test.local',
+    password: 'AdminPassword123!'
+  });
+  assert.equal(boot.success, true);
+  const adminLogin = gas.post({ action: 'mnAuthStaffLogin', phone: '0900000001', password: 'AdminPassword123!' });
+  const admin = adminLogin.sessionToken;
+
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'CUP-G', category_name: 'Ly Guest Test' } });
+  const unit = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'CAI', unit_name: 'Cái' } });
+  const prod = gas.post({
+    action: 'mnCatalogCreateProduct',
+    sessionToken: admin,
+    input: { sku: 'G-CUP-01', product_name: 'Ly Thủy Tinh 01', category_id: cat.id, unit_id: unit.id, is_featured: true }
+  });
+  const plRetail = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: { price_list_code: 'PL-RETAIL-G', price_list_name: 'Giá Lẻ', customer_type: 'RETAIL', valid_from: '2026-01-01T00:00:00Z', priority: 10 }
+  });
+  const plWhs = gas.post({
+    action: 'mnCatalogCreatePriceList',
+    sessionToken: admin,
+    input: { price_list_code: 'PL-WHS-G', price_list_name: 'Giá Sỉ', customer_type: 'WHOLESALE', valid_from: '2026-01-01T00:00:00Z', priority: 20 }
+  });
+  gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: plRetail.id, product_id: prod.id, unit_id: unit.id, unit_price: 50000 } });
+  gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: plWhs.id, product_id: prod.id, unit_id: unit.id, unit_price: 35000 } });
+
+  // 1. Fresh workbook WITHOUT TaxRules / DeliveryFeeRules still lets Guest quote & place COUNTER_PICKUP cleanly
+  const qPending = gas.post({
+    action: 'mnPublicQuoteGuestOrder',
+    input: { delivery_type: 'COUNTER_PICKUP', items: [{ product_id: prod.id, unit_id: unit.id, quantity: 2 }] }
+  });
+  assert.equal(qPending.success, true);
+  assert.equal(qPending.taxRulePending, true);
+  assert.equal(qPending.grandTotal, 100000);
+
+  // Configure zone map, tax rule, and delivery fee rule
+  gas.post({
+    action: 'mnCatalogSetDeliveryZoneMap',
+    sessionToken: admin,
+    rules: [{ province: 'TP.HCM', district: 'Quận 6', zone_code: 'HCM_INNER' }]
+  });
+  gas.post({
+    action: 'mnCatalogCreateTaxRule',
+    sessionToken: admin,
+    input: { rule_name: 'VAT 10% RETAIL', customer_type: 'RETAIL', tax_rate: 10, tax_included: false, priority: 50, valid_from: '2026-01-01T00:00:00Z' }
+  });
+  gas.post({
+    action: 'mnCatalogCreateDeliveryFeeRule',
+    sessionToken: admin,
+    input: { rule_name: 'Giao nội thành Q6', delivery_type: 'STANDARD', zone_code: 'HCM_INNER', base_fee: 25000, free_shipping_threshold: 500000, valid_from: '2026-01-01T00:00:00Z' }
+  });
+
+  // 2. Reverse-geocode GPS coordinates & verify province alias matches TP.HCM zone
+  assert.equal(gas.post({ action: 'mnPublicReverseGeocode', input: { latitude: 0, longitude: 0 } }).success, false);
+  assert.equal(gas.post({ action: 'mnPublicReverseGeocode', input: { latitude: 95, longitude: 106 } }).success, false);
+  const geo = gas.post({ action: 'mnPublicReverseGeocode', input: { latitude: 10.7478, longitude: 106.6492 } });
+  assert.equal(geo.success, true);
+  assert.equal(geo.exact, true);
+  assert.equal(geo.suggested.province, 'TP. Hồ Chí Minh');
+  assert.equal(geo.suggested.district, 'Quận 6');
+  assert.equal(geo.suggested.ward, 'Phường 1');
+  assert.equal(geo.suggested.address_line, '136 Bãi Sậy');
+  assert.equal(geo.deliveryZone, 'HCM_INNER');
+  assert.ok(geo.availableDeliveryTypes.some(d => d.deliveryType === 'STANDARD'));
+
+  // 3. Registered WHOLESALE user with same phone NEVER leaks wholesale discount to unauthenticated guest
+  const whsReg = gas.post({ action: 'mnAuthRegister', phone: '0912888999', fullName: 'Đại Lý Sỉ', password: 'Password123!' });
+  assert.equal(whsReg.success, true);
+  gas.post({ action: 'mnCrmUpdateCustomer', sessionToken: admin, customerId: whsReg.user.customerId, changes: { customer_type: 'WHOLESALE' }, reason: 'Chuyển khách sỉ' });
+
+  const qGuest = gas.post({
+    action: 'mnPublicQuoteGuestOrder',
+    input: {
+      delivery_type: 'STANDARD',
+      province: geo.suggested.province,
+      district: geo.suggested.district,
+      ward: geo.suggested.ward,
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 3 }]
+    }
+  });
+  assert.equal(qGuest.success, true);
+  assert.equal(qGuest.lines[0].unitPrice, 50000);
+  assert.equal(qGuest.taxTotal, 15000);
+  assert.equal(qGuest.deliveryFee, 25000);
+  assert.equal(qGuest.grandTotal, 190000);
+
+  // 4. Strict validation rejections on invalid/incomplete shipping fields & unpaired/missing GPS
+  assert.equal(gas.post({
+    action: 'mnPublicPlaceGuestOrder',
+    input: {
+      idempotency_key: 'GST-BAD-PHONE', recipient_name: 'Khách Lẻ', recipient_phone: '01234',
+      delivery_type: 'STANDARD', province: 'TP. Hồ Chí Minh', district: 'Quận 6', ward: 'Phường 1',
+      address_line: '136 Bãi Sậy', latitude: 10.7478, longitude: 106.6492,
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 1 }]
+    }
+  }).success, false);
+
+  assert.equal(gas.post({
+    action: 'mnPublicPlaceGuestOrder',
+    input: {
+      idempotency_key: 'GST-NO-GPS-UNCONF', recipient_name: 'Khách Lẻ', recipient_phone: '0933444555',
+      delivery_type: 'STANDARD', province: 'TP. Hồ Chí Minh', district: 'Quận 6', ward: 'Phường 1',
+      address_line: '136 Bãi Sậy', items: [{ product_id: prod.id, unit_id: unit.id, quantity: 1 }]
+    }
+  }).success, false);
+
+  // 5. Successful Guest order with full shipping info + GPS coordinates & idempotency checks
+  const placePayload = {
+    idempotency_key: 'GST-ORDER-0001-KEY',
+    recipient_name: 'Cô Ba Thủy Tinh',
+    recipient_phone: '0933444555',
+    email: 'coba@example.com',
+    delivery_type: 'STANDARD',
+    province: geo.suggested.province,
+    district: geo.suggested.district,
+    ward: geo.suggested.ward,
+    address_line: geo.suggested.address_line,
+    latitude: 10.7478,
+    longitude: 106.6492,
+    gps_accuracy_m: 18,
+    geocode_provider: geo.provider,
+    delivery_time_note: '8h30-11h30',
+    fragile_handling_note: 'Đóng xốp kỹ',
+    truck_access: true,
+    items: [{ product_id: prod.id, unit_id: unit.id, quantity: 3 }]
+  };
+  const ordRes = gas.post({ action: 'mnPublicPlaceGuestOrder', input: placePayload });
+  assert.equal(ordRes.success, true, 'Guest place order failed: ' + JSON.stringify(ordRes));
+  assert.equal(ordRes.isGuest, true);
+  assert.equal(ordRes.grandTotal, 190000);
+  assert.ok(ordRes.orderCode.startsWith('ORD-G'));
+  assert.equal(ordRes.recipientSummary.latitude, 10.7478);
+
+  const ordReplay = gas.post({ action: 'mnPublicPlaceGuestOrder', input: placePayload });
+  assert.equal(ordReplay.success, true);
+  assert.equal(ordReplay.recovered, true);
+  assert.equal(ordReplay.orderId, ordRes.orderId);
+
+  const ordConflict = gas.post({
+    action: 'mnPublicPlaceGuestOrder',
+    input: Object.assign({}, placePayload, { recipient_name: 'Người Khác' })
+  });
+  assert.equal(ordConflict.success, false);
+  assert.equal(ordConflict.code, 'CONFLICT');
+
+  // Admin can inspect Guest order + GPS, while system guest actor cannot log in, and guest phone can later register!
+  const det = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: ordRes.orderId });
+  assert.equal(det.success, true);
+  const recSnap = JSON.parse(det.order.recipient_snapshot_json);
+  assert.equal(recSnap.is_guest, true);
+  assert.equal(recSnap.latitude, 10.7478);
+  assert.equal(recSnap.truck_access, true);
+
+  const botLogin = gas.post({ action: 'mnAuthLogin', phone: '__mn_guest_web_actor__', password: 'any' });
+  assert.equal(botLogin.success, false);
+
+  const postGuestReg = gas.post({ action: 'mnAuthRegister', phone: '0933444555', fullName: 'Cô Ba Đăng Ký Sau', password: 'Password123!' });
+  assert.equal(postGuestReg.success, true);
+});

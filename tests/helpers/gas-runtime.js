@@ -571,6 +571,7 @@ function createGasRuntime(options = {}) {
     Map,
     Promise
   };
+  if (options.UrlFetchApp) sandbox.UrlFetchApp = options.UrlFetchApp;
 
   const context = vm.createContext(sandbox);
   const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');

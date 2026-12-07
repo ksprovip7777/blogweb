@@ -297,6 +297,18 @@ async function mnBackend2PublicStorefront() {
     return mnBackend2Call('mnPublicStorefront', {});
 }
 
+async function mnBackend2ReverseGeocode(latitude, longitude) {
+    return mnBackend2Call('mnPublicReverseGeocode', { input: { latitude, longitude } });
+}
+
+async function mnBackend2QuoteGuestOrder(input = {}) {
+    return mnBackend2Call('mnPublicQuoteGuestOrder', { input });
+}
+
+async function mnBackend2PlaceGuestOrder(input = {}) {
+    return mnBackend2Call('mnPublicPlaceGuestOrder', { input });
+}
+
 // ====================== CUSTOMER API ======================
 const MN_CUSTOMER_SESSION_KEY = 'mn_customer_session_v1';
 const MN_STAFF_SESSION_KEY = 'mn_staff_session_v1';

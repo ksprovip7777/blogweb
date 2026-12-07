@@ -67,6 +67,9 @@ const MN_API = Object.freeze({
     mnCatalogGetCustomerUnitPreference:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
     mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
+    mnPublicReverseGeocode:{method:'POST',handler:'PUBLIC'},
+    mnPublicQuoteGuestOrder:{method:'POST',handler:'PUBLIC'},
+    mnPublicPlaceGuestOrder:{method:'POST',handler:'PUBLIC'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
     mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
@@ -200,6 +203,15 @@ function mnApiPublicDispatch_(body) {
     const filters = Object.assign({}, body.filters || {});
     if (body.lang && !filters.lang) filters.lang = body.lang;
     return mnCatalogGetPublicStorefront_(filters);
+  }
+  if(action==='mnPublicReverseGeocode') {
+    return mnCatalogReverseGeocode_(body.input&&typeof body.input==='object'?body.input:body);
+  }
+  if(action==='mnPublicQuoteGuestOrder') {
+    return mnCatalogQuoteGuestOrder_(body.input&&typeof body.input==='object'?body.input:body);
+  }
+  if(action==='mnPublicPlaceGuestOrder') {
+    return mnOrderPlaceGuestOrder_(body.input&&typeof body.input==='object'?body.input:body);
   }
   throw mnFail_('ROUTE_NOT_FOUND','API action công khai không được hỗ trợ.');
 }

@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: a9841805f86e37ceb503fb18b9ae23d980b0bf2f8781bba730e10b2fd97d9a23
+ * Source SHA-256: 7edc171923d584d5b30dfbb84f31085361c0ad6f84fe6c05ba295c9d1f458cd2
  */
 
 
@@ -3418,6 +3418,9 @@ const MN_API = Object.freeze({
     mnCatalogGetCustomerUnitPreference:{method:'POST',handler:'BUSINESS'},
     mnCatalogSetStatus:{method:'POST',handler:'BUSINESS'},
     mnPublicStorefront:{method:'POST',handler:'PUBLIC'},
+    mnPublicReverseGeocode:{method:'POST',handler:'PUBLIC'},
+    mnPublicQuoteGuestOrder:{method:'POST',handler:'PUBLIC'},
+    mnPublicPlaceGuestOrder:{method:'POST',handler:'PUBLIC'},
 
     mnOrderCreateDraft:{method:'POST',handler:'BUSINESS'},
     mnOrderGetDetail:{method:'POST',handler:'BUSINESS'},
@@ -3551,6 +3554,15 @@ function mnApiPublicDispatch_(body) {
     const filters = Object.assign({}, body.filters || {});
     if (body.lang && !filters.lang) filters.lang = body.lang;
     return mnCatalogGetPublicStorefront_(filters);
+  }
+  if(action==='mnPublicReverseGeocode') {
+    return mnCatalogReverseGeocode_(body.input&&typeof body.input==='object'?body.input:body);
+  }
+  if(action==='mnPublicQuoteGuestOrder') {
+    return mnCatalogQuoteGuestOrder_(body.input&&typeof body.input==='object'?body.input:body);
+  }
+  if(action==='mnPublicPlaceGuestOrder') {
+    return mnOrderPlaceGuestOrder_(body.input&&typeof body.input==='object'?body.input:body);
   }
   throw mnFail_('ROUTE_NOT_FOUND','API action công khai không được hỗ trợ.');
 }
@@ -7053,6 +7065,7 @@ function mnAuthLoginCustomer_(input) {
   const hasFailureState = mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
+      String(u.user_id) !== 'MN_GUEST_WEB_ACTOR' &&
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
   if (!user || user.status !== 'ACTIVE') {
     mnAuthRecordLoginFailure_('CUSTOMER', phone);
@@ -9152,6 +9165,30 @@ function mnCatalogNormalizeZonePart_(value) {
   return String(value||'').trim().toLocaleUpperCase('vi');
 }
 
+function mnCatalogNormalizeProvinceCanon_(value) {
+  const s = String(value || '').trim()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
+    .replace(/^(THANH PHO|TINH|TP)\s+/, '').trim();
+  if (!s || s === 'HCM' || s === 'TP HCM' || s === 'TPHCM' || s === 'HO CHI MINH' || s === 'SAI GON' || s === 'SAIGON') {
+    return s ? 'HCM' : '';
+  }
+  if (s === 'HN' || s === 'HA NOI' || s === 'HANOI') return 'HA NOI';
+  if (s === 'DN' || s === 'DA NANG') return 'DA NANG';
+  if (s === 'HP' || s === 'HAI PHONG') return 'HAI PHONG';
+  if (s === 'CT' || s === 'CAN THO') return 'CAN THO';
+  return s;
+}
+
+function mnCatalogProvinceMatches_(ruleProv, addrProv) {
+  const r = mnCatalogNormalizeZonePart_(ruleProv);
+  const a = mnCatalogNormalizeZonePart_(addrProv);
+  if (!r || !a) return false;
+  if (r === a) return true;
+  return mnCatalogNormalizeProvinceCanon_(r) === mnCatalogNormalizeProvinceCanon_(a);
+}
+
 /**
  * Admin-maintained delivery-zone mapping.
  * Input: [{province, district?, ward?, zone_code}].
@@ -9200,7 +9237,7 @@ function mnCatalogResolveDeliveryZone_(address) {
   const district=mnCatalogNormalizeZonePart_(address.district);
   const ward=mnCatalogNormalizeZonePart_(address.ward);
   const matches=(config.rules||[]).filter(rule=>
-    rule.province===province &&
+    mnCatalogProvinceMatches_(rule.province, province) &&
     (!rule.district || rule.district===district) &&
     (!rule.ward || rule.ward===ward)
   );
@@ -9428,8 +9465,7 @@ function mnCatalogCreateDeliveryFeeRule_(input, principal) {
   }, principal.userId);
 }
 
-function mnCatalogQuotePrice_(input, principal) {
-  mnCatalogRequire_(principal, 'PRICE.READ');
+function mnCatalogQuotePriceForType_(input, customerType) {
   input = input || {};
   const product = MN_DB.byId('Products', mnCatalogText_(input.product_id,'sản phẩm'));
   const unit = MN_DB.byId('Units', mnCatalogText_(input.unit_id,'đơn vị'));
@@ -9437,11 +9473,10 @@ function mnCatalogQuotePrice_(input, principal) {
   const qty = Number(input.quantity);
   mnAssert_(Number.isFinite(qty) && qty > 0,'Số lượng phải lớn hơn 0.');
   const at = input.at || mnNow_();
-  const customer = mnCatalogResolveCustomer_(input,principal);
-  const customerType = String(customer.customer_type || '');
+  const cType = String(customerType || 'RETAIL');
   const lists = MN_DB.all('PriceLists').filter(list =>
     mnCatalogActive_(list) && list.currency === 'VND' &&
-    (!list.customer_type || String(list.customer_type) === customerType) &&
+    (!list.customer_type || String(list.customer_type) === cType) &&
     mnCatalogEffective_(list.valid_from,list.valid_to,at)
   );
   const reqMeta = mnCatalogUnitFactorForProduct_(product, unit, null);
@@ -9530,20 +9565,31 @@ function mnCatalogQuotePrice_(input, principal) {
   };
 }
 
-function mnCatalogQuoteTax_(input, principal) {
-  mnCatalogRequireAny_(principal, ['TAX_RULE.READ','ORDER.CREATE']);
-  input=input||{};
-  const base=mnCatalogMoney_(input.amount,'Giá trị tính VAT',true);
-  const productId=String(input.product_id||'');
-  const customer=mnCatalogResolveCustomer_(input,principal);
-  const customerType=String(customer.customer_type||'');
-  const at=input.at||mnNow_();
-  const matches=MN_DB.all('TaxRules').filter(rule =>
-    mnCatalogActive_(rule) &&
-    (!rule.product_id || String(rule.product_id)===productId) &&
-    (!rule.customer_type || String(rule.customer_type)===customerType) &&
+function mnCatalogQuotePrice_(input, principal) {
+  mnCatalogRequire_(principal, 'PRICE.READ');
+  input = input || {};
+  const customer = mnCatalogResolveCustomer_(input, principal);
+  return mnCatalogQuotePriceForType_(input, String(customer.customer_type || ''));
+}
+
+function mnCatalogQuoteTaxForType_(productId, customerType, amount, at, allowEmptyTable) {
+  const base=mnCatalogMoney_(amount,'Giá trị tính VAT',true);
+  const pId=String(productId||'');
+  const cType=String(customerType||'RETAIL');
+  const activeTaxRules = MN_DB.all('TaxRules').filter(mnCatalogActive_);
+  const matches=activeTaxRules.filter(rule =>
+    (!rule.product_id || String(rule.product_id)===pId) &&
+    (!rule.customer_type || String(rule.customer_type)===cType) &&
     mnCatalogEffective_(rule.valid_from,rule.valid_to,at)
   );
+  if (!matches.length && allowEmptyTable === true && activeTaxRules.length === 0) {
+    return {
+      success:true,taxRuleId:'',ruleName:'Chưa cấu hình quy tắc VAT (tạm 0%)',
+      taxRatePercent:0,taxIncluded:false,
+      taxableAmount:base,taxAmount:0,
+      totalAmount:base,taxRulePending:true,validAt:at
+    };
+  }
   mnAssert_(matches.length,'Không có quy tắc VAT phù hợp; không tự suy đoán thuế suất.');
   matches.sort((a,b)=>
     Number(!!b.product_id)-Number(!!a.product_id) ||
@@ -9567,42 +9613,52 @@ function mnCatalogQuoteTax_(input, principal) {
     success:true,taxRuleId:best.tax_rule_id,ruleName:best.rule_name,
     taxRatePercent:rate,taxIncluded:best.tax_included,
     taxableAmount:base,taxAmount:tax,
-    totalAmount:best.tax_included?base:base+tax,validAt:at
+    totalAmount:best.tax_included?base:base+tax,taxRulePending:false,validAt:at
   };
 }
 
-function mnCatalogQuoteDeliveryFee_(input, principal) {
-  mnCatalogRequireAny_(principal, ['DELIVERY_FEE.READ','ORDER.CREATE']);
+function mnCatalogQuoteTax_(input, principal) {
+  mnCatalogRequireAny_(principal, ['TAX_RULE.READ','ORDER.CREATE']);
   input=input||{};
-  const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
   const customer=mnCatalogResolveCustomer_(input,principal);
-  const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
   const at=input.at||mnNow_();
-  if (deliveryType==='COUNTER_PICKUP' && !String(input.address_id||'').trim()) {
+  return mnCatalogQuoteTaxForType_(input.product_id, String(customer.customer_type||''), input.amount, at, false);
+}
+
+function mnCatalogQuoteDeliveryForAddressObj_(address, deliveryType, subtotal, distanceKm, at, allowEmptyTable) {
+  const dType=mnCatalogText_(deliveryType,'loại giao hàng').toUpperCase();
+  const moneySubtotal=mnCatalogMoney_(subtotal,'Tổng tiền hàng',true);
+  if (dType==='COUNTER_PICKUP' && (!address || !address.province)) {
     return {
       success:true,feeRuleId:'',ruleName:'Nhận tại kho / Bán tại quầy',
       deliveryType:'COUNTER_PICKUP',zoneCode:'COUNTER',
-      distanceKm:null,merchandiseSubtotal:subtotal,
+      distanceKm:null,merchandiseSubtotal:moneySubtotal,
       baseFee:0,feePerKm:0,minFee:0,
       freeShippingThreshold:0,feeBeforeFreeShipping:0,
-      deliveryFee:0,freeShipping:true,validAt:at
+      deliveryFee:0,freeShipping:true,deliveryRulePending:false,validAt:at
     };
   }
-  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
-  const address=MN_DB.byId('CustomerAddresses',addressId);
-  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) && String(address.status)==='ACTIVE',
-    'Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
-  const zone=mnCatalogResolveDeliveryZone_(address);
-  const distance= input.distance_km === '' || input.distance_km == null ? null : Number(input.distance_km);
+  const zone=address ? mnCatalogResolveDeliveryZone_(address) : '';
+  const distance=distanceKm === '' || distanceKm == null ? null : Number(distanceKm);
   if (distance !== null) mnAssert_(Number.isFinite(distance)&&distance>=0,'Khoảng cách giao hàng không hợp lệ.');
-  const matches=MN_DB.all('DeliveryFeeRules').filter(rule=>
-    mnCatalogActive_(rule) &&
-    String(rule.delivery_type).toUpperCase()===deliveryType &&
+  const activeRules=MN_DB.all('DeliveryFeeRules').filter(mnCatalogActive_);
+  const matches=activeRules.filter(rule=>
+    String(rule.delivery_type).toUpperCase()===dType &&
     (!rule.zone_code || String(rule.zone_code).toUpperCase()===zone) &&
     (rule.min_distance_km==='' || rule.min_distance_km==null || (distance!==null && distance>=Number(rule.min_distance_km))) &&
     (rule.max_distance_km==='' || rule.max_distance_km==null || (distance!==null && distance<=Number(rule.max_distance_km))) &&
     mnCatalogEffective_(rule.valid_from,rule.valid_to,at)
   );
+  if (!matches.length && allowEmptyTable === true && activeRules.length === 0) {
+    return {
+      success:true,feeRuleId:'',ruleName:'Chờ xác nhận phí giao theo địa chỉ & GPS',
+      deliveryType:dType,zoneCode:zone,
+      distanceKm:distance,merchandiseSubtotal:moneySubtotal,
+      baseFee:0,feePerKm:0,minFee:null,
+      freeShippingThreshold:null,feeBeforeFreeShipping:0,
+      deliveryFee:0,freeShipping:false,deliveryRulePending:true,validAt:at
+    };
+  }
   mnAssert_(matches.length,'Không tìm thấy quy tắc phí giao phù hợp.');
   matches.sort((a,b)=>
     Number(!!b.zone_code)-Number(!!a.zone_code) ||
@@ -9627,16 +9683,33 @@ function mnCatalogQuoteDeliveryFee_(input, principal) {
     fee += distance*Number(best.fee_per_km);
   if (best.min_fee!=='' && best.min_fee!=null) fee=Math.max(fee,Number(best.min_fee));
   fee=Math.round(fee);
-  const free=freeThreshold!==null && subtotal>=freeThreshold;
+  const free=freeThreshold!==null && moneySubtotal>=freeThreshold;
   return {
     success:true,feeRuleId:best.fee_rule_id,ruleName:best.rule_name,
     deliveryType:best.delivery_type,zoneCode:best.zone_code||'',
-    distanceKm:distance,merchandiseSubtotal:subtotal,
+    distanceKm:distance,merchandiseSubtotal:moneySubtotal,
     baseFee:Number(best.base_fee),feePerKm:best.fee_per_km===''?0:Number(best.fee_per_km),
     minFee:best.min_fee===''?null:Number(best.min_fee),
     freeShippingThreshold:freeThreshold,feeBeforeFreeShipping:fee,
-    deliveryFee:free?0:fee,freeShipping:free,validAt:at
+    deliveryFee:free?0:fee,freeShipping:free,deliveryRulePending:false,validAt:at
   };
+}
+
+function mnCatalogQuoteDeliveryFee_(input, principal) {
+  mnCatalogRequireAny_(principal, ['DELIVERY_FEE.READ','ORDER.CREATE']);
+  input=input||{};
+  const deliveryType=mnCatalogText_(input.delivery_type,'loại giao hàng').toUpperCase();
+  const customer=mnCatalogResolveCustomer_(input,principal);
+  const subtotal=mnCatalogMoney_(input.merchandise_subtotal,'Tổng tiền hàng',true);
+  const at=input.at||mnNow_();
+  if (deliveryType==='COUNTER_PICKUP' && !String(input.address_id||'').trim()) {
+    return mnCatalogQuoteDeliveryForAddressObj_(null, 'COUNTER_PICKUP', subtotal, null, at, false);
+  }
+  const addressId=mnCatalogText_(input.address_id,'địa chỉ giao hàng');
+  const address=MN_DB.byId('CustomerAddresses',addressId);
+  mnAssert_(address && String(address.customer_id)===String(customer.customer_id) && String(address.status)==='ACTIVE',
+    'Địa chỉ giao hàng không thuộc khách hàng hoặc không hoạt động.');
+  return mnCatalogQuoteDeliveryForAddressObj_(address, deliveryType, subtotal, input.distance_km, at, false);
 }
 
 
@@ -12066,6 +12139,301 @@ function mnCatalogSaveCustomerUnitPref_(input, principal) {
   return mnCatalogComputeCustomerUnitPreference_(customer.customer_id);
 }
 
+function mnCatalogListAvailableDeliveryTypesForZone_(zone, at) {
+  const z = String(zone || '').trim().toUpperCase();
+  const nowTs = at || mnNow_();
+  const rules = MN_DB.all('DeliveryFeeRules').filter(rule =>
+    mnCatalogActive_(rule) &&
+    (!rule.zone_code || String(rule.zone_code).toUpperCase() === z) &&
+    mnCatalogEffective_(rule.valid_from, rule.valid_to, nowTs)
+  );
+  const types = [...new Set(rules.map(r => String(r.delivery_type || '').trim().toUpperCase()).filter(Boolean))].sort();
+  if (!types.includes('STANDARD') && MN_DB.all('DeliveryFeeRules').filter(mnCatalogActive_).length === 0) {
+    types.unshift('STANDARD');
+  }
+  if (!types.includes('COUNTER_PICKUP')) types.push('COUNTER_PICKUP');
+  return types.map(tp => ({ deliveryType: tp }));
+}
+
+function mnCatalogNormalizeProvinceLabel_(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const canon = mnCatalogNormalizeProvinceCanon_(s);
+  if (canon === 'HCM') return 'TP. Hồ Chí Minh';
+  if (canon === 'HA NOI') return 'Hà Nội';
+  if (canon === 'DA NANG') return 'Đà Nẵng';
+  if (canon === 'HAI PHONG') return 'Hải Phòng';
+  if (canon === 'CAN THO') return 'Cần Thơ';
+  return s.replace(/^Tỉnh\s+/i, '').trim();
+}
+
+function mnCatalogParseNominatimAddress_(json) {
+  if (!json || typeof json !== 'object' || json.error) return null;
+  const addr = json.address && typeof json.address === 'object' ? json.address : {};
+  const provinceRaw = addr.state || addr.province || (addr.city && !addr.state ? addr.city : '') || '';
+  const province = mnCatalogNormalizeProvinceLabel_(provinceRaw);
+  let district = String(addr.city_district || addr.district || addr.county || addr.town || addr.municipality || '').trim();
+  if (!district && addr.city && addr.state && addr.city !== addr.state) district = String(addr.city).trim();
+  let ward = String(addr.suburb || addr.quarter || addr.neighbourhood || addr.village || addr.hamlet || '').trim();
+  if (ward && district && ward.toLowerCase() === district.toLowerCase()) {
+    ward = String(addr.quarter || addr.neighbourhood || addr.hamlet || '').trim();
+  }
+  const roadParts = [
+    addr.house_number,
+    addr.road || addr.pedestrian || addr.residential || addr.footway || addr.path,
+    addr.building || addr.amenity || addr.shop || addr.office
+  ].filter(Boolean).map(v => String(v).trim());
+  let addressLine = roadParts.join(' ').trim();
+  if (!addressLine && json.display_name) {
+    const skipSet = new Set([provinceRaw, province, district, ward, addr.country, addr.postcode]
+      .filter(Boolean).map(v => String(v).trim().toLowerCase()));
+    const segs = String(json.display_name).split(',').map(x => x.trim()).filter(x => x && !skipSet.has(x.toLowerCase()));
+    addressLine = segs.slice(0, 2).join(', ');
+  }
+  return {
+    province: province,
+    district: district,
+    ward: ward,
+    address_line: addressLine,
+    formattedAddress: String(json.display_name || [addressLine, ward, district, province].filter(Boolean).join(', ')),
+    provider: 'NOMINATIM_OSM'
+  };
+}
+
+function mnCatalogParseBigDataCloudAddress_(json) {
+  if (!json || typeof json !== 'object' || !json.principalSubdivision) return null;
+  const province = mnCatalogNormalizeProvinceLabel_(json.principalSubdivision || '');
+  let district = String(json.city || '').trim();
+  if (district && province && district.toLowerCase() === province.toLowerCase()) district = '';
+  let ward = String(json.locality || '').trim();
+  const adm = (json.localityInfo && Array.isArray(json.localityInfo.administrative))
+    ? json.localityInfo.administrative.slice().sort((a, b) => (Number(a.adminLevel) || 0) - (Number(b.adminLevel) || 0))
+    : [];
+  if (!district) {
+    const dNode = adm.find(a => Number(a.adminLevel) === 6 || /Quận|Huyện|Thị xã|Thành phố/i.test(String(a.name || '')));
+    if (dNode && dNode.name && dNode.name !== province) district = String(dNode.name).trim();
+  }
+  if (!ward || ward === district) {
+    const wNode = adm.find(a => Number(a.adminLevel) >= 8 || /Phường|Xã|Thị trấn/i.test(String(a.name || '')));
+    if (wNode && wNode.name) ward = String(wNode.name).trim();
+  }
+  const formatted = [ward, district, province].filter(Boolean).join(', ');
+  return {
+    province: province,
+    district: district,
+    ward: ward,
+    address_line: '',
+    formattedAddress: formatted,
+    provider: 'BIGDATACLOUD'
+  };
+}
+
+function mnCatalogParseGoogleGeocodeAddress_(json) {
+  if (!json || json.status !== 'OK' || !Array.isArray(json.results) || !json.results.length) return null;
+  const first = json.results[0];
+  const comps = Array.isArray(first.address_components) ? first.address_components : [];
+  const pick = type => {
+    const c = comps.find(x => Array.isArray(x.types) && x.types.includes(type));
+    return c ? String(c.long_name || '').trim() : '';
+  };
+  const province = mnCatalogNormalizeProvinceLabel_(pick('administrative_area_level_1'));
+  const district = pick('administrative_area_level_2') || pick('locality');
+  const ward = pick('administrative_area_level_3') || pick('sublocality_level_1') || pick('sublocality');
+  const streetNum = pick('street_number');
+  const route = pick('route');
+  const addressLine = [streetNum, route].filter(Boolean).join(' ') || String(first.formatted_address || '').split(',')[0].trim();
+  return {
+    province: province,
+    district: district,
+    ward: ward,
+    address_line: addressLine,
+    formattedAddress: String(first.formatted_address || ''),
+    provider: 'GOOGLE_MAPS'
+  };
+}
+
+function mnCatalogReverseGeocode_(input) {
+  input = input || {};
+  const lat = Number(input.latitude);
+  const lng = Number(input.longitude);
+  mnAssert_(Number.isFinite(lat) && lat >= -90 && lat <= 90, 'Vĩ độ (latitude) không hợp lệ.');
+  mnAssert_(Number.isFinite(lng) && lng >= -180 && lng <= 180, 'Kinh độ (longitude) không hợp lệ.');
+  mnAssert_(!(lat === 0 && lng === 0), 'Tọa độ vị trí không hợp lệ.');
+
+  const roundLat = lat.toFixed(4);
+  const roundLng = lng.toFixed(4);
+  const cacheKey = 'MN_REVGEO_V1_' + roundLat + '_' + roundLng;
+  let geo = null;
+
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      const rawCached = CacheService.getScriptCache().get(cacheKey);
+      if (rawCached) {
+        const parsedCache = JSON.parse(rawCached);
+        if (parsedCache && parsedCache.province) geo = parsedCache;
+      }
+    }
+  } catch (_) {}
+
+  if (!geo && typeof UrlFetchApp !== 'undefined' && UrlFetchApp && typeof UrlFetchApp.fetch === 'function') {
+    const gKey = (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties)
+      ? String(PropertiesService.getScriptProperties().getProperty('MN_GOOGLE_MAPS_GEOCODE_KEY') || '').trim()
+      : '';
+    if (gKey) {
+      try {
+        const respG = UrlFetchApp.fetch(
+          'https://maps.googleapis.com/maps/api/geocode/json?latlng=' + encodeURIComponent(lat + ',' + lng) +
+            '&language=vi&key=' + encodeURIComponent(gKey),
+          { muteHttpExceptions: true }
+        );
+        if (respG && respG.getResponseCode() === 200) {
+          geo = mnCatalogParseGoogleGeocodeAddress_(JSON.parse(respG.getContentText()));
+        }
+      } catch (_) {}
+    }
+    if (!geo) {
+      try {
+        const respNom = UrlFetchApp.fetch(
+          'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(String(lat)) +
+            '&lon=' + encodeURIComponent(String(lng)) + '&zoom=18&addressdetails=1&accept-language=vi',
+          { headers: { 'User-Agent': 'MN-PPTANSAIGON-LotusGlass/2.0' }, muteHttpExceptions: true }
+        );
+        if (respNom && respNom.getResponseCode() === 200) {
+          geo = mnCatalogParseNominatimAddress_(JSON.parse(respNom.getContentText()));
+        }
+      } catch (_) {}
+    }
+    if (!geo) {
+      try {
+        const respBdc = UrlFetchApp.fetch(
+          'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + encodeURIComponent(String(lat)) +
+            '&longitude=' + encodeURIComponent(String(lng)) + '&localityLanguage=vi',
+          { muteHttpExceptions: true }
+        );
+        if (respBdc && respBdc.getResponseCode() === 200) {
+          geo = mnCatalogParseBigDataCloudAddress_(JSON.parse(respBdc.getContentText()));
+        }
+      } catch (_) {}
+    }
+    if (geo && geo.province) {
+      try {
+        if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+          CacheService.getScriptCache().put(cacheKey, JSON.stringify(geo), 3600);
+        }
+      } catch (_) {}
+    }
+  }
+
+  const suggested = geo || {
+    province: '',
+    district: '',
+    ward: '',
+    address_line: '',
+    formattedAddress: '',
+    provider: 'CLIENT_FALLBACK_REQUIRED'
+  };
+  const deliveryZone = suggested.province ? mnCatalogResolveDeliveryZone_(suggested) : '';
+  const availableDeliveryTypes = mnCatalogListAvailableDeliveryTypesForZone_(deliveryZone, mnNow_());
+  return {
+    success: true,
+    exact: Boolean(geo && geo.province),
+    latitude: lat,
+    longitude: lng,
+    provider: suggested.provider,
+    suggested: {
+      province: suggested.province,
+      district: suggested.district,
+      ward: suggested.ward,
+      address_line: suggested.address_line,
+      formattedAddress: suggested.formattedAddress
+    },
+    deliveryZone: deliveryZone,
+    availableDeliveryTypes: availableDeliveryTypes
+  };
+}
+
+function mnCatalogQuoteGuestOrder_(input) {
+  input = input || {};
+  mnAssert_(Array.isArray(input.items) && input.items.length > 0 && input.items.length <= 100,
+    'Đơn hàng cần từ 1 đến 100 dòng sản phẩm để báo giá.');
+  const at = mnNow_();
+  let subtotal = 0, taxTotal = 0, merchandiseTotal = 0, taxRulePending = false;
+  const lines = input.items.map((raw, index) => {
+    const qty = Number(raw && raw.quantity);
+    mnAssert_(Number.isFinite(qty) && qty > 0, 'Số lượng dòng ' + (index + 1) + ' phải lớn hơn 0.');
+    const price = mnCatalogQuotePriceForType_({
+      product_id: raw.product_id,
+      unit_id: raw.unit_id,
+      quantity: qty,
+      at: at
+    }, 'RETAIL');
+    const gross = Math.round(Number(price.unitPrice) * qty);
+    const tax = mnCatalogQuoteTaxForType_(price.productId, 'RETAIL', gross, at, true);
+    if (tax.taxRulePending) taxRulePending = true;
+    const net = tax.taxIncluded ? gross - Number(tax.taxAmount) : gross;
+    const taxAmount = Number(tax.taxAmount);
+    const lineTotal = net + taxAmount;
+    subtotal += net;
+    taxTotal += taxAmount;
+    merchandiseTotal += lineTotal;
+    return {
+      productId: price.productId,
+      unitId: price.unitId,
+      sku: price.sku,
+      productName: price.productName,
+      unitCode: price.unitCode,
+      quantity: qty,
+      unitPrice: Number(price.unitPrice),
+      unitFactor: Number(price.unitFactor || 1),
+      baseUnitCode: price.baseUnitCode || price.unitCode,
+      derivedFromUnitCode: price.derivedFromUnitCode || '',
+      priceListId: price.priceListId,
+      priceListCode: price.priceListCode,
+      priceItemId: price.priceItemId,
+      taxRuleId: tax.taxRuleId,
+      taxRate: Number(tax.taxRatePercent),
+      taxIncluded: !!tax.taxIncluded,
+      taxAmount: taxAmount,
+      lineTotal: lineTotal
+    };
+  });
+
+  const dType = String(input.delivery_type || 'STANDARD').trim().toUpperCase();
+  const addrLike = {
+    province: String(input.province || '').trim(),
+    district: String(input.district || '').trim(),
+    ward: String(input.ward || '').trim(),
+    address_line: String(input.address_line || '').trim()
+  };
+  let delivery = null;
+  let deliveryFee = 0;
+  let deliveryZone = addrLike.province ? mnCatalogResolveDeliveryZone_(addrLike) : '';
+  if (dType === 'COUNTER_PICKUP') {
+    delivery = mnCatalogQuoteDeliveryForAddressObj_(null, 'COUNTER_PICKUP', subtotal, null, at, true);
+  } else if (addrLike.province) {
+    delivery = mnCatalogQuoteDeliveryForAddressObj_(addrLike, dType, subtotal, null, at, true);
+    deliveryFee = Number(delivery.deliveryFee || 0);
+  }
+  const availableDeliveryTypes = mnCatalogListAvailableDeliveryTypesForZone_(deliveryZone, at);
+  return {
+    success: true,
+    isGuest: true,
+    customerType: 'RETAIL',
+    lines: lines,
+    subtotal: subtotal,
+    taxTotal: taxTotal,
+    merchandiseTotal: merchandiseTotal,
+    deliveryFee: deliveryFee,
+    grandTotal: merchandiseTotal + deliveryFee,
+    deliveryZone: deliveryZone,
+    delivery: delivery,
+    deliveryRuleName: delivery ? delivery.ruleName : '',
+    taxRulePending: taxRulePending,
+    deliveryRulePending: Boolean(delivery && delivery.deliveryRulePending),
+    availableDeliveryTypes: availableDeliveryTypes
+  };
+}
+
 /* ================= SOURCE: gas/db/services/21_SalesOrderService.gs ================= */
 
 /**
@@ -12685,6 +13053,443 @@ function mnOrderCancel_(orderId,reason,principal) {
       {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
     return {success:true,recovered:alreadyCancelled,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:orderItems.length};
   });
+}
+
+const MN_GUEST_WEB_ACTOR_ID = 'MN_GUEST_WEB_ACTOR';
+
+function mnOrderEnsureGuestActorUnlocked_() {
+  const existing = MN_DB.byId('Users', MN_GUEST_WEB_ACTOR_ID);
+  if (existing && String(existing.status) === 'ACTIVE') return existing;
+  const now = mnNow_();
+  if (!existing) {
+    MN_DB.insertUnlocked_('Users', {
+      user_id: MN_GUEST_WEB_ACTOR_ID,
+      username: '__mn_guest_web_actor__',
+      phone: '',
+      email: '',
+      password_hash: 'DISABLED_SYSTEM_GUEST_ACTOR',
+      password_salt: '',
+      user_type: 'CUSTOMER',
+      full_name: 'Khách đặt nhanh Website (Guest)',
+      avatar_url: '',
+      phone_verified_at: '',
+      email_verified_at: '',
+      last_login_at: '',
+      status: 'ACTIVE',
+      created_at: now,
+      created_by: '',
+      updated_at: now,
+      updated_by: ''
+    }, null);
+    return MN_DB.byId('Users', MN_GUEST_WEB_ACTOR_ID);
+  }
+  return MN_DB.updateUnlocked_('Users', MN_GUEST_WEB_ACTOR_ID, { status: 'ACTIVE', updated_at: now }, null, 'Reactivate system guest actor');
+}
+
+function mnOrderResolveOrCreateGuestCustomerUnlocked_(recipientName, phone, email, actorId) {
+  const now = mnNow_();
+  const matchedContact = MN_DB.all('CustomerContacts').find(cc => {
+    if (String(cc.status) !== 'ACTIVE') return false;
+    if (mnAuthNormalizePhone_(cc.phone || '') !== phone) return false;
+    const cust = MN_DB.byId('Customers', cc.customer_id);
+    return cust && String(cust.status) === 'ACTIVE' && !cust.user_id &&
+      String(cust.customer_type) === 'RETAIL' && String(cust.customer_source) === 'WEBSITE';
+  });
+  if (matchedContact) {
+    const existingCust = MN_DB.byId('Customers', matchedContact.customer_id);
+    if (email && !matchedContact.email) {
+      MN_DB.updateUnlocked_('CustomerContacts', matchedContact.contact_id, { email: email, updated_at: now, updated_by: actorId }, actorId, 'Update guest contact email');
+    }
+    return existingCust;
+  }
+  const customerId = mnId_();
+  const code = 'GST-' + Utilities.formatDate(new Date(), MN.DEFAULT_TIMEZONE, 'yyMMdd') + '-' + customerId.slice(0, 8).toUpperCase();
+  const registeredExists = MN_DB.all('Users').some(u =>
+    String(u.user_id) !== MN_GUEST_WEB_ACTOR_ID && mnAuthNormalizePhone_(u.phone || u.username) === phone
+  );
+  MN_DB.insertUnlocked_('Customers', {
+    customer_id: customerId,
+    customer_code: code,
+    customer_name: recipientName,
+    customer_type: 'RETAIL',
+    user_id: '',
+    tax_code: '',
+    company_name: '',
+    default_address_id: '',
+    customer_source: 'WEBSITE',
+    tier_code: '',
+    tier_approved_at: '',
+    total_eligible_purchase: 0,
+    status: 'ACTIVE',
+    notes: registeredExists ? 'Khách đặt không đăng nhập (SĐT trùng tài khoản Website)' : 'Khách đặt hàng nhanh không đăng nhập (Guest)',
+    created_at: now,
+    created_by: actorId,
+    updated_at: now,
+    updated_by: actorId
+  }, actorId);
+  MN_DB.insertUnlocked_('CustomerContacts', {
+    contact_id: mnId_(),
+    customer_id: customerId,
+    contact_name: recipientName,
+    phone: phone,
+    email: email,
+    contact_role: 'GUEST',
+    is_primary: true,
+    verified_at: '',
+    status: 'ACTIVE',
+    created_at: now,
+    created_by: actorId,
+    updated_at: now,
+    updated_by: actorId
+  }, actorId);
+  return MN_DB.byId('Customers', customerId);
+}
+
+function mnOrderPlaceGuestOrder_(input) {
+  mnRegisterAllSchemas();
+  input = input || {};
+  const idempotencyKey = mnCatalogText_(input.idempotency_key, 'idempotency_key');
+  mnAssert_(idempotencyKey.length >= 8 && idempotencyKey.length <= 128, 'idempotency_key phải dài từ 8 đến 128 ký tự.');
+  const recipientName = String(input.recipient_name || '').trim();
+  mnAssert_(recipientName.length >= 2 && recipientName.length <= 120, 'Vui lòng nhập đầy đủ họ tên người nhận (tối thiểu 2 ký tự).');
+  const rawPhone = mnAuthNormalizePhone_(input.recipient_phone || '');
+  mnAssert_(/^(0(?:3|5|7|8|9)\d{8}|02\d{8,9})$/.test(rawPhone),
+    'Số điện thoại người nhận chưa đúng định dạng Việt Nam (10 số bắt đầu 03/05/07/08/09 hoặc số bàn 02).');
+  const email = String(input.email || '').trim().toLowerCase();
+  mnAssert_(!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Email không hợp lệ.');
+
+  const deliveryType = mnCatalogText_(input.delivery_type || 'STANDARD', 'hình thức giao hàng').toUpperCase();
+  const isCounterPickup = deliveryType === 'COUNTER_PICKUP';
+
+  const lat = input.latitude === '' || input.latitude == null ? '' : Number(input.latitude);
+  const lng = input.longitude === '' || input.longitude == null ? '' : Number(input.longitude);
+  mnAssert_((lat === '' && lng === '') || (lat !== '' && lng !== ''), 'Tọa độ vĩ độ và kinh độ GPS phải đi cùng nhau.');
+  if (lat !== '') {
+    mnAssert_(Number.isFinite(lat) && lat >= -90 && lat <= 90, 'Vĩ độ GPS không hợp lệ.');
+    mnAssert_(Number.isFinite(lng) && lng >= -180 && lng <= 180, 'Kinh độ GPS không hợp lệ.');
+    mnAssert_(!(lat === 0 && lng === 0), 'Tọa độ GPS (0, 0) không hợp lệ.');
+  }
+
+  let province = '', district = '', ward = '', addressLine = '';
+  if (!isCounterPickup) {
+    province = String(input.province || '').trim();
+    district = String(input.district || '').trim();
+    ward = String(input.ward || '').trim();
+    addressLine = String(input.address_line || '').trim();
+    mnAssert_(province.length >= 2, 'Vui lòng nhập đầy đủ Tỉnh / Thành phố giao hàng.');
+    mnAssert_(district.length >= 2, 'Vui lòng nhập đầy đủ Quận / Huyện giao hàng.');
+    mnAssert_(ward.length >= 2, 'Vui lòng nhập đầy đủ Phường / Xã giao hàng.');
+    mnAssert_(addressLine.length >= 5, 'Vui lòng nhập địa chỉ chi tiết (số nhà, tên đường tối thiểu 5 ký tự).');
+    mnAssert_((lat !== '' && lng !== '') || input.manual_address_confirmed === true,
+      'Vui lòng bấm lấy tọa độ vị trí GPS (hoặc đánh dấu xác nhận địa chỉ thủ công) để giao hàng chính xác.');
+  }
+
+  mnAssert_(Array.isArray(input.items) && input.items.length > 0 && input.items.length <= 100,
+    'Đơn hàng phải có từ 1 đến 100 dòng sản phẩm.');
+
+  const keyHash = mnOrderHash_(idempotencyKey);
+  const normalizedRequest = {
+    recipient_name: recipientName,
+    recipient_phone: rawPhone,
+    email: email,
+    delivery_type: deliveryType,
+    province: province,
+    district: district,
+    ward: ward,
+    address_line: addressLine,
+    latitude: lat,
+    longitude: lng,
+    requested_delivery_at: String(input.requested_delivery_at || ''),
+    customer_note: String(input.customer_note || ''),
+    items: input.items.map(item => ({
+      product_id: String((item && item.product_id) || ''),
+      unit_id: String((item && item.unit_id) || ''),
+      quantity: Number(item && item.quantity)
+    }))
+  };
+  const requestHash = mnOrderHash_(normalizedRequest);
+  const orderCode = 'ORD-G' + keyHash.slice(0, 23).toUpperCase();
+
+  // Compute authoritative RETAIL quote before writing to guarantee fail-fast validation
+  const guestQuote = mnCatalogQuoteGuestOrder_({
+    delivery_type: deliveryType,
+    province: province,
+    district: district,
+    ward: ward,
+    address_line: addressLine,
+    items: normalizedRequest.items
+  });
+
+  const subtotal = mnOrderMoney_(guestQuote.subtotal, 'Tạm tính');
+  const taxTotal = mnOrderMoney_(guestQuote.taxTotal, 'Tổng VAT');
+  const lineTotal = mnOrderMoney_(guestQuote.merchandiseTotal, 'Tổng dòng hàng');
+  const deliveryFee = mnOrderMoney_(guestQuote.deliveryFee, 'Phí giao hàng');
+  const grandTotal = mnOrderMoney_(guestQuote.grandTotal, 'Tổng thanh toán');
+
+  const cache = (typeof CacheService !== 'undefined' && CacheService.getScriptCache) ? CacheService.getScriptCache() : null;
+  const burstKey = 'MN_GUEST_BURST_' + mnOrderHash_(rawPhone).slice(0, 20);
+
+  const outcome = MN_DB.withLock(() => {
+    const actor = mnOrderEnsureGuestActorUnlocked_();
+    let order = MN_DB.all('SalesOrders').find(row => String(row.order_code) === orderCode);
+    const wasExisting = !!order;
+    let itemRows = [];
+    let resolvedCustomer = null;
+    let savedAddr = null;
+
+    if (order) {
+      const saved = JSON.parse(order.pricing_snapshot_json);
+      mnAssert_(saved.idempotency_key_hash === keyHash && saved.request_hash === requestHash,
+        'Idempotency key đã được dùng cho một đơn hàng khác.', 'CONFLICT');
+      const savedTax = JSON.parse(order.tax_snapshot_json);
+      itemRows = saved.lines.map((line, index) => ({
+        order_item_id: line.order_item_id,
+        sales_order_id: order.sales_order_id,
+        product_id: line.product_id,
+        sku_snapshot: line.sku,
+        product_name_snapshot: line.product_name,
+        unit_id: line.unit_id,
+        unit_snapshot: line.unit,
+        quantity_ordered: line.quantity,
+        quantity_confirmed: 0,
+        quantity_delivered: 0,
+        quantity_returned: 0,
+        unit_price: line.unit_price,
+        discount_amount: 0,
+        tax_rate: Number(savedTax.lines[index].tax_rate_percent),
+        tax_amount: Number(savedTax.lines[index].tax_amount),
+        line_total: line.line_total,
+        kv_reference_sku: '',
+        line_status: 'DRAFT'
+      }));
+      resolvedCustomer = MN_DB.byId('Customers', order.customer_id);
+    } else {
+      if (cache) {
+        const curCount = Number(cache.get(burstKey) || 0);
+        mnAssert_(curCount < 25, 'Số điện thoại này vừa gửi quá nhiều đơn liên tiếp; vui lòng thử lại sau ít phút.', 'RATE_LIMITED');
+        cache.put(burstKey, String(curCount + 1), 900);
+      }
+
+      const now = mnNow_();
+      const orderId = mnId_();
+      resolvedCustomer = mnOrderResolveOrCreateGuestCustomerUnlocked_(recipientName, rawPhone, email, actor.user_id);
+
+      if (!isCounterPickup) {
+        const addressId = 'ADDR-G' + mnOrderHash_({ customer_id: resolvedCustomer.customer_id, key: keyHash }).slice(0, 26).toUpperCase();
+        savedAddr = MN_DB.byId('CustomerAddresses', addressId);
+        if (!savedAddr) {
+          const isFirstAddr = !resolvedCustomer.default_address_id;
+          MN_DB.insertUnlocked_('CustomerAddresses', {
+            address_id: addressId,
+            customer_id: resolvedCustomer.customer_id,
+            recipient_name: recipientName,
+            recipient_phone: rawPhone,
+            province: province,
+            district: district,
+            ward: ward,
+            address_line: addressLine,
+            latitude: lat,
+            longitude: lng,
+            access_instructions: String(input.access_instructions || '').trim(),
+            truck_access: input.truck_access === true,
+            parking_notes: String(input.parking_notes || '').trim(),
+            delivery_time_note: String(input.delivery_time_note || '').trim(),
+            fragile_handling_note: String(input.fragile_handling_note || '').trim(),
+            is_default: isFirstAddr,
+            status: 'ACTIVE',
+            created_at: now,
+            created_by: actor.user_id,
+            updated_at: now,
+            updated_by: actor.user_id
+          }, actor.user_id);
+          if (isFirstAddr) {
+            MN_DB.updateUnlocked_('Customers', resolvedCustomer.customer_id, { default_address_id: addressId, updated_at: now, updated_by: actor.user_id }, actor.user_id, 'Set initial guest delivery address');
+          }
+          savedAddr = MN_DB.byId('CustomerAddresses', addressId);
+        }
+      }
+
+      itemRows = guestQuote.lines.map((ql, index) => ({
+        order_item_id: String(orderId) + '-I' + String(index + 1).padStart(3, '0'),
+        sales_order_id: String(orderId),
+        product_id: ql.productId,
+        sku_snapshot: ql.sku,
+        product_name_snapshot: ql.productName,
+        unit_id: ql.unitId,
+        unit_snapshot: ql.unitCode,
+        quantity_ordered: ql.quantity,
+        quantity_confirmed: 0,
+        quantity_delivered: 0,
+        quantity_returned: 0,
+        unit_price: ql.unitPrice,
+        discount_amount: 0,
+        tax_rate: ql.taxRate,
+        tax_amount: ql.taxAmount,
+        line_total: ql.lineTotal,
+        kv_reference_sku: '',
+        line_status: 'DRAFT'
+      }));
+
+      const recipientSnap = {
+        is_guest: true,
+        customer_id: resolvedCustomer.customer_id,
+        customer_code: resolvedCustomer.customer_code,
+        customer_name: recipientName,
+        address_id: savedAddr ? savedAddr.address_id : '',
+        recipient_name: recipientName,
+        recipient_phone: rawPhone,
+        recipient_email: email,
+        province: isCounterPickup ? '' : province,
+        district: isCounterPickup ? '' : district,
+        ward: isCounterPickup ? '' : ward,
+        address_line: isCounterPickup ? 'Nhận tại kho / Bán tại quầy (MN_PPTANSAIGON)' : addressLine,
+        latitude: lat,
+        longitude: lng,
+        gps_accuracy_m: input.gps_accuracy_m != null && input.gps_accuracy_m !== '' ? Number(input.gps_accuracy_m) : '',
+        geocode_provider: String(input.geocode_provider || '').trim(),
+        access_instructions: String(input.access_instructions || '').trim(),
+        truck_access: input.truck_access === true,
+        parking_notes: String(input.parking_notes || '').trim(),
+        delivery_time_note: String(input.delivery_time_note || '').trim(),
+        fragile_handling_note: String(input.fragile_handling_note || '').trim()
+      };
+
+      const pricingSnapshot = {
+        version: 1,
+        is_guest: true,
+        idempotency_key_hash: keyHash,
+        request_hash: requestHash,
+        currency: 'VND',
+        calculated_at: now,
+        lines: itemRows.map((it, idx) => ({
+          order_item_id: it.order_item_id,
+          product_id: it.product_id,
+          sku: it.sku_snapshot,
+          product_name: it.product_name_snapshot,
+          unit_id: it.unit_id,
+          unit: it.unit_snapshot,
+          quantity: it.quantity_ordered,
+          unit_price: it.unit_price,
+          unit_factor: guestQuote.lines[idx].unitFactor || 1,
+          base_unit_code: guestQuote.lines[idx].baseUnitCode || it.unit_snapshot,
+          base_equivalent_quantity: Math.round((Number(it.quantity_ordered) || 0) * (Number(guestQuote.lines[idx].unitFactor) || 1) * 1000) / 1000,
+          derived_from_unit_code: guestQuote.lines[idx].derivedFromUnitCode || '',
+          price_line_total: Math.round(it.unit_price * it.quantity_ordered),
+          price_list_id: guestQuote.lines[idx].priceListId,
+          price_item_id: guestQuote.lines[idx].priceItemId,
+          kv_reference_sku: '',
+          tax_rule_id: guestQuote.lines[idx].taxRuleId,
+          tax_rate_percent: guestQuote.lines[idx].taxRate,
+          tax_included: guestQuote.lines[idx].taxIncluded,
+          tax_amount: guestQuote.lines[idx].taxAmount,
+          line_total: it.line_total
+        })),
+        subtotal: subtotal,
+        discount_amount: 0,
+        tax_amount: taxTotal,
+        merchandise_total_including_tax: lineTotal,
+        delivery_fee: deliveryFee,
+        grand_total: grandTotal
+      };
+
+      const taxSnapshot = {
+        version: 1,
+        tax_rule_pending: !!guestQuote.taxRulePending,
+        calculated_at: now,
+        lines: itemRows.map((it, idx) => ({
+          order_item_id: it.order_item_id,
+          product_id: it.product_id,
+          tax_rule_id: guestQuote.lines[idx].taxRuleId,
+          tax_rate_percent: guestQuote.lines[idx].taxRate,
+          tax_included: guestQuote.lines[idx].taxIncluded,
+          tax_amount: guestQuote.lines[idx].taxAmount
+        })),
+        tax_total: taxTotal
+      };
+
+      const deliverySnapshot = Object.assign({}, guestQuote.delivery || {}, {
+        customer_address_id: savedAddr ? savedAddr.address_id : '',
+        zone_source: isCounterPickup ? 'COUNTER_PICKUP' : 'SYSTEM_SETTINGS_DELIVERY_ZONE_MAP',
+        distance_source: lat !== '' ? 'GPS_COORDS_RECORDED_AWAITING_ROUTE' : 'NOT_APPLIED_NO_TRUSTED_ROUTE_DISTANCE'
+      });
+
+      order = {
+        sales_order_id: String(orderId),
+        order_code: orderCode,
+        customer_id: resolvedCustomer.customer_id,
+        sales_user_id: '',
+        created_by: actor.user_id,
+        address_id: savedAddr ? savedAddr.address_id : '',
+        order_source: 'WEBSITE',
+        order_date: now,
+        requested_delivery_at: String(input.requested_delivery_at || ''),
+        confirmed_at: '',
+        recipient_snapshot_json: JSON.stringify(recipientSnap),
+        pricing_snapshot_json: JSON.stringify(pricingSnapshot),
+        tax_snapshot_json: JSON.stringify(taxSnapshot),
+        delivery_fee_snapshot_json: JSON.stringify(deliverySnapshot),
+        subtotal: subtotal,
+        discount_amount: 0,
+        tax_amount: taxTotal,
+        delivery_fee: deliveryFee,
+        grand_total: grandTotal,
+        paid_amount_cache: 0,
+        payment_status: 'UNPAID',
+        fulfillment_status: 'DRAFT',
+        delivery_status: 'NOT_SCHEDULED',
+        customer_note: String(input.customer_note || ''),
+        internal_note: '[GUEST WEB]' + (lat !== '' ? ' GPS: ' + lat + ',' + lng : ' Không có GPS (KH tự xác nhận)'),
+        cancelled_at: '',
+        cancelled_by: '',
+        cancel_reason: '',
+        updated_at: now,
+        updated_by: actor.user_id
+      };
+      MN_DB.insertUnlocked_('SalesOrders', order, actor.user_id);
+    }
+
+    const missingItems = itemRows.filter(it => !MN_DB.byId('SalesOrderItems', it.order_item_id));
+    if (missingItems.length) MN_DB.batchInsertUnlocked_('SalesOrderItems', missingItems, actor.user_id);
+    mnOrderEventUnlocked_(order.sales_order_id, 'CREATED', actor.user_id, 'Khách đặt nhanh không đăng nhập (Guest)', null, {
+      order_code: order.order_code,
+      grand_total: order.grand_total,
+      is_guest: true
+    });
+
+    let recSummary = {};
+    try { recSummary = JSON.parse(order.recipient_snapshot_json || '{}'); } catch (_) {}
+    return {
+      success: true,
+      recovered: wasExisting,
+      isGuest: true,
+      orderId: order.sales_order_id,
+      orderCode: order.order_code,
+      customerCode: resolvedCustomer ? resolvedCustomer.customer_code : '',
+      itemCount: itemRows.length,
+      subtotal: Number(order.subtotal || 0),
+      taxTotal: Number(order.tax_amount || 0),
+      deliveryFee: Number(order.delivery_fee || 0),
+      grandTotal: Number(order.grand_total || 0),
+      fulfillmentStatus: order.fulfillment_status,
+      deliveryType: deliveryType,
+      deliveryRuleName: guestQuote.deliveryRuleName || '',
+      taxRulePending: !!guestQuote.taxRulePending,
+      deliveryRulePending: !!guestQuote.deliveryRulePending,
+      recipientSummary: {
+        recipientName: recSummary.recipient_name || recipientName,
+        recipientPhone: recSummary.recipient_phone || rawPhone,
+        addressLine: recSummary.address_line || addressLine,
+        ward: recSummary.ward || ward,
+        district: recSummary.district || district,
+        province: recSummary.province || province,
+        latitude: recSummary.latitude !== undefined ? recSummary.latitude : lat,
+        longitude: recSummary.longitude !== undefined ? recSummary.longitude : lng
+      }
+    };
+  });
+
+  if (!outcome.recovered) mnCatalogInvalidateStorefrontCache_();
+  return outcome;
 }
 
 /* ================= SOURCE: gas/db/services/22_KiotVietOrderImport.gs ================= */

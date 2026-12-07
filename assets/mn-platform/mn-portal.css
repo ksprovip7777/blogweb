@@ -1743,3 +1743,69 @@ html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }
   font-weight: 700;
   cursor: pointer;
 }
+
+.mn-req-star {
+  color: #dc2626;
+  font-weight: 800;
+}
+
+.mn-gps-card {
+  grid-column: 1 / -1;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed #0f766e;
+  background: #f0fdfa;
+  display: grid;
+  gap: 8px;
+}
+
+.mn-gps-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mn-gps-status {
+  font-size: 13px;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.mn-gps-status.is-error {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.mn-gps-status.is-ok {
+  color: #065f46;
+  font-weight: 600;
+}
+
+.mn-field-autofilled {
+  border-color: #0f766e !important;
+  background: #f0fdfa !important;
+}
+
+.mn-guest-receipt {
+  padding: 16px;
+  border-radius: 14px;
+  border: 2px solid #10b981;
+  background: #ecfdf5;
+  display: grid;
+  gap: 8px;
+}
+
+.mn-guest-banner-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .mn-guest-banner-grid {
+    grid-template-columns: 1fr;
+  }
+}

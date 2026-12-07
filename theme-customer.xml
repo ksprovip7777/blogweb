@@ -1690,8 +1690,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         secPromoTitle: 'Sản Phẩm Đang Khuyến Mãi',
         secPromoDesc: 'Các chương trình ưu đãi đang còn hiệu lực trực tiếp từ hệ thống MN_PPTANSAIGON',
         loadingPromos: 'Đang tải chương trình khuyến mãi đang hiệu lực…',
-        secPortalTitle: 'Đặt Hàng Trực Tuyến &amp; Tài Khoản Khách Hàng',
-        secPortalDesc: 'Đăng nhập bằng số điện thoại để nhận báo giá theo bảng giá áp dụng, theo dõi tiến trình đơn hàng, tích điểm và xuất hóa đơn VAT',
+        secPortalTitle: 'Đặt Hàng Trực Tuyến (Không Cần Đăng Nhập) &amp; Tài Khoản',
+        secPortalDesc: 'Mua ngay không cần đăng nhập với định vị GPS tự điền địa chỉ giao hàng, hoặc đăng nhập để xem giá sỉ, tích điểm và xuất VAT',
         breadcrumbHome: 'Trang chủ',
         readMore: 'Xem thêm &#8594;',
         err404Title: 'Không tìm thấy trang Cô/Chú đang mở',
@@ -1848,8 +1848,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         secPromoTitle: 'Active Promotions',
         secPromoDesc: 'Live discount campaigns currently active in MN_PPTANSAIGON',
         loadingPromos: 'Loading active promotions…',
-        secPortalTitle: 'Online Ordering &amp; Customer Portal',
-        secPortalDesc: 'Sign in with your phone number for verified price-list quotes, live delivery tracking, loyalty points, and e-VAT invoices',
+        secPortalTitle: 'Online Guest Checkout &amp; Customer Portal',
+        secPortalDesc: 'Order immediately as a guest with GPS location auto-fill, or sign in with your phone for wholesale pricing, rewards and e-VAT',
         breadcrumbHome: 'Home',
         readMore: 'Read more &#8594;',
         err404Title: 'Page Not Found (404)',
@@ -2006,8 +2006,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         secPromoTitle: '優惠促銷活動',
         secPromoDesc: 'MN_PPTANSAIGON 系統即時生效的優惠方案',
         loadingPromos: '正在載入優惠活動…',
-        secPortalTitle: '線上訂購 &amp; 會員專區',
-        secPortalDesc: '使用手機號碼登入即可依價目表取得精準報價、追蹤物流進度、累積點數與申請電子增值稅發票',
+        secPortalTitle: '免登入快速結帳 &amp; 會員專區',
+        secPortalDesc: '免登入即可使用 GPS 定位自動填入地址直接下單，或使用手機登入享會員批發價、點數回饋與電子增值稅發票',
         breadcrumbHome: '首頁',
         readMore: '閱讀更多 &#8594;',
         err404Title: '找不到您開啟的頁面 (404)',
@@ -2494,6 +2494,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     } catch (e) {}
     window.addEventListener('mn:cart-updated', function(ev) {
       syncHeaderCart(ev && ev.detail ? ev.detail.count : 0);
+      var dr = document.getElementById('mn-cart-drawer');
+      if (dr && dr.classList.contains('is-open')) renderCartDrawer();
     });
     if (cartBtn) {
       cartBtn.addEventListener('click', function() {
@@ -3179,8 +3181,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }
       if (act === 'sf-mode') {
         sfFilters.mode = actEl.getAttribute('data-mn-mode') || 'all';
+        if (sfFilters.mode === 'all') {
+          activeFilterCatId = '';
+          document.querySelectorAll('#mn-db-catalogue .mn-catalogue-card').forEach(function(el) { el.classList.remove('is-selected'); });
+        }
         document.querySelectorAll('#mn-sf-quick-pills .mn-sf-pill').forEach(function(b) { b.classList.toggle('is-active', b === actEl); });
-        applyCombinedFilters(true);
+        applyCombinedFilters(sfFilters.mode !== 'all');
         return;
       }
       if (act === 'sf-reset-filters') {
@@ -3243,6 +3249,29 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       else if (id === 'mn-flt-vol') { sfFilters.vol = ev.target.value || ''; applyCombinedFilters(true); }
       else if (id === 'mn-flt-sort') { sfFilters.sort = ev.target.value || 'default'; applyCombinedFilters(true); }
       else if (id === 'mn-flt-priced') { sfFilters.priced = !!ev.target.checked; applyCombinedFilters(true); }
+      else if (ev.target && ev.target.classList && ev.target.classList.contains('mn-drawer-unit-select')) {
+        var dIdx = parseInt(ev.target.getAttribute('data-mn-idx') || '-1', 10);
+        var newUid = String(ev.target.value || '');
+        var cartArr = getLocalCart();
+        var item = cartArr[dIdx];
+        if (item && newUid) {
+          var pObj = productMap[String(item.productId)] || {};
+          var uOpt = (Array.isArray(pObj.unitOptions) && pObj.unitOptions.find(function(o) { return String(o.unitId) === newUid; })) || null;
+          var dupIdx = cartArr.findIndex(function(z, zi) { return zi !== dIdx && String(z.productId) === String(item.productId) && String(z.unitId || '') === newUid; });
+          if (dupIdx >= 0) {
+            cartArr[dupIdx].quantity = Math.min(999, Number(cartArr[dupIdx].quantity || 0) + Number(item.quantity || 1));
+            cartArr.splice(dIdx, 1);
+          } else {
+            item.unitId = newUid;
+            if (uOpt) {
+              item.unitName = uOpt.unitName;
+              item.pieceFactor = Number(uOpt.pieceFactor || 1);
+              if (uOpt.unitPrice != null) item.refPrice = uOpt.unitPrice;
+            }
+          }
+          setLocalCart(cartArr);
+        }
+      }
       else if (id === 'mn-flt-vat' || id === 'mn-flt-carton') {
         if (id === 'mn-flt-vat') sfFilters.vat = !!ev.target.checked;
         else sfFilters.carton = !!ev.target.checked;
@@ -3298,11 +3327,22 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           totalQty += qty;
           totalEst += unitP * qty;
           totalGrams += Number(p.weightGram || 0) * qty * uFactor;
+          var unitOpts = Array.isArray(p.unitOptions) ? p.unitOptions : [];
+          var unitSelectHtml = unitOpts.length > 1
+            ? '<select class="mn-drawer-unit-select" data-mn-idx="' + dIdx + '" style="margin-top:4px;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-weight:700;max-width:100%;">' +
+                unitOpts.map(function(uo) {
+                  var uoPrice = uo.unitPrice != null ? fmtVnd(displayPrice(p, uo.unitPrice)) : '';
+                  return '<option value="' + esc(uo.unitId) + '"' + (uOpt && String(uo.unitId) === String(uOpt.unitId) ? ' selected="selected"' : '') + '>' +
+                    esc(uo.label) + (uoPrice ? ' · ' + uoPrice : '') + '</option>';
+                }).join('') +
+              '</select>'
+            : '';
           return '<div class="mn-drawer-item">' +
             '<img src="' + esc(img) + '" alt="' + esc(it.productName || p.productName || '') + '" />' +
             '<div>' +
               '<strong style="font-size:13.5px;display:block;line-height:1.3;">' + esc(it.productName || p.productName || it.sku) + '</strong>' +
               '<div style="font-size:12px;color:#64748b;margin:2px 0;">SKU: ' + esc(it.sku || p.sku || '') + (uLabel ? ' · ' + esc(uLabel) : '') + (unitP ? ' · ' + fmtVnd(unitP) : '') + '</div>' +
+              unitSelectHtml +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">' +
                 '<div style="display:flex;align-items:center;gap:4px;">' +
                   '<button type="button" class="mn-cmp-btn" data-mn-act="drawer-dec" data-mn-idx="' + dIdx + '" data-mn-id="' + esc(it.productId) + '">−</button>' +

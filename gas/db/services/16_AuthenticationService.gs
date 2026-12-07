@@ -239,6 +239,7 @@ function mnAuthLoginCustomer_(input) {
   const hasFailureState = mnAuthCheckRateLimit_('CUSTOMER', phone);
   mnRegisterAllSchemas();
   const user = MN_DB.all('Users').find(u =>
+      String(u.user_id) !== 'MN_GUEST_WEB_ACTOR' &&
       mnAuthNormalizePhone_(u.phone || u.username) === phone && String(u.user_type) === 'CUSTOMER');
   if (!user || user.status !== 'ACTIVE') {
     mnAuthRecordLoginFailure_('CUSTOMER', phone);

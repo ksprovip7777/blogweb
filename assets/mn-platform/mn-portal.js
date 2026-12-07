@@ -473,6 +473,15 @@
     cart: [],
     checkout: null,
     checkoutKey: '',
+    guestPanelMode: 'auto',
+    guestAutoGpsDone: false,
+    guestProductsLoaded: false,
+    guestGpsStatus: '',
+    guestGpsIsError: false,
+    guestDraft: null,
+    guestQuote: null,
+    guestQuoteKey: '',
+    guestLastReceipt: null,
     staffCustomer: null,
     staffOrderItems: [],
     staffOrderQuote: null,
@@ -771,6 +780,295 @@
     mnDriverGpsWatchId = null;
   }
 
+  const GUEST_DRAFT_KEY = 'mn_guest_checkout_draft_v1';
+  const GUEST_ORDERS_KEY = 'mn_guest_recent_orders_v1';
+
+  function loadGuestDraft() {
+    if (state.guestDraft && typeof state.guestDraft === 'object') return state.guestDraft;
+    try {
+      const raw = JSON.parse(localStorage.getItem(GUEST_DRAFT_KEY) || '{}');
+      state.guestDraft = raw && typeof raw === 'object' ? raw : {};
+    } catch (_) { state.guestDraft = {}; }
+    return state.guestDraft;
+  }
+
+  function saveGuestDraft(patch) {
+    const cur = Object.assign({}, loadGuestDraft(), patch || {});
+    state.guestDraft = cur;
+    try { localStorage.setItem(GUEST_DRAFT_KEY, JSON.stringify(cur)); } catch (_) {}
+    return cur;
+  }
+
+  function loadGuestRecentOrders() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(GUEST_ORDERS_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function pushGuestRecentOrder(receipt) {
+    if (!receipt || !receipt.orderCode) return;
+    const list = loadGuestRecentOrders().filter(x => x.orderCode !== receipt.orderCode);
+    list.unshift({
+      orderCode: receipt.orderCode,
+      grandTotal: Number(receipt.grandTotal || 0),
+      deliveryType: receipt.deliveryType || '',
+      createdAt: new Date().toISOString(),
+      recipientSummary: receipt.recipientSummary || {}
+    });
+    try { localStorage.setItem(GUEST_ORDERS_KEY, JSON.stringify(list.slice(0, 10))); } catch (_) {}
+  }
+
+  function normalizeClientProvince(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toUpperCase();
+    if (/HO CHI MINH|TP\.?\s*HCM/.test(norm)) return 'TP. Hồ Chí Minh';
+    if (/HA NOI/.test(norm)) return 'Hà Nội';
+    if (/DA NANG/.test(norm)) return 'Đà Nẵng';
+    if (/HAI PHONG/.test(norm)) return 'Hải Phòng';
+    if (/CAN THO/.test(norm)) return 'Cần Thơ';
+    return s.replace(/^Tỉnh\s+/i, '').trim();
+  }
+
+  async function reverseGeocodeWithFallback(lat, lng) {
+    let srv = null;
+    if (typeof mnBackend2ReverseGeocode === 'function') {
+      srv = await mnBackend2ReverseGeocode(lat, lng).catch(() => null);
+    } else {
+      srv = await mnBackend2Call('mnPublicReverseGeocode', { input: { latitude: lat, longitude: lng } }).catch(() => null);
+    }
+    if (srv && srv.exact && srv.suggested && srv.suggested.province) return srv;
+
+    let fallbackGeo = null;
+    try {
+      const rBdc = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + encodeURIComponent(String(lat)) + '&longitude=' + encodeURIComponent(String(lng)) + '&localityLanguage=vi');
+      if (rBdc && rBdc.ok) {
+        const j = await rBdc.json();
+        if (j && j.principalSubdivision) {
+          const prov = normalizeClientProvince(j.principalSubdivision);
+          let dist = String(j.city || '').trim();
+          if (dist && prov && dist.toLowerCase() === prov.toLowerCase()) dist = '';
+          let w = String(j.locality || '').trim();
+          const adm = (j.localityInfo && Array.isArray(j.localityInfo.administrative))
+            ? j.localityInfo.administrative.slice().sort((a, b) => (Number(a.adminLevel) || 0) - (Number(b.adminLevel) || 0))
+            : [];
+          if (!dist) {
+            const dn = adm.find(a => Number(a.adminLevel) === 6 || /Quận|Huyện|Thị xã|Thành phố/i.test(String(a.name || '')));
+            if (dn && dn.name && dn.name !== prov) dist = String(dn.name).trim();
+          }
+          if (!w || w === dist) {
+            const wn = adm.find(a => Number(a.adminLevel) >= 8 || /Phường|Xã|Thị trấn/i.test(String(a.name || '')));
+            if (wn && wn.name) w = String(wn.name).trim();
+          }
+          fallbackGeo = { province: prov, district: dist, ward: w, address_line: '', formattedAddress: [w, dist, prov].filter(Boolean).join(', '), provider: 'BIGDATACLOUD_CLIENT' };
+        }
+      }
+    } catch (_) {}
+
+    if (!fallbackGeo || !fallbackGeo.province || !fallbackGeo.address_line) {
+      try {
+        const rNom = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(String(lat)) + '&lon=' + encodeURIComponent(String(lng)) + '&zoom=18&addressdetails=1&accept-language=vi');
+        if (rNom && rNom.ok) {
+          const jn = await rNom.json();
+          const a = (jn && jn.address) || {};
+          const prov = normalizeClientProvince(a.state || a.province || (!a.state ? a.city : '') || (fallbackGeo && fallbackGeo.province) || '');
+          let dist = String(a.city_district || a.district || a.county || a.town || a.municipality || (fallbackGeo && fallbackGeo.district) || '').trim();
+          let w = String(a.suburb || a.quarter || a.neighbourhood || a.village || a.hamlet || (fallbackGeo && fallbackGeo.ward) || '').trim();
+          if (w && dist && w.toLowerCase() === dist.toLowerCase()) w = String(a.quarter || a.neighbourhood || a.hamlet || '').trim();
+          const line = [a.house_number, a.road || a.pedestrian || a.residential || a.footway, a.building || a.amenity].filter(Boolean).join(' ').trim();
+          if (prov || line) {
+            fallbackGeo = {
+              province: prov,
+              district: dist,
+              ward: w,
+              address_line: line || (fallbackGeo && fallbackGeo.address_line) || '',
+              formattedAddress: String(jn.display_name || [line, w, dist, prov].filter(Boolean).join(', ')),
+              provider: 'NOMINATIM_CLIENT'
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (fallbackGeo && fallbackGeo.province) {
+      return Object.assign({}, srv || {}, {
+        success: true,
+        exact: true,
+        latitude: lat,
+        longitude: lng,
+        provider: fallbackGeo.provider,
+        suggested: fallbackGeo
+      });
+    }
+    return srv || { success: true, exact: false, latitude: lat, longitude: lng, provider: 'GPS_ONLY', suggested: {} };
+  }
+
+  function applyGeoResultToForm(form, lat, lng, accuracyM, geo, opts = {}) {
+    if (!form) return;
+    const setVal = (name, val, highlight) => {
+      const el = form.querySelector('[name="' + name + '"]');
+      if (!el || val == null) return;
+      el.value = String(val);
+      if (highlight && String(val).trim()) {
+        el.classList.add('mn-field-autofilled');
+        el.dataset.autofilled = '1';
+      }
+    };
+    setVal('latitude', Number(lat).toFixed(6), false);
+    setVal('longitude', Number(lng).toFixed(6), false);
+    setVal('gps_accuracy_m', accuracyM != null && Number.isFinite(Number(accuracyM)) ? Math.round(Number(accuracyM)) : '', false);
+    setVal('geocode_provider', (geo && geo.provider) || 'BROWSER_GPS', false);
+
+    const sug = (geo && geo.suggested) || {};
+    if (sug.province) setVal('province', sug.province, true);
+    if (sug.district) setVal('district', sug.district, true);
+    if (sug.ward) setVal('ward', sug.ward, true);
+
+    const lineInp = form.querySelector('[name="address_line"]');
+    const curLine = lineInp ? String(lineInp.value || '').trim() : '';
+    const lineWasAuto = !lineInp || lineInp.dataset.autofilled === '1';
+    if (sug.address_line && (!opts.preserveManualLine || !curLine || lineWasAuto)) {
+      setVal('address_line', sug.address_line, true);
+    }
+
+    const manualBox = form.querySelector('.mn-gps-manual-fallback');
+    const manualChk = form.querySelector('[name="manual_address_confirmed"]');
+    if (manualBox) manualBox.hidden = true;
+    if (manualChk) manualChk.required = false;
+
+    if (form.dataset.form === 'guest-checkout') {
+      const delSel = form.querySelector('[name="delivery_type"]');
+      const types = Array.isArray(geo && geo.availableDeliveryTypes) && geo.availableDeliveryTypes.length ? geo.availableDeliveryTypes : null;
+      if (delSel && types) {
+        const prev = delSel.value || 'STANDARD';
+        delSel.innerHTML = types.map(x => {
+          const code = String(x.deliveryType || 'STANDARD');
+          const lbl = code === 'COUNTER_PICKUP' ? 'COUNTER_PICKUP (Nhận tại kho / 0đ)' : (code === 'EXPRESS' ? 'EXPRESS (Giao hỏa tốc)' : code + ' (Giao tận nơi)');
+          return '<option value="' + esc(code) + '"' + (code === prev ? ' selected' : '') + '>' + esc(lbl) + '</option>';
+        }).join('');
+      }
+      saveGuestDraft(Object.fromEntries(new FormData(form).entries()));
+      state.guestQuote = null;
+      state.guestQuoteKey = '';
+      const qBox = $('#mn-guest-quote-box');
+      if (qBox) qBox.innerHTML = '';
+    }
+  }
+
+  async function captureGpsIntoForm(form, opts = {}) {
+    if (!form) return;
+    const statusEl = form.querySelector('.mn-gps-status');
+    const btnEl = form.querySelector('[data-action="gps-fill-form"]');
+    const setStatus = (html, isErr, isOk) => {
+      if (form.dataset.form === 'guest-checkout') {
+        state.guestGpsStatus = html;
+        state.guestGpsIsError = !!isErr;
+      }
+      if (!statusEl) return;
+      statusEl.innerHTML = html;
+      statusEl.classList.toggle('is-error', !!isErr);
+      statusEl.classList.toggle('is-ok', !!isOk && !isErr);
+    };
+
+    if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
+      const m = 'Trình duyệt không hỗ trợ định vị GPS. Vui lòng nhập đầy đủ Tỉnh/Quận/Phường/Số nhà và tích xác nhận.';
+      setStatus(esc(m), true, false);
+      const mb = form.querySelector('.mn-gps-manual-fallback');
+      if (mb) mb.hidden = false;
+      return;
+    }
+
+    if (btnEl) btnBusy(btnEl, true);
+    setStatus('⏳ Đang xin quyền định vị GPS &amp; tự đề xuất địa chỉ giao hàng…', false, false);
+    try {
+      const pos = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 60000
+        });
+      });
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const acc = pos.coords.accuracy;
+      const geo = await reverseGeocodeWithFallback(lat, lng);
+      applyGeoResultToForm(form, lat, lng, acc, geo, opts);
+      const mapUrl = 'https://maps.google.com/?q=' + encodeURIComponent(lat.toFixed(6) + ',' + lng.toFixed(6));
+      const sug = (geo && geo.suggested) || {};
+      const hasSug = Boolean(sug.province || sug.district || sug.ward || sug.address_line);
+      const sugText = hasSug
+        ? ('Đã đề xuất: <strong>' + esc(sug.formattedAddress || [sug.address_line, sug.ward, sug.district, sug.province].filter(Boolean).join(', ')) + '</strong>' +
+           (geo && geo.deliveryZone ? ' · Vùng giao: <span class="mn-pill">' + esc(geo.deliveryZone) + '</span>' : '') +
+           ' <small class="mn-muted">(Vui lòng kiểm tra lại số nhà nếu cần)</small>')
+        : 'Đã ghi nhận tọa độ GPS, nhưng chưa tra được tên đường tự động — vui lòng điền/kiểm tra ô địa chỉ bên dưới.';
+      setStatus(
+        '✓ Tọa độ: <strong>' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '</strong>' +
+        (acc ? ' (±' + Math.round(acc) + 'm)' : '') +
+        ' · <a href="' + mapUrl + '" target="_blank" rel="noopener noreferrer">Xem bản đồ</a><br>' + sugText,
+        false,
+        true
+      );
+      if (form.dataset.form === 'guest-checkout') saveGuestDraft({ _gpsMapsUrl: mapUrl });
+    } catch (err) {
+      const code = err && err.code;
+      const msg = code === 1
+        ? 'Trình duyệt chưa cấp quyền vị trí GPS. Vui lòng cho phép Vị trí trên thanh trình duyệt rồi bấm thử lại, hoặc nhập chính xác địa chỉ & tích xác nhận bên dưới.'
+        : 'Không lấy được tọa độ GPS (' + ((err && err.message) || 'hết thời gian chờ') + '). Vui lòng thử lại hoặc nhập chính xác địa chỉ bên dưới.';
+      setStatus('⚠️ ' + esc(msg), true, false);
+      const mb = form.querySelector('.mn-gps-manual-fallback');
+      if (mb) mb.hidden = false;
+      if (!opts.silentPermissionDenied) note(msg, true);
+    } finally {
+      if (btnEl) btnBusy(btnEl, false);
+    }
+  }
+
+  async function ensureGuestPublicCatalogLoaded() {
+    if (state.products.length || state.guestProductsLoaded) return;
+    state.guestProductsLoaded = true;
+    try {
+      const sf = await (typeof mnBackend2PublicStorefront === 'function'
+        ? mnBackend2PublicStorefront()
+        : mnBackend2Call('mnPublicStorefront', {}));
+      if (sf && Array.isArray(sf.products)) {
+        state.products = sf.products.map(p => ({
+          productId: p.productId,
+          sku: p.sku,
+          barcode: p.barcode || '',
+          productName: p.productName,
+          categoryId: p.categoryId,
+          categoryName: p.categoryName,
+          unitId: p.unitId,
+          unitName: p.unitName,
+          refPrice: p.publicUnitPrice != null ? p.publicUnitPrice : null,
+          weightGram: p.weightGram || 0,
+          volumeMl: p.volumeMl || 0,
+          material: p.material || '',
+          cartonQuantity: p.cartonQuantity || '',
+          packaging: p.packaging || null,
+          unitOptions: Array.isArray(p.unitOptions) ? p.unitOptions : [],
+          priceTiers: Array.isArray(p.priceTiers) ? p.priceTiers : []
+        }));
+        if (state.cart.length && !state.customer && state.view === 'customer') {
+          render();
+        }
+      }
+    } catch (_) {}
+  }
+
+  function refreshActiveCartView() {
+    if (state.customer && state.view === 'customer') {
+      return loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+    }
+    if (!state.customer && state.view === 'customer') {
+      state.guestQuote = null;
+      state.guestQuoteKey = '';
+      render();
+    }
+    return Promise.resolve();
+  }
+
   function staffRoles() {
     const u = (state.staff && state.staff.user) || {};
     return Array.isArray(u.roleCodes) ? u.roleCodes : [];
@@ -1017,8 +1315,223 @@
     }
   }
 
+  function buildGuestCartHtml() {
+    const rows = state.cart;
+    let estSum = 0, totalGrams = 0, totalCartons = 0;
+    rows.forEach(x => {
+      const prod = state.products.find(pr => pr.productId === x.productId) || {};
+      const uOpt = (Array.isArray(prod.unitOptions) && prod.unitOptions.find(o => String(o.unitId) === String(x.unitId))) || null;
+      const qty = Number(x.quantity || 0);
+      const uPrice = uOpt && uOpt.unitPrice != null ? Number(uOpt.unitPrice) : (x.refPrice != null ? Number(x.refPrice) : (prod.refPrice != null ? Number(prod.refPrice) : null));
+      const pFactor = Number((uOpt && uOpt.pieceFactor) || x.pieceFactor || 1);
+      if (uPrice != null) estSum += Math.round(uPrice * qty);
+      totalGrams += Number(prod.weightGram || 0) * qty * pFactor;
+      if (prod.cartonQuantity && Number(prod.cartonQuantity) > 0) totalCartons += (qty * pFactor) / Number(prod.cartonQuantity);
+    });
+    const shipGoal = 500000;
+    const shipPct = Math.min(100, Math.round((estSum / shipGoal) * 100));
+    return (rows.length
+      ? '<div class="mn-address" style="background:#f0fdfa;border-color:#ccfbf1;margin-bottom:10px;">' +
+          '<strong>' + (estSum >= shipGoal ? '✓ Đạt ngưỡng ưu đãi vận chuyển (≥ 500.000đ)' : '🚚 Thêm ' + money(Math.max(0, shipGoal - estSum)) + ' để chạm mốc ưu đãi vận chuyển 500.000đ') + '</strong>' +
+          '<div style="height:6px;background:#cbd5e1;border-radius:999px;overflow:hidden;margin-top:6px;"><div style="height:100%;width:' + shipPct + '%;background:#0f766e;"></div></div>' +
+          (totalGrams > 0 || totalCartons > 0 ? '<p class="mn-muted" style="margin:6px 0 0;font-size:12.5px;">Quy đổi đóng gói: ' + (totalCartons > 0 ? (Math.round(totalCartons * 100) / 100) + ' thùng · ' : '') + (totalGrams > 0 ? '~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '') + '</p>' : '') +
+        '</div>' +
+        '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SKU · ĐVT · Quy cách</th><th>SL</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+        rows.map((x, i) => {
+          const prod = state.products.find(pr => pr.productId === x.productId) || {};
+          const unitOpts = Array.isArray(prod.unitOptions) ? prod.unitOptions : [];
+          const uOpt = unitOpts.find(o => String(o.unitId) === String(x.unitId)) || null;
+          const uPrice = uOpt && uOpt.unitPrice != null ? Number(uOpt.unitPrice) : (x.refPrice != null ? Number(x.refPrice) : (prod.refPrice != null ? Number(prod.refPrice) : null));
+          const uLabel = (uOpt && uOpt.unitName) || x.unitName || prod.unitName || '';
+          const cQty = prod.cartonQuantity || x.cartonQuantity;
+          const unitSelHtml = unitOpts.length > 1
+            ? '<select class="mn-cust-cart-unit" data-index="' + i + '" style="margin-top:4px;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--mn-line);">' +
+                unitOpts.map(uo => '<option value="' + esc(uo.unitId) + '"' + (String(uo.unitId) === String(x.unitId || prod.unitId) ? ' selected' : '') + '>' + esc(uo.label) + (uo.unitPrice != null ? ' · ' + money(uo.unitPrice) : '') + '</option>').join('') +
+              '</select>'
+            : (uLabel ? '<br><small class="mn-muted">ĐVT: ' + esc(uLabel) + '</small>' : '');
+          return '<tr><td><strong>' + esc(x.productName) + '</strong></td>' +
+            '<td>' + esc(x.sku || prod.sku || '') + ((prod.packaging && prod.packaging.formula) ? '<br><small class="mn-muted">' + esc(prod.packaging.formula) + '</small>' : (cQty ? '<br><small class="mn-muted">' + Number(cQty) + '/thùng</small>' : '')) + unitSelHtml + '</td>' +
+            '<td><div class="mn-qty-stepper">' +
+              '<button type="button" class="mn-qty-btn" data-action="cart-dec" data-index="' + i + '" aria-label="Giảm số lượng">−</button>' +
+              '<input class="mn-cart-qty" type="number" inputmode="numeric" min="1" max="999" value="' + Number(x.quantity) + '" data-index="' + i + '">' +
+              '<button type="button" class="mn-qty-btn" data-action="cart-inc" data-index="' + i + '" aria-label="Tăng số lượng">+</button>' +
+              (cQty && Number(cQty) > 1 && (!uOpt || uOpt.canonicalCode === 'CAI') ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="cart-add-carton" data-index="' + i + '" data-cq="' + Number(cQty) + '" title="Cộng 1 thùng">+' + Number(cQty) + '</button>' : '') +
+            '</div></td>' +
+            '<td>' + (uPrice != null ? money(uPrice) + '<br><strong>' + money(Math.round(uPrice * Number(x.quantity || 1))) + '</strong>' : '<small class="mn-muted">Báo giá máy chủ</small>') + '</td>' +
+            '<td><button type="button" class="mn-link" data-action="remove-cart" data-index="' + i + '">Xóa</button></td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="mn-address"><p class="mn-muted" style="margin:0 0 8px;">Giỏ hàng hiện đang trống. Hãy chọn sản phẩm bên trên hoặc dán nhanh mã SKU bên dưới để đặt ngay không cần đăng nhập.</p>' +
+        '<a class="mn-btn mn-primary mn-btn-sm" href="#section-catalogue">📂 Chọn sản phẩm từ Catalogue</a></div>') +
+      '<details class="mn-register-box mn-mt-sm"><summary>⚡ Nhập nhanh nhiều mã SKU (dán từ Excel: Mã_SKU [Tab] Số_lượng)</summary>' +
+        '<textarea id="mn-cust-bulk-sku" rows="3" placeholder="VTC223-1\t10\nVTC109-5T\t6"></textarea>' +
+        '<div class="mn-row-actions mn-mt-sm"><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="cust-bulk-sku-add">+ Thêm hàng loạt vào giỏ</button></div>' +
+      '</details>';
+  }
+
+  function renderGuestQuoteHtml(q) {
+    if (!q) return '';
+    return '<div class="mn-address mn-mt-sm" style="border-color:#0f766e;background:#f8fafc;">' +
+      '<h4 style="margin:0 0 8px;">📋 Báo giá chính thức từ máy chủ (Khách lẻ Website)</h4>' +
+      '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SL · ĐVT</th><th>Đơn giá</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
+      (q.lines || []).map(x =>
+        '<tr><td><strong>' + esc(x.productName) + '</strong><br><small class="mn-muted">' + esc(x.sku) + '</small></td>' +
+        '<td>' + Number(x.quantity) + ' ' + esc(x.unitCode || '') + '</td>' +
+        '<td>' + money(x.unitPrice) + (x.priceListCode ? '<br><small class="mn-muted">' + esc(x.priceListCode) + '</small>' : '') + '</td>' +
+        '<td>' + money(x.taxAmount) + ' (' + Number(x.taxRate || 0) + '%)</td>' +
+        '<td><strong>' + money(x.lineTotal) + '</strong></td></tr>'
+      ).join('') +
+      '</tbody></table></div>' +
+      '<p class="mn-mt-sm" style="margin-bottom:4px;">Tạm tính: <strong>' + money(q.subtotal || 0) + '</strong> · VAT: <strong>' + money(q.taxTotal || 0) + '</strong> · Phí giao: <strong>' + money(q.deliveryFee || 0) + '</strong>' +
+        (q.deliveryZone ? ' <span class="mn-pill">' + esc(q.deliveryZone) + '</span>' : '') + '</p>' +
+      (q.deliveryRulePending || q.taxRulePending ? '<p class="mn-muted" style="font-size:12.5px;margin:0 0 6px;">ℹ️ ' + esc([q.taxRulePending ? 'Thuế VAT sẽ được nhân viên xác nhận nếu xuất HĐĐT' : '', q.deliveryRulePending ? 'Phí giao chính xác sẽ được cửa hàng báo lại theo tọa độ GPS' : ''].filter(Boolean).join(' · ')) + '</p>' : '') +
+      '<h3 style="margin:0;color:#0f766e;">Tổng thanh toán: ' + money(q.grandTotal || 0) + '</h3>' +
+    '</div>';
+  }
+
+  function renderGuestCheckoutView() {
+    const draft = loadGuestDraft();
+    const rec = state.guestLastReceipt;
+    const recent = loadGuestRecentOrders();
+    const delType = String(draft.delivery_type || 'STANDARD').toUpperCase();
+    const isCounter = delType === 'COUNTER_PICKUP';
+    const hasCoords = draft.latitude !== '' && draft.latitude != null && draft.longitude !== '' && draft.longitude != null;
+    const delTypes = [
+      { deliveryType: 'STANDARD', label: 'STANDARD (Giao hàng tận nơi)' },
+      { deliveryType: 'EXPRESS', label: 'EXPRESS (Giao nhanh nội thành)' },
+      { deliveryType: 'COUNTER_PICKUP', label: 'COUNTER_PICKUP (Nhận tại kho / 0đ)' }
+    ];
+    const receiptHtml = rec
+      ? '<div id="mn-guest-receipt-box" class="mn-guest-receipt mn-mb">' +
+          '<div class="mn-panel-title"><h3 style="margin:0;color:#065f46;">✅ Đặt hàng thành công! Mã đơn: ' + esc(rec.orderCode) + '</h3>' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="guest-copy-receipt">📋 Copy gửi Zalo</button>' +
+          '</div>' +
+          '<p style="margin:0;">Người nhận: <strong>' + esc((rec.recipientSummary && rec.recipientSummary.recipientName) || '') + '</strong> · SĐT: <strong>' + esc((rec.recipientSummary && rec.recipientSummary.recipientPhone) || '') + '</strong></p>' +
+          (rec.recipientSummary && rec.recipientSummary.addressLine
+            ? '<p style="margin:0;">Giao tới: ' + esc([rec.recipientSummary.addressLine, rec.recipientSummary.ward, rec.recipientSummary.district, rec.recipientSummary.province].filter(Boolean).join(', ')) +
+              (rec.recipientSummary.latitude !== '' && rec.recipientSummary.latitude != null
+                ? ' · <a href="https://maps.google.com/?q=' + encodeURIComponent(rec.recipientSummary.latitude + ',' + rec.recipientSummary.longitude) + '" target="_blank" rel="noopener noreferrer">📍 GPS</a>' : '') + '</p>'
+            : '') +
+          '<p style="margin:0;">Số dòng hàng: <strong>' + Number(rec.itemCount || 0) + '</strong> · Tổng thanh toán: <strong style="font-size:16px;color:#0f766e;">' + money(rec.grandTotal || 0) + '</strong> · Trạng thái: ' + statusBadge(rec.fulfillmentStatus || 'DRAFT') + '</p>' +
+        '</div>'
+      : '';
+
+    const formHtml = state.cart.length
+      ? '<form id="mn-guest-checkout-form" class="mn-form-grid mn-mt" data-form="guest-checkout">' +
+          '<h3 class="mn-span-2" style="margin:4px 0 0;">🚚 Thông tin nhận hàng bắt buộc (Không cần đăng nhập)</h3>' +
+          '<input type="hidden" name="gps_accuracy_m" value="' + esc(draft.gps_accuracy_m || '') + '">' +
+          '<input type="hidden" name="geocode_provider" value="' + esc(draft.geocode_provider || '') + '">' +
+          '<label>Họ tên người nhận <span class="mn-req-star">*</span><input name="recipient_name" minlength="2" maxlength="120" required value="' + esc(draft.recipient_name || '') + '" placeholder="Nguyễn Văn A / Cô Tư…"></label>' +
+          '<label>Số điện thoại nhận hàng <span class="mn-req-star">*</span><input name="recipient_phone" inputmode="tel" required value="' + esc(draft.recipient_phone || '') + '" placeholder="09xx xxx xxx"></label>' +
+          '<label>Email xác nhận (tùy chọn)<input name="email" type="email" value="' + esc(draft.email || '') + '" placeholder="name@example.com"></label>' +
+          '<label>Hình thức giao nhận <span class="mn-req-star">*</span><select name="delivery_type" required>' +
+            delTypes.map(dt => '<option value="' + esc(dt.deliveryType) + '"' + (dt.deliveryType === delType ? ' selected' : '') + '>' + esc(dt.label) + '</option>').join('') +
+          '</select></label>' +
+          '<div class="mn-guest-delivery-fields mn-span-2 mn-form-grid"' + (isCounter ? ' hidden' : '') + '>' +
+            '<div class="mn-gps-card">' +
+              '<div class="mn-gps-card-head">' +
+                '<strong>📍 Định vị GPS &amp; Tự động điền địa chỉ giao hàng</strong>' +
+                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="gps-fill-form">📍 Lấy vị trí GPS &amp; Tự điền địa chỉ</button>' +
+              '</div>' +
+              '<div class="mn-gps-status' + (state.guestGpsIsError ? ' is-error' : (hasCoords ? ' is-ok' : '')) + '">' +
+                (state.guestGpsStatus || (hasCoords
+                  ? ('✓ Đã lưu tọa độ GPS: <strong>' + esc(draft.latitude + ', ' + draft.longitude) + '</strong>' + (draft._gpsMapsUrl ? ' · <a href="' + esc(draft._gpsMapsUrl) + '" target="_blank" rel="noopener noreferrer">Xem bản đồ</a>' : ''))
+                  : 'Bấm <strong>Lấy vị trí GPS &amp; Tự điền địa chỉ</strong> để xin tọa độ hiện tại và tự động đề xuất Tỉnh/Quận/Phường/Số nhà.')) +
+              '</div>' +
+            '</div>' +
+            '<label>Tỉnh / Thành phố <span class="mn-req-star">*</span><input name="province" minlength="2"' + (isCounter ? '' : ' required') + ' value="' + esc(draft.province || '') + '" placeholder="VD: TP. Hồ Chí Minh"></label>' +
+            '<label>Quận / Huyện <span class="mn-req-star">*</span><input name="district" minlength="2"' + (isCounter ? '' : ' required') + ' value="' + esc(draft.district || '') + '" placeholder="VD: Quận 6"></label>' +
+            '<label>Phường / Xã <span class="mn-req-star">*</span><input name="ward" minlength="2"' + (isCounter ? '' : ' required') + ' value="' + esc(draft.ward || '') + '" placeholder="VD: Phường 1"></label>' +
+            '<label>Địa chỉ chi tiết (Số nhà, tên đường) <span class="mn-req-star">*</span><input name="address_line" minlength="5"' + (isCounter ? '' : ' required') + ' value="' + esc(draft.address_line || '') + '" placeholder="VD: 136 Bãi Sậy (kiểm tra đúng số nhà sau khi GPS điền)"></label>' +
+            '<label>Vĩ độ GPS (Latitude)<input name="latitude" type="number" step="any" value="' + esc(draft.latitude || '') + '" placeholder="Tự điền từ GPS"></label>' +
+            '<label>Kinh độ GPS (Longitude)<input name="longitude" type="number" step="any" value="' + esc(draft.longitude || '') + '" placeholder="Tự điền từ GPS"></label>' +
+            '<div class="mn-gps-manual-fallback mn-span-2"' + (hasCoords || isCounter ? ' hidden' : '') + ' style="padding:8px 10px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;">' +
+              '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">' +
+                '<input type="checkbox" name="manual_address_confirmed" value="1"' + (draft.manual_address_confirmed ? ' checked' : '') + '> ' +
+                'Thiết bị chưa lấy được GPS — tôi xác nhận đã kiểm tra và nhập đầy đủ chính xác địa chỉ giao hàng <span class="mn-req-star">*</span>' +
+              '</label>' +
+            '</div>' +
+            '<label>Khung giờ nhận hàng<input name="delivery_time_note" value="' + esc(draft.delivery_time_note || '') + '" placeholder="VD: 8h30–11h30 hoặc Giờ hành chính"></label>' +
+            '<label>Chỉ dẫn giao / Hẻm / Điểm đỗ xe<input name="access_instructions" value="' + esc(draft.access_instructions || '') + '" placeholder="VD: Hẻm xe ba gác, cổng xanh…"></label>' +
+            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="truck_access" value="1"' + (draft.truck_access ? ' checked' : '') + '> Xe tải nhỏ tiếp cận được</label>' +
+            '<label>Lưu ý hàng dễ vỡ<input name="fragile_handling_note" value="' + esc(draft.fragile_handling_note || '') + '" placeholder="VD: Đóng thùng xốp chống sốc"></label>' +
+          '</div>' +
+          '<label>Thời gian giao mong muốn<input type="datetime-local" name="requested_delivery_at" value="' + esc(draft.requested_delivery_at || '') + '"></label>' +
+          '<label>Ghi chú đơn hàng<input name="customer_note" value="' + esc(draft.customer_note || '') + '" placeholder="Ghi chú xuất hóa đơn VAT hoặc dặn shipper…"></label>' +
+          '<div id="mn-guest-quote-box" class="mn-span-2">' + renderGuestQuoteHtml(state.guestQuote) + '</div>' +
+          '<div class="mn-actions-row mn-span-2">' +
+            '<button class="mn-btn mn-outline" type="submit">🔍 Kiểm tra báo giá &amp; Phí giao</button>' +
+            '<button class="mn-btn mn-primary" type="button" data-action="guest-place-order">✅ Xác nhận Đặt Hàng Ngay (Không cần đăng nhập)</button>' +
+          '</div>' +
+        '</form>'
+      : '';
+
+    const recentHtml = recent.length
+      ? '<div class="mn-address mn-mt"><h4>📜 Đơn đặt gần đây trên thiết bị này (' + recent.length + ')</h4>' +
+          recent.slice(0, 5).map(r =>
+            '<p style="margin:4px 0;font-size:13px;"><strong>' + esc(r.orderCode) + '</strong> · ' + money(r.grandTotal) + ' · ' + esc((r.recipientSummary && r.recipientSummary.recipientName) || '') + ' · <small class="mn-muted">' + esc(shortDate(r.createdAt)) + '</small></p>'
+          ).join('') +
+        '</div>'
+      : '';
+
+    return receiptHtml + buildGuestCartHtml() + formHtml + recentHtml;
+  }
+
   function renderAuth(isStaff) {
     const allowSwitch = hostPortalAttr() !== 'staff';
+    if (!isStaff) {
+      const showGuest = state.guestPanelMode === 'checkout' ||
+        (state.guestPanelMode === 'auto' && (state.cart.length > 0 || !!state.guestLastReceipt));
+      const switcher =
+        '<div class="mn-auth-mode-switch" role="tablist" aria-label="Chọn hình thức mua hàng">' +
+          '<button type="button" class="mn-auth-mode-btn' + (showGuest ? ' active' : '') + '" data-action="guest-panel-mode" data-mode="checkout">🛍️ Đặt hàng không cần đăng nhập <span class="mn-pill">' + cartCount() + '</span></button>' +
+          '<button type="button" class="mn-auth-mode-btn' + (!showGuest ? ' active' : '') + '" data-action="guest-panel-mode" data-mode="auth">🔐 Đăng nhập / Thành viên</button>' +
+          (allowSwitch && urlWantsStaffPortal() ? '<button type="button" class="mn-auth-mode-btn" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + '</button>' : '') +
+        '</div>';
+      if (showGuest) {
+        return (
+          '<section class="mn-panel">' +
+            switcher +
+            '<span class="mn-kicker">GUEST CHECKOUT · KHÔNG CẦN ĐĂNG NHẬP</span>' +
+            '<h2>Giỏ hàng &amp; Đặt giao hàng trực tiếp</h2>' +
+            renderGuestCheckoutView() +
+            (allowSwitch ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>' : '') +
+          '</section>'
+        );
+      }
+      return (
+        '<div class="mn-auth-grid">' +
+          '<section class="mn-panel">' +
+            switcher +
+            '<span class="mn-kicker">' + esc(t('customerAccess')) + '</span>' +
+            '<h2>' + esc(t('customerTitle')) + '</h2>' +
+            '<form data-form="customer-login">' +
+              '<label>' + esc(t('phone')) + '<input name="phone" inputmode="tel" required autocomplete="username" placeholder="09xx xxx xxx"></label>' +
+              '<label>' + esc(t('password')) + '<input name="password" type="password" required autocomplete="current-password"></label>' +
+              '<button class="mn-btn mn-primary" type="submit">' + esc(t('loginBtn')) + '</button>' +
+            '</form>' +
+            '<details class="mn-register-box"><summary>' + esc(t('registerSummary')) + '</summary>' +
+              '<form data-form="register">' +
+                '<label>' + esc(t('fullName')) + '<input name="fullName" minlength="2" maxlength="120" required></label>' +
+                '<label>' + esc(t('phone')) + '<input name="phone" inputmode="tel" required></label>' +
+                '<label>' + esc(t('emailOpt')) + '<input name="email" type="email"></label>' +
+                '<label>' + esc(t('pwdMin')) + '<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>' +
+                '<button class="mn-btn mn-primary" type="submit">' + esc(t('createAccount')) + '</button>' +
+              '</form></details>' +
+          '</section>' +
+          '<aside class="mn-panel mn-aside">' +
+            '<h3>🛍️ Mua nhanh không cần tài khoản</h3>' +
+            '<p>Bạn có thể chọn sản phẩm, lấy tọa độ GPS để tự động điền địa chỉ giao hàng và gửi đơn ngay lập tức mà không cần đăng ký mật khẩu.</p>' +
+            '<button type="button" class="mn-btn mn-outline" data-action="guest-panel-mode" data-mode="checkout">Mở giỏ hàng &amp; Đặt ngay →</button>' +
+            '<h3 class="mn-mt">' + esc(t('asideTitle')) + '</h3>' +
+            '<p>' + esc(t('asideDesc')) + '</p>' +
+            (allowSwitch
+              ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>'
+              : '') +
+          '</aside>' +
+        '</div>'
+      );
+    }
+
     const switcherHtml = (allowSwitch && (isStaff || urlWantsStaffPortal()))
       ? '<div class="mn-auth-mode-switch" role="tablist" aria-label="Chọn cổng đăng nhập">' +
           '<button type="button" class="mn-auth-mode-btn' + (!isStaff ? ' active' : '') + '" data-action="switch-portal-mode" data-mode="customer">' + esc(t('portalTabCustomer')) + '</button>' +
@@ -1029,32 +1542,18 @@
       '<div class="mn-auth-grid">' +
         '<section class="mn-panel">' +
           switcherHtml +
-          '<span class="mn-kicker">' + esc(isStaff ? 'STAFF ACCESS' : t('customerAccess')) + '</span>' +
-          '<h2>' + esc(isStaff ? 'Đăng nhập nhân viên / Quản trị' : t('customerTitle')) + '</h2>' +
-          '<form data-form="' + (isStaff ? 'staff-login' : 'customer-login') + '">' +
-            '<label>' + esc(isStaff ? 'Số điện thoại' : t('phone')) + '<input name="phone" inputmode="tel" required autocomplete="username" placeholder="09xx xxx xxx"></label>' +
-            '<label>' + esc(isStaff ? 'Mật khẩu' : t('password')) + '<input name="password" type="password" required autocomplete="current-password"></label>' +
-            '<button class="mn-btn mn-primary" type="submit">' + esc(isStaff ? 'Đăng nhập' : t('loginBtn')) + '</button>' +
+          '<span class="mn-kicker">STAFF ACCESS</span>' +
+          '<h2>Đăng nhập nhân viên / Quản trị</h2>' +
+          '<form data-form="staff-login">' +
+            '<label>Số điện thoại<input name="phone" inputmode="tel" required autocomplete="username" placeholder="09xx xxx xxx"></label>' +
+            '<label>Mật khẩu<input name="password" type="password" required autocomplete="current-password"></label>' +
+            '<button class="mn-btn mn-primary" type="submit">Đăng nhập</button>' +
           '</form>' +
-          (isStaff
-            ? '<p class="mn-muted mn-mt">Tài khoản nhân viên / Admin (VD: 0981500400) được phân quyền RBAC trên Backend 2.</p>'
-            : '<details class="mn-register-box"><summary>' + esc(t('registerSummary')) + '</summary>' +
-                '<form data-form="register">' +
-                  '<label>' + esc(t('fullName')) + '<input name="fullName" minlength="2" maxlength="120" required></label>' +
-                  '<label>' + esc(t('phone')) + '<input name="phone" inputmode="tel" required></label>' +
-                  '<label>' + esc(t('emailOpt')) + '<input name="email" type="email"></label>' +
-                  '<label>' + esc(t('pwdMin')) + '<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>' +
-                  '<button class="mn-btn mn-primary" type="submit">' + esc(t('createAccount')) + '</button>' +
-                '</form></details>') +
+          '<p class="mn-muted mn-mt">Tài khoản nhân viên / Admin (VD: 0981500400) được phân quyền RBAC trên Backend 2.</p>' +
         '</section>' +
         '<aside class="mn-panel mn-aside">' +
-          '<h3>' + esc(isStaff ? 'Quyền và bảo mật' : t('asideTitle')) + '</h3>' +
-          '<p>' + esc(isStaff
-            ? 'Mọi nghiệp vụ đều được kiểm tra phiên đăng nhập, phân quyền RBAC và phạm vi dữ liệu ngay tại Backend 2.'
-            : t('asideDesc')) + '</p>' +
-          (allowSwitch && !isStaff
-            ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>'
-            : '') +
+          '<h3>Quyền và bảo mật</h3>' +
+          '<p>Mọi nghiệp vụ đều được kiểm tra phiên đăng nhập, phân quyền RBAC và phạm vi dữ liệu ngay tại Backend 2.</p>' +
         '</aside>' +
       '</div>'
     );
@@ -1137,7 +1636,25 @@
       if (state.staff) loadStaff(state.activeStaffTab || defaultStaffTab());
     } else {
       viewEl.innerHTML = state.customer ? renderCustomerHome() : renderAuth(false);
-      if (state.customer) loadCustomer(state.activeCustomerTab || 'catalog');
+      if (state.customer) {
+        loadCustomer(state.activeCustomerTab || 'catalog');
+      } else {
+        const gf = $('#mn-guest-checkout-form');
+        if (gf) {
+          ensureGuestPublicCatalogLoaded();
+          if (state.cart.length && !state.guestAutoGpsDone) {
+            state.guestAutoGpsDone = true;
+            const d = loadGuestDraft();
+            const isCounter = String(d.delivery_type || 'STANDARD').toUpperCase() === 'COUNTER_PICKUP';
+            if (!isCounter && (d.latitude == null || d.latitude === '') && navigator.geolocation) {
+              setTimeout(() => {
+                const liveForm = $('#mn-guest-checkout-form');
+                if (liveForm) captureGpsIntoForm(liveForm, { silentPermissionDenied: true, preserveManualLine: true });
+              }, 80);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1395,12 +1912,22 @@
           (!addresses.length
             ? '<details class="mn-register-box mn-mt"><summary>+ Hoặc thêm địa chỉ giao hàng tận nơi</summary>' +
                 '<form class="mn-form-grid mn-mt-sm" data-form="address" data-checkout-after="1">' +
-                  '<label>Người nhận<input name="recipient_name" required></label>' +
-                  '<label>Điện thoại<input name="recipient_phone" inputmode="tel" required></label>' +
-                  '<label>Tỉnh / Thành phố<input name="province" required></label>' +
-                  '<label>Quận / Huyện<input name="district"></label>' +
-                  '<label>Phường / Xã<input name="ward"></label>' +
-                  '<label>Địa chỉ chi tiết<input name="address_line" required></label>' +
+                  '<div class="mn-gps-card">' +
+                    '<div class="mn-gps-card-head"><strong>📍 Tọa độ GPS &amp; Đề xuất địa chỉ tự động</strong>' +
+                      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="gps-fill-form">📍 Lấy vị trí GPS &amp; Tự điền</button>' +
+                    '</div>' +
+                    '<div class="mn-gps-status"></div>' +
+                  '</div>' +
+                  '<input type="hidden" name="gps_accuracy_m">' +
+                  '<input type="hidden" name="geocode_provider">' +
+                  '<label>Người nhận <span class="mn-req-star">*</span><input name="recipient_name" required></label>' +
+                  '<label>Điện thoại <span class="mn-req-star">*</span><input name="recipient_phone" inputmode="tel" required></label>' +
+                  '<label>Tỉnh / Thành phố <span class="mn-req-star">*</span><input name="province" required></label>' +
+                  '<label>Quận / Huyện <span class="mn-req-star">*</span><input name="district" required></label>' +
+                  '<label>Phường / Xã <span class="mn-req-star">*</span><input name="ward" required></label>' +
+                  '<label>Địa chỉ chi tiết <span class="mn-req-star">*</span><input name="address_line" minlength="5" required></label>' +
+                  '<label>Vĩ độ GPS<input name="latitude" type="number" step="any"></label>' +
+                  '<label>Kinh độ GPS<input name="longitude" type="number" step="any"></label>' +
                   '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu địa chỉ &amp; Tiếp tục</button>' +
                 '</form></details>'
             : '');
@@ -1483,6 +2010,12 @@
               '</div></article>';
           }).join('') + '</div>' +
           '<form class="mn-form-grid" data-form="address">' +
+            '<div class="mn-gps-card">' +
+              '<div class="mn-gps-card-head"><strong>📍 Định vị GPS &amp; Tự động đề xuất địa chỉ</strong>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="gps-fill-form">📍 Lấy vị trí GPS &amp; Tự điền</button>' +
+              '</div>' +
+              '<div class="mn-gps-status"></div>' +
+            '</div>' +
             '<label>Người nhận<input name="recipient_name" required></label>' +
             '<label>Điện thoại<input name="recipient_phone" inputmode="tel" required></label>' +
             '<label>Tỉnh / Thành phố<input name="province" required></label>' +
@@ -1644,6 +2177,159 @@
               '</form>' +
             '</details>'
           : '<p class="mn-muted">Đơn đã hủy; không xuất hóa đơn VAT.</p>'));
+  }
+
+  function normalizeVnPhoneClient(raw) {
+    let digits = String(raw || '').trim().replace(/[\s().-]+/g, '');
+    if (digits.startsWith('+84')) digits = '0' + digits.slice(3);
+    else if (digits.startsWith('84') && digits.length >= 10) digits = '0' + digits.slice(2);
+    return digits;
+  }
+
+  function collectAndValidateGuestForm(form, requireDeliveryVerification) {
+    if (!form) throw new Error('Không tìm thấy biểu mẫu đặt hàng.');
+    if (!state.cart.length) throw new Error('Giỏ hàng đang trống. Vui lòng thêm sản phẩm trước khi đặt.');
+    const raw = Object.fromEntries(new FormData(form).entries());
+    saveGuestDraft(Object.assign({}, raw, {
+      truck_access: Boolean(form.querySelector('[name="truck_access"]') && form.querySelector('[name="truck_access"]').checked),
+      manual_address_confirmed: Boolean(form.querySelector('[name="manual_address_confirmed"]') && form.querySelector('[name="manual_address_confirmed"]').checked)
+    }));
+
+    const dType = String(raw.delivery_type || 'STANDARD').trim().toUpperCase();
+    const isCounter = dType === 'COUNTER_PICKUP';
+
+    if (typeof form.checkValidity === 'function' && !form.checkValidity()) {
+      form.reportValidity();
+      throw new Error('Vui lòng điền đầy đủ các trường thông tin giao hàng bắt buộc (*).');
+    }
+
+    const rName = String(raw.recipient_name || '').trim();
+    if (rName.length < 2) {
+      const el = form.querySelector('[name="recipient_name"]');
+      if (el) el.focus();
+      throw new Error('Vui lòng nhập đầy đủ họ tên người nhận (tối thiểu 2 ký tự).');
+    }
+    const rPhone = normalizeVnPhoneClient(raw.recipient_phone || '');
+    if (!/^(0(?:3|5|7|8|9)\d{8}|02\d{8,9})$/.test(rPhone)) {
+      const el = form.querySelector('[name="recipient_phone"]');
+      if (el) el.focus();
+      throw new Error('Số điện thoại người nhận chưa đúng định dạng Việt Nam (VD: 09xx xxx xxx).');
+    }
+    const rEmail = String(raw.email || '').trim().toLowerCase();
+    if (rEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rEmail)) {
+      const el = form.querySelector('[name="email"]');
+      if (el) el.focus();
+      throw new Error('Email không đúng định dạng.');
+    }
+
+    const latRaw = String(raw.latitude || '').trim();
+    const lngRaw = String(raw.longitude || '').trim();
+    if ((latRaw && !lngRaw) || (!latRaw && lngRaw)) {
+      throw new Error('Tọa độ vĩ độ và kinh độ GPS phải đi cùng nhau.');
+    }
+    const lat = latRaw ? Number(latRaw) : '';
+    const lng = lngRaw ? Number(lngRaw) : '';
+    if (lat !== '' && (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180 || (lat === 0 && lng === 0))) {
+      throw new Error('Tọa độ GPS không hợp lệ.');
+    }
+
+    const prov = String(raw.province || '').trim();
+    const dist = String(raw.district || '').trim();
+    const ward = String(raw.ward || '').trim();
+    const addrLine = String(raw.address_line || '').trim();
+    const manualChk = form.querySelector('[name="manual_address_confirmed"]');
+    const manualOk = !!(manualChk && manualChk.checked);
+
+    if (!isCounter) {
+      if (prov.length < 2) {
+        const el = form.querySelector('[name="province"]'); if (el) el.focus();
+        throw new Error('Vui lòng nhập đầy đủ Tỉnh / Thành phố giao hàng.');
+      }
+      if (dist.length < 2) {
+        const el = form.querySelector('[name="district"]'); if (el) el.focus();
+        throw new Error('Vui lòng nhập đầy đủ Quận / Huyện giao hàng.');
+      }
+      if (ward.length < 2) {
+        const el = form.querySelector('[name="ward"]'); if (el) el.focus();
+        throw new Error('Vui lòng nhập đầy đủ Phường / Xã giao hàng.');
+      }
+      if (addrLine.length < 5) {
+        const el = form.querySelector('[name="address_line"]'); if (el) el.focus();
+        throw new Error('Vui lòng nhập đầy đủ số nhà, tên đường giao hàng (tối thiểu 5 ký tự).');
+      }
+      if (requireDeliveryVerification && lat === '' && !manualOk) {
+        const mb = form.querySelector('.mn-gps-manual-fallback');
+        if (mb) mb.hidden = false;
+        const btn = form.querySelector('[data-action="gps-fill-form"]');
+        if (btn) btn.focus();
+        throw new Error('Vui lòng bấm "Lấy vị trí GPS" (hoặc tích xác nhận đã nhập đúng địa chỉ nếu thiết bị không có GPS).');
+      }
+    }
+
+    const items = state.cart.map(item => ({
+      product_id: item.productId,
+      unit_id: item.unitId || ((state.products.find(p => p.productId === item.productId) || {}).unitId) || '',
+      quantity: Number(item.quantity)
+    }));
+
+    return {
+      recipient_name: rName,
+      recipient_phone: rPhone,
+      email: rEmail,
+      delivery_type: dType,
+      province: isCounter ? '' : prov,
+      district: isCounter ? '' : dist,
+      ward: isCounter ? '' : ward,
+      address_line: isCounter ? '' : addrLine,
+      latitude: lat,
+      longitude: lng,
+      gps_accuracy_m: raw.gps_accuracy_m || '',
+      geocode_provider: raw.geocode_provider || '',
+      manual_address_confirmed: manualOk,
+      delivery_time_note: String(raw.delivery_time_note || '').trim(),
+      access_instructions: String(raw.access_instructions || '').trim(),
+      fragile_handling_note: String(raw.fragile_handling_note || '').trim(),
+      truck_access: Boolean(form.querySelector('[name="truck_access"]') && form.querySelector('[name="truck_access"]').checked),
+      requested_delivery_at: String(raw.requested_delivery_at || '').trim(),
+      customer_note: String(raw.customer_note || '').trim(),
+      items
+    };
+  }
+
+  async function mnGuestQuote(form) {
+    const payload = collectAndValidateGuestForm(form, false);
+    const q = await (typeof mnBackend2QuoteGuestOrder === 'function'
+      ? mnBackend2QuoteGuestOrder(payload)
+      : mnBackend2Call('mnPublicQuoteGuestOrder', { input: payload }));
+    state.guestQuote = q;
+    state.guestQuoteKey = genKey('GST');
+    const qBox = $('#mn-guest-quote-box');
+    if (qBox) qBox.innerHTML = renderGuestQuoteHtml(q);
+    note('Đã tính báo giá máy chủ: Tổng ' + money(q.grandTotal || 0));
+    return q;
+  }
+
+  async function mnGuestPlaceOrder(form) {
+    const payload = collectAndValidateGuestForm(form, true);
+    if (!state.guestQuote) {
+      await mnGuestQuote(form);
+    }
+    const key = state.guestQuoteKey || genKey('GST');
+    state.guestQuoteKey = key;
+    const res = await (typeof mnBackend2PlaceGuestOrder === 'function'
+      ? mnBackend2PlaceGuestOrder(Object.assign({}, payload, { idempotency_key: key }))
+      : mnBackend2Call('mnPublicPlaceGuestOrder', { input: Object.assign({}, payload, { idempotency_key: key }) }));
+    state.guestLastReceipt = res;
+    pushGuestRecentOrder(res);
+    state.cart = [];
+    state.guestQuote = null;
+    state.guestQuoteKey = '';
+    saveCart();
+    refreshCartBadge();
+    window.dispatchEvent(new CustomEvent('mn:cart-sync-from-drawer'));
+    render();
+    note('Đã đặt đơn thành công: ' + res.orderCode + '!');
+    return res;
   }
 
   async function mnCheckoutQuote(data, panel) {
@@ -3285,7 +3971,9 @@
           '<div class="mn-table-wrap"><table><thead><tr><th>SKU · Bảng giá</th><th>Sản phẩm</th><th>SL</th><th>Đơn giá · CK</th><th>VAT</th><th>Thành tiền</th></tr></thead><tbody>' +
           (q.lines || []).map(l => '<tr><td>' + esc(l.sku) + (l.priceListCode ? '<br><small class="mn-muted">' + esc(l.priceListCode) + '</small>' : '') + '</td><td>' + esc(l.productName) + (l.unitName ? ' (' + esc(l.unitName) + ')' : '') + '</td><td>' + l.quantity + '</td><td>' + money(l.unitPrice) + (Number(l.discountAmount || 0) > 0 ? '<br><small>-' + money(l.discountAmount) + '</small>' : '') + '</td><td>' + l.taxRate + '%</td><td><strong>' + money(l.lineTotal) + '</strong></td></tr>').join('') +
           '</tbody></table></div>'
-        : '<p class="mn-empty">Chưa có kết quả báo giá máy chủ cho đơn hiện tại. Bấm <strong>Báo giá (F8)</strong> ở cột trái.</p>';
+        : (tab.quoteError
+            ? '<div class="mn-error mn-mt-sm"><strong>Không thể báo giá máy chủ:</strong> ' + esc(tab.quoteError) + '</div>'
+            : '<p class="mn-empty">Chưa có kết quả báo giá máy chủ cho đơn hiện tại. Bấm <strong>Báo giá (F8)</strong> ở cột trái.</p>');
       return;
     }
     pane.innerHTML =
@@ -3384,15 +4072,28 @@
     if (!delType) throw new Error('Vui lòng chọn hình thức giao hàng.');
     if (!tab.items.length) throw new Error('Vui lòng thêm ít nhất 1 sản phẩm (F3).');
     tab.delivery_type = delType;
-    const q = await mnBackend2StaffRequest('mnCatalogQuoteOrder', {
-      input: {
-        customer_id: tab.customer.customerId,
-        address_id: tab.address_id || '',
-        delivery_type: delType,
-        items: tab.items.map(it => ({ product_id: it.productId, unit_id: it.unitId, quantity: Number(it.quantity) }))
-      }
-    });
+    tab.quoteError = '';
+    let q;
+    try {
+      q = await mnBackend2StaffRequest('mnCatalogQuoteOrder', {
+        input: {
+          customer_id: tab.customer.customerId,
+          address_id: tab.address_id || '',
+          delivery_type: delType,
+          items: tab.items.map(it => ({ product_id: it.productId, unit_id: it.unitId, quantity: Number(it.quantity) }))
+        }
+      });
+    } catch (err) {
+      tab.quote = null;
+      tab.quoteError = (err && err.message) || 'Không thể báo giá từ máy chủ.';
+      tab.rightPane = 'quote';
+      savePosTabs();
+      renderPosCartAndSummary();
+      renderPosRightDetail();
+      throw err;
+    }
     tab.quote = q;
+    tab.quoteError = '';
     tab.idemKey = genKey('POS');
     savePosTabs();
     renderPosCartAndSummary();
@@ -3503,6 +4204,12 @@
       '<form class="mn-form-grid" data-form="' + formName + '">' +
         '<input type="hidden" name="customer_id" value="' + esc(customerId || '') + '">' +
         (isEdit ? '<input type="hidden" name="address_id" value="' + esc(addr.address_id) + '">' : '') +
+        '<div class="mn-gps-card">' +
+          '<div class="mn-gps-card-head"><strong>📍 Tọa độ GPS &amp; Tự đề xuất địa chỉ</strong>' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="gps-fill-form">📍 Lấy vị trí GPS &amp; Tự điền</button>' +
+          '</div>' +
+          '<div class="mn-gps-status"></div>' +
+        '</div>' +
         '<label>Người nhận<input name="recipient_name" required value="' + esc(addr ? addr.recipient_name : (c.customerName || '')) + '"></label>' +
         '<label>SĐT nhận hàng<input name="recipient_phone" inputmode="tel" required value="' + esc(addr ? addr.recipient_phone : (c.phone || '')) + '"></label>' +
         '<label>Tỉnh / Thành phố<input name="province" required value="' + esc(addr ? addr.province : 'TP.HCM') + '"></label>' +
@@ -3644,8 +4351,8 @@
             ).join('') + '</tbody></table></div>'
           : '<p class="mn-empty">Chưa có phiếu nhập nào.</p>');
     } else if (sub === 'reservations' && canManage) {
-      const kvItems = ws.kvSourceItems || [];
-      const openOIs = ws.openOrderItems || [];
+      const kvItems = inv.kvSourceItems || [];
+      const openOIs = inv.openOrderItems || [];
       bodyHtml =
         '<form class="mn-form-grid mn-mb" data-form="inv-inbound-reserve">' +
           '<h4 class="mn-span-2">Cam kết hàng chờ về KiotViet → Dòng đơn hàng (InboundReservations)</h4>' +
@@ -5611,7 +6318,7 @@
       state.cart.splice(Number(a.dataset.index), 1);
       saveCart();
       refreshCartBadge();
-      loadCustomer('cart');
+      await refreshActiveCartView();
       return;
     }
     if (act === 'cart-dec' || act === 'cart-inc') {
@@ -5621,8 +6328,35 @@
         state.cart[idx].quantity = Math.max(1, Math.min(999, Number(state.cart[idx].quantity || 1) + delta));
         saveCart();
         refreshCartBadge();
-        loadCustomer('cart');
+        await refreshActiveCartView();
       }
+      return;
+    }
+    if (act === 'gps-fill-form') {
+      const targetForm = a.closest('form');
+      if (targetForm) await captureGpsIntoForm(targetForm, { preserveManualLine: false });
+      return;
+    }
+    if (act === 'guest-panel-mode') {
+      state.guestPanelMode = a.dataset.mode === 'auth' ? 'auth' : 'checkout';
+      state.guestLastReceipt = state.guestPanelMode === 'checkout' ? state.guestLastReceipt : null;
+      render();
+      return;
+    }
+    if (act === 'guest-place-order') {
+      const form = $('#mn-guest-checkout-form');
+      if (form) await task(a, () => mnGuestPlaceOrder(form));
+      return;
+    }
+    if (act === 'guest-copy-receipt' && state.guestLastReceipt) {
+      const rc = state.guestLastReceipt;
+      const rs = rc.recipientSummary || {};
+      const mapLine = (rs.latitude !== '' && rs.latitude != null) ? ('\nGPS: https://maps.google.com/?q=' + rs.latitude + ',' + rs.longitude) : '';
+      const txt = 'ĐƠN HÀNG ' + rc.orderCode + ' (Lotus Glass)\nKhách: ' + (rs.recipientName || '') + ' - ' + (rs.recipientPhone || '') +
+        (rs.addressLine ? '\nĐịa chỉ: ' + [rs.addressLine, rs.ward, rs.district, rs.province].filter(Boolean).join(', ') : '') + mapLine +
+        '\nTổng thanh toán: ' + money(rc.grandTotal || 0);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+      note('Đã copy thông tin đơn hàng ' + rc.orderCode + ' để gửi Zalo!');
       return;
     }
     if (act === 'catalog-loadmore') { state.catalogVisible += 24; renderCatalogGridOnly(); return; }
@@ -6745,7 +7479,7 @@
       const idx = Number(a.dataset.index), cq = Number(a.dataset.cq || 1);
       if (state.cart[idx]) {
         state.cart[idx].quantity = Math.min(999, Number(state.cart[idx].quantity || 0) + cq);
-        saveCart(); refreshCartBadge(); await loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+        saveCart(); refreshCartBadge(); await refreshActiveCartView();
       }
       return;
     }
@@ -6783,6 +7517,7 @@
       return;
     }
     if (act === 'cust-bulk-sku-add') {
+      await ensureGuestPublicCatalogLoaded();
       const pairs = parseBulkPairs($('#mn-cust-bulk-sku') ? $('#mn-cust-bulk-sku').value : '', false);
       if (!pairs.length) { note('Chưa nhận diện được dòng SKU + Số lượng nào.', true); return; }
       let ok = 0;
@@ -6792,12 +7527,16 @@
         const old = state.cart.find(z => z.productId === prod.productId);
         const q = Math.max(1, Math.min(999, Math.floor(Number(pr.value) || 1)));
         if (old) old.quantity = Math.min(999, Number(old.quantity) + q);
-        else state.cart.push({ productId: prod.productId, productName: prod.productName, sku: prod.sku, unitId: prod.unitId, quantity: q });
+        else state.cart.push({
+          productId: prod.productId, productName: prod.productName, sku: prod.sku,
+          unitId: prod.unitId, unitName: prod.unitName || '', refPrice: prod.refPrice,
+          cartonQuantity: prod.cartonQuantity || '', quantity: q
+        });
         ok++;
       });
       saveCart(); refreshCartBadge();
       note(ok ? ('Đã thêm ' + ok + ' / ' + pairs.length + ' mã SKU vào giỏ.') : 'Không có mã SKU nào khớp danh mục.', ok === 0);
-      if (ok) await loadCustomer('cart');
+      if (ok) await refreshActiveCartView();
       return;
     }
     if (act === 'cust-reorder') {
@@ -7150,6 +7889,8 @@
           await softRefreshCustomer('addresses', ['custAddressesCache']);
         } else if (ft === 'checkout-quote') {
           await mnCheckoutQuote(d, $('#mn-customer-panel'));
+        } else if (ft === 'guest-checkout') {
+          await mnGuestQuote(f);
         } else if (ft === 'customer-vat-request') {
           const res = await mnBackend2Request('mnFinanceCreateVatRequest', { input: d });
           invalidateCustomerCaches(['custOrdersCache']);
@@ -8073,7 +8814,7 @@
       }
       saveCart();
       refreshCartBadge();
-      loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+      refreshActiveCartView();
       return;
     }
     if (e.target.id === 'mn-catalog-sort') {
@@ -8228,6 +8969,35 @@
       })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
       return;
     }
+    if (e.target.closest && e.target.closest('#mn-guest-checkout-form')) {
+      const gf = e.target.closest('#mn-guest-checkout-form');
+      const raw = Object.fromEntries(new FormData(gf).entries());
+      const truckChk = gf.querySelector('[name="truck_access"]');
+      const manualChk = gf.querySelector('[name="manual_address_confirmed"]');
+      saveGuestDraft(Object.assign({}, raw, {
+        truck_access: !!(truckChk && truckChk.checked),
+        manual_address_confirmed: !!(manualChk && manualChk.checked)
+      }));
+      state.guestQuote = null;
+      state.guestQuoteKey = '';
+      const qBox = $('#mn-guest-quote-box');
+      if (qBox) qBox.innerHTML = '';
+      if (e.target.name === 'delivery_type') {
+        const isCounter = String(e.target.value || '').toUpperCase() === 'COUNTER_PICKUP';
+        const wrap = gf.querySelector('.mn-guest-delivery-fields');
+        if (wrap) wrap.hidden = isCounter;
+        ['province', 'district', 'ward', 'address_line'].forEach(fn => {
+          const inp = gf.querySelector('[name="' + fn + '"]');
+          if (inp) inp.required = !isCounter;
+        });
+      }
+      if (e.target.name === 'latitude' || e.target.name === 'longitude') {
+        const hasGps = Boolean(String(raw.latitude || '').trim() && String(raw.longitude || '').trim());
+        const mb = gf.querySelector('.mn-gps-manual-fallback');
+        if (mb) mb.hidden = hasGps;
+      }
+      return;
+    }
     if (e.target.classList.contains('mn-cart-qty')) {
       const i = Number(e.target.dataset.index);
       const q = Math.max(1, Math.min(999, Math.floor(Number(e.target.value) || 1)));
@@ -8235,6 +9005,7 @@
       if (state.cart[i]) state.cart[i].quantity = q;
       saveCart();
       refreshCartBadge();
+      refreshActiveCartView();
     }
   }
 
@@ -8300,7 +9071,11 @@
     if (state.view === 'customer' && state.customer) {
       loadCustomer('cart');
     } else {
-      note(t('cartHeading') + ': ' + cartCount() + ' ' + t('cartLoginHint'));
+      state.view = 'customer';
+      state.guestPanelMode = 'checkout';
+      state.guestAutoGpsDone = false;
+      render();
+      note('Giỏ hàng có ' + cartCount() + ' sản phẩm — điền thông tin giao hàng hoặc bấm 📍 Lấy GPS để đặt ngay không cần đăng nhập.');
     }
   });
 
@@ -8308,7 +9083,11 @@
     loadCart();
     refreshCartBadge();
     if (state.view === 'customer' && state.customer && state.activeCustomerTab === 'cart') {
-      loadCustomer('cart');
+      loadCustomer('cart', { keepCache: true, silentUpdate: true, silentRevalidate: true });
+    } else if (state.view === 'customer' && !state.customer && (state.guestPanelMode === 'checkout' || (state.guestPanelMode === 'auto' && state.cart.length > 0))) {
+      state.guestQuote = null;
+      state.guestQuoteKey = '';
+      render();
     }
   });
 

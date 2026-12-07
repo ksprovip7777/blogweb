@@ -368,6 +368,15 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalJs, /cust-reorder/);
   assert.match(portalJs, /cust-bulk-sku-add/);
   assert.match(portalJs, /COUNTER_PICKUP/);
+  assert.match(customerTheme, /mn-drawer-unit-select/);
+  assert.match(portalJs, /data-form="guest-checkout"/);
+  assert.match(portalJs, /data-action="gps-fill-form"/);
+  assert.match(portalJs, /mnBackend2ReverseGeocode/);
+  assert.match(portalJs, /mnBackend2QuoteGuestOrder/);
+  assert.match(portalJs, /mnBackend2PlaceGuestOrder/);
+  assert.match(portalJs, /inv\.kvSourceItems/);
+  assert.doesNotMatch(portalJs, /ws\.kvSourceItems/);
+  assert.match(portalJs, /tab\.quoteError/);
 });
 
 test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {
