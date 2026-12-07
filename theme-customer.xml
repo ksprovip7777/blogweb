@@ -197,7 +197,7 @@
   </script>
 
   <!-- Portal Stylesheet (CDN) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@0bc89fc08a4f8db95869b66cde8e8a6fc39a95cb/assets/mn-platform/mn-portal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@52f2ad1aaf06d835eff3cb0b2ca9ca12643b0b1f/assets/mn-platform/mn-portal.css" />
 
   <!-- Blogger Theme Designer Skin: Tùy biến màu sắc, font chữ, bo góc KHÔNG CẦN CODE -->
   <b:skin><![CDATA[
@@ -3537,7 +3537,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
   })();
   //]]>
   </script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@0bc89fc08a4f8db95869b66cde8e8a6fc39a95cb/api.js"></script>
-  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@0bc89fc08a4f8db95869b66cde8e8a6fc39a95cb/assets/mn-platform/mn-portal.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@52f2ad1aaf06d835eff3cb0b2ca9ca12643b0b1f/api.js"></script>
+  <script defer="defer" src="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@52f2ad1aaf06d835eff3cb0b2ca9ca12643b0b1f/assets/mn-platform/mn-portal.js"></script>
 </body>
 </html>
