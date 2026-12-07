@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGasRuntime } = require('./helpers/gas-runtime');
 
-test('Schema registry, migrations, 78 business tables, and presentation checks pass', () => {
+test('Schema registry, migrations, 81 business tables, and presentation checks pass', () => {
   const gas = createGasRuntime();
   const created = gas.ctx.mnCreateIsolatedTestWorkbook();
   assert.equal(created.success, true);
@@ -13,8 +13,8 @@ test('Schema registry, migrations, 78 business tables, and presentation checks p
   const acceptance = gas.ctx.mnRunIsolatedWorkbookAcceptance();
   assert.equal(acceptance.success, true);
   assert.equal(acceptance.infrastructureTabs, 4);
-  assert.equal(acceptance.businessTabs, 78);
-  assert.equal(acceptance.tests.static.totalTables, 78);
+  assert.equal(acceptance.businessTabs, 81);
+  assert.equal(acceptance.tests.static.totalTables, 81);
   assert.equal(acceptance.tests.static.failureCount, 0);
   assert.equal(acceptance.tests.headers.success, true);
   assert.equal(acceptance.tests.presentation.success, true);
@@ -22,8 +22,8 @@ test('Schema registry, migrations, 78 business tables, and presentation checks p
 
   const validation = gas.schema.validateAll();
   assert.equal(validation.valid, true);
-  assert.equal(validation.tableCount, 78);
-  assert.equal(validation.foreignKeyCount, 220);
+  assert.equal(validation.tableCount, 81);
+  assert.equal(validation.foreignKeyCount, 235);
 });
 
 test('MN_DB read cache eliminates redundant sheet reads and invalidates on write & lock', () => {

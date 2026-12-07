@@ -6,7 +6,7 @@
 
 function mnRunSchemaStaticTests() {
   mnRegisterAllSchemas();
-  const failures=[],names=MN_SCHEMA.names(),expected=78;
+  const failures=[],names=MN_SCHEMA.names(),expected=81;
   if(names.length!==expected)failures.push('EXPECTED_TABLE_COUNT_'+expected+'_GOT_'+names.length);
   const seen={};
   names.forEach(name=>{
@@ -43,6 +43,9 @@ function mnRunSchemaStaticTests() {
   promotionExpected.forEach(n=>{if(!seen[n])failures.push('PROMOTION_TABLE_MISSING:'+n);});
   ['KVSourceCustomers','KVSourceCustomerVersions','KVCustomerLinks'].forEach(n=>{
     if(!seen[n])failures.push('KV_CUSTOMER_TABLE_MISSING:'+n);
+  });
+  ['DebtHandoverBatches','DebtHandoverSlips','DebtHandoverEvents'].forEach(n=>{
+    if(!seen[n])failures.push('DEBT_HANDOVER_TABLE_MISSING:'+n);
   });
   return {success:failures.length===0,totalTables:names.length,expectedTables:expected,failureCount:failures.length,failures};
 }

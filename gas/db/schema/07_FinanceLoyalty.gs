@@ -181,6 +181,104 @@ const MN_SCHEMA_FINANCE_LOYALTY = {
     validate:function(row){
       mnAssert_(row.points_used>0,'Điểm sử dụng phải lớn hơn 0.');
     }
+  },
+  DebtHandoverBatches: {
+    pk:'handover_batch_id',
+    columns:[
+      C('handover_batch_id','ID',true),C('batch_code','TEXT',true),
+      C('batch_title','TEXT',true),C('handover_date','DATE',true),
+      C('due_date','DATE',false),C('handed_over_by','ID',true),
+      C('assigned_sales_user_id','ID',true),
+      C('source_type','TEXT',true,{enum:['INTERNAL_ORDERS','IMPORT_EXCEL','MANUAL','MIXED','SALES_SELF_CLAIM']}),
+      C('total_slips','INT',true),C('accepted_slips','INT',true),
+      C('settled_slips','INT',true),C('total_assigned_amount','MONEY',true),
+      C('total_actual_amount','MONEY',true),C('total_collected_amount','MONEY',true),
+      C('total_remaining_amount','MONEY',true),
+      C('batch_status','TEXT',true,{enum:['PENDING_ACCEPT','IN_PROGRESS','PARTIAL_COLLECTED','DISPUTED','COMPLETED','CANCELLED']}),
+      C('accepted_at','TS',false),C('completed_at','TS',false),
+      C('notes','TEXT',false),C('created_at','TS',true),C('updated_at','TS',true)
+    ],
+    unique:[UK('batch_code')],
+    foreignKeys:[
+      FK('handed_over_by','Users','user_id'),
+      FK('assigned_sales_user_id','Users','user_id')
+    ],
+    validate:function(row){
+      ['total_slips','accepted_slips','settled_slips','total_assigned_amount',
+        'total_actual_amount','total_collected_amount','total_remaining_amount'].forEach(k=>{
+        mnAssert_(row[k]>=0,'Giá trị đợt bàn giao công nợ không được âm: '+k);
+      });
+    }
+  },
+  DebtHandoverSlips: {
+    pk:'handover_slip_id',
+    columns:[
+      C('handover_slip_id','ID',true),C('handover_batch_id','ID',true),
+      C('slip_code','TEXT',true),C('slip_date','DATE',false),
+      C('delivery_date','DATE',false),C('due_date','DATE',false),
+      C('sales_order_id','ID',false),C('customer_id','ID',false),
+      C('customer_name','TEXT',true),C('customer_phone','TEXT',false),
+      C('deliverer_name','TEXT',false),C('assigned_sales_user_id','ID',true),
+      C('assigned_amount','MONEY',true),C('actual_amount','MONEY',true),
+      C('discrepancy_amount','MONEY',true),C('collected_amount','MONEY',true),
+      C('pending_collection_amount','MONEY',true),C('remaining_amount','MONEY',true),
+      C('slip_status','TEXT',true,{enum:['PENDING_ACCEPT','ACCEPTED','IN_PROGRESS','PROMISED','PARTIAL_COLLECTED','COLLECTION_SUBMITTED','DISPUTED','SETTLED','RETURNED','CANCELLED']}),
+      C('reconcile_status','TEXT',true,{enum:['UNRECONCILED','MATCHED','ADJUSTED','DISPUTED']}),
+      C('discrepancy_reason','TEXT',false),C('proof_file_id','ID',false),
+      C('proof_url','URL',false),C('pending_receipt_id','ID',false),
+      C('pending_payment_method','TEXT',false),C('pending_transaction_ref','TEXT',false),
+      C('accepted_at','TS',false),C('accepted_by','ID',false),
+      C('reconciled_at','TS',false),C('reconciled_by','ID',false),
+      C('promised_payment_date','DATE',false),C('next_follow_up_at','DATE',false),
+      C('last_contacted_at','TS',false),C('last_contact_note','TEXT',false),
+      C('follow_up_count','INT',true),C('notes','TEXT',false),
+      C('created_at','TS',true),C('updated_at','TS',true)
+    ],
+    unique:[UK('handover_batch_id','slip_code')],
+    foreignKeys:[
+      FK('handover_batch_id','DebtHandoverBatches','handover_batch_id'),
+      FK('sales_order_id','SalesOrders','sales_order_id',true),
+      FK('customer_id','Customers','customer_id',true),
+      FK('assigned_sales_user_id','Users','user_id'),
+      FK('proof_file_id','Files','file_id',true),
+      FK('pending_receipt_id','Receipts','receipt_id',true),
+      FK('accepted_by','Users','user_id',true),
+      FK('reconciled_by','Users','user_id',true)
+    ],
+    validate:function(row){
+      ['assigned_amount','actual_amount','collected_amount',
+        'pending_collection_amount','remaining_amount','follow_up_count'].forEach(k=>{
+        mnAssert_(row[k]>=0,'Giá trị phiếu bàn giao công nợ không được âm: '+k);
+      });
+      mnAssert_(row.actual_amount-row.assigned_amount===row.discrepancy_amount,
+        'discrepancy_amount phải bằng actual_amount - assigned_amount.');
+      mnAssert_(row.collected_amount<=row.actual_amount,
+        'Số tiền đã thu không được vượt số tiền thực tế của phiếu.');
+      mnAssert_(row.pending_collection_amount<=row.remaining_amount,
+        'Số tiền chờ xác nhận thu không được vượt số tiền còn lại.');
+    }
+  },
+  DebtHandoverEvents: {
+    pk:'handover_event_id',
+    appendOnly:true,
+    columns:[
+      C('handover_event_id','ID',true),C('handover_batch_id','ID',true),
+      C('handover_slip_id','ID',false),
+      C('event_type','TEXT',true,{enum:['BATCH_CREATED','SLIP_ACCEPTED','BATCH_ACCEPTED','FOLLOW_UP','PROMISE_SET','COLLECTION_SUBMITTED','COLLECTION_CONFIRMED','COLLECTION_REJECTED','DISPUTED','RECONCILED','REASSIGNED','RETURNED','ORDER_SYNCED','CANCELLED']}),
+      C('contact_channel','TEXT',false),C('amount','MONEY',false),
+      C('promised_date','DATE',false),C('next_follow_up_at','DATE',false),
+      C('proof_file_id','ID',false),C('proof_url','URL',false),
+      C('receipt_id','ID',false),C('old_status','TEXT',false),
+      C('new_status','TEXT',false),C('note','TEXT',false),
+      C('event_at','TS',true),C('event_by','ID',false)
+    ],
+    foreignKeys:[
+      FK('handover_batch_id','DebtHandoverBatches','handover_batch_id'),
+      FK('handover_slip_id','DebtHandoverSlips','handover_slip_id',true),
+      FK('proof_file_id','Files','file_id',true),
+      FK('receipt_id','Receipts','receipt_id',true),
+      FK('event_by','Users','user_id',true)
+    ]
   }
 };
 function mnRegisterFinanceLoyaltySchema_(){

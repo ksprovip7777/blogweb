@@ -16,8 +16,8 @@ function bootstrapTestPlatform() {
   gas.ctx.mnRunIsolatedWorkbookAcceptance();
   const seed = gas.ctx.mnSeedAuthorizationCatalog_();
   assert.equal(seed.roles, 6);
-  assert.equal(seed.permissions, 77);
-  assert.equal(seed.grantsCreated, 140);
+  assert.equal(seed.permissions, 85);
+  assert.equal(seed.grantsCreated, 161);
 
   const boot = gas.ctx.mnAuthBootstrapFirstAdmin_({
     bootstrapSecret: 'bootstrap-secret-at-least-32-characters-long',
@@ -48,7 +48,7 @@ test('Authorization seed is idempotent and preserves revoked grants', () => {
   const gas = bootstrapTestPlatform();
   const second = gas.ctx.mnSeedAuthorizationCatalog_();
   assert.equal(second.grantsCreated, 0);
-  assert.equal(second.existingOrRevokedGrantsPreserved, 140);
+  assert.equal(second.existingOrRevokedGrantsPreserved, 161);
 
   // Revoke one grant and confirm re-seeding does NOT restore it
   const rp = gas.db.all('RolePermissions')[0];
@@ -481,6 +481,34 @@ test('Staff management, CRM edit/search, and workspace RBAC endpoints enforce st
 
   assert.equal(gas.post({ action: 'mnFinanceGetStaffWorkspace', sessionToken: sales1.token }).success, false);
   assert.equal(gas.post({ action: 'mnDeliveryListStaffResources', sessionToken: sales1.token }).success, false);
+  const sales1DebtWs = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: sales1.token });
+  assert.equal(sales1DebtWs.success, true);
+  assert.equal(sales1DebtWs.canManage, false);
+  assert.equal(sales1DebtWs.canDispatch, false);
+  assert.equal(sales1DebtWs.canSelfClaim, true);
+  // Sales cannot use standard dispatch without self_claim=true, and cannot self_claim on behalf of another Sales user
+  assert.equal(gas.post({ action: 'mnDebtHandoverCreateBatch', sessionToken: sales1.token, input: { assigned_sales_user_id: sales1.userId, manual_slips: [{ slip_code: 'S1', customer_name: 'X', assigned_amount: 100000 }] } }).success, false);
+  assert.equal(gas.post({ action: 'mnDebtHandoverCreateBatch', sessionToken: sales1.token, input: { self_claim: true, assigned_sales_user_id: sales2.userId, manual_slips: [{ slip_code: 'S2', customer_name: 'X', assigned_amount: 100000 }] } }).code, 'FORBIDDEN');
+
+  // Warehouse can read Debt Handover workspace & dispatch slips to Sales, but CANNOT confirm collections, reconcile, or manage batches
+  const whStaff = createStaff('0900000013', 'Thủ Kho Test', 'WAREHOUSE_DISPATCH');
+  const whDebtWs = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: whStaff.token });
+  assert.equal(whDebtWs.success, true);
+  assert.equal(whDebtWs.canDispatch, true);
+  assert.equal(whDebtWs.isWarehouseOnly, true);
+  assert.equal(whDebtWs.canManage, false);
+  assert.equal(whDebtWs.canReconcile, false);
+  const whCreated = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: whStaff.token,
+    input: { assigned_sales_user_id: sales1.userId, manual_slips: [{ slip_code: 'WH-S1', customer_name: 'Khách Kho Giao', assigned_amount: 150000 }] }
+  });
+  assert.equal(whCreated.success, true);
+  assert.equal(gas.post({ action: 'mnDebtHandoverConfirmCollection', sessionToken: whStaff.token, input: { handover_slip_id: whCreated.slipIds[0], decision: 'CONFIRM' } }).code, 'FORBIDDEN');
+  assert.equal(gas.post({ action: 'mnDebtHandoverReconcileSlip', sessionToken: whStaff.token, input: { handover_slip_id: whCreated.slipIds[0], mode: 'ADJUST', actual_amount: 100000, reason: 'No perm' } }).code, 'FORBIDDEN');
+  assert.equal(gas.post({ action: 'mnDebtHandoverManageBatch', sessionToken: whStaff.token, input: { action: 'CANCEL_BATCH', handover_batch_id: whCreated.handoverBatchId, reason: 'No perm' } }).code, 'FORBIDDEN');
+
+  assert.equal(gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: custReg.sessionToken }).success, false);
   assert.equal(gas.post({ action: 'mnCatalogGetAdminWorkspace', sessionToken: custReg.sessionToken }).success, false);
   assert.equal(gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: custReg.sessionToken }).success, false);
   assert.equal(gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: custReg.sessionToken }).success, false);

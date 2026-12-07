@@ -1809,3 +1809,240 @@ html.mn-font-xl #mn-platform-root h3 { font-size: 22px; }
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Debt Handover & Sales Collection Tracking ===== */
+.mn-debt-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #d97706;
+  background: #fffbeb;
+}
+
+.mn-debt-alert-banner.is-ok {
+  border-color: #10b981;
+  border-left-color: #059669;
+  background: #ecfdf5;
+}
+
+.mn-debt-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.mn-debt-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--mn-line);
+  background: #fff;
+  color: var(--mn-ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mn-debt-pill.active {
+  background: var(--mn-primary);
+  border-color: var(--mn-primary);
+  color: #fff;
+}
+
+.mn-debt-pill.is-danger:not(.active) {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.mn-debt-progress {
+  width: 100%;
+  min-width: 90px;
+  height: 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.mn-debt-progress > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #0f766e, #10b981);
+  border-radius: 999px;
+}
+
+.mn-debt-age-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mn-debt-age-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.mn-debt-age-today {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.mn-debt-age-normal {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.mn-debt-timeline {
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.mn-debt-event {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--mn-line);
+  border-left: 3px solid var(--mn-primary);
+  background: #f8fafc;
+}
+
+.mn-debt-event-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.mn-debt-order-picker {
+  max-height: 310px;
+  overflow-y: auto;
+  border: 1px solid var(--mn-line);
+  border-radius: 10px;
+}
+
+.mn-debt-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.mn-debt-card {
+  background: var(--mn-surface);
+  border: 1px solid var(--mn-line);
+  border-radius: 14px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.mn-debt-card.is-overdue {
+  border-color: #fca5a5;
+  border-left: 4px solid #dc2626;
+}
+
+.mn-debt-card.is-pending-accept {
+  border-color: #fcd34d;
+  border-left: 4px solid #d97706;
+  background: #fffdf5;
+}
+
+.mn-debt-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mn-debt-card-money {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.mn-debt-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mn-line);
+}
+
+.mn-debt-card-actions .mn-btn {
+  min-height: 38px;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.mn-debt-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.mn-debt-step-box {
+  background: #f8fafc;
+  border: 1px solid var(--mn-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.mn-debt-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--mn-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  margin-right: 6px;
+}
+
+.mn-debt-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #5eead4;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 640px) {
+  .mn-debt-cards {
+    grid-template-columns: 1fr;
+  }
+  .mn-debt-card-actions .mn-btn {
+    min-height: 44px;
+    font-size: 13px;
+  }
+}

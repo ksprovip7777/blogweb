@@ -331,7 +331,15 @@ function mnMediaSaveDriveAsset_(input, principal) {
   }
 
   if (scope === 'proofs') {
-    if (!mnAuthzHasPermission_(principal, 'DELIVERY_PROOF.CREATE')) {
+    const canProof =
+      mnAuthzHasPermission_(principal, 'DELIVERY_PROOF.CREATE') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.CREATE') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.ACCEPT') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE') ||
+      mnAuthzHasPermission_(principal, 'RECEIPT.CREATE');
+    if (!canProof) {
       mnAuthzRequirePermission_(principal, 'PRODUCT.MANAGE');
     }
   } else {

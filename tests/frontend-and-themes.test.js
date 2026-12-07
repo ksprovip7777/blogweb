@@ -377,9 +377,44 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalJs, /inv\.kvSourceItems/);
   assert.doesNotMatch(portalJs, /ws\.kvSourceItems/);
   assert.match(portalJs, /tab\.quoteError/);
+
+  // Debt Handover & Sales Collection Tracking UI + CSS guards
+  const requiredDebtActions = [
+    'mnDebtHandoverGetWorkspace',
+    'mnDebtHandoverCreateBatch',
+    'mnDebtHandoverRespond',
+    'mnDebtHandoverLogFollowUp',
+    'mnDebtHandoverSubmitCollection',
+    'mnDebtHandoverConfirmCollection',
+    'mnDebtHandoverReconcileSlip',
+    'mnDebtHandoverManageBatch'
+  ];
+  for (const act of requiredDebtActions) {
+    assert.ok(portalJs.includes(act), 'Missing Debt Handover action in mn-portal.js: ' + act);
+  }
+  assert.match(portalJs, /data-staff="debt-handover"/);
+  assert.match(portalJs, /buildDebtHandoverPrintHtml/);
+  assert.match(portalJs, /buildZaloDebtReminderText/);
+  assert.match(portalJs, /parseBulkDebtHandoverSlips/);
+  assert.match(portalJs, /debt-view-mode/);
+  assert.match(portalJs, /debt-accept-selected/);
+  assert.match(portalJs, /debt-due-modal/);
+  assert.match(portalJs, /debt-claim-from-order/);
+  assert.match(portalJs, /debt-handover-from-order/);
+  assert.match(portalJs, /ops-open-debt-notif/);
+  assert.match(portalJs, /data-target-file-id/);
+  assert.match(portalJs, /mn-nav-debt-badge/);
+  assert.match(portalJs, /applyDebtSlipDomSearch/);
+  assert.match(portalCss, /\.mn-debt-alert-banner/);
+  assert.match(portalCss, /\.mn-debt-timeline/);
+  assert.match(portalCss, /\.mn-debt-progress/);
+  assert.match(portalCss, /\.mn-debt-card/);
+  assert.match(portalCss, /\.mn-debt-step-box/);
+  assert.match(portalCss, /\.mn-debt-bulk-bar/);
+  assert.match(portalCss, /\.mn-debt-source-tag/);
 });
 
-test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {
+test('Spreadsheet parser, all 9 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {
   const portalJs = fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-portal.js'), 'utf8');
   const sliceBetween = (startMarker, endMarker) => {
     const a = portalJs.indexOf(startMarker);
@@ -394,10 +429,10 @@ test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel p
   ].join('\n');
 
   const ctx = {};
-  vm.runInNewContext(snippet + '\nthis.__out = { IMPORT_TEMPLATES, parseSpreadsheetMatrix, parseBulkCategories, parseBulkUnits, parseBulkProducts, parseBulkPrices, parseBulkCustomers, parseBulkReceiptLines };', ctx);
+  vm.runInNewContext(snippet + '\nthis.__out = { IMPORT_TEMPLATES, parseSpreadsheetMatrix, parseBulkCategories, parseBulkUnits, parseBulkProducts, parseBulkPrices, parseBulkCustomers, parseBulkReceiptLines, parseBulkDebtHandoverSlips };', ctx);
   const api = ctx.__out;
 
-  const expectedTemplates = ['categories', 'units', 'products', 'prices', 'customers', 'receipts', 'media', 'pos_items'];
+  const expectedTemplates = ['categories', 'units', 'products', 'prices', 'customers', 'receipts', 'media', 'pos_items', 'debt_handover'];
   for (const key of expectedTemplates) {
     const tpl = api.IMPORT_TEMPLATES[key];
     assert.ok(tpl && tpl.filename.endsWith('.csv'), 'Invalid template for ' + key);
@@ -461,4 +496,18 @@ test('Spreadsheet parser, all 8 CSV import templates, and round-trip CSV/Excel p
   assert.equal(rcv[1].quantity_expected, 10);
   assert.equal(rcv[1].quantity_received, 9);
   assert.equal(rcv[1].quantity_damaged, 1);
+
+  // Debt handover template (10 columns) AND legacy KV Debt paste format (6 columns)
+  const dhStd = api.parseBulkDebtHandoverSlips(toCsv(api.IMPORT_TEMPLATES.debt_handover.headers, api.IMPORT_TEMPLATES.debt_handover.rows));
+  assert.equal(dhStd.length, 2);
+  assert.equal(dhStd[0].slip_code, 'PN-2026-001');
+  assert.equal(dhStd[0].assigned_amount, 3500000);
+  assert.equal(dhStd[1].customer_phone, '0912345678');
+
+  const dhLegacy = api.parseBulkDebtHandoverSlips('05/12/2026 | Cửa hàng Hoa Sen | HD-LEGACY-09 | 2.450.000 | Tài xế Tuấn | 06/12/2026');
+  assert.equal(dhLegacy.length, 1);
+  assert.equal(dhLegacy[0].slip_code, 'HD-LEGACY-09');
+  assert.equal(dhLegacy[0].customer_name, 'Cửa hàng Hoa Sen');
+  assert.equal(dhLegacy[0].assigned_amount, 2450000);
+  assert.equal(dhLegacy[0].deliverer_name, 'Tài xế Tuấn');
 });

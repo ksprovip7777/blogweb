@@ -2168,3 +2168,588 @@ test('Guest Checkout without login: reverse-geocode coordinates, strict delivery
   const postGuestReg = gas.post({ action: 'mnAuthRegister', phone: '0933444555', fullName: 'Cô Ba Đăng Ký Sau', password: 'Password123!' });
   assert.equal(postGuestReg.success, true);
 });
+
+test('Debt Handover & Sales Collection Tracking E2E: handover, scoping, accept/dispute, follow-up, collect/confirm, direct-alloc sync & reassign', () => {
+  const { gas, admin, accountant, customer } = setupFullEnvironment();
+
+  const createSales = (phone, fullName) => {
+    const res = gas.post({
+      action: 'mnAuthCreateStaff',
+      sessionToken: admin,
+      input: { phone, fullName, password: 'SalesPassword123!', roleCodes: ['SALES'] }
+    });
+    assert.equal(res.success, true);
+    const login = gas.post({ action: 'mnAuthStaffLogin', phone, password: 'SalesPassword123!' });
+    assert.equal(login.success, true);
+    return { userId: res.userId, token: login.sessionToken };
+  };
+  const sales1 = createSales('0900000011', 'Sales Thu Nợ 1');
+  const sales2 = createSales('0900000012', 'Sales Thu Nợ 2');
+
+  // Seed catalog + confirmed SalesOrder worth 1,000,000 VND with 200,000 VND pre-paid before handover
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'DH-CAT', category_name: 'Ly Thủy Tinh' } });
+  const unit = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'THUNG', unit_name: 'Thùng' } });
+  const prod = gas.post({ action: 'mnCatalogCreateProduct', sessionToken: admin, input: { sku: 'DH-SKU-01', product_name: 'Thùng Ly 200k', category_id: cat.id, unit_id: unit.id } });
+  const pl = gas.post({ action: 'mnCatalogCreatePriceList', sessionToken: admin, input: { price_list_code: 'PL-RETAIL', price_list_name: 'Giá lẻ', customer_type: 'RETAIL', valid_from: '2026-01-01T00:00:00Z' } });
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: prod.id, unit_id: unit.id, unit_price: 200000, min_quantity: 1 } }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreateTaxRule', sessionToken: admin, input: { rule_name: 'VAT 0%', customer_type: 'RETAIL', tax_rate: 0, tax_included: false, priority: 10, valid_from: '2026-01-01T00:00:00Z' } }).success, true);
+  assert.equal(gas.post({ action: 'mnCrmAssignSalesOwner', sessionToken: admin, customerId: customer.user.customerId, salesUserId: sales1.userId, reason: 'Phụ trách khách' }).success, true);
+
+  const ord = gas.post({
+    action: 'mnOrderCreateDraft',
+    sessionToken: sales1.token,
+    input: {
+      idempotency_key: 'DH-ORD-0001-KEY',
+      customer_id: customer.user.customerId,
+      delivery_type: 'COUNTER_PICKUP',
+      items: [{ product_id: prod.id, unit_id: unit.id, quantity: 5 }]
+    }
+  });
+  assert.equal(ord.success, true, 'Order draft failed: ' + JSON.stringify(ord));
+  assert.equal(gas.post({ action: 'mnOrderConfirm', sessionToken: sales1.token, orderId: ord.orderId, reason: 'Xác nhận đơn' }).success, true);
+
+  // Pre-pay 200,000 VND via Finance before handover -> remaining receivable is 800,000 VND
+  const preRct = gas.post({
+    action: 'mnFinanceCreateReceipt',
+    sessionToken: accountant.token,
+    input: { idempotency_key: 'DH-PRE-RCT-0001', customer_id: customer.user.customerId, amount: 200000, payment_method: 'CASH' }
+  });
+  assert.equal(preRct.success, true);
+  assert.equal(gas.post({ action: 'mnFinanceConfirmReceipt', sessionToken: accountant.token, receiptId: preRct.id, reason: 'Khớp tiền cọc' }).success, true);
+  assert.equal(gas.post({
+    action: 'mnFinanceAllocateReceipt',
+    sessionToken: accountant.token,
+    input: { idempotency_key: 'DH-PRE-ALLOC-0001', receipt_id: preRct.id, sales_order_id: ord.orderId, allocated_amount: 200000 }
+  }).success, true);
+
+  // 1. Accountant workspace shows open order with 800,000 VND remaining
+  const accWs0 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token });
+  assert.equal(accWs0.success, true);
+  assert.equal(accWs0.canManage, true);
+  const elig = accWs0.eligibleOrders.find(o => o.orderId === ord.orderId);
+  assert.ok(elig);
+  assert.equal(elig.remainingAmount, 800000);
+  assert.equal(elig.alreadyHandedOver, false);
+
+  // 2. Accountant creates MIXED handover batch: internal order (800k) + manual imported slip (500k)
+  const batchInput = {
+    idempotency_key: 'DH-BATCH-IDEM-0001',
+    assigned_sales_user_id: sales1.userId,
+    batch_code: 'BGCN-TEST-01',
+    handover_date: '2026-12-01',
+    due_date: '2026-12-05',
+    notes: 'Bàn giao công nợ đầu tháng',
+    order_ids: [ord.orderId],
+    manual_slips: [{
+      slip_code: 'PN-EXT-001',
+      slip_date: '2026-11-28',
+      customer_name: 'Tiệm Ly Gia Dụng Phương Nam',
+      customer_phone: '0911223344',
+      assigned_amount: 500000,
+      due_date: '2026-12-05',
+      deliverer_name: 'Tài xế Minh'
+    }]
+  };
+  const created = gas.post({ action: 'mnDebtHandoverCreateBatch', sessionToken: accountant.token, input: batchInput });
+  assert.equal(created.success, true, 'Create batch failed: ' + JSON.stringify(created));
+  assert.equal(created.totalSlips, 2);
+  assert.equal(created.totalAssignedAmount, 1300000);
+  assert.equal(created.batchStatus, 'PENDING_ACCEPT');
+
+  // Idempotent replay succeeds without duplicating; duplicate active order in a new batch rejected with CONFLICT
+  const replayed = gas.post({ action: 'mnDebtHandoverCreateBatch', sessionToken: accountant.token, input: batchInput });
+  assert.equal(replayed.success, true);
+  assert.equal(replayed.recovered, true);
+  const dupOrderBatch = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: accountant.token,
+    input: { assigned_sales_user_id: sales2.userId, order_ids: [ord.orderId] }
+  });
+  assert.equal(dupOrderBatch.success, false);
+  assert.equal(dupOrderBatch.code, 'CONFLICT');
+
+  // Sales 1 received a Notification; Sales 2 sees 0 slips and gets FORBIDDEN on Sales 1's slip
+  const s1Notifs = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: sales1.token });
+  assert.ok(s1Notifs.notifications.some(n => n.notificationType === 'DEBT_HANDOVER_ASSIGNED'));
+
+  const s2Ws0 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: sales2.token });
+  assert.equal(s2Ws0.success, true);
+  assert.equal(s2Ws0.slips.length, 0);
+  assert.equal(s2Ws0.batches.length, 0);
+  const s2Steal = gas.post({
+    action: 'mnDebtHandoverRespond',
+    sessionToken: sales2.token,
+    input: { action: 'ACCEPT_SLIP', handover_slip_id: created.slipIds[0] }
+  });
+  assert.equal(s2Steal.success, false);
+  assert.equal(s2Steal.code, 'FORBIDDEN');
+
+  // 3. Sales 1 reviews workspace, accepts order slip, flags manual slip as DISPUTED
+  const s1Ws1 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: sales1.token });
+  assert.equal(s1Ws1.slips.length, 2);
+  assert.equal(s1Ws1.summary.pendingAcceptSlips, 2);
+  assert.equal(s1Ws1.summary.overdueSlips, 2);
+
+  const orderSlip = s1Ws1.slips.find(s => s.salesOrderId === ord.orderId);
+  const manualSlip = s1Ws1.slips.find(s => s.slipCode === 'PN-EXT-001');
+  assert.ok(orderSlip && manualSlip);
+
+  const accSlip = gas.post({
+    action: 'mnDebtHandoverRespond',
+    sessionToken: sales1.token,
+    input: { action: 'ACCEPT_SLIP', handover_slip_id: orderSlip.handoverSlipId, note: 'Đã nhận phiếu gốc' }
+  });
+  assert.equal(accSlip.success, true);
+  assert.equal(accSlip.status, 'ACCEPTED');
+
+  const dispSlip = gas.post({
+    action: 'mnDebtHandoverRespond',
+    sessionToken: sales1.token,
+    input: {
+      action: 'DISPUTE_SLIP',
+      handover_slip_id: manualSlip.handoverSlipId,
+      proposed_actual_amount: 450000,
+      reason: 'Khách báo bể 1 bộ trừ 50k'
+    }
+  });
+  assert.equal(dispSlip.success, true);
+  assert.equal(dispSlip.status, 'DISPUTED');
+  assert.equal(dispSlip.batchStatus, 'DISPUTED');
+
+  // 4. Sales 1 logs follow-up & customer promise date
+  const follow = gas.post({
+    action: 'mnDebtHandoverLogFollowUp',
+    sessionToken: sales1.token,
+    input: {
+      handover_slip_id: orderSlip.handoverSlipId,
+      contact_channel: 'PROMISE',
+      promised_payment_date: '2026-12-10',
+      next_follow_up_at: '2026-12-10',
+      note: 'Khách hẹn chuyển trước 300k hôm nay'
+    }
+  });
+  assert.equal(follow.success, true);
+  assert.equal(follow.status, 'PROMISED');
+  assert.equal(follow.followUpCount, 1);
+
+  // 5. Sales 1 submits 300,000 VND partial collection -> creates PENDING Receipt; Accountant rejects, then Sales re-submits & Accountant confirms!
+  const sub1 = gas.post({
+    action: 'mnDebtHandoverSubmitCollection',
+    sessionToken: sales1.token,
+    input: {
+      idempotency_key: 'DH-COLL-SUBMIT-01',
+      handover_slip_id: orderSlip.handoverSlipId,
+      amount: 300000,
+      payment_method: 'BANK_TRANSFER',
+      transaction_reference: 'FT-WRONG-REF',
+      note: 'Khách CK đợt 1'
+    }
+  });
+  assert.equal(sub1.success, true);
+  assert.equal(sub1.status, 'COLLECTION_SUBMITTED');
+  assert.ok(sub1.pendingReceiptId);
+  assert.equal(gas.db.byId('Receipts', sub1.pendingReceiptId).receipt_status, 'PENDING');
+
+  // Sales cannot confirm their own collection (RBAC FORBIDDEN)
+  assert.equal(gas.post({
+    action: 'mnDebtHandoverConfirmCollection',
+    sessionToken: sales1.token,
+    input: { handover_slip_id: orderSlip.handoverSlipId, decision: 'CONFIRM' }
+  }).success, false);
+
+  // Accountant rejects -> PENDING Receipt cancelled, slip returns to IN_PROGRESS
+  const rej1 = gas.post({
+    action: 'mnDebtHandoverConfirmCollection',
+    sessionToken: accountant.token,
+    input: { handover_slip_id: orderSlip.handoverSlipId, decision: 'REJECT', reason: 'Chưa thấy tiền vào sao kê' }
+  });
+  assert.equal(rej1.success, true);
+  assert.equal(rej1.status, 'IN_PROGRESS');
+  assert.equal(gas.db.byId('Receipts', sub1.pendingReceiptId).receipt_status, 'CANCELLED');
+
+  // Sales 1 re-submits 300,000 VND -> Accountant confirms -> atomically confirms Receipt, allocates SalesOrder, credits CustomerLedger!
+  const sub2 = gas.post({
+    action: 'mnDebtHandoverSubmitCollection',
+    sessionToken: sales1.token,
+    input: {
+      idempotency_key: 'DH-COLL-SUBMIT-02',
+      handover_slip_id: orderSlip.handoverSlipId,
+      amount: 300000,
+      payment_method: 'BANK_TRANSFER',
+      transaction_reference: 'FT-REAL-20261207'
+    }
+  });
+  assert.equal(sub2.success, true);
+  const conf2 = gas.post({
+    action: 'mnDebtHandoverConfirmCollection',
+    sessionToken: accountant.token,
+    input: { handover_slip_id: orderSlip.handoverSlipId, decision: 'CONFIRM', reason: 'Khớp sao kê VCB' }
+  });
+  assert.equal(conf2.success, true);
+  assert.equal(conf2.allocatedToOrder, true);
+  assert.equal(conf2.collectedAmount, 300000);
+  assert.equal(conf2.remainingAmount, 500000);
+  assert.equal(conf2.status, 'PARTIAL_COLLECTED');
+  // Order now has 200k (pre-paid) + 300k (handover confirmed) = 500k paid, ledger balance = 500k!
+  assert.equal(gas.db.byId('SalesOrders', ord.orderId).paid_amount_cache, 500000);
+  assert.equal(gas.post({ action: 'mnFinanceGetCustomerLedger', sessionToken: accountant.token, customerId: customer.user.customerId }).balance, 500000);
+
+  // 6. Customer pays remaining 500k directly via Finance tab -> auto-syncs DebtHandoverSlip to SETTLED; reversing reverts to PARTIAL_COLLECTED!
+  const dirRct = gas.post({
+    action: 'mnFinanceCreateReceipt',
+    sessionToken: accountant.token,
+    input: { idempotency_key: 'DH-DIR-RCT-0001', customer_id: customer.user.customerId, amount: 500000, payment_method: 'BANK_TRANSFER' }
+  });
+  assert.equal(gas.post({ action: 'mnFinanceConfirmReceipt', sessionToken: accountant.token, receiptId: dirRct.id, reason: 'Khách CK trực tiếp' }).success, true);
+  const dirAlloc = gas.post({
+    action: 'mnFinanceAllocateReceipt',
+    sessionToken: accountant.token,
+    input: { idempotency_key: 'DH-DIR-ALLOC-0001', receipt_id: dirRct.id, sales_order_id: ord.orderId, allocated_amount: 500000 }
+  });
+  assert.equal(dirAlloc.success, true);
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).slip_status, 'SETTLED');
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).remaining_amount, 0);
+
+  // Reversing direct allocation accurately restores slip remaining_amount to 500,000 (preserving pre-paid 200k + handover 300k math!)
+  const revDir = gas.post({
+    action: 'mnFinanceReverseReceiptAllocation',
+    sessionToken: accountant.token,
+    allocationId: dirAlloc.allocationId,
+    reason: 'Hoàn nhầm UNC'
+  });
+  assert.equal(revDir.success, true);
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).remaining_amount, 500000);
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).collected_amount, 300000);
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).slip_status, 'PARTIAL_COLLECTED');
+
+  // Re-allocate 500k cleanly to settle order slip again
+  assert.equal(gas.post({
+    action: 'mnFinanceAllocateReceipt',
+    sessionToken: accountant.token,
+    input: { idempotency_key: 'DH-DIR-ALLOC-0002', receipt_id: dirRct.id, sales_order_id: ord.orderId, allocated_amount: 500000 }
+  }).success, true);
+  assert.equal(gas.db.byId('DebtHandoverSlips', orderSlip.handoverSlipId).slip_status, 'SETTLED');
+
+  // 7. Accountant reconciles disputed manual slip (500k -> 450k), reassigns ONLY that slip to Sales 2, Sales 2 accepts & settles it -> Batch COMPLETED!
+  const rec = gas.post({
+    action: 'mnDebtHandoverReconcileSlip',
+    sessionToken: accountant.token,
+    input: {
+      handover_slip_id: manualSlip.handoverSlipId,
+      mode: 'ADJUST',
+      actual_amount: 450000,
+      reason: 'Chấp nhận trừ 50k hàng bể có ảnh'
+    }
+  });
+  assert.equal(rec.success, true);
+  assert.equal(rec.discrepancyAmount, -50000);
+  assert.equal(rec.remainingAmount, 450000);
+
+  const reas = gas.post({
+    action: 'mnDebtHandoverManageBatch',
+    sessionToken: accountant.token,
+    input: {
+      action: 'REASSIGN_SALES',
+      handover_batch_id: created.handoverBatchId,
+      handover_slip_id: manualSlip.handoverSlipId,
+      new_sales_user_id: sales2.userId,
+      require_reaccept: true,
+      reason: 'Chuyển tuyến khu vực cho Sales 2'
+    }
+  });
+  assert.equal(reas.success, true);
+  assert.equal(reas.reassignedCount, 1);
+
+  // Sales 2 now sees ONLY the reassigned manual slip (not Sales 1's order slip!) and scoped batch totals reflect only Sales 2's slip
+  const s2Ws1 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: sales2.token });
+  assert.equal(s2Ws1.slips.length, 1);
+  assert.equal(s2Ws1.slips[0].slipCode, 'PN-EXT-001');
+  assert.equal(s2Ws1.batches.length, 1);
+  assert.equal(s2Ws1.batches[0].totalSlips, 1);
+  assert.equal(s2Ws1.batches[0].totalActualAmount, 450000);
+
+  assert.equal(gas.post({ action: 'mnDebtHandoverRespond', sessionToken: sales2.token, input: { action: 'ACCEPT_SLIP', handover_slip_id: manualSlip.handoverSlipId } }).success, true);
+  assert.equal(gas.post({
+    action: 'mnDebtHandoverSubmitCollection',
+    sessionToken: sales2.token,
+    input: { idempotency_key: 'DH-S2-COLL-01', handover_slip_id: manualSlip.handoverSlipId, amount: 450000, payment_method: 'CASH', note: 'Thu đủ tiền mặt' }
+  }).success, true);
+  const confFinal = gas.post({
+    action: 'mnDebtHandoverConfirmCollection',
+    sessionToken: accountant.token,
+    input: { handover_slip_id: manualSlip.handoverSlipId, decision: 'CONFIRM', reason: 'Đã nhận đủ 450k tiền mặt từ Sales 2' }
+  });
+  assert.equal(confFinal.success, true);
+  assert.equal(confFinal.status, 'SETTLED');
+  assert.equal(confFinal.batchStatus, 'COMPLETED');
+
+  // Relational integrity audit across all 81 business tables passes cleanly
+  const audit = gas.ctx.mnAuditRelationalIntegrityReadOnly();
+  assert.equal(audit.success, true, 'Relational audit failed: ' + JSON.stringify(audit.findings));
+});
+
+test('Debt Handover Phase 2: Warehouse dispatch with Shipment/Driver join, Sales self-claim with Drive proof, bulk ACCEPT_SLIPS, UPDATE_DUE_DATE & Order detail/cancel linking', () => {
+  const { gas, admin, warehouse, driver1, accountant, customer } = setupFullEnvironment();
+
+  const createSales = (phone, fullName) => {
+    const res = gas.post({
+      action: 'mnAuthCreateStaff',
+      sessionToken: admin,
+      input: { phone, fullName, password: 'SalesPassword123!', roleCodes: ['SALES'] }
+    });
+    assert.equal(res.success, true);
+    const login = gas.post({ action: 'mnAuthStaffLogin', phone, password: 'SalesPassword123!' });
+    assert.equal(login.success, true);
+    return { userId: res.userId, token: login.sessionToken };
+  };
+  const sales1 = createSales('0900000021', 'Sales Tuyến Q6');
+  const sales2 = createSales('0900000022', 'Sales Tuyến Q1');
+
+  // Seed Catalog, Warehouse, Stock, Vehicle & Customer assignment
+  const cat = gas.post({ action: 'mnCatalogCreateCategory', sessionToken: admin, input: { category_code: 'DH2-CAT', category_name: 'Ly Pha Lê' } });
+  const unit = gas.post({ action: 'mnCatalogCreateUnit', sessionToken: admin, input: { unit_code: 'THUNG2', unit_name: 'Thùng' } });
+  const prod = gas.post({ action: 'mnCatalogCreateProduct', sessionToken: admin, input: { sku: 'DH2-SKU-01', product_name: 'Thùng Ly 300k', category_id: cat.id, unit_id: unit.id, weight_gram: 2000 } });
+  const pl = gas.post({ action: 'mnCatalogCreatePriceList', sessionToken: admin, input: { price_list_code: 'PL-DH2', price_list_name: 'Giá lẻ DH2', customer_type: 'RETAIL', valid_from: '2026-01-01T00:00:00Z' } });
+  assert.equal(gas.post({ action: 'mnCatalogCreatePriceListItem', sessionToken: admin, input: { price_list_id: pl.id, product_id: prod.id, unit_id: unit.id, unit_price: 300000, min_quantity: 1 } }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreateTaxRule', sessionToken: admin, input: { rule_name: 'VAT 0%', customer_type: 'RETAIL', tax_rate: 0, tax_included: false, priority: 10, valid_from: '2026-01-01T00:00:00Z' } }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogSetDeliveryZoneMap', sessionToken: admin, rules: [{ province: 'TP.HCM', district: 'Quận 6', zone_code: 'HCM_INNER' }] }).success, true);
+  assert.equal(gas.post({ action: 'mnCatalogCreateDeliveryFeeRule', sessionToken: admin, input: { rule_name: 'Giao HCM', delivery_type: 'STANDARD', zone_code: 'HCM_INNER', base_fee: 0, valid_from: '2026-01-01T00:00:00Z' } }).success, true);
+  assert.equal(gas.post({ action: 'mnCrmAssignSalesOwner', sessionToken: admin, customerId: customer.user.customerId, salesUserId: sales1.userId, reason: 'Phụ trách tuyến Q6' }).success, true);
+
+  const addr = gas.post({
+    action: 'mnCrmAddCustomerAddress',
+    sessionToken: customer.sessionToken,
+    input: {
+      idempotency_key: 'DH2-ADDR-0001',
+      recipient_name: 'Chị Hương',
+      recipient_phone: '0988777666',
+      province: 'TP.HCM',
+      district: 'Quận 6',
+      address_line: '136 Bãi Sậy'
+    }
+  });
+  assert.equal(addr.success, true);
+
+  const wh = gas.post({ action: 'mnInventoryCreateWarehouse', sessionToken: admin, input: { warehouse_code: 'WH-DH2', warehouse_name: 'Kho Chính', address_text: 'Q6' } });
+  assert.equal(wh.success, true);
+  const rcv = gas.post({
+    action: 'mnInventoryCreateStockReceipt',
+    sessionToken: warehouse.token,
+    input: { idempotency_key: 'DH2-RCV-0001', warehouse_id: wh.id, source_type: 'PURCHASE', items: [{ product_id: prod.id, unit_id: unit.id, quantity_expected: 20, quantity_received: 20 }] }
+  });
+  assert.equal(gas.post({ action: 'mnInventoryConfirmStockReceipt', sessionToken: warehouse.token, receiptId: rcv.receiptId, reason: 'Đủ 20 thùng' }).success, true);
+  const veh = gas.post({ action: 'mnDeliveryCreateVehicle', sessionToken: admin, input: { vehicle_code: 'TRK-DH2', license_plate: '51D-99999', vehicle_type: 'TRUCK', payload_capacity_kg: 1500 } });
+  assert.equal(veh.success, true);
+
+  // Create 3 confirmed orders for Sales 1:
+  // - ordA: allocated & dispatched on Shipment with driver1 (tests Warehouse dispatch + Shipment/Driver auto-join)
+  // - ordB: Sales 1 self-claims directly from Warehouse with Drive proof (tests Sales self-claim + cross-Sales isolation + cancel block on COLLECTION_SUBMITTED)
+  // - ordC: Warehouse dispatches -> Sales 1 accepts -> Admin cancels uncollected order -> auto-cancels debt slip!
+  const makeConfirmedOrder = (idemKey, qty, delivType) => {
+    const o = gas.post({
+      action: 'mnOrderCreateDraft',
+      sessionToken: sales1.token,
+      input: {
+        idempotency_key: idemKey,
+        customer_id: customer.user.customerId,
+        address_id: delivType === 'STANDARD' ? addr.addressId : '',
+        delivery_type: delivType,
+        items: [{ product_id: prod.id, unit_id: unit.id, quantity: qty }]
+      }
+    });
+    assert.equal(o.success, true, 'Create draft failed: ' + JSON.stringify(o));
+    assert.equal(gas.post({ action: 'mnOrderConfirm', sessionToken: sales1.token, orderId: o.orderId, reason: 'Xác nhận đơn' }).success, true);
+    return o;
+  };
+  const ordA = makeConfirmedOrder('DH2-ORD-A-0001', 2, 'STANDARD'); // 600,000
+  const ordB = makeConfirmedOrder('DH2-ORD-B-0001', 3, 'COUNTER_PICKUP'); // 900,000
+  const ordC = makeConfirmedOrder('DH2-ORD-C-0001', 1, 'COUNTER_PICKUP'); // 300,000
+
+  // Allocate & dispatch ordA on Shipment driven by driver1
+  assert.equal(gas.post({ action: 'mnInventoryAllocateOrder', sessionToken: warehouse.token, orderId: ordA.orderId, warehouseId: wh.id, idempotencyKey: 'DH2-ALLOC-A-01' }).success, true);
+  const ordADet0 = gas.post({ action: 'mnOrderGetDetail', sessionToken: admin, orderId: ordA.orderId });
+  const shpA = gas.post({
+    action: 'mnDeliveryPlanShipment',
+    sessionToken: warehouse.token,
+    input: {
+      idempotency_key: 'DH2-SHP-A-0001',
+      warehouse_id: wh.id,
+      vehicle_id: veh.id,
+      driver_user_id: driver1.userId,
+      items: [{ order_item_id: ordADet0.items[0].order_item_id, quantity_loaded: 2 }]
+    }
+  });
+  assert.equal(shpA.success, true);
+  assert.equal(gas.post({ action: 'mnDeliveryDispatchShipment', sessionToken: warehouse.token, shipmentId: shpA.shipmentId }).success, true);
+
+  // 1. Warehouse sees eligibleOrders enriched with Shipment code + Driver name and dispatches ordA + ordC to Sales 1
+  const whWs = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: warehouse.token });
+  assert.equal(whWs.success, true);
+  assert.equal(whWs.canDispatch, true);
+  assert.equal(whWs.isWarehouseOnly, true);
+  const eligA = whWs.eligibleOrders.find(o => o.orderId === ordA.orderId);
+  assert.ok(eligA);
+  assert.equal(eligA.driverName, 'Tài Xế 1');
+  assert.ok(eligA.shipmentCode);
+
+  const whBatch = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: warehouse.token,
+    input: {
+      idempotency_key: 'DH2-WH-BATCH-01',
+      assigned_sales_user_id: sales1.userId,
+      due_date: '2026-12-20',
+      order_ids: [ordA.orderId, ordC.orderId],
+      notes: 'Thủ kho giao 2 phiếu sáng nay'
+    }
+  });
+  assert.equal(whBatch.success, true, 'Warehouse create batch failed: ' + JSON.stringify(whBatch));
+  assert.equal(whBatch.batchStatus, 'PENDING_ACCEPT');
+  assert.equal(whBatch.totalSlips, 2);
+
+  // Verify Shipment/Driver metadata auto-populated on ordA's slip
+  const s1WsAfterWh = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: sales1.token });
+  const slipA = s1WsAfterWh.slips.find(s => s.salesOrderId === ordA.orderId);
+  const slipC = s1WsAfterWh.slips.find(s => s.salesOrderId === ordC.orderId);
+  assert.ok(slipA && slipC);
+  assert.equal(slipA.delivererName, 'Tài Xế 1');
+  assert.equal(slipA.shipmentCode, eligA.shipmentCode);
+
+  // 2. Sales 1 bulk-accepts both slips via ACCEPT_SLIPS
+  const bulkAcc = gas.post({
+    action: 'mnDebtHandoverRespond',
+    sessionToken: sales1.token,
+    input: { action: 'ACCEPT_SLIPS', handover_slip_ids: [slipA.handoverSlipId, slipC.handoverSlipId], note: 'Đã nhận đủ 2 phiếu từ kho' }
+  });
+  assert.equal(bulkAcc.success, true);
+  assert.equal(bulkAcc.acceptedCount, 2);
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipA.handoverSlipId).slip_status, 'ACCEPTED');
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipC.handoverSlipId).slip_status, 'ACCEPTED');
+
+  // 3. Sales 1 uploads Drive proof (verifying DEBT_HANDOVER.SELF_CLAIM media scope='proofs') & self-claims ordB received directly from Warehouse
+  assert.equal(gas.post({ action: 'mnMediaSaveDriveAsset', sessionToken: admin, input: { mode: 'CONFIGURE_FOLDER' } }).success, true);
+  const proofB64 = Buffer.from('RIFF....WEBPVP8_SELF_CLAIM_PROOF').toString('base64');
+  const proofUp = gas.post({
+    action: 'mnMediaSaveDriveAsset',
+    sessionToken: sales1.token,
+    input: {
+      mode: 'UPLOAD',
+      scope: 'proofs',
+      file_name: 'phieu-no-kho.webp',
+      mime_type: 'image/webp',
+      upload_id: 'DH2-PROOF-UPL-01',
+      chunk_index: 0,
+      total_chunks: 1,
+      base64_data: proofB64
+    }
+  });
+  assert.equal(proofUp.success, true, 'Sales proof upload failed: ' + JSON.stringify(proofUp));
+  const proofFileId = proofUp.file && proofUp.file.file_id;
+  assert.ok(proofFileId && proofUp.cdnUrl);
+
+  // Sales 2 CANNOT self-claim Sales 1's order ordB (strict record-scope isolation!)
+  const s2SelfClaimFail = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: sales2.token,
+    input: {
+      self_claim: true,
+      handed_over_by: warehouse.userId,
+      order_ids: [ordB.orderId]
+    }
+  });
+  assert.equal(s2SelfClaimFail.success, false);
+  assert.equal(s2SelfClaimFail.code, 'FORBIDDEN');
+
+  // Sales 1 self-claims ordB -> immediately ACCEPTED / IN_PROGRESS, sourceType SALES_SELF_CLAIM, notifies Warehouse & Accountant
+  const selfClaimRes = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: sales1.token,
+    input: {
+      idempotency_key: 'DH2-SELF-CLAIM-01',
+      self_claim: true,
+      handed_over_by: warehouse.userId,
+      due_date: '2026-12-22',
+      order_ids: [ordB.orderId],
+      proof_file_id: proofFileId,
+      proof_url: proofUp.cdnUrl,
+      notes: 'Nhận phiếu giấy trực tiếp từ anh thủ kho'
+    }
+  });
+  assert.equal(selfClaimRes.success, true, 'Sales self-claim failed: ' + JSON.stringify(selfClaimRes));
+  assert.equal(selfClaimRes.selfClaim, true);
+  assert.equal(selfClaimRes.sourceType, 'SALES_SELF_CLAIM');
+  assert.equal(selfClaimRes.batchStatus, 'IN_PROGRESS');
+  assert.equal(selfClaimRes.handedOverBy, warehouse.userId);
+  const slipBId = selfClaimRes.slipIds[0];
+  const slipBRow = gas.db.byId('DebtHandoverSlips', slipBId);
+  assert.equal(slipBRow.slip_status, 'ACCEPTED');
+  assert.equal(slipBRow.proof_file_id, proofFileId);
+
+  const whNotifs = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: warehouse.token });
+  assert.ok(whNotifs.notifications.some(n => n.notificationType === 'DEBT_HANDOVER_SELF_CLAIMED'));
+  const accNotifs = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: accountant.token });
+  assert.ok(accNotifs.notifications.some(n => n.notificationType === 'DEBT_HANDOVER_SELF_CLAIMED'));
+
+  // 4. Tight Order Detail linking: Staff sees debtHandoverSlips; Customer NEVER sees internal debt handover slips
+  const staffOrdBDet = gas.post({ action: 'mnOrderGetDetail', sessionToken: sales1.token, orderId: ordB.orderId });
+  assert.equal(staffOrdBDet.success, true);
+  assert.ok(Array.isArray(staffOrdBDet.debtHandoverSlips) && staffOrdBDet.debtHandoverSlips.length === 1);
+  assert.equal(staffOrdBDet.debtHandoverSlips[0].handoverSlipId, slipBId);
+  assert.equal(staffOrdBDet.debtHandoverSlips[0].sourceType, 'SALES_SELF_CLAIM');
+
+  const custOrdBDet = gas.post({ action: 'mnOrderGetDetail', sessionToken: customer.sessionToken, orderId: ordB.orderId });
+  assert.equal(custOrdBDet.success, true);
+  assert.equal(custOrdBDet.debtHandoverSlips, undefined);
+
+  // 5. UPDATE_DUE_DATE on single slip & on batch (propagating to open slips)
+  const updSlipDue = gas.post({
+    action: 'mnDebtHandoverManageBatch',
+    sessionToken: accountant.token,
+    input: { action: 'UPDATE_DUE_DATE', handover_batch_id: selfClaimRes.handoverBatchId, handover_slip_id: slipBId, due_date: '2026-12-28', reason: 'Khách xin dời hạn' }
+  });
+  assert.equal(updSlipDue.success, true);
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipBId).due_date, '2026-12-28');
+
+  const updBatchDue = gas.post({
+    action: 'mnDebtHandoverManageBatch',
+    sessionToken: accountant.token,
+    input: { action: 'UPDATE_DUE_DATE', handover_batch_id: whBatch.handoverBatchId, due_date: '2026-12-30', reason: 'Gia hạn cả đợt cuối năm' }
+  });
+  assert.equal(updBatchDue.success, true);
+  assert.equal(updBatchDue.updatedSlipsCount, 2);
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipA.handoverSlipId).due_date, '2026-12-30');
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipC.handoverSlipId).due_date, '2026-12-30');
+
+  // 6. Tight Order Cancel linking:
+  //    a) Cancelling ordB while slipB has COLLECTION_SUBMITTED is BLOCKED!
+  assert.equal(gas.post({
+    action: 'mnDebtHandoverSubmitCollection',
+    sessionToken: sales1.token,
+    input: { idempotency_key: 'DH2-COLL-B-01', handover_slip_id: slipBId, amount: 400000, payment_method: 'CASH', note: 'Thu tiền mặt đợt 1' }
+  }).success, true);
+  const cancelBlocked = gas.post({
+    action: 'mnOrderCancel',
+    sessionToken: admin,
+    orderId: ordB.orderId,
+    reason: 'Thử hủy đơn đang có báo thu'
+  });
+  assert.equal(cancelBlocked.success, false);
+  assert.match(cancelBlocked.message, /phiếu bàn giao công nợ/i);
+
+  //    b) Cancelling uncollected ordC AUTO-CANCELS slipC, updates parent batch, and notifies Sales 1!
+  const cancelOrdC = gas.post({
+    action: 'mnOrderCancel',
+    sessionToken: admin,
+    orderId: ordC.orderId,
+    reason: 'Khách báo hủy đơn trước khi giao'
+  });
+  assert.equal(cancelOrdC.success, true, 'Cancel uncollected order C failed: ' + JSON.stringify(cancelOrdC));
+  assert.equal(gas.db.byId('DebtHandoverSlips', slipC.handoverSlipId).slip_status, 'CANCELLED');
+  assert.equal(gas.db.byId('DebtHandoverBatches', whBatch.handoverBatchId).total_slips, 1);
+  const s1NotifsAfterCancel = gas.post({ action: 'mnOpsGetWorkspace', sessionToken: sales1.token });
+  assert.ok(s1NotifsAfterCancel.notifications.some(n => n.notificationType === 'DEBT_HANDOVER_CANCELLED'));
+
+  // 7. Full relational integrity audit across all 81 tables
+  const audit = gas.ctx.mnAuditRelationalIntegrityReadOnly();
+  assert.equal(audit.success, true, 'Relational audit failed: ' + JSON.stringify(audit.findings));
+});

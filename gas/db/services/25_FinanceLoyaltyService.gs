@@ -173,6 +173,9 @@ function mnFinanceAllocateReceipt_(input,principal) {
       paid_amount_cache:paid,
       payment_status:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')
     },principal.userId,'Allocate receipt '+receipt.receipt_code);
+    if(typeof mnDebtHandoverSyncOrderUnlocked_==='function') {
+      mnDebtHandoverSyncOrderUnlocked_(orderId,principal.userId,'Đồng bộ từ phân bổ phiếu thu '+receipt.receipt_code,receiptId);
+    }
     return {success:true,recovered:!!existing,allocationId,amount,paidAmount:paid,
       paymentStatus:paid>=Number(order.grand_total)?'PAID':'PARTIAL',
       customerReceivableBalance:mnFinanceCustomerBalance_(order.customer_id)};
@@ -226,6 +229,9 @@ function mnFinanceReverseReceiptAllocation_(allocationId,reason,principal) {
       paid_amount_cache:paid,
       payment_status:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')
     },principal.userId,'Refresh paid amount after allocation reversal');
+    if(typeof mnDebtHandoverSyncOrderUnlocked_==='function') {
+      mnDebtHandoverSyncOrderUnlocked_(order.sales_order_id,principal.userId,'Đồng bộ sau đảo phân bổ phiếu thu '+receipt.receipt_code,null);
+    }
     return {success:true,recovered:wasReversed,
       allocationId,amount,paidAmount:paid,
       paymentStatus:paid>=Number(order.grand_total)?'PAID':(paid>0?'PARTIAL':'UNPAID')};

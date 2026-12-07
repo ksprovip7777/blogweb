@@ -443,9 +443,9 @@
   function statusBadge(status) {
     const s = String(status || '—').toUpperCase();
     let tone = 'neutral';
-    if (['ACTIVE', 'CONFIRMED', 'DELIVERED', 'PAID', 'READY', 'ALLOCATED', 'APPROVED', 'RECEIVED', 'ISSUED', 'COMPLETED', 'APPLIED', 'ELIGIBLE'].includes(s)) tone = 'ok';
-    else if (['PENDING', 'DRAFT', 'PLANNED', 'IN_TRANSIT', 'PARTIAL', 'PARTIALLY_ALLOCATED', 'PARTIALLY_DELIVERED', 'WAITING_INBOUND', 'RUNNING', 'SCHEDULED', 'REQUESTED', 'REVIEW', 'NEEDS_REVIEW', 'UNCONFIRMED'].includes(s)) tone = 'warn';
-    else if (['CANCELLED', 'FAILED', 'REJECTED', 'DELIVERY_EXCEPTION', 'UNPAID', 'RETURNED', 'REVERSED', 'ERROR', 'SUSPENDED', 'LOCKED', 'DISABLED', 'INACTIVE', 'INELIGIBLE'].includes(s)) tone = 'bad';
+    if (['ACTIVE', 'CONFIRMED', 'DELIVERED', 'PAID', 'READY', 'ALLOCATED', 'APPROVED', 'RECEIVED', 'ISSUED', 'COMPLETED', 'APPLIED', 'ELIGIBLE', 'ACCEPTED', 'SETTLED', 'MATCHED'].includes(s)) tone = 'ok';
+    else if (['PENDING', 'DRAFT', 'PLANNED', 'IN_TRANSIT', 'PARTIAL', 'PARTIALLY_ALLOCATED', 'PARTIALLY_DELIVERED', 'WAITING_INBOUND', 'RUNNING', 'SCHEDULED', 'REQUESTED', 'REVIEW', 'NEEDS_REVIEW', 'UNCONFIRMED', 'PENDING_ACCEPT', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED', 'COLLECTION_SUBMITTED', 'ADJUSTED', 'UNRECONCILED'].includes(s)) tone = 'warn';
+    else if (['CANCELLED', 'FAILED', 'REJECTED', 'DELIVERY_EXCEPTION', 'UNPAID', 'RETURNED', 'REVERSED', 'ERROR', 'SUSPENDED', 'LOCKED', 'DISABLED', 'INACTIVE', 'INELIGIBLE', 'DISPUTED', 'OVERDUE'].includes(s)) tone = 'bad';
     return '<span class="mn-badge mn-badge-' + tone + '">' + esc(s) + '</span>';
   }
 
@@ -495,6 +495,7 @@
     invWorkspace: null,
     delResources: null,
     finWorkspace: null,
+    debtWorkspace: null,
     promoWorkspace: null,
     mediaWorkspace: null,
     staffUsersCache: [],
@@ -514,7 +515,17 @@
     inflight: {},
     staffPrefetched: false,
     customerPrefetched: false,
-    staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', cat: 'products', sys: 'staff', kv: 'customers', ops: 'notifications' },
+    staffSubTabs: { inv: 'balances', ship: 'trips', fin: 'receipts', debt: '', cat: 'products', sys: 'staff', kv: 'customers', ops: 'notifications' },
+    debtSlipFilter: 'ALL',
+    debtBatchFilter: '',
+    debtSalesFilter: '',
+    debtQuery: '',
+    debtViewMode: '',
+    debtSelectedSlipIds: [],
+    debtSelectedOrderIds: [],
+    debtOrderSalesFilter: '',
+    debtOrderQuery: '',
+    debtOrderDeliveredOnly: false,
     posTabs: [],
     activePosTabId: '',
     posEntryMode: 'fast',
@@ -1602,6 +1613,7 @@
     if (isAdmin || isSales || isWh) nav += '<button type="button" data-staff="orders">Đơn hàng</button>';
     if (isAdmin || isWh || isSales) nav += '<button type="button" data-staff="inventory">Kho &amp; Tồn</button>';
     if (isAdmin || isWh || isDriver) nav += '<button type="button" data-staff="shipments">Giao vận</button>';
+    if (isAdmin || isAcc || isSales || isWh) nav += '<button type="button" data-staff="debt-handover">📋 Công nợ &amp; Bàn giao <span id="mn-nav-debt-badge" class="mn-pill" hidden></span></button>';
     if (isAdmin || isAcc) nav += '<button type="button" data-staff="finance">Kế toán &amp; VAT</button>';
     if (isAdmin || isSales || isWh || isDriver || isAcc) nav += '<button type="button" data-staff="operations">📅 Vận hành &amp; KPI</button>';
     if (isAdmin) {
@@ -2471,7 +2483,7 @@
   function resetAllPortalCaches() {
     invalidateStaffCaches([
       'warehousesCache', 'catalogWorkspace', 'invWorkspace', 'delResources',
-      'finWorkspace', 'promoWorkspace', 'mediaWorkspace', 'staffUsersCache',
+      'finWorkspace', 'debtWorkspace', 'promoWorkspace', 'mediaWorkspace', 'staffUsersCache',
       'crmCustomersCache', 'staffOrdersCache', 'overviewOrdersCache', 'driverShipmentsCache'
     ]);
     invalidateCustomerCaches(['custCatalogCache', 'custPromosCache', 'custOrdersCache', 'custPointsCache', 'custAddressesCache', 'custPublicCatsCache']);
@@ -2533,6 +2545,7 @@
     if (k === 'delResources') return ensureDelResources(true);
     if (k === 'driverShipmentsCache') return ensureDriverShipments(true);
     if (k === 'finWorkspace') return ensureFinWorkspace(true);
+    if (k === 'debtWorkspace') return ensureDebtWorkspace(true);
     if (k === 'promoWorkspace') return ensurePromoWorkspace(true);
     if (k === 'mediaWorkspace') return ensureMediaWorkspace(true);
     if (k === 'staffUsersCache') return ensureStaffUsers(true);
@@ -2769,6 +2782,38 @@
     });
   }
 
+  function syncDebtNavBadge(ws) {
+    const badge = $('#mn-nav-debt-badge');
+    if (!badge) return;
+    const d = ws || state.debtWorkspace;
+    if (!d || !d.summary) { badge.hidden = true; return; }
+    const s = d.summary;
+    let count = 0;
+    if (d.canManage) {
+      count = Number(s.pendingSubmitSlips || 0) + Number(s.disputedSlips || 0);
+    } else if (d.isWarehouseOnly) {
+      count = (d.eligibleOrders || []).filter(o => !o.alreadyHandedOver && String(o.deliveryStatus) === 'DELIVERED').length;
+    } else {
+      count = Number(s.pendingAcceptSlips || 0) + Number(s.overdueSlips || 0);
+    }
+    badge.textContent = String(count);
+    badge.hidden = count <= 0;
+  }
+
+  async function ensureDebtWorkspace(forceRefresh) {
+    return coalescedFetch('debtWorkspace', forceRefresh, async () => {
+      try {
+        const res = await mnBackend2StaffRequest('mnDebtHandoverGetWorkspace', { filters: {} });
+        syncDebtNavBadge(res);
+        return res;
+      } catch (err) {
+        if (!isLegacyGasErr(err)) throw err;
+        state.gasOutdatedWarning = true;
+        return { canManage: false, canDispatch: false, canSelfClaim: false, summary: {}, batches: [], slips: [], events: [], salesUsers: [], warehouseUsers: [], eligibleOrders: [], salesSummaries: [], _legacyFallback: true };
+      }
+    });
+  }
+
   async function ensurePromoWorkspace(forceRefresh) {
     return coalescedFetch('promoWorkspace', forceRefresh, async () => {
       try {
@@ -2849,6 +2894,7 @@
     if (isAdmin || isWh) tasks.push(() => ensureDelResources());
     else if (isDriver) tasks.push(() => ensureDriverShipments());
     if (isAdmin || isAcc) tasks.push(() => ensureFinWorkspace());
+    if (isAdmin || isAcc || isSales || isWh) tasks.push(() => ensureDebtWorkspace());
     if (isAdmin) {
       tasks.push(() => ensureStaffUsers());
       tasks.push(() => ensurePromoWorkspace());
@@ -2890,6 +2936,7 @@
       if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) ensureOverviewOrders().catch(() => {});
       if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) ensureInvWorkspace().catch(() => {});
       if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT')) ensureFinWorkspace().catch(() => {});
+      if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) ensureDebtWorkspace().catch(() => {});
     } else if (tab === 'orders') {
       ensureStaffDefaultOrders().catch(() => {});
     } else if (tab === 'create-order') {
@@ -2905,6 +2952,8 @@
     } else if (tab === 'finance') {
       ensureFinWorkspace().catch(() => {});
       ensureCrmCustomers().catch(() => {});
+    } else if (tab === 'debt-handover') {
+      ensureDebtWorkspace().catch(() => {});
     } else if (tab === 'catalog-admin') {
       ensureCatalogWorkspace().catch(() => {});
       ensurePromoWorkspace().catch(() => {});
@@ -3095,6 +3144,14 @@
         ['VTC223-1', 12],
         ['VTC805', 6]
       ]
+    },
+    debt_handover: {
+      filename: 'mau-ban-giao-phieu-cong-no.csv',
+      headers: ['slip_code', 'slip_date', 'customer_name', 'customer_phone', 'assigned_amount', 'due_date', 'deliverer_name', 'delivery_date', 'order_code', 'notes'],
+      rows: [
+        ['PN-2026-001', '2026-12-01', 'Nhà hàng Á Đông', '0901234567', 3500000, '2026-12-16', 'Tài xế Minh', '2026-12-01', '', 'Khách hẹn thanh toán giữa tháng'],
+        ['PN-2026-002', '2026-12-02', 'Cửa hàng Gia Dụng Minh Tâm', '0912345678', 1850000, '2026-12-17', 'Tài xế Hùng', '2026-12-02', '', 'Đã ký phiếu nợ bản cứng']
+      ]
     }
   };
 
@@ -3242,6 +3299,7 @@
       const keys = [];
       if (staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) keys.push('overviewOrdersCache', 'invWorkspace');
       if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT')) keys.push('finWorkspace');
+      if (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH')) keys.push('debtWorkspace');
       return keys;
     }
     if (tab === 'orders') {
@@ -3252,6 +3310,7 @@
     if (tab === 'inventory') return ['invWorkspace', 'catalogWorkspace'];
     if (tab === 'shipments') return [isDriverOnly ? 'driverShipmentsCache' : 'delResources'];
     if (tab === 'finance') return ['finWorkspace', 'crmCustomersCache'];
+    if (tab === 'debt-handover') return ['debtWorkspace'];
     if (tab === 'catalog-admin') {
       const keys = ['catalogWorkspace'];
       if (subCat === 'promotions') keys.push('promoWorkspace');
@@ -3275,6 +3334,7 @@
     else if (tab === 'inventory') await renderStaffInventoryTab(p, seq, !forceFetch);
     else if (tab === 'shipments') await renderStaffShipmentsTab(p, seq, !forceFetch);
     else if (tab === 'finance') await renderStaffFinanceTab(p, seq, !forceFetch);
+    else if (tab === 'debt-handover') await renderStaffDebtHandoverTab(p, seq, !forceFetch);
     else if (tab === 'operations') await renderStaffOperationsTab(p, seq, !forceFetch);
     else if (tab === 'catalog-admin') await renderStaffCatalogAdminTab(p, seq, !forceFetch);
     else if (tab === 'users') await renderStaffAdminTab(p, seq, !forceFetch);
@@ -3338,18 +3398,22 @@
     const canOrders = staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
     const canInv = staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
     const canFin = staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT');
+    const canDebt = staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
     const todayStr = localIsoDate(new Date());
 
-    const [ordRes, invRes, finRes] = await Promise.allSettled([
+    const [ordRes, invRes, finRes, debtRes] = await Promise.allSettled([
       canOrders ? ensureOverviewOrders(!keepCache) : Promise.resolve({ items: [] }),
       canInv ? ensureInvWorkspace(!keepCache) : Promise.resolve(null),
-      canFin ? ensureFinWorkspace(!keepCache) : Promise.resolve(null)
+      canFin ? ensureFinWorkspace(!keepCache) : Promise.resolve(null),
+      canDebt ? ensureDebtWorkspace(!keepCache) : Promise.resolve(null)
     ]);
     if (seq !== state.staffLoadSeq) return;
 
     const orders = (ordRes.status === 'fulfilled' && ordRes.value && ordRes.value.items) || [];
     const inv = (invRes.status === 'fulfilled' && invRes.value) || null;
     const fin = (finRes.status === 'fulfilled' && finRes.value) || null;
+    const debt = (debtRes.status === 'fulfilled' && debtRes.value) || null;
+    const dSum = (debt && debt.summary) || {};
 
     const nonCancelled = orders.filter(o => o.fulfillment_status !== 'CANCELLED');
     const todayOrders = nonCancelled.filter(o => String(o.order_date || '').slice(0, 10) === todayStr);
@@ -3379,9 +3443,25 @@
         '<div><h3>Tổng quan vận hành &amp; Báo cáo nhanh</h3><p>Theo dõi nhanh đơn cần duyệt, cảnh báo tồn kho và phân tích cuối ngày chuẩn KiotViet</p></div>' +
         '<div class="mn-actions-row">' +
           '<button type="button" class="mn-btn mn-outline" data-action="overview-export-csv">📥 Xuất báo cáo CSV</button>' +
+          (canDebt ? '<button type="button" class="mn-btn mn-outline" data-staff="debt-handover">📋 Phiếu nợ bàn giao' + (dSum.pendingAcceptSlips ? ' (' + dSum.pendingAcceptSlips + ' chờ nhận)' : '') + '</button>' : '') +
           (staffHasRole('ADMIN') || staffHasRole('SALES') ? '<button type="button" class="mn-btn mn-primary" data-staff="create-order">⚡ Mở POS bán hàng</button>' : '') +
         '</div>' +
       '</div>' +
+      (canDebt && (dSum.totalSlips > 0 || dSum.pendingAcceptSlips > 0)
+        ? '<div class="mn-debt-alert-banner mn-mb">' +
+            '<div>' +
+              '<strong>📋 Theo dõi Phiếu Công Nợ Bàn Giao' + (debt && debt.canManage ? ' (Toàn hệ thống)' : ' (Phụ trách của bạn)') + '</strong>' +
+              '<div class="mn-meta-row">' +
+                '<span>Chờ xác nhận nhận: <strong>' + Number(dSum.pendingAcceptSlips || 0) + ' phiếu</strong></span>' +
+                '<span>Còn phải thu: <strong>' + money(dSum.totalRemainingAmount || 0) + '</strong></span>' +
+                '<span>Quá hạn: <strong style="color:#b91c1c;">' + Number(dSum.overdueSlips || 0) + ' phiếu (' + money(dSum.overdueAmount || 0) + ')</strong></span>' +
+                '<span>Hẹn thu hôm nay: <strong>' + Number(dSum.dueTodaySlips || 0) + '</strong></span>' +
+                '<span>Chờ KT duyệt thu: <strong>' + Number(dSum.pendingSubmitSlips || 0) + '</strong></span>' +
+              '</div>' +
+            '</div>' +
+            '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-staff="debt-handover">Mở quản lý phiếu nợ →</button>' +
+          '</div>'
+        : '') +
       '<div class="mn-panel-grid">' +
         '<div>' +
           '<h4>Đơn hàng chờ xác nhận (' + draftOrders.length + ')</h4>' +
@@ -3509,7 +3589,11 @@
     state.currentOrderId = orderId;
     const p = $('#mn-staff-panel');
     const r = await mnBackend2StaffRequest('mnOrderGetDetail', { orderId });
-    const o = r.order || {}, items = r.items || [], events = r.events || [], allocs = r.allocations || [], ships = r.shipments || [], rcAllocs = r.receiptAllocations || [], vat = r.vatRequest || null;
+    const o = r.order || {}, items = r.items || [], events = r.events || [], allocs = r.allocations || [], ships = r.shipments || [], rcAllocs = r.receiptAllocations || [], debtSlips = r.debtHandoverSlips || [], vat = r.vatRequest || null;
+    const orderRemDebt = Math.max(0, Number(o.grand_total || 0) - Number(o.paid_amount_cache || 0));
+    const hasOpenDebtSlip = debtSlips.some(s => !['CANCELLED', 'RETURNED', 'SETTLED'].includes(String(s.slipStatus)));
+    const canHandoverThisOrder = !['DRAFT', 'CANCELLED'].includes(String(o.fulfillment_status)) && orderRemDebt > 0 && !hasOpenDebtSlip && (staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT') || staffHasRole('WAREHOUSE_DISPATCH'));
+    const canSelfClaimThisOrder = !['DRAFT', 'CANCELLED'].includes(String(o.fulfillment_status)) && orderRemDebt > 0 && !hasOpenDebtSlip && staffHasRole('SALES');
     let recipient = {}, feeSnap = {};
     try { recipient = JSON.parse(o.recipient_snapshot_json || '{}'); } catch (_) {}
     try { feeSnap = JSON.parse(o.delivery_fee_snapshot_json || '{}'); } catch (_) {}
@@ -3581,6 +3665,22 @@
           rcAllocs.map(ra => '<tr><td><strong>' + esc(ra.receiptCode) + '</strong></td><td>' + esc(ra.paymentMethod) + '</td><td><strong>' + money(ra.allocatedAmount) + '</strong></td><td>' + esc(shortDate(ra.allocatedAt)) + '</td><td>' + statusBadge(ra.status) + '</td></tr>').join('') +
           '</tbody></table></div>'
         : '') +
+      '<h4 class="mn-mt">📋 Phiếu bàn giao công nợ liên kết (' + debtSlips.length + ')</h4>' +
+      (debtSlips.length
+        ? '<div class="mn-table-wrap"><table><thead><tr><th>Phiếu · Đợt</th><th>Sale giữ phiếu · Nguồn</th><th>Bàn giao · Đã thu · Còn</th><th>Hạn · Hẹn trả</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>' +
+          debtSlips.map(ds =>
+            '<tr><td><strong>#' + esc(ds.slipCode) + '</strong><br><small>' + esc(ds.batchCode) + '</small></td>' +
+            '<td><strong>' + esc(ds.assignedSalesName || '—') + '</strong>' + (ds.sourceType === 'SALES_SELF_CLAIM' ? '<br><span class="mn-debt-source-tag">📥 Sale tự nhận từ kho</span>' : '<br><small class="mn-muted">Giao bởi: ' + esc(ds.handedOverByName || '—') + '</small>') + '</td>' +
+            '<td><small>Giao: ' + money(ds.actualAmount) + ' · Thu: ' + money(ds.collectedAmount) + '</small><br><strong>Còn: ' + money(ds.remainingAmount) + '</strong>' + (ds.pendingCollectionAmount > 0 ? '<br><small style="color:#b45309;">Chờ KT duyệt: ' + money(ds.pendingCollectionAmount) + '</small>' : '') + '</td>' +
+            '<td><small>Hạn: ' + esc(ds.dueDate || '—') + '</small>' + (ds.promisedPaymentDate ? '<br><small style="color:#0f766e;">Hẹn trả: ' + esc(ds.promisedPaymentDate) + '</small>' : '') + (ds.lastContactNote ? '<br><small class="mn-muted">' + esc(ds.lastContactNote) + '</small>' : '') + '</td>' +
+            '<td>' + statusBadge(ds.slipStatus) + '</td>' +
+            '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-jump-from-order" data-batch-id="' + esc(ds.handoverBatchId) + '">Xem trong Công nợ →</button></td></tr>'
+          ).join('') + '</tbody></table></div>'
+        : '<div class="mn-row-actions">' +
+            '<span class="mn-muted">' + (orderRemDebt > 0 ? 'Đơn còn công nợ ' + money(orderRemDebt) + ', chưa bàn giao phiếu.' : 'Đơn đã thanh toán đủ.') + '</span>' +
+            (canSelfClaimThisOrder ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-claim-from-order" data-id="' + esc(o.sales_order_id) + '">📥 Tự nhận phiếu nợ từ Thủ kho</button>' : '') +
+            (canHandoverThisOrder ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-handover-from-order" data-id="' + esc(o.sales_order_id) + '">📤 Bàn giao phiếu nợ cho Sale</button>' : '') +
+          '</div>') +
       '<h4 class="mn-mt">Hóa đơn VAT &amp; HĐĐT</h4>' +
       (vat
         ? '<div class="mn-address"><strong>' + esc(vat.requestCode) + '</strong> ' + statusBadge(vat.requestStatus) +
@@ -4763,6 +4863,7 @@
       bodyHtml =
         '<div class="mn-panel-title"><h4>Phiếu thu &amp; Phân bổ công nợ</h4>' +
           '<div class="mn-row-actions">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-staff="debt-handover">📋 Bàn giao công nợ Sale →</button>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="fin-export-receipts-csv">📥 Xuất CSV phiếu thu</button>' +
             '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="fin-create-receipt-modal">+ Tạo phiếu thu mới</button>' +
           '</div>' +
@@ -4928,6 +5029,773 @@
           entries.map(x => '<tr><td>' + esc(shortDate(x.entry_at)) + '</td><td>' + statusBadge(x.entry_type) + '</td><td>' + esc(x.reference_type) + ' · ' + esc(x.reference_id) + '</td><td>' + money(x.amount) + '</td><td>' + money(x.balance_effect) + '</td><td>' + esc(x.description) + '</td></tr>').join('') +
           '</tbody></table></div>'
         : '<p class="mn-empty">Chưa có bút toán công nợ.</p>');
+  }
+
+  // ==================== STAFF TAB 5B: DEBT HANDOVER & SALES TRACKING ====================
+
+  function debtSlipStatusLabel(st) {
+    const map = {
+      PENDING_ACCEPT: 'Chờ Sale nhận',
+      ACCEPTED: 'Sale đã nhận',
+      IN_PROGRESS: 'Đang theo dõi',
+      PROMISED: 'Khách hẹn trả',
+      PARTIAL_COLLECTED: 'Thu một phần',
+      COLLECTION_SUBMITTED: 'Chờ KT duyệt thu',
+      DISPUTED: 'Báo chênh lệch',
+      SETTLED: 'Đã tất toán',
+      RETURNED: 'Đã thu hồi',
+      CANCELLED: 'Đã hủy'
+    };
+    return map[String(st || '').toUpperCase()] || String(st || '—');
+  }
+
+  function debtEventLabel(tp) {
+    const map = {
+      BATCH_CREATED: 'Tạo đợt bàn giao',
+      BATCH_ACCEPTED: 'Sale xác nhận nhận cả đợt',
+      SLIP_ACCEPTED: 'Sale xác nhận nhận phiếu',
+      FOLLOW_UP: 'Nhật ký theo dõi',
+      PROMISE_SET: 'Khách hẹn ngày trả',
+      COLLECTION_SUBMITTED: 'Sale báo thu tiền',
+      COLLECTION_CONFIRMED: 'Kế toán xác nhận tiền về',
+      COLLECTION_REJECTED: 'Kế toán từ chối khoản thu',
+      DISPUTED: 'Báo chênh lệch / Khiếu nại',
+      RECONCILED: 'Đối soát chốt số tiền',
+      REASSIGNED: 'Chuyển giao Sale phụ trách',
+      RETURNED: 'Thu hồi phiếu về Kế toán',
+      ORDER_SYNCED: 'Đồng bộ từ phân bổ phiếu thu',
+      CANCELLED: 'Hủy phiếu / đợt'
+    };
+    return map[String(tp || '').toUpperCase()] || String(tp || '—');
+  }
+
+  function buildZaloDebtReminderText(s) {
+    const lines = [
+      'Kính gửi Quý khách ' + (s.customerName || '') + ',',
+      'NPP Lotus Glass (MN_PPTANSAIGON) xin phép nhắc nhẹ thông tin phiếu công nợ:',
+      '- Mã phiếu: ' + (s.slipCode || '') + (s.orderCode && s.orderCode !== s.slipCode ? (' (Đơn ' + s.orderCode + ')') : ''),
+      '- Ngày phiếu: ' + (s.slipDate || s.handoverDate || '—'),
+      '- Số tiền còn phải thanh toán: ' + money(s.remainingAmount || 0)
+    ];
+    if (s.dueDate) lines.push('- Hạn thanh toán: ' + s.dueDate + (s.isOverdue ? (' (đã quá hạn ' + s.overdueDays + ' ngày)') : ''));
+    lines.push('Quý khách vui lòng sắp xếp thanh toán hoặc phản hồi giúp em ngày dự kiến thanh toán ạ. Em cảm ơn Quý khách!');
+    return lines.join('\n');
+  }
+
+  function buildDebtHandoverPrintHtml(batch, slips) {
+    const list = (slips || []).filter(s => s.slipStatus !== 'CANCELLED');
+    const totalAmt = list.reduce((sum, s) => sum + Number(s.actualAmount || s.assignedAmount || 0), 0);
+    return (
+      '<div style="font-family:Arial,Helvetica,sans-serif;color:#111;padding:12px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:8px;margin-bottom:12px;">' +
+          '<div><h2 style="margin:0;color:#0f766e;">LOTUS GLASS · MN_PPTANSAIGON</h2><div style="font-size:12px;color:#475569;">Biên bản bàn giao phiếu công nợ cho nhân viên Kinh doanh</div></div>' +
+          '<div style="text-align:right;font-size:12px;"><strong>Mã đợt: ' + esc(batch.batchCode) + '</strong><br>Ngày bàn giao: ' + esc(batch.handoverDate || '—') + (batch.dueDate ? '<br>Hạn thu: ' + esc(batch.dueDate) : '') + '</div>' +
+        '</div>' +
+        '<h3 style="text-align:center;margin:8px 0 12px;">BIÊN BẢN BÀN GIAO DANH SÁCH PHIẾU CÔNG NỢ</h3>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin-bottom:12px;">' +
+          '<div><strong>Bên bàn giao (NPP/KT):</strong> ' + esc(batch.handedOverByName || '—') + '</div>' +
+          '<div><strong>Bên nhận bàn giao (Sale):</strong> ' + esc(batch.assignedSalesName || '—') + (batch.assignedSalesPhone ? ' · ' + esc(batch.assignedSalesPhone) : '') + '</div>' +
+          '<div><strong>Tiêu đề đợt:</strong> ' + esc(batch.batchTitle || '—') + '</div>' +
+          '<div><strong>Trạng thái đợt:</strong> ' + esc(batch.batchStatus || '—') + '</div>' +
+        '</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;">' +
+          '<thead><tr style="background:#f1f5f9;">' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;">STT</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;">Mã phiếu / Đơn</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;">Ngày phiếu</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;">Khách hàng &amp; SĐT</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;text-align:right;">Số tiền bàn giao</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;text-align:right;">Đã thu</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;text-align:right;">Còn phải thu</th>' +
+            '<th style="border:1px solid #cbd5e1;padding:6px;">Hạn thu · Ghi chú</th>' +
+          '</tr></thead><tbody>' +
+          list.map((s, idx) =>
+            '<tr>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">' + (idx + 1) + '</td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;"><strong>' + esc(s.slipCode) + '</strong>' + (s.orderCode && s.orderCode !== s.slipCode ? '<br>' + esc(s.orderCode) : '') + '</td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;">' + esc(s.slipDate || '—') + '</td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;">' + esc(s.customerName) + (s.customerPhone ? '<br>' + esc(s.customerPhone) : '') + '</td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;text-align:right;"><strong>' + money(s.actualAmount) + '</strong></td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">' + money(s.collectedAmount) + '</td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;text-align:right;"><strong>' + money(s.remainingAmount) + '</strong></td>' +
+              '<td style="border:1px solid #cbd5e1;padding:6px;">' + esc(s.dueDate || '—') + (s.notes ? ' · ' + esc(s.notes) : '') + '</td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody><tfoot><tr style="background:#f8fafc;font-weight:bold;">' +
+            '<td colspan="4" style="border:1px solid #cbd5e1;padding:7px;">TỔNG CỘNG (' + list.length + ' phiếu công nợ)</td>' +
+            '<td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">' + money(totalAmt) + '</td>' +
+            '<td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">' + money(list.reduce((s, x) => s + Number(x.collectedAmount || 0), 0)) + '</td>' +
+            '<td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">' + money(list.reduce((s, x) => s + Number(x.remainingAmount || 0), 0)) + '</td>' +
+            '<td style="border:1px solid #cbd5e1;padding:7px;"></td>' +
+          '</tr></tfoot></table>' +
+        (batch.notes ? '<p style="font-size:12px;margin-top:8px;"><strong>Ghi chú đợt bàn giao:</strong> ' + esc(batch.notes) + '</p>' : '') +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:26px;text-align:center;font-size:13px;">' +
+          '<div><strong>ĐẠI DIỆN BÊN GIAO (KẾ TOÁN / NPP)</strong><br><small>(Ký và ghi rõ họ tên)</small><div style="height:64px;"></div><div>' + esc(batch.handedOverByName || '') + '</div></div>' +
+          '<div><strong>ĐẠI DIỆN BÊN NHẬN (NHÂN VIÊN SALE)</strong><br><small>(Đã kiểm đủ phiếu, ký xác nhận)</small><div style="height:64px;"></div><div>' + esc(batch.assignedSalesName || '') + '</div></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function filterDebtSlips(slips) {
+    const f = state.debtSlipFilter || 'ALL';
+    const bId = state.debtBatchFilter || '';
+    const sId = state.debtSalesFilter || '';
+    const q = String(state.debtQuery || '').trim();
+    return (slips || []).filter(s => {
+      if (bId && String(s.handoverBatchId) !== bId) return false;
+      if (sId && String(s.assignedSalesUserId) !== sId) return false;
+      if (f === 'PENDING_ACCEPT' && s.slipStatus !== 'PENDING_ACCEPT') return false;
+      if (f === 'ACTIVE' && !['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) return false;
+      if (f === 'OVERDUE' && !s.isOverdue) return false;
+      if (f === 'DUE_TODAY' && !s.isDueToday) return false;
+      if (f === 'COLLECTION_SUBMITTED' && s.slipStatus !== 'COLLECTION_SUBMITTED') return false;
+      if (f === 'DISPUTED' && s.slipStatus !== 'DISPUTED') return false;
+      if (f === 'SETTLED' && s.slipStatus !== 'SETTLED') return false;
+      if (f === 'RETURNED' && !['RETURNED', 'CANCELLED'].includes(s.slipStatus)) return false;
+      if (q && !filterMatch([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.lastContactNote, s.notes].join(' '), q)) return false;
+      return true;
+    });
+  }
+
+  function renderDebtAgeBadge(s) {
+    if (['SETTLED', 'RETURNED', 'CANCELLED'].includes(s.slipStatus)) return '';
+    if (s.isOverdue) return '<span class="mn-debt-age-badge mn-debt-age-overdue">Quá hạn ' + s.overdueDays + ' ngày</span>';
+    if (s.isDueToday) return '<span class="mn-debt-age-badge mn-debt-age-today">Đến hẹn hôm nay</span>';
+    if (s.agingDays > 0) return '<span class="mn-debt-age-badge mn-debt-age-normal">Tuổi nợ ' + s.agingDays + ' ngày</span>';
+    return '<span class="mn-debt-age-badge mn-debt-age-normal">Mới giao</span>';
+  }
+
+  function debtEffectiveViewMode() {
+    if (state.debtViewMode === 'cards' || state.debtViewMode === 'table') return state.debtViewMode;
+    try {
+      if (typeof window !== 'undefined' && window.innerWidth && window.innerWidth < 768) return 'cards';
+    } catch (_) {}
+    return 'table';
+  }
+
+  function debtSearchTextOf(s) {
+    return [s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.delivererName, s.shipmentCode, s.lastContactNote, s.notes].join(' ');
+  }
+
+  function applyDebtSlipDomSearch(query) {
+    const q = String(query || '').trim();
+    const visibleIds = new Set();
+    let shown = 0;
+    document.querySelectorAll('[data-debt-slip-item]').forEach(el => {
+      const ok = !q || filterMatch(el.dataset.debtSearch || el.textContent || '', q);
+      el.hidden = !ok;
+      if (ok) {
+        shown += 1;
+        if (el.dataset.slipId) visibleIds.add(el.dataset.slipId);
+      }
+    });
+    const base = window.__mnDebtBaseSlips || [];
+    window.__mnLastDebtFilteredSlips = q ? base.filter(s => visibleIds.has(String(s.handoverSlipId))) : base;
+    const cntEl = $('#mn-debt-shown-count');
+    if (cntEl) cntEl.textContent = String(shown);
+    const csvCntEl = $('#mn-debt-csv-count');
+    if (csvCntEl) csvCntEl.textContent = String(shown);
+  }
+
+  function applyDebtOrderPickerFilter() {
+    const sf = state.debtOrderSalesFilter || '';
+    const q = String(state.debtOrderQuery || '').trim();
+    const delivOnly = !!state.debtOrderDeliveredOnly;
+    document.querySelectorAll('.mn-debt-order-picker tbody tr').forEach(tr => {
+      const salesOk = !sf || String(tr.dataset.salesId || '') === sf;
+      const delivOk = !delivOnly || ['DELIVERED', 'PARTIAL', 'PARTIALLY_DELIVERED'].includes(String(tr.dataset.deliveryStatus || '').toUpperCase());
+      tr.hidden = !(salesOk && delivOk && filterMatch(tr.textContent, q));
+    });
+  }
+
+  function renderDebtSlipActionsHtml(s, ws, isMgr) {
+    const canRespond = (ws.canAccept || isMgr) && s.slipStatus === 'PENDING_ACCEPT';
+    const canTrackSlip = (ws.canTrack || isMgr) && ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus);
+    const canCollectSlip = (ws.canCollect || isMgr) && ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus) && s.remainingAmount > 0;
+    const canDisputeSlip = (ws.canAccept || isMgr) && ['PENDING_ACCEPT', 'ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus);
+    const canConfirmPay = isMgr && ws.canReconcile && s.slipStatus === 'COLLECTION_SUBMITTED';
+    const canReconcileSlip = isMgr && ws.canReconcile && !['RETURNED', 'CANCELLED'].includes(s.slipStatus) && s.slipStatus !== 'COLLECTION_SUBMITTED';
+    const canEditDue = isMgr && !['SETTLED', 'RETURNED', 'CANCELLED'].includes(s.slipStatus);
+    return (
+      (canRespond ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-slip" data-id="' + esc(s.handoverSlipId) + '">✓ Nhận phiếu</button>' : '') +
+      (canTrackSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-followup-modal" data-id="' + esc(s.handoverSlipId) + '">📞 Theo dõi</button>' : '') +
+      (canCollectSlip ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-collect-modal" data-id="' + esc(s.handoverSlipId) + '">💰 Báo thu</button>' : '') +
+      (canDisputeSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-dispute-modal" data-id="' + esc(s.handoverSlipId) + '">⚠️ Báo lệch</button>' : '') +
+      (canConfirmPay
+        ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="CONFIRM">✓ Duyệt thu</button>' +
+          '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="REJECT">✕ Từ chối</button>'
+        : '') +
+      (canReconcileSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">⚖️ Đối soát</button>' : '') +
+      (canEditDue ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-due-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '" data-due="' + esc(s.dueDate || '') + '">📅 Đổi hạn</button>' : '') +
+      (isMgr && !['SETTLED', 'RETURNED', 'CANCELLED', 'COLLECTION_SUBMITTED'].includes(s.slipStatus)
+        ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reassign-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '">↪ Chuyển Sale</button>'
+        : '') +
+      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">📜 Lịch sử</button>'
+    );
+  }
+
+  function renderDebtHandoverSlipsSubtab(ws, isMgr) {
+    const allSlips = ws.slips || [];
+    const batches = ws.batches || [];
+    const salesUsers = ws.salesUsers || [];
+    const canOpenOrder = staffHasRole('ADMIN') || staffHasRole('SALES') || staffHasRole('WAREHOUSE_DISPATCH');
+    const savedQuery = state.debtQuery || '';
+    state.debtQuery = '';
+    const baseFiltered = filterDebtSlips(allSlips);
+    state.debtQuery = savedQuery;
+    window.__mnDebtBaseSlips = baseFiltered;
+    const filtered = savedQuery.trim()
+      ? baseFiltered.filter(s => filterMatch(debtSearchTextOf(s), savedQuery))
+      : baseFiltered;
+    window.__mnLastDebtFilteredSlips = filtered;
+
+    const pendingIdsSet = new Set(baseFiltered.filter(s => s.slipStatus === 'PENDING_ACCEPT').map(s => String(s.handoverSlipId)));
+    state.debtSelectedSlipIds = (state.debtSelectedSlipIds || []).filter(id => pendingIdsSet.has(String(id)));
+    const selSlipSet = new Set(state.debtSelectedSlipIds);
+
+    const cnt = {
+      ALL: allSlips.filter(s => s.slipStatus !== 'CANCELLED').length,
+      PENDING_ACCEPT: allSlips.filter(s => s.slipStatus === 'PENDING_ACCEPT').length,
+      ACTIVE: allSlips.filter(s => ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)).length,
+      OVERDUE: allSlips.filter(s => s.isOverdue).length,
+      DUE_TODAY: allSlips.filter(s => s.isDueToday).length,
+      COLLECTION_SUBMITTED: allSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length,
+      DISPUTED: allSlips.filter(s => s.slipStatus === 'DISPUTED').length,
+      SETTLED: allSlips.filter(s => s.slipStatus === 'SETTLED').length,
+      RETURNED: allSlips.filter(s => ['RETURNED', 'CANCELLED'].includes(s.slipStatus)).length
+    };
+    const pendingBatches = batches.filter(b => b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED');
+    const viewMode = debtEffectiveViewMode();
+
+    const pill = (id, label, count, danger) =>
+      '<button type="button" class="mn-debt-pill' + (state.debtSlipFilter === id ? ' active' : '') + (danger && count > 0 ? ' is-danger' : '') + '" data-action="debt-filter" data-filter="' + id + '">' +
+        label + ' (' + count + ')' +
+      '</button>';
+
+    const acceptBanner = (ws.canAccept && cnt.PENDING_ACCEPT > 0)
+      ? '<div class="mn-debt-alert-banner mn-mb">' +
+          '<div><strong>🔔 Bạn có ' + cnt.PENDING_ACCEPT + ' phiếu công nợ đang chờ xác nhận nhận bàn giao</strong>' +
+            '<div class="mn-meta-row">' +
+              pendingBatches.slice(0, 4).map(b =>
+                '<span>Đợt <strong>' + esc(b.batchCode) + '</strong>: ' + b.pendingAcceptSlips + ' phiếu · ' + money(b.totalRemainingAmount) +
+                ' <button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-batch" data-id="' + esc(b.handoverBatchId) + '">✓ Nhận cả đợt</button></span>'
+              ).join('') +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      : '';
+
+    const bulkAcceptBar = (ws.canAccept && pendingIdsSet.size > 0)
+      ? '<div class="mn-debt-bulk-bar" id="mn-debt-bulk-accept-bar"' + (selSlipSet.size ? '' : ' hidden') + '>' +
+          '<span>Đã tích chọn <strong id="mn-debt-bulk-sel-count">' + selSlipSet.size + '</strong> phiếu chờ nhận</span>' +
+          '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-selected">✓ Xác nhận nhận các phiếu đã chọn</button>' +
+        '</div>'
+      : '';
+
+    const orderLinkHtml = s => {
+      if (!s.salesOrderId) return '';
+      const label = 'Đơn ' + esc(s.orderCode || s.salesOrderId.slice(0, 8)) + (s.orderDeliveryStatus ? ' · ' + esc(s.orderDeliveryStatus) : '');
+      return canOpenOrder
+        ? '<br><button type="button" class="mn-link" data-action="staff-order-detail" data-id="' + esc(s.salesOrderId) + '">' + label + '</button>'
+        : '<br><small class="mn-muted">' + label + '</small>';
+    };
+
+    const listHtml = !baseFiltered.length
+      ? '<p class="mn-empty">Chưa có phiếu công nợ bàn giao nào khớp bộ lọc hiện tại.</p>'
+      : (viewMode === 'cards'
+          ? '<div class="mn-debt-cards">' + baseFiltered.map(s => {
+              const pct = s.actualAmount > 0 ? Math.min(100, Math.round((s.collectedAmount / s.actualAmount) * 100)) : 0;
+              const searchBlob = debtSearchTextOf(s);
+              const isHidden = savedQuery.trim() && !filterMatch(searchBlob, savedQuery);
+              const cardCls = 'mn-debt-card' + (s.isOverdue ? ' is-overdue' : (s.slipStatus === 'PENDING_ACCEPT' ? ' is-pending-accept' : ''));
+              const canPick = ws.canAccept && s.slipStatus === 'PENDING_ACCEPT';
+              return '<article class="' + cardCls + '" data-debt-slip-item="1" data-slip-id="' + esc(s.handoverSlipId) + '" data-debt-search="' + esc(searchBlob) + '"' + (isHidden ? ' hidden' : '') + '>' +
+                '<div class="mn-debt-card-head">' +
+                  '<div>' +
+                    (canPick ? '<label style="display:inline-flex;align-items:center;gap:5px;margin-right:6px;cursor:pointer;"><input type="checkbox" class="mn-debt-slip-chk" value="' + esc(s.handoverSlipId) + '"' + (selSlipSet.has(String(s.handoverSlipId)) ? ' checked' : '') + '></label>' : '') +
+                    '<strong>#' + esc(s.slipCode) + '</strong> ' + renderDebtAgeBadge(s) +
+                    (s.batchSourceType === 'SALES_SELF_CLAIM' ? ' <span class="mn-debt-source-tag">📥 Tự nhận từ kho</span>' : '') +
+                    '<div class="mn-muted" style="font-size:12px;">Đợt ' + esc(s.batchCode) + (s.slipDate ? ' · ' + esc(s.slipDate) : '') + (isMgr ? ' · Sale: ' + esc(s.assignedSalesName || '—') : '') + '</div>' +
+                    orderLinkHtml(s) +
+                  '</div>' +
+                  '<div>' + statusBadge(s.slipStatus) + '</div>' +
+                '</div>' +
+                '<div>' +
+                  '<strong style="font-size:15px;">' + esc(s.customerName) + '</strong>' +
+                  (s.customerPhone ? ' · <a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(s.customerPhone) + '</a>' : '') +
+                  (s.delivererName ? '<div class="mn-muted" style="font-size:12px;">🚚 Giao: ' + esc(s.delivererName) + (s.deliveryDate ? ' (' + esc(s.deliveryDate) + ')' : '') + (s.shipmentCode ? ' · ' + esc(s.shipmentCode) : '') + '</div>' : '') +
+                '</div>' +
+                '<div class="mn-debt-card-money">' +
+                  '<div><small class="mn-muted">Bàn giao</small><br><strong>' + money(s.actualAmount) + '</strong></div>' +
+                  '<div><small class="mn-muted">Đã thu</small><br><strong style="color:#047857;">' + money(s.collectedAmount) + '</strong></div>' +
+                  '<div><small class="mn-muted">Còn thu</small><br><strong style="color:' + (s.remainingAmount > 0 ? '#b91c1c' : '#047857') + ';">' + money(s.remainingAmount) + '</strong></div>' +
+                '</div>' +
+                '<div class="mn-debt-progress" title="Tiến độ thu hồi ' + pct + '%"><span style="width:' + pct + '%;"></span></div>' +
+                '<div style="font-size:12.5px;">' +
+                  (s.dueDate ? '<span>Hạn thu: <strong>' + esc(s.dueDate) + '</strong></span>' : '') +
+                  (s.promisedPaymentDate ? ' · <span style="color:#0f766e;">🤝 Hẹn trả: <strong>' + esc(s.promisedPaymentDate) + '</strong></span>' : '') +
+                  (s.nextFollowUpAt ? ' · <span>⏰ Nhắc: <strong>' + esc(s.nextFollowUpAt) + '</strong></span>' : '') +
+                  (s.pendingCollectionAmount > 0 ? '<div style="color:#b45309;">⏳ Chờ KT duyệt: <strong>' + money(s.pendingCollectionAmount) + '</strong> (' + esc(s.pendingPaymentMethod || '') + ')</div>' : '') +
+                  (s.lastContactNote ? '<div class="mn-muted">' + esc(s.lastContactNote) + ' (' + s.followUpCount + ' lần)</div>' : '') +
+                  (s.discrepancyReason ? '<div style="color:#b91c1c;">⚠️ ' + esc(s.discrepancyReason) + '</div>' : '') +
+                '</div>' +
+                '<div class="mn-debt-card-actions">' +
+                  (s.customerPhone ? '<a class="mn-btn mn-outline mn-btn-sm" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 Gọi</a>' : '') +
+                  '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '">💬 Zalo</button>' +
+                  (s.proofUrl ? '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">🖼 Ảnh</a>' : '') +
+                  renderDebtSlipActionsHtml(s, ws, isMgr) +
+                '</div>' +
+              '</article>';
+            }).join('') + '</div>'
+          : '<div class="mn-table-wrap"><table><thead><tr>' +
+              (ws.canAccept && pendingIdsSet.size > 0 ? '<th style="width:30px;"></th>' : '') +
+              '<th>Phiếu · Đợt · Đơn</th>' +
+              '<th>Khách hàng &amp; Liên hệ</th>' +
+              '<th>Công nợ (VND)</th>' +
+              '<th>Hạn thu &amp; Theo dõi</th>' +
+              '<th>Trạng thái</th>' +
+              '<th>Thao tác</th>' +
+            '</tr></thead><tbody>' +
+            baseFiltered.map(s => {
+              const pct = s.actualAmount > 0 ? Math.min(100, Math.round((s.collectedAmount / s.actualAmount) * 100)) : 0;
+              const searchBlob = debtSearchTextOf(s);
+              const isHidden = savedQuery.trim() && !filterMatch(searchBlob, savedQuery);
+              const canPick = ws.canAccept && s.slipStatus === 'PENDING_ACCEPT';
+              return '<tr data-debt-slip-item="1" data-slip-id="' + esc(s.handoverSlipId) + '" data-debt-search="' + esc(searchBlob) + '"' + (isHidden ? ' hidden' : '') + '>' +
+                (ws.canAccept && pendingIdsSet.size > 0
+                  ? '<td>' + (canPick ? '<input type="checkbox" class="mn-debt-slip-chk" value="' + esc(s.handoverSlipId) + '"' + (selSlipSet.has(String(s.handoverSlipId)) ? ' checked' : '') + '>' : '') + '</td>'
+                  : '') +
+                '<td>' +
+                  '<strong>#' + esc(s.slipCode) + '</strong>' +
+                  (s.batchSourceType === 'SALES_SELF_CLAIM' ? ' <span class="mn-debt-source-tag">📥 Tự nhận</span>' : '') + '<br>' +
+                  '<small class="mn-muted">Đợt: ' + esc(s.batchCode) + (s.slipDate ? ' · ' + esc(s.slipDate) : '') + '</small>' +
+                  orderLinkHtml(s) +
+                  (s.delivererName ? '<br><small class="mn-muted">🚚 ' + esc(s.delivererName) + (s.shipmentCode ? ' · ' + esc(s.shipmentCode) : '') + '</small>' : '') +
+                  (isMgr ? '<br><small>Sale: <strong>' + esc(s.assignedSalesName || '—') + '</strong></small>' : '') +
+                '</td>' +
+                '<td>' +
+                  '<strong>' + esc(s.customerName) + '</strong>' +
+                  (s.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(s.customerPhone) + '</a>' : '') +
+                  '<div class="mn-row-actions mn-mt-sm">' +
+                    '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '" title="Copy mẫu tin nhắn nhắc công nợ gửi Zalo">💬 Zalo</button>' +
+                    (s.proofUrl ? '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">🖼 Chứng từ</a>' : '') +
+                  '</div>' +
+                '</td>' +
+                '<td>' +
+                  '<small>Giao: ' + money(s.assignedAmount) + (s.discrepancyAmount !== 0 ? ' · <span style="color:#b91c1c;">Lệch ' + (s.discrepancyAmount > 0 ? '+' : '') + money(s.discrepancyAmount) + '</span>' : '') + '</small><br>' +
+                  '<small>Đã thu: <strong style="color:#047857;">' + money(s.collectedAmount) + '</strong></small><br>' +
+                  '<strong>Còn thu: <span style="color:' + (s.remainingAmount > 0 ? '#b91c1c' : '#047857') + ';">' + money(s.remainingAmount) + '</span></strong>' +
+                  (s.pendingCollectionAmount > 0 ? '<br><small style="color:#b45309;">⏳ Chờ KT duyệt: <strong>' + money(s.pendingCollectionAmount) + '</strong> (' + esc(s.pendingPaymentMethod || '') + ')</small>' : '') +
+                  '<div class="mn-debt-progress" title="Tiến độ thu hồi ' + pct + '%"><span style="width:' + pct + '%;"></span></div>' +
+                '</td>' +
+                '<td>' +
+                  (s.dueDate ? '<small>Hạn thu: <strong>' + esc(s.dueDate) + '</strong></small> ' : '') +
+                  renderDebtAgeBadge(s) +
+                  (s.promisedPaymentDate ? '<br><small style="color:#0f766e;">🤝 Khách hẹn trả: <strong>' + esc(s.promisedPaymentDate) + '</strong></small>' : '') +
+                  (s.nextFollowUpAt ? '<br><small>⏰ Nhắc tiếp: <strong>' + esc(s.nextFollowUpAt) + '</strong></small>' : '') +
+                  (s.lastContactNote ? '<br><small class="mn-muted">' + esc(s.lastContactNote) + ' (' + s.followUpCount + ' lần)</small>' : '<br><small class="mn-muted">Chưa có nhật ký chăm sóc</small>') +
+                  (s.discrepancyReason ? '<br><small style="color:#b91c1c;">⚠️ ' + esc(s.discrepancyReason) + '</small>' : '') +
+                '</td>' +
+                '<td>' +
+                  statusBadge(s.slipStatus) +
+                  '<br><small class="mn-muted">' + esc(debtSlipStatusLabel(s.slipStatus)) + '</small>' +
+                  (s.reconcileStatus && s.reconcileStatus !== 'UNRECONCILED' ? '<br>' + statusBadge(s.reconcileStatus) : '') +
+                '</td>' +
+                '<td><div class="mn-row-actions">' + renderDebtSlipActionsHtml(s, ws, isMgr) + '</div></td>' +
+              '</tr>';
+            }).join('') +
+            '</tbody></table></div>');
+
+    return (
+      acceptBanner +
+      '<div class="mn-panel-title">' +
+        '<div><h4>' + (isMgr ? 'Toàn bộ phiếu công nợ đã bàn giao' : 'Danh sách phiếu công nợ Sale phụ trách') + ' (<span id="mn-debt-shown-count">' + filtered.length + '</span>)</h4>' +
+          '<p>Theo dõi tiến độ thu hồi, lịch hẹn khách trả, gửi nhắc Zalo và nộp chứng từ thu tiền về Kế toán</p></div>' +
+        '<div class="mn-row-actions">' +
+          '<button type="button" class="mn-btn ' + (viewMode === 'cards' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="cards">📱 Thẻ</button>' +
+          '<button type="button" class="mn-btn ' + (viewMode === 'table' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="table">📋 Bảng</button>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-export-csv">📥 Xuất CSV (<span id="mn-debt-csv-count">' + filtered.length + '</span>)</button>' +
+          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
+          (ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Bàn giao phiếu mới</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="mn-debt-filter-bar">' +
+        pill('ALL', 'Tất cả', cnt.ALL, false) +
+        pill('PENDING_ACCEPT', '🔔 Chờ nhận', cnt.PENDING_ACCEPT, true) +
+        pill('ACTIVE', '📌 Đang theo dõi', cnt.ACTIVE, false) +
+        pill('OVERDUE', '🔥 Quá hạn', cnt.OVERDUE, true) +
+        pill('DUE_TODAY', '⏰ Hẹn hôm nay', cnt.DUE_TODAY, false) +
+        pill('COLLECTION_SUBMITTED', '⏳ Chờ KT duyệt', cnt.COLLECTION_SUBMITTED, false) +
+        pill('DISPUTED', '⚠️ Lệch / Khiếu nại', cnt.DISPUTED, true) +
+        pill('SETTLED', '✅ Đã thu đủ', cnt.SETTLED, false) +
+        pill('RETURNED', 'Thu hồi / Hủy', cnt.RETURNED, false) +
+      '</div>' +
+      '<div class="mn-actions-row mn-mb">' +
+        '<input id="mn-debt-search" class="mn-search" type="search" value="' + esc(savedQuery) + '" placeholder="Tìm mã phiếu, mã đơn, tên khách, SĐT, tài xế, ghi chú…">' +
+        '<select id="mn-debt-batch-filter" style="max-width:240px;">' +
+          '<option value="">Tất cả đợt bàn giao (' + batches.length + ')</option>' +
+          batches.map(b => '<option value="' + esc(b.handoverBatchId) + '"' + (state.debtBatchFilter === b.handoverBatchId ? ' selected' : '') + '>' + esc(b.batchCode + ' · ' + b.assignedSalesName + ' (' + b.totalSlips + ')') + '</option>').join('') +
+        '</select>' +
+        (ws.canDispatch
+          ? '<select id="mn-debt-sales-filter" style="max-width:210px;">' +
+              '<option value="">Tất cả Sale phụ trách</option>' +
+              salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (state.debtSalesFilter === u.userId ? ' selected' : '') + '>' + esc(u.fullName) + '</option>').join('') +
+            '</select>'
+          : '') +
+      '</div>' +
+      bulkAcceptBar +
+      listHtml
+    );
+  }
+
+  function renderDebtHandoverBatchesSubtab(ws, isMgr) {
+    const batches = ws.batches || [];
+    return (
+      '<div class="mn-panel-title">' +
+        '<div><h4>Danh sách đợt bàn giao phiếu công nợ (' + batches.length + ')</h4>' +
+          '<p>Quản lý tiến độ tiếp nhận (Thủ kho/KT giao &amp; Sale tự nhận từ kho), in biên bản 2 bên và điều phối</p></div>' +
+        '<div class="mn-row-actions">' +
+          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
+          (ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Tạo đợt bàn giao mới</button>' : '') +
+        '</div>' +
+      '</div>' +
+      (batches.length
+        ? '<div class="mn-table-wrap"><table><thead><tr>' +
+            '<th>Mã đợt · Ngày · Nguồn</th>' +
+            '<th>Sale nhận · Bên giao</th>' +
+            '<th>Tiến độ phiếu</th>' +
+            '<th>Giá trị công nợ</th>' +
+            '<th>Trạng thái</th>' +
+            '<th>Thao tác</th>' +
+          '</tr></thead><tbody>' +
+          batches.map(b => {
+            const pct = b.totalActualAmount > 0 ? Math.min(100, Math.round((b.totalCollectedAmount / b.totalActualAmount) * 100)) : 0;
+            const isSelf = b.sourceType === 'SALES_SELF_CLAIM';
+            return '<tr>' +
+              '<td><strong>' + esc(b.batchCode) + '</strong> ' + (isSelf ? '<span class="mn-debt-source-tag">📥 Sale tự nhận từ kho</span>' : '') + '<br><small>' + esc(b.batchTitle) + '</small><br><small class="mn-muted">Giao: ' + esc(b.handoverDate) + (b.dueDate ? ' · Hạn: ' + esc(b.dueDate) : '') + ' · ' + esc(b.sourceType) + '</small></td>' +
+              '<td><strong>' + esc(b.assignedSalesName || '—') + '</strong>' + (b.assignedSalesPhone ? '<br><small>' + esc(b.assignedSalesPhone) + '</small>' : '') + '<br><small class="mn-muted">Bên giao: ' + esc(b.handedOverByName || '—') + '</small></td>' +
+              '<td><strong>' + b.settledSlips + '/' + b.totalSlips + '</strong> đã tất toán' +
+                '<br><small>Đã nhận: ' + b.acceptedSlips + '/' + b.totalSlips + '</small>' +
+                (b.pendingAcceptSlips ? '<br><small style="color:#b45309;">🔔 Chờ nhận: ' + b.pendingAcceptSlips + '</small>' : '') +
+                (b.pendingConfirmSlips ? '<br><small style="color:#0369a1;">⏳ Chờ KT duyệt: ' + b.pendingConfirmSlips + '</small>' : '') +
+                (b.overdueSlips ? '<br><small style="color:#b91c1c;">🔥 Quá hạn: ' + b.overdueSlips + '</small>' : '') +
+              '</td>' +
+              '<td><small>Bàn giao: ' + money(b.totalActualAmount) + '</small><br>' +
+                '<small>Đã thu: <strong style="color:#047857;">' + money(b.totalCollectedAmount) + '</strong> (' + pct + '%)</small><br>' +
+                '<strong>Còn thu: ' + money(b.totalRemainingAmount) + '</strong>' +
+                '<div class="mn-debt-progress"><span style="width:' + pct + '%;"></span></div>' +
+              '</td>' +
+              '<td>' + statusBadge(b.batchStatus) + (b.notes ? '<br><small class="mn-muted">' + esc(b.notes) + '</small>' : '') + '</td>' +
+              '<td><div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-view-batch-slips" data-id="' + esc(b.handoverBatchId) + '">👁 Xem phiếu</button>' +
+                ((ws.canAccept || isMgr) && b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED'
+                  ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-batch" data-id="' + esc(b.handoverBatchId) + '">✓ Nhận cả đợt</button>'
+                  : '') +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-print-batch" data-id="' + esc(b.handoverBatchId) + '">🖨️ In biên bản</button>' +
+                (isMgr && !['COMPLETED', 'CANCELLED'].includes(b.batchStatus)
+                  ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-due-modal" data-batch-id="' + esc(b.handoverBatchId) + '" data-due="' + esc(b.dueDate || '') + '">📅 Đổi hạn</button>' +
+                    '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reassign-modal" data-batch-id="' + esc(b.handoverBatchId) + '">↪ Chuyển Sale</button>' +
+                    (b.totalCollectedAmount === 0 && b.pendingConfirmSlips === 0
+                      ? '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="debt-cancel-batch" data-id="' + esc(b.handoverBatchId) + '">✕ Hủy đợt</button>'
+                      : '')
+                  : '') +
+              '</div></td>' +
+            '</tr>';
+          }).join('') +
+          '</tbody></table></div>'
+        : '<p class="mn-empty">Chưa có đợt bàn giao phiếu công nợ nào.</p>')
+    );
+  }
+
+  function renderDebtHandoverCreateSubtab(ws, selfClaimMode) {
+    const isSelfClaim = !!selfClaimMode;
+    const isSimpleWh = !isSelfClaim && !!ws.isWarehouseOnly;
+    const salesUsers = ws.salesUsers || [];
+    const warehouseUsers = ws.warehouseUsers || [];
+    const orders = ws.eligibleOrders || [];
+    const selSet = new Set(state.debtSelectedOrderIds || []);
+    const sFilter = isSelfClaim ? '' : (state.debtOrderSalesFilter || '');
+    const q = String(state.debtOrderQuery || '').trim();
+    const delivOnly = !!state.debtOrderDeliveredOnly;
+    const today = localIsoDate(new Date());
+    const defaultDue = localIsoDate(new Date(Date.now() + 15 * 86400000));
+
+    const visibleOrders = orders.filter(o => {
+      if (sFilter && String(o.salesUserId) !== sFilter) return false;
+      if (delivOnly && !['DELIVERED', 'PARTIAL', 'PARTIALLY_DELIVERED'].includes(String(o.deliveryStatus || '').toUpperCase())) return false;
+      if (q && !filterMatch([o.orderCode, o.customerName, o.customerPhone, o.salesUserName, o.driverName, o.shipmentCode].join(' '), q)) return false;
+      return true;
+    });
+    const selectedOrders = orders.filter(o => !o.alreadyHandedOver && selSet.has(String(o.orderId)));
+    const selectedTotal = selectedOrders.reduce((s, o) => s + Number(o.remainingAmount || 0), 0);
+
+    const headerBanner = isSelfClaim
+      ? '<div class="mn-span-2 mn-debt-alert-banner is-ok">' +
+          '<div><strong>📥 Sale tự khai báo nhận phiếu công nợ trực tiếp từ Thủ kho</strong>' +
+            '<div style="font-size:13px;margin-top:3px;">Khi Thủ kho đưa xấp phiếu giấy trực tiếp cho bạn, chỉ cần tích chọn đúng đơn hàng còn nợ bạn vừa cầm và chụp ảnh xấp phiếu/biên nhận — phiếu sẽ vào thẳng danh sách theo dõi để gọi khách &amp; thu nợ ngay, đồng thời tự báo về Thủ kho &amp; Kế toán đối chiếu!</div>' +
+          '</div>' +
+        '</div>'
+      : (isSimpleWh
+          ? '<div class="mn-span-2 mn-debt-alert-banner is-ok">' +
+              '<div><strong>📦 Giao nhanh phiếu công nợ cho Sale (Giao diện tối giản cho Thủ kho)</strong>' +
+                '<div style="font-size:13px;margin-top:3px;">Chỉ 3 bước: <b>1. Chọn tên Sale</b> → <b>2. Tích chọn các đơn đã giao còn nợ</b> → <b>3. Bấm nút xanh Giao phiếu cho Sale</b>.</div>' +
+              '</div>' +
+            '</div>'
+          : '<div class="mn-span-2 mn-panel-title"><div><h4>Tạo đợt bàn giao phiếu công nợ cho nhân viên Sale</h4>' +
+              '<p>Chọn đơn hàng nội bộ đang còn công nợ (liên kết chặt với Giao vận &amp; Phiếu thu) và/hoặc dán danh sách phiếu nợ từ Excel/CSV</p></div></div>');
+
+    const step1Html = isSelfClaim
+      ? '<div class="mn-span-2 mn-debt-step-box mn-form-grid">' +
+          '<div class="mn-span-2"><strong><span class="mn-debt-step-num">1</span>Thông tin nhận phiếu từ Thủ kho</strong></div>' +
+          '<label>Thủ kho / Người giao phiếu trên hệ thống' +
+            '<select name="handed_over_by">' +
+              '<option value="">— Không chọn / Nhập tên thủ công bên cạnh —</option>' +
+              warehouseUsers.map(u => '<option value="' + esc(u.userId) + '">' + esc(u.fullName + (u.phone ? ' · ' + u.phone : '') + ' (' + (u.roleCodes || []).join('/') + ')') + '</option>').join('') +
+            '</select>' +
+          '</label>' +
+          '<label>Tên Thủ kho giao phiếu (nếu không dùng tài khoản)<input name="handed_over_by_name" placeholder="VD: Anh Hùng - Thủ kho Long Hậu"></label>' +
+          '<label>Ngày nhận phiếu<input name="handover_date" type="date" value="' + esc(today) + '" required></label>' +
+          '<label>Hạn thu dự kiến<input name="due_date" type="date" value="' + esc(defaultDue) + '"></label>' +
+          '<label>Chụp / Tải ảnh xấp phiếu hoặc biên nhận có chữ ký Thủ kho (Drive)' +
+            '<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="handover-self-' + esc(today) + '" data-target-input="mn-debt-create-proof-url" data-target-file-id="mn-debt-create-proof-fid" data-preview="mn-debt-create-proof-prev">' +
+          '</label>' +
+          '<label>Ghi chú nhận phiếu<input name="notes" placeholder="VD: Đã nhận đủ 5 tờ phiếu nợ bản gốc tại kho sáng nay"></label>' +
+          '<input type="hidden" id="mn-debt-create-proof-fid" name="proof_file_id" value="">' +
+          '<input type="hidden" id="mn-debt-create-proof-url" name="proof_url" value="">' +
+          '<img id="mn-debt-create-proof-prev" class="mn-proof-thumb mn-span-2" hidden alt="Ảnh biên nhận bàn giao">' +
+        '</div>'
+      : '<div class="mn-span-2 mn-debt-step-box mn-form-grid">' +
+          '<div class="mn-span-2"><strong><span class="mn-debt-step-num">1</span>Chọn nhân viên Sale nhận phiếu công nợ</strong></div>' +
+          '<label>Nhân viên Sale nhận bàn giao <span class="mn-req-star">*</span>' +
+            '<select id="mn-debt-assign-sales" name="assigned_sales_user_id" required>' +
+              optHtml(salesUsers, 'userId', u => u.fullName + (u.phone ? ' · ' + u.phone : '') + ' (' + (u.roleCodes || []).join('/') + ')') +
+            '</select>' +
+          '</label>' +
+          '<label>Ngày bàn giao<input name="handover_date" type="date" value="' + esc(today) + '" required></label>' +
+          '<label>Hạn thu mặc định<input name="due_date" type="date" value="' + esc(defaultDue) + '"></label>' +
+          (isSimpleWh ? '' : '<label>Mã đợt bàn giao (để trống tự sinh)<input name="batch_code" placeholder="VD: BGCN-TUAN12"></label>') +
+          (isSimpleWh ? '' : '<label>Tiêu đề đợt bàn giao<input name="batch_title" placeholder="VD: Bàn giao phiếu công nợ tuần này"></label>') +
+          '<label>Ghi chú đợt bàn giao<input name="notes" placeholder="Lưu ý thu hồi công nợ..."></label>' +
+          '<label class="mn-span-2">Chụp / Tải ảnh biên bản bàn giao (tùy chọn, lưu Drive)' +
+            '<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="handover-batch-' + esc(today) + '" data-target-input="mn-debt-create-proof-url" data-target-file-id="mn-debt-create-proof-fid" data-preview="mn-debt-create-proof-prev">' +
+          '</label>' +
+          '<input type="hidden" id="mn-debt-create-proof-fid" name="proof_file_id" value="">' +
+          '<input type="hidden" id="mn-debt-create-proof-url" name="proof_url" value="">' +
+          '<img id="mn-debt-create-proof-prev" class="mn-proof-thumb mn-span-2" hidden alt="Ảnh biên bản bàn giao">' +
+        '</div>';
+
+    const orderPickerHtml =
+      '<div class="mn-span-2 mn-debt-step-box">' +
+        '<div class="mn-panel-title">' +
+          '<div><strong><span class="mn-debt-step-num">2</span>' + (isSelfClaim ? 'Chọn các Đơn hàng còn công nợ của bạn vừa nhận phiếu (' : 'Chọn Đơn hàng nội bộ còn công nợ (') + visibleOrders.filter(o => !o.alreadyHandedOver).length + ' đơn khả dụng)</strong></div>' +
+          '<div class="mn-row-actions">' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-pick-sales-orders">✓ Chọn tất cả đơn đang lọc</button>' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-clear-sales-orders">Bỏ chọn</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mn-actions-row mn-mb">' +
+          '<input id="mn-debt-order-search" class="mn-search" type="search" value="' + esc(q) + '" placeholder="Lọc mã đơn, khách hàng, SĐT, tài xế…">' +
+          (!isSelfClaim
+            ? '<select id="mn-debt-order-sales-filter" style="max-width:220px;">' +
+                '<option value="">Tất cả Sale phụ trách đơn</option>' +
+                salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (sFilter === u.userId ? ' selected' : '') + '>' + esc(u.fullName) + '</option>').join('') +
+              '</select>'
+            : '') +
+          '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;"><input type="checkbox" id="mn-debt-order-delivered-only"' + (delivOnly ? ' checked' : '') + '> Chỉ hiện đơn ĐÃ GIAO</label>' +
+          '<span class="mn-muted">Đã chọn: <strong id="mn-debt-sel-count">' + selectedOrders.length + '</strong> đơn · <strong id="mn-debt-sel-total">' + money(selectedTotal) + '</strong></span>' +
+        '</div>' +
+        (visibleOrders.length
+          ? '<div class="mn-debt-order-picker"><table><thead><tr><th style="width:34px;"></th><th>Mã đơn · Giao vận</th><th>Khách hàng</th>' + (!isSelfClaim ? '<th>Sale đơn</th>' : '') + '<th>Tổng · Đã thu</th><th>Còn nợ</th><th>Tình trạng BG</th></tr></thead><tbody>' +
+            visibleOrders.map(o =>
+              '<tr data-sales-id="' + esc(o.salesUserId || '') + '" data-delivery-status="' + esc(o.deliveryStatus || '') + '">' +
+                '<td><input type="checkbox" class="mn-debt-ord-chk" value="' + esc(o.orderId) + '"' +
+                  (o.alreadyHandedOver ? ' disabled' : (selSet.has(String(o.orderId)) ? ' checked' : '')) + '></td>' +
+                '<td><strong>' + esc(o.orderCode) + '</strong> ' + statusBadge(o.deliveryStatus || o.fulfillmentStatus) +
+                  '<br><small>' + esc(o.orderDate) + (o.driverName ? ' · 🚚 ' + esc(o.driverName) : '') + (o.shipmentCode ? ' (' + esc(o.shipmentCode) + ')' : '') + '</small></td>' +
+                '<td>' + esc(o.customerName) + (o.customerPhone ? '<br><small>' + esc(o.customerPhone) + '</small>' : '') + '</td>' +
+                (!isSelfClaim ? '<td>' + esc(o.salesUserName || 'Chưa gán') + '</td>' : '') +
+                '<td><small>' + money(o.grandTotal) + ' / ' + money(o.paidAmount) + '</small></td>' +
+                '<td><strong style="color:#b91c1c;">' + money(o.remainingAmount) + '</strong></td>' +
+                '<td>' + (o.alreadyHandedOver ? '<span class="mn-badge mn-badge-warn">Đang ở ' + esc(o.activeBatchCode || o.activeSlipCode) + '</span>' : '<span class="mn-badge mn-badge-ok">Sẵn sàng</span>') + '</td>' +
+              '</tr>'
+            ).join('') +
+            '</tbody></table></div>'
+          : '<p class="mn-muted">Không có đơn hàng nội bộ nào đang còn công nợ khớp bộ lọc.</p>') +
+      '</div>';
+
+    const manualPasteBody =
+      ioTemplateBarHtml('debt_handover', 'mn-debt-bulk-text') +
+      '<textarea id="mn-debt-bulk-text" name="manual_raw" class="mn-bulk-textarea" placeholder="Mẫu chuẩn: Mã phiếu | Ngày phiếu | Khách hàng | SĐT | Số tiền | Hạn thu | Người giao | Ngày giao | Mã đơn | Ghi chú&#10;Hoặc dán từ Excel cũ: Ngày | Khách hàng | Mã phiếu | Số tiền | Người giao | Ngày giao"></textarea>' +
+      '<div id="mn-debt-bulk-preview" class="mn-mt-sm"></div>';
+
+    const manualSectionHtml = isSimpleWh
+      ? '<details class="mn-span-2 mn-register-box"><summary>+ Nhập thêm phiếu nợ giấy chưa có trên đơn nội bộ (Tùy chọn / Excel)</summary>' + manualPasteBody + '</details>'
+      : '<div class="mn-span-2 mn-debt-step-box">' +
+          '<h4 style="margin-top:0;"><span class="mn-debt-step-num">3</span>' + (isSelfClaim ? 'Hoặc nhập/dán thêm phiếu giấy chưa có mã đơn nội bộ (tùy chọn)' : 'Hoặc Dán / Nạp file CSV / Excel danh sách phiếu công nợ (10 cột mới hoặc 6 cột KV Debt cũ)') + '</h4>' +
+          manualPasteBody +
+        '</div>';
+
+    const submitLabel = isSelfClaim
+      ? '✓ Xác nhận đã nhận phiếu từ Thủ kho &amp; Đưa vào theo dõi ngay'
+      : '📤 Tạo đợt bàn giao &amp; Gửi thông báo cho Sale';
+
+    return (
+      '<form class="mn-form-grid" data-form="debt-create-batch">' +
+        '<input type="hidden" name="self_claim" value="' + (isSelfClaim ? '1' : '0') + '">' +
+        headerBanner +
+        step1Html +
+        orderPickerHtml +
+        manualSectionHtml +
+        '<button class="mn-btn mn-primary mn-span-2" style="min-height:46px;font-size:15px;" type="submit"' + (!isSelfClaim && !salesUsers.length ? ' disabled' : '') + '>' + submitLabel + '</button>' +
+      '</form>'
+    );
+  }
+
+  function renderDebtHandoverReconcileSubtab(ws) {
+    const slips = ws.slips || [];
+    const submitted = slips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED');
+    const disputed = slips.filter(s => s.slipStatus === 'DISPUTED');
+
+    return (
+      '<div class="mn-panel-title">' +
+        '<div><h4>Khoản tiền Sale nộp chờ Kế toán xác nhận (' + submitted.length + ')</h4>' +
+          '<p>Khi bấm Xác nhận, hệ thống tự động duyệt Phiếu thu, phân bổ vào Đơn hàng và ghi giảm Sổ công nợ khách hàng nguyên tử</p></div>' +
+      '</div>' +
+      (submitted.length
+        ? '<div class="mn-table-wrap"><table><thead><tr><th>Phiếu · Đợt</th><th>Khách hàng · Sale</th><th>Khoản báo thu</th><th>Chứng từ</th><th>Thao tác</th></tr></thead><tbody>' +
+          submitted.map(s =>
+            '<tr>' +
+              '<td><strong>#' + esc(s.slipCode) + '</strong><br><small>' + esc(s.batchCode) + (s.orderCode ? ' · Đơn ' + esc(s.orderCode) : '') + '</small></td>' +
+              '<td><strong>' + esc(s.customerName) + '</strong><br><small>Sale: ' + esc(s.assignedSalesName) + '</small>' +
+                (s.lastContactNote ? '<br><small class="mn-muted">' + esc(s.lastContactNote) + '</small>' : '') + '</td>' +
+              '<td><strong style="color:#0f766e;font-size:15px;">' + money(s.pendingCollectionAmount) + '</strong><br>' +
+                '<small>' + esc(s.pendingPaymentMethod || 'CASH') + (s.pendingTransactionRef ? ' · Ref: ' + esc(s.pendingTransactionRef) : '') + '</small><br>' +
+                '<small class="mn-muted">Còn nợ phiếu trước duyệt: ' + money(s.remainingAmount) + '</small>' +
+                (s.pendingReceiptId ? '<br><small class="mn-muted">Phiếu thu chờ: ' + esc(s.pendingReceiptId.slice(-12)) + '</small>' : '') +
+              '</td>' +
+              '<td>' +
+                (s.proofUrl
+                  ? '<a href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer"><img class="mn-proof-thumb" src="' + esc(fastImageUrl(s.proofUrl, 320) || s.proofUrl) + '" alt="Chứng từ thu nợ" loading="lazy"></a>'
+                  : '<span class="mn-muted">Không có ảnh</span>') +
+              '</td>' +
+              '<td><div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="CONFIRM">✓ Xác nhận tiền về</button>' +
+                '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="REJECT">✕ Từ chối</button>' +
+              '</div></td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody></table></div>'
+        : '<p class="mn-empty">Không có khoản thu nào đang chờ Kế toán xác nhận.</p>') +
+
+      '<h4 class="mn-mt">Phiếu Sale báo chênh lệch / Khiếu nại cần đối soát (' + disputed.length + ')</h4>' +
+      (disputed.length
+        ? '<div class="mn-table-wrap"><table><thead><tr><th>Phiếu · Đợt</th><th>Khách hàng · Sale</th><th>Số tiền NPP giao</th><th>Lý do chênh lệch</th><th>Chứng từ</th><th>Thao tác</th></tr></thead><tbody>' +
+          disputed.map(s =>
+            '<tr>' +
+              '<td><strong>#' + esc(s.slipCode) + '</strong><br><small>' + esc(s.batchCode) + '</small></td>' +
+              '<td><strong>' + esc(s.customerName) + '</strong><br><small>Sale: ' + esc(s.assignedSalesName) + '</small></td>' +
+              '<td><strong>' + money(s.assignedAmount) + '</strong><br><small>Thực tế hiện tại: ' + money(s.actualAmount) + '</small></td>' +
+              '<td style="color:#b91c1c;">' + esc(s.discrepancyReason || 'Chưa ghi lý do') + '</td>' +
+              '<td>' + (s.proofUrl ? '<a class="mn-link" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">Xem chứng từ</a>' : '—') + '</td>' +
+              '<td><div class="mn-row-actions">' +
+                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">⚖️ Đối soát &amp; Chốt tiền</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">📜 Lịch sử</button>' +
+              '</div></td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody></table></div>'
+        : '<p class="mn-muted">Không có phiếu nào đang khiếu nại chênh lệch.</p>')
+    );
+  }
+
+  function renderDebtHandoverScoreboardSubtab(ws) {
+    const rows = ws.salesSummaries || [];
+    return (
+      '<div class="mn-panel-title">' +
+        '<div><h4>Hiệu suất quản lý &amp; thu hồi công nợ theo Sale (' + rows.length + ')</h4>' +
+          '<p>Theo dõi tổng công nợ đang giao, tỷ lệ thu hồi và tình trạng quá hạn của từng nhân sự Kinh doanh</p></div>' +
+      '</div>' +
+      (rows.length
+        ? '<div class="mn-table-wrap"><table><thead><tr>' +
+            '<th>Nhân viên Sale</th><th>Số phiếu</th><th>Chờ nhận · Quá hạn</th><th>Tổng bàn giao</th><th>Đã thu xác nhận</th><th>Chờ KT duyệt</th><th>Còn phải thu</th><th>Tỷ lệ thu hồi</th><th>Thao tác</th>' +
+          '</tr></thead><tbody>' +
+          rows.map(r =>
+            '<tr>' +
+              '<td><strong>' + esc(r.salesUserName) + '</strong>' + (r.phone ? '<br><small>' + esc(r.phone) + '</small>' : '') + '</td>' +
+              '<td><strong>' + r.totalSlips + '</strong><br><small>Xong: ' + r.settledSlips + ' · Đang theo dõi: ' + r.activeSlips + '</small></td>' +
+              '<td>' + (r.pendingAcceptSlips ? '<span class="mn-badge mn-badge-warn">Chờ nhận: ' + r.pendingAcceptSlips + '</span> ' : '') +
+                (r.overdueSlips ? '<span class="mn-badge mn-badge-bad">Quá hạn: ' + r.overdueSlips + ' (' + money(r.overdueAmount) + ')</span>' : '<span class="mn-badge mn-badge-ok">Không quá hạn</span>') + '</td>' +
+              '<td>' + money(r.totalActualAmount) + '</td>' +
+              '<td style="color:#047857;"><strong>' + money(r.totalCollectedAmount) + '</strong></td>' +
+              '<td>' + money(r.totalPendingSubmitAmount) + '</td>' +
+              '<td><strong style="color:' + (r.totalRemainingAmount > 0 ? '#b91c1c' : '#047857') + ';">' + money(r.totalRemainingAmount) + '</strong></td>' +
+              '<td><strong>' + r.collectionRatePct + '%</strong><div class="mn-debt-progress"><span style="width:' + Math.min(100, r.collectionRatePct) + '%;"></span></div></td>' +
+              '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-view-sales-slips" data-id="' + esc(r.salesUserId) + '">Xem phiếu</button></td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody></table></div>'
+        : '<p class="mn-empty">Chưa có dữ liệu hiệu suất công nợ theo Sale.</p>')
+    );
+  }
+
+  async function renderStaffDebtHandoverTab(p, seq = state.staffLoadSeq, keepCache = false) {
+    const ws = await ensureDebtWorkspace(!keepCache);
+    if (seq !== state.staffLoadSeq) return;
+    syncDebtNavBadge(ws);
+
+    const isMgr = !!ws.canManage;
+    const canDispatch = !!ws.canDispatch;
+    const canSelfClaim = !!ws.canSelfClaim;
+    const isWarehouseOnly = !!ws.isWarehouseOnly;
+    const defaultSub = isWarehouseOnly ? 'handover' : (isMgr ? 'batches' : 'slips');
+    const allowedSubs = isWarehouseOnly
+      ? ['handover', 'batches', 'slips']
+      : (isMgr
+          ? ['slips', 'batches', 'handover', 'self-claim', 'reconcile', 'scoreboard']
+          : (canSelfClaim ? ['slips', 'self-claim', 'batches'] : ['slips', 'batches']));
+
+    let sub = state.staffSubTabs.debt || defaultSub;
+    if (!allowedSubs.includes(sub)) sub = defaultSub;
+    state.staffSubTabs.debt = sub;
+
+    const sum = ws.summary || {};
+    const pendingVerifyCount = Number(sum.pendingSubmitSlips || 0) + Number(sum.disputedSlips || 0);
+    const tabs = [];
+    if (isWarehouseOnly) {
+      const readyDelivCount = (ws.eligibleOrders || []).filter(o => !o.alreadyHandedOver).length;
+      tabs.push({ id: 'handover', label: '📤 Giao phiếu cho Sale (' + readyDelivCount + ' đơn nợ)' });
+      tabs.push({ id: 'batches', label: '📦 Đợt đã giao & Sale tự nhận (' + Number(sum.totalBatches || 0) + ')' });
+      tabs.push({ id: 'slips', label: '📄 Tra cứu phiếu (' + Number(sum.totalSlips || 0) + ')' });
+    } else {
+      tabs.push({ id: 'slips', label: '📄 Phiếu nợ (' + Number(sum.totalSlips || 0) + ')' });
+      if (canSelfClaim && !isMgr) tabs.push({ id: 'self-claim', label: '📥 Tự nhận từ Thủ kho' });
+      tabs.push({ id: 'batches', label: '📦 Đợt bàn giao (' + Number(sum.totalBatches || 0) + ')' });
+      if (canDispatch) tabs.push({ id: 'handover', label: '➕ Tạo bàn giao mới' });
+      if (isMgr) {
+        tabs.push({ id: 'reconcile', label: '⚖️ Chờ duyệt & Đối soát (' + pendingVerifyCount + ')' });
+        tabs.push({ id: 'scoreboard', label: '📊 Hiệu suất theo Sale' });
+      }
+    }
+
+    let bodyHtml = '';
+    if (sub === 'batches') bodyHtml = renderDebtHandoverBatchesSubtab(ws, isMgr);
+    else if (sub === 'handover' && canDispatch) bodyHtml = renderDebtHandoverCreateSubtab(ws, false);
+    else if (sub === 'self-claim' && canSelfClaim) bodyHtml = renderDebtHandoverCreateSubtab(ws, true);
+    else if (sub === 'reconcile' && isMgr) bodyHtml = renderDebtHandoverReconcileSubtab(ws);
+    else if (sub === 'scoreboard' && isMgr) bodyHtml = renderDebtHandoverScoreboardSubtab(ws);
+    else bodyHtml = renderDebtHandoverSlipsSubtab(ws, isMgr);
+
+    p.innerHTML =
+      kpiStrip([
+        { label: 'Chờ Sale nhận · Đang theo dõi', value: Number(sum.pendingAcceptSlips || 0) + ' chờ · ' + Number(sum.trackingSlips || 0) + ' theo dõi' },
+        { label: 'Tổng còn phải thu', value: money(sum.totalRemainingAmount || 0) },
+        { label: 'Đã thu xác nhận (' + Number(sum.collectionRatePct || 0) + '%)', value: money(sum.totalCollectedAmount || 0) },
+        { label: 'Quá hạn · Hẹn hôm nay', value: Number(sum.overdueSlips || 0) + ' quá hạn · ' + Number(sum.dueTodaySlips || 0) + ' hôm nay' },
+        { label: 'Chờ KT xác nhận thu', value: money(sum.totalPendingSubmitAmount || 0) }
+      ]) +
+      subnavPills('debt', sub, tabs) +
+      bodyHtml;
   }
 
   // ==================== STAFF TAB 6: CATALOG, PRICING & PROMOTIONS ====================
@@ -5620,7 +6488,10 @@
                 '<div class="mn-panel-title"><strong>' + esc(n.title) + '</strong>' + statusBadge(n.status) + '</div>' +
                 '<p>' + esc(n.message) + '</p>' +
                 '<div class="mn-panel-title"><small class="mn-muted">' + esc(shortDate(n.createdAt)) + (n.entityType ? ' · ' + esc(n.entityType) : '') + '</small>' +
-                (n.status === 'UNREAD' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="ops-read-notif" data-id="' + esc(n.notificationId) + '">✓ Đã đọc</button>' : '') + '</div>' +
+                '<div class="mn-row-actions">' +
+                  (/^DEBT_/i.test(String(n.notificationType || '')) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="ops-open-debt-notif" data-id="' + esc(n.notificationId) + '" data-unread="' + (n.status === 'UNREAD' ? '1' : '0') + '">📋 Mở phiếu nợ →</button>' : '') +
+                  (n.status === 'UNREAD' ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="ops-read-notif" data-id="' + esc(n.notificationId) + '">✓ Đã đọc</button>' : '') +
+                '</div></div>' +
               '</article>'
             ).join('') + '</div>'
           : '<p class="mn-empty">Chưa có thông báo nào.</p>');
@@ -6001,6 +6872,60 @@
         quantity_damaged: dmg,
         quantity_rejected: rej,
         notes: String(c[5] || '').trim()
+      });
+    });
+    return rows;
+  }
+
+  function parseBulkDebtHandoverSlips(raw) {
+    const rows = [];
+    const looksLikeDate = v => /^(\d{4}-\d{2}-\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})/.test(String(v || '').trim());
+    const parseMoneyInt = v => {
+      const cleaned = String(v == null ? '' : v).trim().replace(/[^\d.,-]/g, '');
+      if (!cleaned) return NaN;
+      // Handle Vietnamese thousand separators (e.g. 1.500.000 or 1,500,000)
+      if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) return Number(cleaned.replace(/[.,]/g, ''));
+      const num = parseSpreadsheetNumber(cleaned);
+      return num === undefined ? NaN : Math.round(num);
+    };
+    parseSpreadsheetMatrix(raw).forEach(c => {
+      const c0 = String(c[0] || '').trim();
+      if (!c0) return;
+      const head0 = c0.toUpperCase();
+      if (['SLIP_CODE', 'MÃ PHIẾU', 'MA_PHIEU', 'NGÀY', 'NGÀY PHIẾU', 'DATE'].includes(head0)) return;
+
+      // Auto-detect Legacy KV Debt paste format: Ngày | Khách hàng | Mã phiếu | Số tiền | Người giao | Ngày giao
+      if (looksLikeDate(c0) && c[2] && Number.isFinite(parseMoneyInt(c[3])) && parseMoneyInt(c[3]) > 0) {
+        rows.push({
+          slip_code: String(c[2] || '').trim(),
+          slip_date: c0,
+          customer_name: String(c[1] || '').trim(),
+          customer_phone: '',
+          assigned_amount: parseMoneyInt(c[3]),
+          due_date: '',
+          deliverer_name: String(c[4] || '').trim(),
+          delivery_date: String(c[5] || '').trim(),
+          order_code: '',
+          notes: String(c[6] || '').trim()
+        });
+        return;
+      }
+
+      // Standard 10-column template: slip_code | slip_date | customer_name | customer_phone | assigned_amount | due_date | deliverer_name | delivery_date | order_code | notes
+      const amt = parseMoneyInt(c[4]);
+      const custName = String(c[2] || '').trim();
+      if (!custName || !Number.isFinite(amt) || amt <= 0) return;
+      rows.push({
+        slip_code: c0,
+        slip_date: String(c[1] || '').trim(),
+        customer_name: custName,
+        customer_phone: String(c[3] || '').trim(),
+        assigned_amount: amt,
+        due_date: String(c[5] || '').trim(),
+        deliverer_name: String(c[6] || '').trim(),
+        delivery_date: String(c[7] || '').trim(),
+        order_code: String(c[8] || '').trim(),
+        notes: String(c[9] || '').trim()
       });
     });
     return rows;
@@ -7162,7 +8087,7 @@
     if (act === 'fin-reverse-alloc-row') {
       const reason = window.prompt('Lý do đảo phân bổ thanh toán (bắt buộc):');
       if (!reason || !reason.trim()) return;
-      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); note('Đã đảo phân bổ.'); await softRefreshStaff('finance', ['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); });
+      await task(a, async () => { await mnBackend2StaffRequest('mnFinanceReverseReceiptAllocation', { allocationId: a.dataset.id, reason: reason.trim() }); note('Đã đảo phân bổ.'); await softRefreshStaff('finance', ['finWorkspace', 'debtWorkspace', 'staffOrdersCache', 'overviewOrdersCache']); });
       return;
     }
     if (act === 'fin-vat-row') {
@@ -7811,6 +8736,340 @@
       });
       return;
     }
+
+    // Debt Handover & Sales Collection Tracking Actions
+    if (act === 'ops-open-debt-notif') {
+      if (a.dataset.unread === '1' && a.dataset.id) {
+        mnBackend2StaffRequest('mnOpsMarkNotificationRead', { notificationId: a.dataset.id }).catch(() => {});
+        invalidateStaffCaches(['opsWorkspace']);
+      }
+      state.staffSubTabs.debt = staffHasRole('ADMIN') || staffHasRole('ACCOUNTANT') ? 'reconcile' : 'slips';
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-jump-from-order') {
+      state.debtBatchFilter = a.dataset.batchId || '';
+      state.debtSlipFilter = 'ALL';
+      state.staffSubTabs.debt = 'slips';
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-claim-from-order') {
+      state.debtSelectedOrderIds = a.dataset.id ? [String(a.dataset.id)] : [];
+      state.staffSubTabs.debt = 'self-claim';
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-handover-from-order') {
+      state.debtSelectedOrderIds = a.dataset.id ? [String(a.dataset.id)] : [];
+      state.staffSubTabs.debt = 'handover';
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-view-mode') {
+      state.debtViewMode = a.dataset.mode === 'cards' ? 'cards' : 'table';
+      await loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (act === 'debt-accept-selected') {
+      const ids = (state.debtSelectedSlipIds || []).slice();
+      if (!ids.length) { note('Hãy tích chọn ít nhất 1 phiếu chờ nhận.', true); return; }
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnDebtHandoverRespond', {
+          input: { action: 'ACCEPT_SLIPS', handover_slip_ids: ids, note: 'Sale xác nhận nhận danh sách phiếu đã chọn' }
+        });
+        state.debtSelectedSlipIds = [];
+        note('Đã xác nhận nhận ' + Number(res.acceptedCount || 0) + ' phiếu công nợ.');
+        await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+      });
+      return;
+    }
+    if (act === 'debt-due-modal') {
+      const batchId = a.dataset.batchId || '';
+      const slipId = a.dataset.slipId || '';
+      const curDue = a.dataset.due || localIsoDate(new Date(Date.now() + 7 * 86400000));
+      openModal(slipId ? '📅 Đổi hạn thu phiếu công nợ' : '📅 Đổi hạn thu đợt bàn giao',
+        '<form class="mn-form-grid" data-form="debt-update-due">' +
+          '<input type="hidden" name="handover_batch_id" value="' + esc(batchId) + '">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slipId) + '">' +
+          '<label class="mn-span-2">Hạn thanh toán mới <span class="mn-req-star">*</span><input name="due_date" type="date" value="' + esc(curDue) + '" required></label>' +
+          '<label class="mn-span-2">Lý do gia hạn / ghi chú<input name="reason" placeholder="VD: Khách xin gia hạn thêm 7 ngày do đối chiếu công nợ"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu hạn thu mới</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-filter') {
+      state.debtSlipFilter = a.dataset.filter || 'ALL';
+      await loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (act === 'debt-view-batch-slips') {
+      state.debtBatchFilter = a.dataset.id || '';
+      state.debtSlipFilter = 'ALL';
+      state.staffSubTabs.debt = 'slips';
+      await loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (act === 'debt-view-sales-slips') {
+      state.debtSalesFilter = a.dataset.id || '';
+      state.debtBatchFilter = '';
+      state.debtSlipFilter = 'ALL';
+      state.staffSubTabs.debt = 'slips';
+      await loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (act === 'debt-pick-sales-orders') {
+      const ws = state.debtWorkspace || {};
+      const sf = state.debtOrderSalesFilter || '';
+      const q = String(state.debtOrderQuery || '').trim();
+      const delivOnly = !!state.debtOrderDeliveredOnly;
+      const eligible = (ws.eligibleOrders || []).filter(o =>
+        !o.alreadyHandedOver &&
+        (!sf || String(o.salesUserId) === sf) &&
+        (!delivOnly || ['DELIVERED', 'PARTIAL', 'PARTIALLY_DELIVERED'].includes(String(o.deliveryStatus || '').toUpperCase())) &&
+        (!q || filterMatch([o.orderCode, o.customerName, o.customerPhone, o.salesUserName, o.driverName, o.shipmentCode].join(' '), q))
+      );
+      const set = new Set(eligible.map(o => String(o.orderId)));
+      state.debtSelectedOrderIds = Array.from(set);
+      document.querySelectorAll('.mn-debt-ord-chk').forEach(chk => { if (!chk.disabled) chk.checked = set.has(String(chk.value)); });
+      const cntEl = $('#mn-debt-sel-count'), totEl = $('#mn-debt-sel-total');
+      if (cntEl) cntEl.textContent = String(eligible.length);
+      if (totEl) totEl.textContent = money(eligible.reduce((s, o) => s + Number(o.remainingAmount || 0), 0));
+      return;
+    }
+    if (act === 'debt-clear-sales-orders') {
+      state.debtSelectedOrderIds = [];
+      document.querySelectorAll('.mn-debt-ord-chk').forEach(chk => { chk.checked = false; });
+      const cntEl = $('#mn-debt-sel-count'), totEl = $('#mn-debt-sel-total');
+      if (cntEl) cntEl.textContent = '0';
+      if (totEl) totEl.textContent = money(0);
+      return;
+    }
+    if (act === 'debt-copy-zalo') {
+      const slip = ((state.debtWorkspace && state.debtWorkspace.slips) || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      const txt = buildZaloDebtReminderText(slip);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => note('Đã copy tin nhắn nhắc nợ gửi Zalo cho ' + slip.customerName + '.')).catch(() => note(txt));
+      } else {
+        note('Nội dung nhắc nợ đã sẵn sàng.');
+      }
+      return;
+    }
+    if (act === 'debt-export-csv') {
+      const list = window.__mnLastDebtFilteredSlips || ((state.debtWorkspace && state.debtWorkspace.slips) || []);
+      exportCsvFile('phieu-cong-no-ban-giao-' + localIsoDate() + '.csv',
+        ['Ma_Phieu', 'Ma_Dot', 'Ma_Don', 'Ngay_Phieu', 'Han_Thu', 'Khach_Hang', 'SDT', 'Sale_Phu_Trach', 'Tien_Ban_Giao', 'Tien_Thuc_Te', 'Chenh_Lech', 'Da_Thu', 'Cho_KT_Duyet', 'Con_Phai_Thu', 'Trang_Thai', 'Qua_Han_Ngay', 'Ngay_Hen_Tra', 'Nhac_Tiep', 'Ghi_Chu_Gan_Nhat'],
+        list.map(s => [
+          s.slipCode, s.batchCode, s.orderCode || '', s.slipDate || '', s.dueDate || '',
+          s.customerName, s.customerPhone || '', s.assignedSalesName || '',
+          Number(s.assignedAmount || 0), Number(s.actualAmount || 0), Number(s.discrepancyAmount || 0),
+          Number(s.collectedAmount || 0), Number(s.pendingCollectionAmount || 0), Number(s.remainingAmount || 0),
+          s.slipStatus, Number(s.overdueDays || 0), s.promisedPaymentDate || '', s.nextFollowUpAt || '', s.lastContactNote || ''
+        ]));
+      return;
+    }
+    if (act === 'debt-print-batch') {
+      const ws = state.debtWorkspace || {};
+      const batch = (ws.batches || []).find(b => b.handoverBatchId === a.dataset.id);
+      if (!batch) return;
+      const bSlips = (ws.slips || []).filter(s => String(s.handoverBatchId) === String(batch.handoverBatchId));
+      triggerPrintHtml(buildDebtHandoverPrintHtml(batch, bSlips));
+      return;
+    }
+    if (act === 'debt-accept-batch') {
+      const noteText = window.prompt('Ghi chú xác nhận nhận cả đợt bàn giao phiếu công nợ:', 'Đã kiểm đủ phiếu bản cứng và khớp số tiền');
+      if (noteText === null) return;
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnDebtHandoverRespond', {
+          input: { action: 'ACCEPT_BATCH', handover_batch_id: a.dataset.id, note: noteText.trim() || 'Sale xác nhận nhận đợt' }
+        });
+        note('Đã xác nhận nhận ' + Number(res.acceptedCount || 0) + ' phiếu công nợ.');
+        await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+      });
+      return;
+    }
+    if (act === 'debt-accept-slip') {
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnDebtHandoverRespond', {
+          input: { action: 'ACCEPT_SLIP', handover_slip_id: a.dataset.id, note: 'Sale xác nhận nhận phiếu công nợ' }
+        });
+        note('Đã xác nhận nhận phiếu công nợ.');
+        await softRefreshStaff('debt-handover', ['debtWorkspace']);
+      });
+      return;
+    }
+    if (act === 'debt-dispute-modal') {
+      const slip = ((state.debtWorkspace && state.debtWorkspace.slips) || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      openModal('⚠️ Báo chênh lệch phiếu #' + slip.slipCode,
+        '<div class="mn-address mn-mb"><strong>' + esc(slip.customerName) + '</strong> · Đợt ' + esc(slip.batchCode) + '<br><small>Số tiền bàn giao: <strong>' + money(slip.assignedAmount) + '</strong> · Còn thu: <strong>' + money(slip.remainingAmount) + '</strong></small></div>' +
+        '<form class="mn-form-grid" data-form="debt-dispute-slip">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slip.handoverSlipId) + '">' +
+          '<input type="hidden" id="mn-debt-dispute-fid" name="proof_file_id" value="' + esc(slip.proofFileId || '') + '">' +
+          '<label>Số tiền thực tế Sale đề xuất (VND, tùy chọn)<input name="proposed_actual_amount" type="number" min="0" step="1" value="' + Number(slip.actualAmount || 0) + '"></label>' +
+          '<label>Ảnh chứng từ / phiếu đối chiếu (Drive)<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="debt-' + esc(slip.slipCode) + '" data-target-input="mn-debt-dispute-url" data-target-file-id="mn-debt-dispute-fid" data-preview="mn-debt-dispute-prev"></label>' +
+          '<label class="mn-span-2">Link chứng từ (tự điền sau khi tải ảnh)<input id="mn-debt-dispute-url" name="proof_url" type="url" value="' + esc(slip.proofUrl || '') + '"></label>' +
+          '<img id="mn-debt-dispute-prev" class="mn-proof-thumb mn-span-2" hidden alt="Preview chứng từ">' +
+          '<label class="mn-span-2">Lý do chênh lệch / Khiếu nại <span class="mn-req-star">*</span><textarea name="reason" rows="3" required placeholder="VD: Khách đã thanh toán trước 500k, trả hàng vỡ 2 bộ, thiếu ký nhận..."></textarea></label>' +
+          '<button class="mn-btn mn-danger mn-span-2" type="submit">Gửi báo lệch cho Kế toán đối soát</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-followup-modal') {
+      const slip = ((state.debtWorkspace && state.debtWorkspace.slips) || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      openModal('📞 Cập nhật theo dõi & Hẹn trả · #' + slip.slipCode,
+        '<div class="mn-address mn-mb"><strong>' + esc(slip.customerName) + '</strong>' + (slip.customerPhone ? ' · ' + esc(slip.customerPhone) : '') + '<br><small>Còn phải thu: <strong style="color:#b91c1c;">' + money(slip.remainingAmount) + '</strong> · Hạn thu: ' + esc(slip.dueDate || '—') + '</small></div>' +
+        '<form class="mn-form-grid" data-form="debt-log-followup">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slip.handoverSlipId) + '">' +
+          '<label>Hình thức liên hệ<select name="contact_channel">' +
+            '<option value="CALL">📞 Gọi điện thoại</option>' +
+            '<option value="ZALO">💬 Nhắn tin Zalo</option>' +
+            '<option value="VISIT">🏪 Ghé trực tiếp cửa hàng</option>' +
+            '<option value="PROMISE">🤝 Khách chốt ngày hẹn trả</option>' +
+            '<option value="NO_ANSWER">📵 Không nghe máy / Chưa gặp</option>' +
+            '<option value="NOTE">📝 Ghi chú theo dõi nội bộ</option>' +
+          '</select></label>' +
+          '<label>Ngày khách hẹn thanh toán<input name="promised_payment_date" type="date" value="' + esc(slip.promisedPaymentDate || '') + '"></label>' +
+          '<label class="mn-span-2">Ngày nhắc thu tiếp theo<input name="next_follow_up_at" type="date" value="' + esc(slip.nextFollowUpAt || '') + '"></label>' +
+          '<label class="mn-span-2">Nội dung trao đổi / Kết quả <span class="mn-req-star">*</span><textarea name="note" rows="3" required placeholder="VD: Chị Lan hẹn thứ 6 chuyển khoản đủ 2.5 triệu..."></textarea></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu nhật ký theo dõi</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-collect-modal') {
+      const slip = ((state.debtWorkspace && state.debtWorkspace.slips) || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      openModal('💰 Báo thu tiền phiếu công nợ #' + slip.slipCode,
+        '<div class="mn-address mn-mb"><strong>' + esc(slip.customerName) + '</strong> · Đợt ' + esc(slip.batchCode) + '<br><small>Thực tế: ' + money(slip.actualAmount) + ' · Đã thu: ' + money(slip.collectedAmount) + ' · <strong>Còn phải thu: ' + money(slip.remainingAmount) + '</strong></small></div>' +
+        '<form class="mn-form-grid" data-form="debt-submit-collection">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slip.handoverSlipId) + '">' +
+          '<input type="hidden" id="mn-debt-collect-fid" name="proof_file_id" value="">' +
+          '<label>Số tiền thu đợt này (VND) <span class="mn-req-star">*</span><input name="amount" type="number" min="1" max="' + Number(slip.remainingAmount || 1) + '" step="1" value="' + Number(slip.remainingAmount || 0) + '" required></label>' +
+          '<label>Phương thức thanh toán<select name="payment_method">' +
+            '<option value="CASH">CASH (Tiền mặt Sale thu)</option>' +
+            '<option value="BANK_TRANSFER">BANK_TRANSFER (Khách chuyển khoản)</option>' +
+            '<option value="E_WALLET">E_WALLET (Ví điện tử)</option>' +
+            '<option value="CARD">CARD</option>' +
+            '<option value="OTHER">OTHER</option>' +
+          '</select></label>' +
+          '<label>Mã giao dịch / UNC (nếu chuyển khoản)<input name="transaction_reference" placeholder="VD: FT261207..."></label>' +
+          '<label>Ảnh biên nhận / Ảnh chuyển khoản (Drive)<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="collect-' + esc(slip.slipCode) + '" data-target-input="mn-debt-collect-url" data-target-file-id="mn-debt-collect-fid" data-preview="mn-debt-collect-prev"></label>' +
+          '<label class="mn-span-2">Link ảnh chứng từ (tự điền sau khi tải)<input id="mn-debt-collect-url" name="proof_url" type="url" placeholder="https://..."></label>' +
+          '<img id="mn-debt-collect-prev" class="mn-proof-thumb mn-span-2" hidden alt="Preview chứng từ thu tiền">' +
+          '<label class="mn-span-2">Ghi chú nộp tiền<input name="note" placeholder="VD: Đã thu tiền mặt đủ, nộp về văn phòng chiều nay"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">📤 Gửi báo thu về Kế toán xác nhận</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-confirm-collection') {
+      const dec = String(a.dataset.decision || 'CONFIRM').toUpperCase();
+      const reason = dec === 'REJECT'
+        ? window.prompt('Nhập lý do từ chối khoản Sale báo thu (bắt buộc):')
+        : window.prompt('Ghi chú đối chiếu xác nhận tiền đã về:', 'Đã kiểm khớp tiền mặt / sao kê ngân hàng');
+      if (reason === null) return;
+      if (dec === 'REJECT' && !reason.trim()) { note('Bắt buộc nhập lý do từ chối.', true); return; }
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnDebtHandoverConfirmCollection', {
+          input: { handover_slip_id: a.dataset.id, decision: dec, reason: reason.trim() }
+        });
+        note(dec === 'CONFIRM'
+          ? ('Đã xác nhận thu ' + money(res.confirmedAmount || 0) + (res.allocatedToOrder ? ' & tự động phân bổ đơn hàng.' : '.'))
+          : 'Đã từ chối khoản thu và thông báo lại cho Sale.');
+        await softRefreshStaff('debt-handover', ['debtWorkspace', 'finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
+      });
+      return;
+    }
+    if (act === 'debt-reconcile-modal') {
+      const slip = ((state.debtWorkspace && state.debtWorkspace.slips) || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      openModal('⚖️ Đối soát & Xử lý phiếu nợ #' + slip.slipCode,
+        '<div class="mn-address mn-mb"><strong>' + esc(slip.customerName) + '</strong> · Đợt ' + esc(slip.batchCode) + '<br><small>NPP giao: <strong>' + money(slip.assignedAmount) + '</strong> · Đã thu: <strong>' + money(slip.collectedAmount) + '</strong> · Hiện tại: <strong>' + money(slip.actualAmount) + '</strong></small>' +
+          (slip.discrepancyReason ? '<br><small style="color:#b91c1c;">Ghi chú lệch: ' + esc(slip.discrepancyReason) + '</small>' : '') +
+        '</div>' +
+        '<form class="mn-form-grid" data-form="debt-reconcile-slip">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slip.handoverSlipId) + '">' +
+          '<input type="hidden" id="mn-debt-rec-fid" name="proof_file_id" value="' + esc(slip.proofFileId || '') + '">' +
+          '<label>Chế độ xử lý<select name="mode">' +
+            '<option value="ADJUST">⚖️ Đối soát &amp; Chốt số tiền thực tế</option>' +
+            '<option value="RETURN">↩ Thu hồi phiếu về Kế toán</option>' +
+            (Number(slip.collectedAmount || 0) === 0 ? '<option value="CANCEL">✕ Hủy phiếu bàn giao</option>' : '') +
+          '</select></label>' +
+          '<label>Số tiền thực tế sau đối soát (VND)<input name="actual_amount" type="number" min="' + Number(slip.collectedAmount || 0) + '" step="1" value="' + Number(slip.actualAmount || 0) + '"></label>' +
+          '<label class="mn-span-2">Ảnh chứng từ đối soát (Drive)<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="reconcile-' + esc(slip.slipCode) + '" data-target-input="mn-debt-rec-url" data-target-file-id="mn-debt-rec-fid" data-preview="mn-debt-rec-prev"></label>' +
+          '<label class="mn-span-2">Link chứng từ đối soát<input id="mn-debt-rec-url" name="proof_url" type="url" value="' + esc(slip.proofUrl || '') + '"></label>' +
+          '<img id="mn-debt-rec-prev" class="mn-proof-thumb mn-span-2" hidden alt="Preview chứng từ đối soát">' +
+          '<label class="mn-span-2">Lý do đối soát / thu hồi<textarea name="reason" rows="2" placeholder="Bắt buộc nếu điều chỉnh lệch tiền, thu hồi hoặc hủy phiếu">' + esc(slip.discrepancyReason || '') + '</textarea></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu kết quả đối soát</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-reassign-modal') {
+      const ws = state.debtWorkspace || {};
+      const batchId = a.dataset.batchId || '';
+      const slipId = a.dataset.slipId || '';
+      const salesUsers = ws.salesUsers || [];
+      openModal(slipId ? '↪ Chuyển Sale phụ trách phiếu công nợ' : '↪ Chuyển Sale phụ trách cả đợt bàn giao',
+        '<form class="mn-form-grid" data-form="debt-reassign-sales">' +
+          '<input type="hidden" name="handover_batch_id" value="' + esc(batchId) + '">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slipId) + '">' +
+          '<label class="mn-span-2">Sale mới nhận phụ trách<select name="new_sales_user_id" required>' +
+            optHtml(salesUsers, 'userId', u => u.fullName + (u.phone ? ' · ' + u.phone : '')) +
+          '</select></label>' +
+          '<label class="mn-span-2"><input type="checkbox" name="require_reaccept" value="1" checked> Yêu cầu Sale mới xác nhận nhận lại phiếu</label>' +
+          '<label class="mn-span-2">Lý do chuyển giao (bắt buộc)<input name="reason" required placeholder="VD: Phân tuyến lại khu vực / Sale cũ nghỉ phép"></label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">Xác nhận chuyển giao</button>' +
+        '</form>'
+      );
+      return;
+    }
+    if (act === 'debt-cancel-batch') {
+      const reason = window.prompt('Nhập lý do hủy đợt bàn giao (bắt buộc):');
+      if (!reason || !reason.trim()) return;
+      await task(a, async () => {
+        await mnBackend2StaffRequest('mnDebtHandoverManageBatch', {
+          input: { action: 'CANCEL_BATCH', handover_batch_id: a.dataset.id, reason: reason.trim() }
+        });
+        note('Đã hủy đợt bàn giao phiếu công nợ.');
+        await softRefreshStaff('debt-handover', ['debtWorkspace']);
+      });
+      return;
+    }
+    if (act === 'debt-slip-history-modal') {
+      const ws = state.debtWorkspace || {};
+      const slip = (ws.slips || []).find(s => s.handoverSlipId === a.dataset.id);
+      if (!slip) return;
+      const evs = (ws.events || []).filter(ev =>
+        String(ev.handoverSlipId) === String(slip.handoverSlipId) ||
+        (!ev.handoverSlipId && String(ev.handoverBatchId) === String(slip.handoverBatchId))
+      );
+      openModal('📜 Lịch sử theo dõi & đối soát · #' + slip.slipCode,
+        '<div class="mn-address mn-mb">' +
+          '<strong>' + esc(slip.customerName) + '</strong>' + (slip.customerPhone ? ' · ' + esc(slip.customerPhone) : '') + '<br>' +
+          '<small>Đợt: ' + esc(slip.batchCode) + ' · Sale: ' + esc(slip.assignedSalesName) + ' · Hạn thu: ' + esc(slip.dueDate || '—') + '</small><br>' +
+          '<small>Bàn giao: ' + money(slip.assignedAmount) + ' · Thực tế: ' + money(slip.actualAmount) + ' · Đã thu: ' + money(slip.collectedAmount) + ' · <strong>Còn: ' + money(slip.remainingAmount) + '</strong></small>' +
+        '</div>' +
+        (evs.length
+          ? '<div class="mn-debt-timeline">' + evs.map(ev =>
+              '<article class="mn-debt-event">' +
+                '<div class="mn-debt-event-head"><strong>' + esc(debtEventLabel(ev.eventType)) + (ev.contactChannel ? ' · ' + esc(ev.contactChannel) : '') + '</strong><small class="mn-muted">' + esc(shortDate(ev.eventAt)) + ' · ' + esc(ev.eventByName) + '</small></div>' +
+                (ev.amount != null ? '<div style="font-size:12.5px;">Số tiền: <strong>' + money(ev.amount) + '</strong></div>' : '') +
+                (ev.promisedDate ? '<div style="font-size:12.5px;color:#0f766e;">Ngày hẹn trả: <strong>' + esc(ev.promisedDate) + '</strong></div>' : '') +
+                (ev.nextFollowUpAt ? '<div style="font-size:12.5px;">Nhắc tiếp: <strong>' + esc(ev.nextFollowUpAt) + '</strong></div>' : '') +
+                (ev.note ? '<div style="font-size:13px;margin-top:3px;">' + esc(ev.note) + '</div>' : '') +
+                (ev.proofUrl ? '<div class="mn-mt-sm"><a class="mn-link" href="' + esc(ev.proofUrl) + '" target="_blank" rel="noopener noreferrer">🖼 Xem chứng từ đính kèm</a></div>' : '') +
+              '</article>'
+            ).join('') + '</div>'
+          : '<p class="mn-empty">Chưa có sự kiện nào cho phiếu này.</p>')
+      );
+      return;
+    }
   }
 
   async function onSubmit(e) {
@@ -8095,7 +9354,7 @@
           const res = await mnBackend2StaffRequest('mnFinanceAllocateReceipt', { input: { idempotency_key: genKey('RCA'), receipt_id: d.receipt_id.trim(), sales_order_id: d.sales_order_id.trim(), allocated_amount: Number(d.allocated_amount) } });
           closeModal();
           note('Đã phân bổ ' + money(res.amount) + ' · Trạng thái đơn: ' + res.paymentStatus + '.');
-          await softRefreshStaff('finance', ['finWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
+          await softRefreshStaff('finance', ['finWorkspace', 'debtWorkspace', 'staffOrdersCache', 'overviewOrdersCache']);
         } else if (ft === 'finance-supplier-post') {
           await mnBackend2StaffRequest('mnFinancePostSupplierLedgerEntry', { input: { idempotency_key: genKey('SUP'), counterparty_code: d.counterparty_code.trim(), entry_type: d.entry_type, amount: Number(d.amount), reference_code: d.reference_code || '', reason: d.reason.trim() } });
           note('Đã ghi bút toán NCC.');
@@ -8638,6 +9897,123 @@
           const stg = await mnBackend2StaffRequest(isOrder ? 'mnKvStageOrderRows' : 'mnKvStageCustomerRows', { batchId: st.batchId, rows: objs, options: {} });
           note('Đã Stage ' + (stg.readyCount || 0) + ' dòng hợp lệ (lỗi: ' + (stg.invalidCount || 0) + ', lọc ngoài CN: ' + (stg.filteredOutOfScope || 0) + '). Batch: ' + st.batchId);
           await softRefreshStaff('users', ['kvWorkspace']);
+        } else if (ft === 'debt-create-batch') {
+          const isSelfClaim = String(d.self_claim || '') === '1';
+          const manualSlips = parseBulkDebtHandoverSlips(d.manual_raw || '');
+          const orderIds = (state.debtSelectedOrderIds || []).slice();
+          if (!orderIds.length && !manualSlips.length) {
+            throw new Error('Chọn ít nhất 1 đơn hàng còn nợ hoặc dán danh sách phiếu nợ.');
+          }
+          const res = await mnBackend2StaffRequest('mnDebtHandoverCreateBatch', {
+            input: {
+              idempotency_key: f.dataset.idemKey || (f.dataset.idemKey = genKey(isSelfClaim ? 'SLC' : 'DHB')),
+              self_claim: isSelfClaim,
+              assigned_sales_user_id: d.assigned_sales_user_id || '',
+              handed_over_by: d.handed_over_by || '',
+              handed_over_by_name: d.handed_over_by_name || '',
+              batch_code: d.batch_code || '',
+              batch_title: d.batch_title || '',
+              handover_date: d.handover_date || localIsoDate(new Date()),
+              due_date: d.due_date || '',
+              proof_file_id: d.proof_file_id || '',
+              proof_url: d.proof_url || '',
+              notes: d.notes || '',
+              order_ids: orderIds,
+              manual_slips: manualSlips
+            }
+          });
+          delete f.dataset.idemKey;
+          state.debtSelectedOrderIds = [];
+          state.staffSubTabs.debt = isSelfClaim ? 'slips' : 'batches';
+          note(isSelfClaim
+            ? ('Đã tự khai báo nhận ' + res.totalSlips + ' phiếu (' + money(res.totalAssignedAmount) + ') từ Thủ kho — sẵn sàng theo dõi & thu hồi!')
+            : ('Đã tạo đợt bàn giao ' + res.batchCode + ' (' + res.totalSlips + ' phiếu · ' + money(res.totalAssignedAmount) + ') & gửi thông báo cho Sale.'));
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-dispute-slip') {
+          await mnBackend2StaffRequest('mnDebtHandoverRespond', {
+            input: {
+              action: 'DISPUTE_SLIP',
+              handover_slip_id: d.handover_slip_id,
+              reason: d.reason,
+              proposed_actual_amount: d.proposed_actual_amount === '' ? '' : Number(d.proposed_actual_amount),
+              proof_file_id: d.proof_file_id || '',
+              proof_url: d.proof_url || ''
+            }
+          });
+          closeModal();
+          note('Đã gửi báo chênh lệch phiếu công nợ tới Kế toán.');
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-log-followup') {
+          await mnBackend2StaffRequest('mnDebtHandoverLogFollowUp', {
+            input: {
+              handover_slip_id: d.handover_slip_id,
+              contact_channel: d.contact_channel,
+              promised_payment_date: d.promised_payment_date || '',
+              next_follow_up_at: d.next_follow_up_at || '',
+              note: d.note
+            }
+          });
+          closeModal();
+          note('Đã lưu nhật ký theo dõi công nợ.');
+          await softRefreshStaff('debt-handover', ['debtWorkspace']);
+        } else if (ft === 'debt-submit-collection') {
+          const res = await mnBackend2StaffRequest('mnDebtHandoverSubmitCollection', {
+            input: {
+              idempotency_key: f.dataset.idemKey || (f.dataset.idemKey = genKey('DHC')),
+              handover_slip_id: d.handover_slip_id,
+              amount: Number(d.amount),
+              payment_method: d.payment_method,
+              transaction_reference: d.transaction_reference || '',
+              proof_file_id: d.proof_file_id || '',
+              proof_url: d.proof_url || '',
+              note: d.note || ''
+            }
+          });
+          delete f.dataset.idemKey;
+          closeModal();
+          note('Đã gửi báo thu ' + money(res.pendingAmount || 0) + ' về Kế toán xác nhận.');
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'finWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-reconcile-slip') {
+          const res = await mnBackend2StaffRequest('mnDebtHandoverReconcileSlip', {
+            input: {
+              handover_slip_id: d.handover_slip_id,
+              mode: d.mode || 'ADJUST',
+              actual_amount: d.actual_amount === '' ? '' : Number(d.actual_amount),
+              proof_file_id: d.proof_file_id || '',
+              proof_url: d.proof_url || '',
+              reason: d.reason || ''
+            }
+          });
+          closeModal();
+          note('Đã lưu đối soát phiếu công nợ (' + res.status + ').');
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-reassign-sales') {
+          const res = await mnBackend2StaffRequest('mnDebtHandoverManageBatch', {
+            input: {
+              action: 'REASSIGN_SALES',
+              handover_batch_id: d.handover_batch_id,
+              handover_slip_id: d.handover_slip_id || '',
+              new_sales_user_id: d.new_sales_user_id,
+              require_reaccept: !!f.querySelector('[name="require_reaccept"]:checked'),
+              reason: d.reason
+            }
+          });
+          closeModal();
+          note('Đã chuyển giao ' + Number(res.reassignedCount || 0) + ' phiếu công nợ sang Sale mới.');
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-update-due') {
+          await mnBackend2StaffRequest('mnDebtHandoverManageBatch', {
+            input: {
+              action: 'UPDATE_DUE_DATE',
+              handover_batch_id: d.handover_batch_id,
+              handover_slip_id: d.handover_slip_id || '',
+              due_date: d.due_date,
+              reason: d.reason || ''
+            }
+          });
+          closeModal();
+          note('Đã cập nhật hạn thanh toán mới.');
+          await softRefreshStaff('debt-handover', ['debtWorkspace']);
         }
       }, { allowExpired: !isAuthForm });
     } finally {
@@ -8723,6 +10099,22 @@
             lines.slice(0, 5).map(x => esc(x.sku + ' (NH:' + x.quantity_received + ')')).join(', ') + (lines.length > 5 ? '…' : '') + '</small>'
           : '';
       }
+    } else if (e.target.id === 'mn-debt-bulk-text') {
+      const slips = parseBulkDebtHandoverSlips(e.target.value);
+      const pv = $('#mn-debt-bulk-preview');
+      if (pv) {
+        const total = slips.reduce((s, x) => s + Number(x.assigned_amount || 0), 0);
+        pv.innerHTML = slips.length
+          ? '<p class="mn-muted" style="font-size:12px;">Nhận diện <strong>' + slips.length + '</strong> phiếu công nợ · Tổng <strong>' + money(total) + '</strong>: ' +
+            slips.slice(0, 5).map(x => esc('#' + x.slip_code + ' ' + x.customer_name + ' (' + money(x.assigned_amount) + ')')).join(', ') + (slips.length > 5 ? '…' : '') + '</p>'
+          : '';
+      }
+    } else if (e.target.id === 'mn-debt-search') {
+      state.debtQuery = e.target.value || '';
+      applyDebtSlipDomSearch(state.debtQuery);
+    } else if (e.target.id === 'mn-debt-order-search') {
+      state.debtOrderQuery = e.target.value || '';
+      applyDebtOrderPickerFilter();
     } else if (e.target.id === 'mn-pos-excel-text') {
       const pairs = parseBulkPairs(e.target.value, false);
       const pv = $('#mn-pos-excel-preview');
@@ -8844,6 +10236,47 @@
       return;
     }
     if (e.target.id === 'mn-bulk-pl-select') { state.priceBatchListId = e.target.value || ''; return; }
+    if (e.target.id === 'mn-debt-batch-filter') {
+      state.debtBatchFilter = e.target.value || '';
+      loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (e.target.id === 'mn-debt-sales-filter') {
+      state.debtSalesFilter = e.target.value || '';
+      loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
+    if (e.target.id === 'mn-debt-order-sales-filter') {
+      state.debtOrderSalesFilter = e.target.value || '';
+      applyDebtOrderPickerFilter();
+      return;
+    }
+    if (e.target.id === 'mn-debt-order-delivered-only') {
+      state.debtOrderDeliveredOnly = !!e.target.checked;
+      applyDebtOrderPickerFilter();
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-debt-slip-chk')) {
+      const sid = String(e.target.value);
+      const set = new Set(state.debtSelectedSlipIds || []);
+      if (e.target.checked) set.add(sid); else set.delete(sid);
+      state.debtSelectedSlipIds = Array.from(set);
+      const bar = $('#mn-debt-bulk-accept-bar'), cntEl = $('#mn-debt-bulk-sel-count');
+      if (cntEl) cntEl.textContent = String(set.size);
+      if (bar) bar.hidden = set.size === 0;
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-debt-ord-chk')) {
+      const oid = String(e.target.value);
+      const set = new Set(state.debtSelectedOrderIds || []);
+      if (e.target.checked) set.add(oid); else set.delete(oid);
+      state.debtSelectedOrderIds = Array.from(set);
+      const orders = ((state.debtWorkspace && state.debtWorkspace.eligibleOrders) || []).filter(o => !o.alreadyHandedOver && set.has(String(o.orderId)));
+      const cntEl = $('#mn-debt-sel-count'), totEl = $('#mn-debt-sel-total');
+      if (cntEl) cntEl.textContent = String(orders.length);
+      if (totEl) totEl.textContent = money(orders.reduce((s, o) => s + Number(o.remainingAmount || 0), 0));
+      return;
+    }
     if (e.target.id === 'mn-pos-preset-qty') {
       state.posPresetQty = Math.max(0.001, Number(e.target.value) || 1);
       return;
@@ -8942,9 +10375,14 @@
             bindRole: el.dataset.bindRole || 'MAIN'
           });
           const url = (res && res.cdnUrl) || '';
+          const fid = (res && res.file && res.file.file_id) || '';
           if (el.dataset.targetInput && url) {
             const inp = document.getElementById(el.dataset.targetInput);
             if (inp) inp.value = url;
+          }
+          if (el.dataset.targetFileId && fid) {
+            const finp = document.getElementById(el.dataset.targetFileId);
+            if (finp) finp.value = fid;
           }
           if (el.dataset.preview && url) {
             const img = document.getElementById(el.dataset.preview);

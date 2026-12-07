@@ -103,7 +103,7 @@ def main() -> None:
     digest_match = re.search(r"Source SHA-256: ([0-9a-f]{64})", bundle_text)
 
     errors: list[str] = []
-    if len(routes) != 149 or len(auth_routes) != 5 or len(public_routes) != 4 or len(business_routes) != 140:
+    if len(routes) != 157 or len(auth_routes) != 5 or len(public_routes) != 4 or len(business_routes) != 148:
         errors.append(
             f"Unexpected Gateway routes: total={len(routes)}, auth={len(auth_routes)}, public={len(public_routes)}, business={len(business_routes)}"
         )

@@ -124,6 +124,14 @@ const MN_API = Object.freeze({
     mnFinanceAdjustLoyalty:{method:'POST',handler:'BUSINESS'},
     mnFinanceRedeemReward:{method:'POST',handler:'BUSINESS'},
     mnFinanceGetStaffWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverGetWorkspace:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverCreateBatch:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverRespond:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverLogFollowUp:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverSubmitCollection:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverConfirmCollection:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverReconcileSlip:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverManageBatch:{method:'POST',handler:'BUSINESS'},
 
     mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
     mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'},
@@ -472,6 +480,22 @@ function mnApiBusinessDispatch_(body) {
       return mnFinanceRedeemReward_(input,principal);
     case 'mnFinanceGetStaffWorkspace':
       return mnFinanceGetStaffWorkspace_(principal);
+    case 'mnDebtHandoverGetWorkspace':
+      return mnDebtHandoverGetWorkspace_(body.filters,principal);
+    case 'mnDebtHandoverCreateBatch':
+      return mnDebtHandoverCreateBatch_(input,principal);
+    case 'mnDebtHandoverRespond':
+      return mnDebtHandoverRespond_(input,principal);
+    case 'mnDebtHandoverLogFollowUp':
+      return mnDebtHandoverLogFollowUp_(input,principal);
+    case 'mnDebtHandoverSubmitCollection':
+      return mnDebtHandoverSubmitCollection_(input,principal);
+    case 'mnDebtHandoverConfirmCollection':
+      return mnDebtHandoverConfirmCollection_(input,principal);
+    case 'mnDebtHandoverReconcileSlip':
+      return mnDebtHandoverReconcileSlip_(input,principal);
+    case 'mnDebtHandoverManageBatch':
+      return mnDebtHandoverManageBatch_(input,principal);
 
     case 'mnAuthzAssignRole':
       return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);

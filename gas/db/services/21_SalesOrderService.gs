@@ -496,6 +496,39 @@ function mnOrderGetDetail_(orderId,principal) {
   });
   const actorUsersById={};
   MN_DB.all('Users').forEach(u=>{actorUsersById[String(u.user_id)]=u;});
+  let debtHandoverSlips=[];
+  if (typeof mnDebtHandoverTablesExist_==='function' && mnDebtHandoverTablesExist_()) {
+    const batchMap={};
+    MN_DB.all('DebtHandoverBatches').forEach(b=>{batchMap[String(b.handover_batch_id)]=b;});
+    debtHandoverSlips=MN_DB.all('DebtHandoverSlips')
+      .filter(s=>String(s.sales_order_id||'')===String(orderId))
+      .sort((a,b)=>Date.parse(b.created_at||0)-Date.parse(a.created_at||0))
+      .map(s=>{
+        const b=batchMap[String(s.handover_batch_id)]||{};
+        const su=actorUsersById[String(s.assigned_sales_user_id)]||{};
+        const ho=actorUsersById[String(b.handed_over_by)]||{};
+        return {
+          handoverSlipId:s.handover_slip_id,
+          handoverBatchId:s.handover_batch_id,
+          batchCode:b.batch_code||'',
+          batchTitle:b.batch_title||'',
+          sourceType:b.source_type||'',
+          handedOverByName:ho.full_name||ho.username||'',
+          slipCode:s.slip_code,
+          assignedSalesUserId:s.assigned_sales_user_id,
+          assignedSalesName:su.full_name||su.username||'',
+          assignedAmount:Number(s.assigned_amount||0),
+          actualAmount:Number(s.actual_amount||0),
+          collectedAmount:Number(s.collected_amount||0),
+          pendingCollectionAmount:Number(s.pending_collection_amount||0),
+          remainingAmount:Number(s.remaining_amount||0),
+          slipStatus:s.slip_status,
+          dueDate:s.due_date||b.due_date||'',
+          promisedPaymentDate:s.promised_payment_date||'',
+          lastContactNote:s.last_contact_note||''
+        };
+      });
+  }
   return {
     success:true,order:order,items:items,
     events:rawEvents.map(row=>{
@@ -506,7 +539,8 @@ function mnOrderGetDetail_(orderId,principal) {
         oldValueJson:row.old_value_json||'',newValueJson:row.new_value_json||''
       };
     }),
-    allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,vatRequest:vatRequest
+    allocations:allocations,shipments:shipments,receiptAllocations:receiptAllocations,
+    debtHandoverSlips:debtHandoverSlips,vatRequest:vatRequest
   };
 }
 
@@ -586,6 +620,15 @@ function mnOrderCancel_(orderId,reason,principal) {
       !['REJECTED','CANCELLED'].includes(String(row.request_status))
     );
     const pointTransactions=MN_DB.all('PointTransactions').filter(row=>String(row.sales_order_id)===String(orderId));
+    const blockingDebtSlips=(typeof mnDebtHandoverTablesExist_==='function' && mnDebtHandoverTablesExist_())
+      ? MN_DB.all('DebtHandoverSlips').filter(row=>
+          String(row.sales_order_id||'')===String(orderId) &&
+          !['CANCELLED','RETURNED'].includes(String(row.slip_status)) &&
+          (Number(row.collected_amount||0)>0 || Number(row.pending_collection_amount||0)>0)
+        )
+      : [];
+    mnAssert_(!blockingDebtSlips.length,
+      'Đơn hàng có phiếu bàn giao công nợ đã thu tiền hoặc đang chờ Kế toán duyệt; cần xử lý đảo/từ chối phiếu công nợ trước khi hủy đơn.');
     mnAssert_(!activeReservations.length && !activeInbound.length && !activeAllocations.length &&
       !fulfilledAllocations.length && !blockingShipmentItems.length && !receiptAllocations.length &&
       !vatRequests.length && !pointTransactions.length &&
@@ -613,6 +656,9 @@ function mnOrderCancel_(orderId,reason,principal) {
     }
     mnOrderEventUnlocked_(orderId,'CANCELLED',principal.userId,String(reason).trim(),
       {fulfillment_status:order.fulfillment_status},{fulfillment_status:'CANCELLED'});
+    if (typeof mnDebtHandoverCancelByOrderUnlocked_==='function') {
+      mnDebtHandoverCancelByOrderUnlocked_(orderId,principal.userId,String(reason).trim());
+    }
     return {success:true,recovered:alreadyCancelled,orderId,fulfillmentStatus:'CANCELLED',cancelledItems:orderItems.length};
   });
 }
