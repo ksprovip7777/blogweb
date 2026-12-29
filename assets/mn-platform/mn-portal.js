@@ -552,6 +552,9 @@
     debtOrderDeliveredOnly: false,
     debtModalPhotos: [],
     debtModalUploading: false,
+    debtScanRows: [],
+    debtScanMeta: { handoverDate: '', dueDate: '', salesUserId: '', salesNameHint: '', autoAccept: true, engine: '', batchProofs: [] },
+    debtScanBusy: false,
     posTabs: [],
     activePosTabId: '',
     posEntryMode: 'fast',
@@ -1319,14 +1322,23 @@
     host().addEventListener('pointerenter', onTabIntent, true);
     host().addEventListener('focusin', onTabIntent, true);
     host().addEventListener('dragover', e => {
-      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"]');
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"], [data-debt-scan-zone="1"]');
       if (dz) { e.preventDefault(); dz.classList.add('is-dragover'); }
     });
     host().addEventListener('dragleave', e => {
-      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"]');
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"], [data-debt-scan-zone="1"]');
       if (dz) dz.classList.remove('is-dragover');
     });
     host().addEventListener('drop', e => {
+      const sdz = e.target && e.target.closest && e.target.closest('[data-debt-scan-zone="1"]');
+      if (sdz) {
+        e.preventDefault();
+        sdz.classList.remove('is-dragover');
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(f => String(f.type || '').startsWith('image/'));
+        if (!files.length) { note('Chỉ hỗ trợ kéo thả tệp ảnh.', true); return; }
+        scanDebtImageFiles(files);
+        return;
+      }
       const ddz = e.target && e.target.closest && e.target.closest('[data-debt-paste-zone="1"]');
       if (ddz) {
         e.preventDefault();
@@ -1367,8 +1379,9 @@
     document.addEventListener('paste', e => {
       const bd = $('#mn-modal-backdrop');
       if (!bd || bd.hidden) return;
+      const sz = bd.querySelector('[data-debt-scan-zone="1"]');
       const pz = bd.querySelector('[data-debt-paste-zone="1"]');
-      if (!pz) return;
+      if (!sz && !pz) return;
       const items = (e.clipboardData && e.clipboardData.items) || [];
       const files = [];
       for (let i = 0; i < items.length; i++) {
@@ -1379,7 +1392,8 @@
       }
       if (files.length) {
         e.preventDefault();
-        uploadDebtProofFiles(files, pz.dataset.subkey || ('debt-' + localIsoDate()), '#mn-debt-modal-photo-strip', '#mn-debt-modal-upload-status');
+        if (sz) scanDebtImageFiles(files);
+        else uploadDebtProofFiles(files, pz.dataset.subkey || ('debt-' + localIsoDate()), '#mn-debt-modal-photo-strip', '#mn-debt-modal-upload-status');
       }
     });
     document.addEventListener('keydown', onKeyDown);
@@ -5480,6 +5494,601 @@
     if (canAttach) renderDebtPhotoStrip('#mn-debt-modal-photo-strip');
   }
 
+  /* ==================== DEBT OCR HELPERS (PURE / TESTABLE) ==================== */
+  function normalizeDebtCodeKey(code) {
+    const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return '';
+    const stripped = clean.replace(/^(?:DH|HD|PN)/, '').replace(/^0+/, '');
+    return stripped || clean;
+  }
+
+  function matchSalesUserByHint(salesUsers, hint) {
+    const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+    const h = norm(hint);
+    if (!h) return '';
+    const list = Array.isArray(salesUsers) ? salesUsers : [];
+    const exact = list.find(u => norm(u.fullName) === h);
+    if (exact) return String(exact.userId);
+    const hit = list.find(u => {
+      const fn = norm(u.fullName);
+      return fn.split(/\s+/).includes(h) || fn.includes(h);
+    });
+    return hit ? String(hit.userId) : '';
+  }
+
+  function parseDebtOcrDate(raw) {
+    const s = String(raw || '').trim().replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+    const iso = s.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (iso) {
+      const y = Number(iso[1]), m = Number(iso[2]), d = Number(iso[3]);
+      if (y >= 2020 && y <= 2035 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return iso[1] + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      }
+    }
+    const dmy = s.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmy) {
+      const d = Number(dmy[1]), m = Number(dmy[2]), y = Number(dmy[3]);
+      if (y >= 2020 && y <= 2035 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return dmy[3] + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      }
+    }
+    return '';
+  }
+
+  function parseDebtOcrAmount(raw) {
+    const s = String(raw || '').trim().replace(/[Oo]/g, '0').replace(/[^\d.,\s]/g, '').trim();
+    if (!s) return 0;
+    const digitsOnly = s.replace(/[.,\s]/g, '');
+    if (/^\d{4,11}$/.test(digitsOnly)) {
+      if (/\.\d{2}$/.test(s) && !/,\d{3}/.test(s) && Number(digitsOnly) > 99999999) {
+        return Math.round(Number(s.replace(/,/g, '')));
+      }
+      return Number(digitsOnly);
+    }
+    const n = Number(s.replace(/[^\d]/g, ''));
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }
+
+  function groupOcrWordsIntoLines(ocrWords) {
+    const words = (Array.isArray(ocrWords) ? ocrWords : [])
+      .filter(w => w && w.text && w.bbox && Number.isFinite(w.bbox.y0) && Number.isFinite(w.bbox.y1))
+      .map(w => ({
+        text: String(w.text).trim(),
+        x0: Number(w.bbox.x0),
+        x1: Number(w.bbox.x1),
+        cy: (Number(w.bbox.y0) + Number(w.bbox.y1)) / 2,
+        h: Math.max(8, Number(w.bbox.y1) - Number(w.bbox.y0))
+      }))
+      .filter(w => w.text.length > 0 && w.text !== '|' && w.text !== '│');
+    if (!words.length) return [];
+    const heights = words.map(w => w.h).sort((a, b) => a - b);
+    const medH = heights[Math.floor(heights.length / 2)] || 16;
+    const tolY = Math.max(6, medH * 0.55);
+    words.sort((a, b) => (a.cy - b.cy) || (a.x0 - b.x0));
+
+    const lines = [];
+    words.forEach(w => {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(w.cy - last.cy) <= tolY) {
+        last.words.push(w);
+        last.cy = (last.cy * (last.words.length - 1) + w.cy) / last.words.length;
+      } else {
+        lines.push({ cy: w.cy, words: [w] });
+      }
+    });
+
+    const gapThresh = Math.max(14, medH * 1.1);
+    return lines.map(ln => {
+      ln.words.sort((a, b) => a.x0 - b.x0);
+      let out = '';
+      ln.words.forEach((w, i) => {
+        if (i > 0) {
+          const gap = w.x0 - ln.words[i - 1].x1;
+          out += gap >= gapThresh ? '\t' : ' ';
+        }
+        out += w.text;
+      });
+      return out.trim();
+    }).filter(Boolean);
+  }
+
+  function parseDebtOcrRows(rawText, ocrWords) {
+    const text = String(rawText || '').replace(/\r/g, '');
+    const lines = (Array.isArray(ocrWords) && ocrWords.length)
+      ? groupOcrWordsIntoLines(ocrWords)
+      : text.split('\n').map(l => l.trim()).filter(Boolean);
+    const flat = lines.join('\n');
+    const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+    const flatFold = fold(flat);
+
+    // Detector 1: KiotViet mobile order screenshot
+    const isKiotViet = /\bDH0?\d{4,8}\b/i.test(flat) && (
+      /khach can tra|tong tien hang|khach da tra|nguoi ban|chi nhanh|hoan thanh/.test(flatFold)
+    );
+    if (isKiotViet) {
+      const codeM = flat.match(/\b(DH0?\d{4,8})\b/i);
+      const orderCode = codeM ? codeM[1].toUpperCase() : '';
+      const dateM = flat.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})/);
+      const slipDate = dateM ? parseDebtOcrDate(dateM[1]) : '';
+      const phoneM = flat.match(/\b(0\d{8,10})\b/);
+      const customerPhone = phoneM ? phoneM[1] : '';
+
+      let customerName = '';
+      for (let i = 0; i < lines.length; i++) {
+        if (customerPhone && lines[i].includes(customerPhone) && i > 0) {
+          const cand = lines[i - 1].replace(/[><›]/g, '').trim();
+          if (cand && !/^\d{1,2}[\/.-]\d/.test(cand) && !/DH\d+/i.test(cand)) { customerName = cand; break; }
+        }
+      }
+
+      const findAmountAfterLabel = re => {
+        for (let i = 0; i < lines.length; i++) {
+          const lf = fold(lines[i]);
+          if (re.test(lf)) {
+            const nums = lines[i].match(/\d{1,3}(?:[.,]\d{3})+|\b\d{5,9}\b/g);
+            if (nums && nums.length) return parseDebtOcrAmount(nums[nums.length - 1]);
+            if (i + 1 < lines.length) {
+              const nextNums = lines[i + 1].match(/\d{1,3}(?:[.,]\d{3})+|\b\d{5,9}\b/g);
+              if (nextNums && nextNums.length) return parseDebtOcrAmount(nextNums[0]);
+            }
+          }
+        }
+        return 0;
+      };
+      const assignedAmount = findAmountAfterLabel(/khach can tra/) || findAmountAfterLabel(/tong tien hang/) || 0;
+      const paidAmount = findAmountAfterLabel(/khach da tra/) || 0;
+
+      let paymentMethod = '';
+      if (/chuyen khoan/.test(flatFold)) paymentMethod = 'Chuyển khoản';
+      else if (/tien mat/.test(flatFold)) paymentMethod = 'Tiền mặt';
+
+      let salesNameHint = '';
+      for (let i = 0; i < lines.length; i++) {
+        if (/nguoi ban/.test(fold(lines[i]))) {
+          const rest = lines[i].replace(/.*ng[uư][oờ]i\s*b[aá]n\s*:?\s*/i, '').trim();
+          if (rest && !/ng[uư][oờ]i\s*t[aạ]o/i.test(fold(rest))) { salesNameHint = rest; break; }
+          if (i + 1 < lines.length) {
+            const nxt = lines[i + 1].replace(/\s{2,}.*$/, '').split('\t')[0].trim();
+            if (nxt && !/chi nhanh/i.test(fold(nxt))) { salesNameHint = nxt; break; }
+          }
+        }
+      }
+
+      const skuMatch = flat.match(/\b(VT[A-Z0-9./-]{3,})\b/i);
+      const notesArr = [];
+      if (skuMatch) notesArr.push('SKU: ' + skuMatch[1].toUpperCase());
+      if (paidAmount > 0) notesArr.push('App ghi đã trả: ' + paidAmount.toLocaleString('vi-VN') + 'đ' + (paymentMethod ? ' (' + paymentMethod + ')' : ''));
+
+      return {
+        mode: 'KIOTVIET_ORDER',
+        salesNameHint,
+        handoverDate: '',
+        rows: [{
+          checked: true,
+          slip_date: slipDate,
+          customer_name: customerName,
+          customer_phone: customerPhone,
+          slip_code: orderCode,
+          order_code: orderCode,
+          assigned_amount: assignedAmount,
+          paid_amount: paidAmount,
+          payment_method: paymentMethod,
+          due_date: '',
+          deliverer_name: '',
+          notes: notesArr.join(' · '),
+          proof_file_id: '',
+          proof_url: ''
+        }]
+      };
+    }
+
+    // Detector 2: Handover table (Excel / Zalo / paper list)
+    const rows = [];
+    let salesNameHint = '';
+    let handoverDate = '';
+    lines.forEach(rawLine => {
+      const line = String(rawLine || '').replace(/[|│¦]+/g, '\t').replace(/\s+\t\s+/g, '\t').trim();
+      if (!line) return;
+      // Row pattern: leading date, customer name, 4-8 char slip code, VND amount, optional sales name, optional trailing date
+      const m = line.match(/^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2})[\t\s]+(.+?)[\t\s]+((?:DH|HD|PN)?0?\d{4,8})[\t\s]+(\d{1,3}(?:[.,]\d{3})+|\d{4,10})(?:[\t\s]+(.*))?$/i);
+      if (!m) return;
+      const slipDate = parseDebtOcrDate(m[1]);
+      const customerName = m[2].replace(/\t+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      const slipCode = m[3].trim().toUpperCase();
+      const assignedAmount = parseDebtOcrAmount(m[4]);
+      const tail = String(m[5] || '').trim();
+      if (!customerName || assignedAmount <= 0) return;
+
+      let rowSales = '';
+      let rowHoDate = '';
+      if (tail) {
+        const dM = tail.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2})/);
+        if (dM) rowHoDate = parseDebtOcrDate(dM[1]);
+        rowSales = tail.replace(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2})/, '').replace(/\t+/g, ' ').trim();
+      }
+      if (rowSales && !salesNameHint) salesNameHint = rowSales;
+      if (rowHoDate && !handoverDate) handoverDate = rowHoDate;
+
+      rows.push({
+        checked: true,
+        slip_date: slipDate,
+        customer_name: customerName,
+        customer_phone: '',
+        slip_code: slipCode,
+        order_code: /^DH/i.test(slipCode) ? slipCode : '',
+        assigned_amount: assignedAmount,
+        due_date: '',
+        deliverer_name: '',
+        notes: '',
+        proof_file_id: '',
+        proof_url: ''
+      });
+    });
+
+    return {
+      mode: 'HANDOVER_TABLE',
+      salesNameHint,
+      handoverDate,
+      rows
+    };
+  }
+
+  function mergeScannedDebtRows(existingRows, incomingRows, proofObj, isBatchTable) {
+    const out = (Array.isArray(existingRows) ? existingRows : []).map(r => Object.assign({}, r));
+    const idxByKey = {};
+    out.forEach((r, i) => {
+      const k = normalizeDebtCodeKey(r.slip_code || r.order_code);
+      if (k) idxByKey[k] = i;
+    });
+    let mergedCount = 0;
+    let addedCount = 0;
+    const attachProof = !!(proofObj && proofObj.url && !isBatchTable);
+
+    (Array.isArray(incomingRows) ? incomingRows : []).forEach(inc => {
+      const k = normalizeDebtCodeKey(inc.slip_code || inc.order_code);
+      if (k && idxByKey[k] !== undefined) {
+        const tgt = out[idxByKey[k]];
+        if (!tgt.customer_phone && inc.customer_phone) tgt.customer_phone = inc.customer_phone;
+        if (!tgt.customer_name && inc.customer_name) tgt.customer_name = inc.customer_name;
+        if (!tgt.slip_date && inc.slip_date) tgt.slip_date = inc.slip_date;
+        if (!tgt.order_code && inc.order_code) tgt.order_code = inc.order_code;
+        if ((!tgt.assigned_amount || tgt.assigned_amount <= 0) && inc.assigned_amount > 0) tgt.assigned_amount = inc.assigned_amount;
+        if (inc.notes && !String(tgt.notes || '').includes(inc.notes)) {
+          tgt.notes = [tgt.notes, inc.notes].filter(Boolean).join(' · ');
+        }
+        if (attachProof) {
+          tgt.proof_file_id = proofObj.fileId || tgt.proof_file_id || '';
+          tgt.proof_url = proofObj.url || tgt.proof_url || '';
+        }
+        mergedCount += 1;
+      } else {
+        const copy = Object.assign({
+          checked: true,
+          slip_date: '',
+          customer_name: '',
+          customer_phone: '',
+          slip_code: '',
+          order_code: '',
+          assigned_amount: 0,
+          due_date: '',
+          deliverer_name: '',
+          notes: '',
+          proof_file_id: '',
+          proof_url: ''
+        }, inc);
+        if (attachProof) {
+          copy.proof_file_id = proofObj.fileId || '';
+          copy.proof_url = proofObj.url || '';
+        }
+        out.push(copy);
+        if (k) idxByKey[k] = out.length - 1;
+        addedCount += 1;
+      }
+    });
+    return { rows: out, mergedCount, addedCount };
+  }
+  /* ==================== END DEBT OCR HELPERS ==================== */
+
+  let __mnTesseractPromise = null;
+  let __mnTesseractWorker = null;
+
+  function ensureTesseractLoaded() {
+    if (window.Tesseract && typeof window.Tesseract.createWorker === 'function') {
+      return Promise.resolve(window.Tesseract);
+    }
+    if (__mnTesseractPromise) return __mnTesseractPromise;
+    __mnTesseractPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.async = true;
+      s.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Không khởi tạo được Tesseract.js')));
+      s.onerror = () => { __mnTesseractPromise = null; reject(new Error('Không tải được thư viện OCR Tesseract.js từ CDN')); };
+      document.head.appendChild(s);
+    });
+    return __mnTesseractPromise;
+  }
+
+  async function preprocessImageForOcr(file) {
+    const rawDataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ''));
+      fr.onerror = () => reject(new Error('Không đọc được tệp ảnh.'));
+      fr.readAsDataURL(file);
+    });
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Tệp không phải ảnh hợp lệ.'));
+      el.src = rawDataUrl;
+    });
+    const iw = img.naturalWidth || img.width || 1000;
+    const ih = img.naturalHeight || img.height || 800;
+
+    // 1. Compressed JPEG for Gemini Vision (safely < 340KB raw / 450KB b64)
+    const apiScale = Math.min(1, 1600 / Math.max(iw, ih, 1));
+    const ac = document.createElement('canvas');
+    ac.width = Math.max(1, Math.round(iw * apiScale));
+    ac.height = Math.max(1, Math.round(ih * apiScale));
+    const actx = ac.getContext('2d');
+    actx.fillStyle = '#ffffff';
+    actx.fillRect(0, 0, ac.width, ac.height);
+    actx.drawImage(img, 0, 0, ac.width, ac.height);
+    let apiDataUrl = ac.toDataURL('image/jpeg', 0.82);
+    if (apiDataUrl.length > 420000) apiDataUrl = ac.toDataURL('image/jpeg', 0.65);
+
+    // 2. Upscaled grayscale + contrast-stretched canvas for Tesseract BBox OCR
+    const ocrScale = Math.min(2.5, 2400 / Math.max(iw, ih, 1));
+    const oc = document.createElement('canvas');
+    oc.width = Math.max(1, Math.round(iw * Math.max(1, ocrScale)));
+    oc.height = Math.max(1, Math.round(ih * Math.max(1, ocrScale)));
+    const octx = oc.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, oc.width, oc.height);
+    octx.drawImage(img, 0, 0, oc.width, oc.height);
+    try {
+      const id = octx.getImageData(0, 0, oc.width, oc.height);
+      const d = id.data;
+      const factor = 1.45;
+      for (let i = 0; i < d.length; i += 4) {
+        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = Math.max(0, Math.min(255, (gray - 128) * factor + 132));
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+      octx.putImageData(id, 0, 0);
+    } catch (_) {}
+
+    return {
+      apiBase64: apiDataUrl.replace(/^data:[^;]+;base64,/, ''),
+      apiMime: 'image/jpeg',
+      ocrDataUrl: oc.toDataURL('image/png')
+    };
+  }
+
+  async function runClientDebtOcr(ocrDataUrl, onStatus) {
+    if (onStatus) onStatus('Đang nạp bộ quét OCR tiếng Việt trên trình duyệt (lần đầu ~3–5s)…');
+    const Tess = await ensureTesseractLoaded();
+    if (!__mnTesseractWorker) {
+      __mnTesseractWorker = await Tess.createWorker('vie+eng', 1, {
+        logger: m => {
+          if (onStatus && m && m.status === 'recognizing text') {
+            onStatus('Đang quét chữ tiếng Việt… ' + Math.round((m.progress || 0) * 100) + '%');
+          }
+        }
+      });
+    }
+    const res = await __mnTesseractWorker.recognize(ocrDataUrl);
+    const data = (res && res.data) || {};
+    return parseDebtOcrRows(data.text || '', data.words || []);
+  }
+
+  function updateDebtScanFooter() {
+    const rows = state.debtScanRows || [];
+    const picked = rows.filter(r => r.checked !== false && Number(r.assigned_amount || 0) > 0);
+    const tot = picked.reduce((s, r) => s + Number(r.assigned_amount || 0), 0);
+    const fEl = $('#mn-debt-scan-summary');
+    if (fEl) fEl.innerHTML = 'Đã chọn: <strong>' + picked.length + '/' + rows.length + '</strong> phiếu · Tổng <strong>' + money(tot) + '</strong>';
+    const bEl = $('#mn-debt-scan-commit-btn');
+    if (bEl) bEl.textContent = '💾 Lưu đợt bàn giao (' + picked.length + ' phiếu)';
+  }
+
+  function renderDebtScanTableHtml() {
+    const rows = state.debtScanRows || [];
+    if (!rows.length) {
+      return '<p class="mn-empty">Chưa có dòng dữ liệu nào. Kéo thả / chọn ảnh danh sách hoặc dán <b>Ctrl+V</b> ở khung trên để tự động quét!</p>';
+    }
+    return (
+      '<div class="mn-debt-ocr-wrap"><table id="mn-debt-ocr-table" class="mn-debt-ocr-table"><thead><tr>' +
+        '<th style="width:28px;">✓</th>' +
+        '<th>Ngày phiếu</th>' +
+        '<th>Khách hàng *</th>' +
+        '<th>SĐT</th>' +
+        '<th>Mã phiếu / Đơn</th>' +
+        '<th style="text-align:right;">Số tiền VND *</th>' +
+        '<th>Ghi chú / SKU</th>' +
+        '<th style="width:52px;">Ảnh</th>' +
+        '<th style="width:32px;"></th>' +
+      '</tr></thead><tbody>' +
+      rows.map((r, idx) =>
+        '<tr class="' + (r.proof_url ? 'is-merged' : '') + '">' +
+          '<td><input type="checkbox" class="mn-debt-ocr-chk" data-idx="' + idx + '"' + (r.checked !== false ? ' checked' : '') + '></td>' +
+          '<td><input type="date" class="mn-debt-ocr-input" data-idx="' + idx + '" data-field="slip_date" value="' + esc(r.slip_date || '') + '"></td>' +
+          '<td><input type="text" class="mn-debt-ocr-input" data-idx="' + idx + '" data-field="customer_name" value="' + esc(r.customer_name || '') + '" placeholder="Tên khách"></td>' +
+          '<td><input type="tel" class="mn-debt-ocr-input" data-idx="' + idx + '" data-field="customer_phone" value="' + esc(r.customer_phone || '') + '" placeholder="09xx..."></td>' +
+          '<td><input type="text" class="mn-debt-ocr-input" data-idx="' + idx + '" data-field="slip_code" value="' + esc(r.slip_code || '') + '" placeholder="Tự sinh"></td>' +
+          '<td><input type="number" min="0" step="1" class="mn-debt-ocr-input mn-debt-ocr-num" data-idx="' + idx + '" data-field="assigned_amount" value="' + Number(r.assigned_amount || 0) + '"></td>' +
+          '<td><input type="text" class="mn-debt-ocr-input" data-idx="' + idx + '" data-field="notes" value="' + esc(r.notes || '') + '" placeholder="Ghi chú..."></td>' +
+          '<td style="text-align:center;">' + (r.proof_url ? '<a href="' + esc(safeImageUrl(r.proof_url)) + '" target="_blank" rel="noopener noreferrer" title="Xem ảnh đơn đã gộp">🖼</a>' : '<span class="mn-muted">—</span>') + '</td>' +
+          '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-scan-rm-row" data-idx="' + idx + '" title="Xóa dòng">✕</button></td>' +
+        '</tr>'
+      ).join('') +
+      '</tbody></table></div>'
+    );
+  }
+
+  function renderDebtScanModalBody() {
+    const ws = state.debtWorkspace || {};
+    const salesUsers = ws.salesUsers || [];
+    const isDispatch = !!ws.canDispatch;
+    const meta = state.debtScanMeta || {};
+    const today = localIsoDate(new Date());
+    const hoDate = meta.handoverDate || today;
+    const dueDate = meta.dueDate || localIsoDate(new Date(Date.now() + 15 * 86400000));
+    const myUserId = state.staff && state.staff.user ? String(state.staff.user.userId || '') : '';
+    const selSales = meta.salesUserId || (salesUsers.find(u => String(u.userId) === myUserId) || salesUsers[0] || {}).userId || '';
+    const proofs = meta.batchProofs || [];
+    const rows = state.debtScanRows || [];
+    const picked = rows.filter(r => r.checked !== false && Number(r.assigned_amount || 0) > 0);
+    const totalAmt = picked.reduce((s, r) => s + Number(r.assigned_amount || 0), 0);
+
+    return (
+      '<div class="mn-debt-dropzone" data-debt-scan-zone="1">' +
+        '<div class="mn-debt-dropzone-head">' +
+          '<strong>🤖 Kéo thả / Chọn / Chụp ảnh danh sách bàn giao hoặc đơn KiotViet</strong>' +
+          '<small class="mn-muted">Tự động nhận diện bảng Excel Zalo &amp; màn hình đơn KiotViet (DH0xxxxx), tự gộp SĐT/ảnh theo mã đơn · hỗ trợ dán <b>Ctrl+V</b></small>' +
+        '</div>' +
+        '<div class="mn-row-actions">' +
+          '<label class="mn-btn mn-primary mn-btn-sm" style="cursor:pointer;">🖼 Chọn nhiều ảnh để quét<input type="file" accept="image/*" multiple class="mn-debt-scan-upload" hidden></label>' +
+          '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📸 Chụp từ Camera<input type="file" accept="image/*" capture="environment" class="mn-debt-scan-upload" hidden></label>' +
+          '<span id="mn-debt-scan-status" class="mn-muted" style="font-size:12.5px;">' + (meta.engine ? ('Nguồn quét: ' + esc(meta.engine)) : 'Sẵn sàng quét ảnh…') + '</span>' +
+        '</div>' +
+        (proofs.length
+          ? '<div class="mn-debt-photo-strip mn-mt-sm">' + proofs.map((ph, i) =>
+              '<a class="mn-debt-photo-chip" href="' + esc(safeImageUrl(ph.url)) + '" target="_blank" rel="noopener noreferrer" title="' + esc(ph.name || ('Ảnh ' + (i + 1))) + '">' +
+                renderProofThumbImg(ph.url, 180, 'mn-debt-photo-chip-img', ph.name || 'Ảnh quét') +
+                '<span class="mn-debt-photo-cap">' + esc(ph.kind === 'KIOTVIET_ORDER' ? 'Đơn KV' : 'Bảng') + '</span>' +
+              '</a>'
+            ).join('') + '</div>'
+          : '') +
+      '</div>' +
+      '<div class="mn-form-grid mn-mt-sm">' +
+        (isDispatch
+          ? '<label>Sale nhận bàn giao' + (meta.salesNameHint ? ' <small style="color:#0f766e;">(quét được: "' + esc(meta.salesNameHint) + '")</small>' : '') +
+              '<select id="mn-debt-scan-sales">' +
+                salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (String(u.userId) === String(selSales) ? ' selected' : '') + '>' + esc(u.fullName + (u.phone ? ' · ' + u.phone : '')) + '</option>').join('') +
+              '</select></label>'
+          : '<input type="hidden" id="mn-debt-scan-sales" value="' + esc(myUserId) + '">') +
+        '<label>Ngày bàn giao<input id="mn-debt-scan-hodate" type="date" value="' + esc(hoDate) + '"></label>' +
+        '<label>Hạn thu mặc định<input id="mn-debt-scan-duedate" type="date" value="' + esc(dueDate) + '">' +
+          '<span class="mn-debt-quick-chips">' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-scan-duedate" data-days="7">+7n</button>' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-scan-duedate" data-days="15">+15n</button>' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-scan-duedate" data-days="30">+30n</button>' +
+          '</span>' +
+        '</label>' +
+        (isDispatch
+          ? '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;align-self:end;padding-bottom:6px;"><input type="checkbox" id="mn-debt-scan-autoaccept"' + (meta.autoAccept !== false ? ' checked' : '') + '> Đưa vào theo dõi ngay</label>'
+          : '') +
+      '</div>' +
+      '<div class="mn-panel-title mn-mt-sm">' +
+        '<div><strong>Bảng rà soát &amp; chỉnh sửa trước khi lưu</strong><br><small class="mn-muted">Kiểm tra lại tên khách, mã phiếu và số tiền trước khi bấm Lưu.</small></div>' +
+        '<div class="mn-row-actions">' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-scan-add-row">+ Thêm dòng</button>' +
+          (rows.length ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-scan-clear">Xóa hết</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div id="mn-debt-scan-table-box">' + renderDebtScanTableHtml() + '</div>' +
+      '<div class="mn-debt-ocr-foot mn-mt-sm">' +
+        '<span id="mn-debt-scan-summary">Đã chọn: <strong>' + picked.length + '/' + rows.length + '</strong> phiếu · Tổng <strong>' + money(totalAmt) + '</strong></span>' +
+        '<button type="button" id="mn-debt-scan-commit-btn" class="mn-btn mn-primary" style="min-height:44px;" data-action="debt-scan-commit">💾 Lưu đợt bàn giao (' + picked.length + ' phiếu)</button>' +
+      '</div>'
+    );
+  }
+
+  function openDebtScanModal(resetState) {
+    if (resetState) {
+      state.debtScanRows = [];
+      state.debtScanMeta = {
+        handoverDate: localIsoDate(new Date()),
+        dueDate: localIsoDate(new Date(Date.now() + 15 * 86400000)),
+        salesUserId: '',
+        salesNameHint: '',
+        autoAccept: true,
+        engine: '',
+        batchProofs: []
+      };
+    }
+    openModal('🤖 Quét ảnh danh sách bàn giao & đơn KiotViet', renderDebtScanModalBody());
+  }
+
+  async function scanDebtImageFiles(files) {
+    const list = Array.from(files || []).filter(f => f && String(f.type || '').startsWith('image/'));
+    if (!list.length || state.debtScanBusy) return;
+    state.debtScanBusy = true;
+    const setStatus = txt => {
+      const el = $('#mn-debt-scan-status');
+      if (el) el.textContent = txt;
+    };
+    const ws = state.debtWorkspace || {};
+    const salesUsers = ws.salesUsers || [];
+    const today = localIsoDate(new Date());
+    let totalAdded = 0, totalMerged = 0;
+
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        setStatus('(' + (i + 1) + '/' + list.length + ') Đang chuẩn bị ảnh & tải lên Google Drive…');
+        const prep = await preprocessImageForOcr(f);
+        const [uploadRes, scanRes] = await Promise.all([
+          uploadDriveMediaAsset(f, { scope: 'proofs', subKey: 'scan-' + today, maxPx: 1400 }),
+          mnBackend2StaffRequest('mnDebtHandoverScanImage', {
+            input: { base64_data: prep.apiBase64, mime_type: prep.apiMime }
+          }).catch(() => ({ success: true, engine: 'CLIENT_OCR_REQUIRED', fallbackToClientOcr: true }))
+        ]);
+
+        const proofObj = {
+          fileId: (uploadRes && uploadRes.file && uploadRes.file.file_id) || '',
+          url: (uploadRes && uploadRes.cdnUrl) || '',
+          name: f.name || ('scan-' + (i + 1) + '.jpg')
+        };
+
+        let parsed = null;
+        if (scanRes && scanRes.engine === 'GEMINI_VISION' && !scanRes.fallbackToClientOcr) {
+          parsed = {
+            mode: scanRes.mode || 'HANDOVER_TABLE',
+            salesNameHint: scanRes.salesNameHint || '',
+            matchedSalesUserId: scanRes.matchedSalesUserId || '',
+            handoverDate: scanRes.handoverDate || '',
+            rows: Array.isArray(scanRes.rows) ? scanRes.rows : []
+          };
+          state.debtScanMeta.engine = '✨ Gemini Vision AI (' + (scanRes.model || 'flash') + ')';
+        } else {
+          parsed = await runClientDebtOcr(prep.ocrDataUrl, setStatus);
+          state.debtScanMeta.engine = '⚡ OCR tiếng Việt trên trình duyệt (Tesseract.js)';
+        }
+
+        const isBatchTable = parsed.mode === 'HANDOVER_TABLE' && parsed.rows.length > 1;
+        proofObj.kind = parsed.mode;
+        state.debtScanMeta.batchProofs.push(proofObj);
+
+        if (parsed.salesNameHint && !state.debtScanMeta.salesNameHint) {
+          state.debtScanMeta.salesNameHint = parsed.salesNameHint;
+          state.debtScanMeta.salesUserId = parsed.matchedSalesUserId || matchSalesUserByHint(salesUsers, parsed.salesNameHint) || state.debtScanMeta.salesUserId;
+        }
+        if (parsed.handoverDate) {
+          state.debtScanMeta.handoverDate = parsed.handoverDate;
+        }
+
+        const merged = mergeScannedDebtRows(state.debtScanRows, parsed.rows, proofObj, isBatchTable);
+        state.debtScanRows = merged.rows;
+        totalAdded += merged.addedCount;
+        totalMerged += merged.mergedCount;
+      }
+
+      const body = $('#mn-modal-body');
+      if (body && body.querySelector('[data-debt-scan-zone="1"]')) {
+        body.innerHTML = renderDebtScanModalBody();
+      }
+      const msg = 'Quét xong ' + list.length + ' ảnh: thêm ' + totalAdded + ' phiếu' + (totalMerged ? (', tự gộp ' + totalMerged + ' phiếu trùng mã') : '') + '!';
+      setStatus(msg);
+      note(msg);
+    } catch (err) {
+      setStatus('✕ Lỗi quét ảnh: ' + ((err && err.message) || 'Thử lại'));
+      note((err && err.message) || 'Lỗi quét ảnh công nợ', true);
+    } finally {
+      state.debtScanBusy = false;
+    }
+  }
+
   function renderDebtAgeBadge(s) {
     if (['SETTLED', 'RETURNED', 'CANCELLED'].includes(s.slipStatus)) return '';
     if (s.isOverdue) return '<span class="mn-debt-age-badge mn-debt-age-overdue">Quá hạn ' + s.overdueDays + ' ngày</span>';
@@ -5744,7 +6353,8 @@
           '<button type="button" class="mn-btn ' + (viewMode === 'cards' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="cards">📱 Thẻ</button>' +
           '<button type="button" class="mn-btn ' + (viewMode === 'table' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="table">📋 Bảng</button>' +
           '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-export-csv">📥 Xuất CSV (<span id="mn-debt-csv-count">' + filtered.length + '</span>)</button>' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
           (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
           (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Bàn giao theo đợt</button>' : '') +
         '</div>' +
@@ -5786,7 +6396,8 @@
         '<div><h4>Danh sách đợt bàn giao phiếu công nợ (' + batches.length + ')</h4>' +
           '<p>Quản lý tiến độ tiếp nhận (Thủ kho/KT giao &amp; Sale tự nhận từ kho), in biên bản 2 bên và điều phối</p></div>' +
         '<div class="mn-row-actions">' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
           (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
           (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Tạo đợt bàn giao mới</button>' : '') +
         '</div>' +
@@ -5956,6 +6567,7 @@
       '</div>';
 
     const manualPasteBody =
+      '<div class="mn-row-actions mn-mb"><button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách / đơn KiotViet tự nhập</button></div>' +
       ioTemplateBarHtml('debt_handover', 'mn-debt-bulk-text') +
       '<textarea id="mn-debt-bulk-text" name="manual_raw" class="mn-bulk-textarea" placeholder="Mẫu chuẩn: Mã phiếu | Ngày phiếu | Khách hàng | SĐT | Số tiền | Hạn thu | Người giao | Ngày giao | Mã đơn | Ghi chú&#10;Hoặc dán từ Excel cũ: Ngày | Khách hàng | Mã phiếu | Số tiền | Người giao | Ngày giao"></textarea>' +
       '<div id="mn-debt-bulk-preview" class="mn-mt-sm"></div>';
@@ -6080,7 +6692,8 @@
           '<p>Tổng hợp toàn bộ phiếu nợ, số tiền đã thu/còn lại, hạn gần nhất và ảnh chứng từ theo từng khách hàng</p></div>' +
         '<div class="mn-row-actions">' +
           '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
         '</div>' +
       '</div>' +
       (filtered.length
@@ -9153,6 +9766,92 @@
       openDebtQuickEntryModal();
       return;
     }
+    if (act === 'debt-scan-modal') {
+      openDebtScanModal(!state.debtScanRows.length);
+      return;
+    }
+    if (act === 'debt-scan-add-row') {
+      state.debtScanRows.push({
+        checked: true,
+        slip_date: state.debtScanMeta.handoverDate || localIsoDate(new Date()),
+        customer_name: '', customer_phone: '', slip_code: '', order_code: '',
+        assigned_amount: 0, due_date: '', deliverer_name: '', notes: '', proof_file_id: '', proof_url: ''
+      });
+      const box = $('#mn-debt-scan-table-box');
+      if (box) box.innerHTML = renderDebtScanTableHtml();
+      updateDebtScanFooter();
+      return;
+    }
+    if (act === 'debt-scan-rm-row') {
+      const idx = Number(a.dataset.idx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < state.debtScanRows.length) {
+        state.debtScanRows.splice(idx, 1);
+        const box = $('#mn-debt-scan-table-box');
+        if (box) box.innerHTML = renderDebtScanTableHtml();
+        updateDebtScanFooter();
+      }
+      return;
+    }
+    if (act === 'debt-scan-clear') {
+      state.debtScanRows = [];
+      state.debtScanMeta.batchProofs = [];
+      state.debtScanMeta.salesNameHint = '';
+      state.debtScanMeta.engine = '';
+      const body = $('#mn-modal-body');
+      if (body) body.innerHTML = renderDebtScanModalBody();
+      return;
+    }
+    if (act === 'debt-scan-commit') {
+      if (state.debtScanBusy) { note('Đang quét ảnh, vui lòng đợi xong.', true); return; }
+      const picked = (state.debtScanRows || []).filter(r => r.checked !== false && (r.customer_name || '').trim() && Number(r.assigned_amount || 0) > 0);
+      if (!picked.length) { note('Cần ít nhất 1 dòng đã chọn có tên khách hàng và số tiền > 0.', true); return; }
+      const ws = state.debtWorkspace || {};
+      const isDispatch = !!ws.canDispatch;
+      const isSelfClaim = !isDispatch && !!ws.canSelfClaim;
+      const salesUserId = ($('#mn-debt-scan-sales') && $('#mn-debt-scan-sales').value) || state.debtScanMeta.salesUserId || '';
+      const hoDate = ($('#mn-debt-scan-hodate') && $('#mn-debt-scan-hodate').value) || localIsoDate(new Date());
+      const dueDate = ($('#mn-debt-scan-duedate') && $('#mn-debt-scan-duedate').value) || '';
+      const autoAccept = !isSelfClaim && !!($('#mn-debt-scan-autoaccept') && $('#mn-debt-scan-autoaccept').checked);
+      const batchProof = (state.debtScanMeta.batchProofs || []).find(p => p.kind === 'HANDOVER_TABLE') || (state.debtScanMeta.batchProofs || [])[0] || {};
+      const extraBatchProofs = (state.debtScanMeta.batchProofs || []).filter(p => p.url && p.url !== batchProof.url && p.kind === 'HANDOVER_TABLE');
+
+      await task(a, async () => {
+        const res = await mnBackend2StaffRequest('mnDebtHandoverCreateBatch', {
+          input: {
+            idempotency_key: genKey('DHS'),
+            self_claim: isSelfClaim,
+            auto_accept: autoAccept,
+            source_type: isSelfClaim ? 'SALES_SELF_CLAIM' : 'MANUAL',
+            assigned_sales_user_id: salesUserId,
+            handover_date: hoDate,
+            due_date: dueDate,
+            proof_file_id: batchProof.fileId || '',
+            proof_url: batchProof.url || '',
+            notes: 'Nhập tự động từ quét ' + (state.debtScanMeta.batchProofs || []).length + ' ảnh' + (state.debtScanMeta.engine ? (' (' + state.debtScanMeta.engine + ')') : ''),
+            manual_slips: picked.map((r, idx) => ({
+              slip_code: String(r.slip_code || '').trim(),
+              order_code: String(r.order_code || '').trim(),
+              slip_date: r.slip_date || hoDate,
+              due_date: dueDate,
+              customer_name: String(r.customer_name || '').trim(),
+              customer_phone: String(r.customer_phone || '').trim(),
+              assigned_amount: Math.round(Number(r.assigned_amount || 0)),
+              notes: String(r.notes || '').trim(),
+              proof_file_id: r.proof_file_id || '',
+              proof_url: r.proof_url || '',
+              extra_proofs: idx === 0 ? extraBatchProofs.map(ep => ({ proof_file_id: ep.fileId, proof_url: ep.url, note: 'Ảnh bảng danh sách bàn giao' })) : []
+            }))
+          }
+        });
+        state.debtScanRows = [];
+        state.debtScanMeta.batchProofs = [];
+        state.staffSubTabs.debt = 'slips';
+        closeModal();
+        note('Đã lưu đợt bàn giao ' + res.batchCode + ' gồm ' + res.totalSlips + ' phiếu (' + money(res.totalAssignedAmount) + ')!');
+        await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+      });
+      return;
+    }
     if (act === 'debt-proof-gallery') {
       openDebtProofGalleryModal(a.dataset.id, Number(a.dataset.idx) || 0);
       return;
@@ -10605,6 +11304,13 @@
             slips.slice(0, 5).map(x => esc('#' + x.slip_code + ' ' + x.customer_name + ' (' + money(x.assigned_amount) + ')')).join(', ') + (slips.length > 5 ? '…' : '') + '</p>'
           : '';
       }
+    } else if (e.target.classList && e.target.classList.contains('mn-debt-ocr-input')) {
+      const idx = Number(e.target.dataset.idx);
+      const field = e.target.dataset.field;
+      if (state.debtScanRows[idx] && field) {
+        state.debtScanRows[idx][field] = field === 'assigned_amount' ? Math.max(0, Math.round(Number(e.target.value) || 0)) : e.target.value;
+        if (field === 'assigned_amount' || field === 'customer_name') updateDebtScanFooter();
+      }
     } else if (e.target.id === 'mn-debt-search') {
       state.debtQuery = e.target.value || '';
       applyDebtSlipDomSearch(state.debtQuery);
@@ -10871,6 +11577,18 @@
         note('Đã tải & nén WebP ' + okCount + ' ảnh lên Google Drive.');
         await softRefreshStaff('catalog-admin', ['mediaWorkspace', 'catalogWorkspace', 'custCatalogCache']);
       })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-debt-scan-upload') && e.target.files && e.target.files.length) {
+      const files = Array.from(e.target.files);
+      e.target.value = '';
+      scanDebtImageFiles(files);
+      return;
+    }
+    if (e.target.classList && e.target.classList.contains('mn-debt-ocr-chk')) {
+      const idx = Number(e.target.dataset.idx);
+      if (state.debtScanRows[idx]) state.debtScanRows[idx].checked = !!e.target.checked;
+      updateDebtScanFooter();
       return;
     }
     if (e.target.classList && e.target.classList.contains('mn-debt-multi-upload') && e.target.files && e.target.files.length) {

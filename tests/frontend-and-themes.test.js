@@ -451,6 +451,78 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalJs, /proofFallbackUrl/);
   assert.match(portalCss, /\.mn-debt-dropzone/);
   assert.match(portalCss, /\.mn-debt-lightbox-img/);
+
+  // Hybrid Debt Image Scanner UI & Pure Parser / Smart-Merge E2E against both uploaded image samples
+  assert.match(portalJs, /debt-scan-modal/);
+  assert.match(portalJs, /data-debt-scan-zone="1"/);
+  assert.match(portalJs, /mnDebtHandoverScanImage/);
+  assert.match(portalCss, /\.mn-debt-ocr-table/);
+
+  const ocrSliceStart = portalJs.indexOf('/* ==================== DEBT OCR HELPERS (PURE / TESTABLE) ==================== */');
+  const ocrSliceEnd = portalJs.indexOf('/* ==================== END DEBT OCR HELPERS ==================== */');
+  assert.ok(ocrSliceStart > 0 && ocrSliceEnd > ocrSliceStart, 'Expected pure debt OCR helper block');
+  const ocrFn = new Function(portalJs.slice(ocrSliceStart, ocrSliceEnd) + '\nreturn { normalizeDebtCodeKey, matchSalesUserByHint, parseDebtOcrDate, parseDebtOcrAmount, parseDebtOcrRows, mergeScannedDebtRows };')();
+
+  // Sample 1: exact 9-row Excel handover list image
+  const img1Text = [
+    '3/12/2026\tTrần Dương\t67292\t2,770,200\tHiếu\t9/12/2026',
+    '2/12/2026\tThu Ba\t67158\t592,173',
+    '3/12/2026\tAnh Phi\t67293\t2,683,000',
+    '4/12/2026\tThúy Hiệp Thành\t67432\t3,145,000',
+    '7/12/2026\tKim Hồng\t67694\t2,523,095',
+    '30/11/2026\tThúy Hiệp Thành\t66886\t3,145,000',
+    '30/11/2026\tCH cô Bảy\t66887\t384,874',
+    '7/12/2026\tCô Năm\t67691\t5,029,186',
+    '7/12/2026\tThúy Hiệp Thành\t67705\t5,031,999'
+  ].join('\n');
+  const parsedTable = ocrFn.parseDebtOcrRows(img1Text, []);
+  assert.equal(parsedTable.mode, 'HANDOVER_TABLE');
+  assert.equal(parsedTable.rows.length, 9);
+  assert.equal(parsedTable.salesNameHint, 'Hiếu');
+  assert.equal(parsedTable.handoverDate, '2026-12-09');
+  assert.equal(parsedTable.rows.reduce((s, r) => s + r.assigned_amount, 0), 25304527);
+  assert.equal(ocrFn.matchSalesUserByHint([{ userId: 'u-hieu', fullName: 'Võ Quang Hiếu' }], parsedTable.salesNameHint), 'u-hieu');
+
+  // Sample 2: exact KiotViet mobile order screenshot text
+  const img2Text = [
+    'DH067158',
+    '02/12/2026 07:39',
+    'Hoàn thành',
+    'THU BA',
+    '0908497406',
+    'Cốc VTC 234-vuông lùn dập hộp carton',
+    'VTC234TRONHT',
+    '8,224.62 x 72\t592,173',
+    'Tổng tiền hàng 72\t592,173',
+    'Giảm giá\t0',
+    'Khách cần trả\t592,173',
+    'Khách đã trả\t592,173',
+    'Tiền mặt',
+    'Người bán',
+    'Võ Quang Hiếu',
+    'Chi nhánh',
+    'MN_PPTANSAIGON'
+  ].join('\n');
+  const parsedOrder = ocrFn.parseDebtOcrRows(img2Text, []);
+  assert.equal(parsedOrder.mode, 'KIOTVIET_ORDER');
+  assert.equal(parsedOrder.rows.length, 1);
+  assert.equal(parsedOrder.rows[0].slip_code, 'DH067158');
+  assert.equal(parsedOrder.rows[0].slip_date, '2026-12-02');
+  assert.equal(parsedOrder.rows[0].customer_name, 'THU BA');
+  assert.equal(parsedOrder.rows[0].customer_phone, '0908497406');
+  assert.equal(parsedOrder.rows[0].assigned_amount, 592173);
+  assert.match(parsedOrder.rows[0].notes, /VTC234TRONHT/);
+  assert.equal(parsedOrder.salesNameHint, 'Võ Quang Hiếu');
+
+  // Smart merge: KiotViet screenshot DH067158 enriches row 67158 without duplicating!
+  const merged = ocrFn.mergeScannedDebtRows(parsedTable.rows, parsedOrder.rows, { fileId: 'MED-KV-67158', url: 'https://lh3.googleusercontent.com/d/1KvOrderImg00001=w1200' }, false);
+  assert.equal(merged.rows.length, 9);
+  assert.equal(merged.mergedCount, 1);
+  assert.equal(merged.addedCount, 0);
+  const row67158 = merged.rows.find(r => ocrFn.normalizeDebtCodeKey(r.slip_code) === '67158');
+  assert.equal(row67158.customer_phone, '0908497406');
+  assert.equal(row67158.proof_file_id, 'MED-KV-67158');
+  assert.match(row67158.notes, /VTC234TRONHT/);
 });
 
 test('Spreadsheet parser, all 9 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {

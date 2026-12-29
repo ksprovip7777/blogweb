@@ -1186,9 +1186,23 @@ function mnDebtHandoverCreateBatch_(input, principal) {
     });
     const ordersById = {};
     const ordersByCode = {};
+    const ordersByShortNum = {};
+    const shortNumAmbiguous = new Set();
     MN_DB.all('SalesOrders').forEach(o => {
       ordersById[String(o.sales_order_id)] = o;
-      if (o.order_code) ordersByCode[String(o.order_code).trim().toUpperCase()] = o;
+      if (o.order_code) {
+        const up = String(o.order_code).trim().toUpperCase();
+        ordersByCode[up] = o;
+        const shortKey = up.replace(/^(?:DH|HD|PN)[-_\s]*/i, '').replace(/^0+/, '');
+        if (/^\d{4,10}$/.test(shortKey)) {
+          if (ordersByShortNum[shortKey] && String(ordersByShortNum[shortKey].sales_order_id) !== String(o.sales_order_id)) {
+            shortNumAmbiguous.add(shortKey);
+            delete ordersByShortNum[shortKey];
+          } else if (!shortNumAmbiguous.has(shortKey)) {
+            ordersByShortNum[shortKey] = o;
+          }
+        }
+      }
     });
 
     const now = mnNow_();
@@ -1285,10 +1299,11 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       );
 
       // Optional auto-match to internal SalesOrder & Customer
+      const shortCodeOf = c => String(c || '').trim().toUpperCase().replace(/^#/, '').replace(/^(?:DH|HD|PN)[-_\s]*/i, '').replace(/^0+/, '');
       const orderCodeHint = String(raw.order_code || raw.orderCode || '').trim().toUpperCase();
       let matchedOrder = raw.sales_order_id ? ordersById[String(raw.sales_order_id)] : null;
-      if (!matchedOrder && orderCodeHint) matchedOrder = ordersByCode[orderCodeHint] || null;
-      if (!matchedOrder) matchedOrder = ordersByCode[slipCode.toUpperCase()] || null;
+      if (!matchedOrder && orderCodeHint) matchedOrder = ordersByCode[orderCodeHint] || ordersByShortNum[shortCodeOf(orderCodeHint)] || null;
+      if (!matchedOrder) matchedOrder = ordersByCode[slipCode.toUpperCase()] || ordersByShortNum[shortCodeOf(slipCode)] || null;
       if (matchedOrder) {
         const mOid = String(matchedOrder.sales_order_id);
         if (isSelfClaim && !mnDebtHandoverCanDispatch_(principal) && !mnAuthzCanAccessOrder_(principal, mOid)) {
@@ -2562,4 +2577,207 @@ function mnDebtHandoverManageBatch_(input, principal) {
       batchStatus: updatedBatch ? updatedBatch.batch_status : ''
     };
   });
+}
+
+function mnDebtHandoverSafeDate_(raw) {
+  try { return mnDebtHandoverNormalizeDate_(raw, 'ngày', false); }
+  catch (_) { return ''; }
+}
+
+function mnDebtHandoverMatchSalesHint_(salesUsers, hint) {
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const h = norm(hint);
+  if (!h) return '';
+  const exact = (salesUsers || []).find(u => norm(u.fullName) === h);
+  if (exact) return String(exact.userId);
+  const wordHit = (salesUsers || []).find(u => {
+    const parts = norm(u.fullName).split(/\s+/);
+    return parts.includes(h) || norm(u.fullName).includes(h);
+  });
+  return wordHit ? String(wordHit.userId) : '';
+}
+
+/**
+ * Hybrid image scanner for debt handover tables & KiotViet mobile order screenshots.
+ * Uses Gemini Vision REST API when Script Property `MN_GEMINI_API_KEY` is configured;
+ * otherwise cleanly signals `fallbackToClientOcr: true` so the browser runs Tesseract.js.
+ */
+function mnDebtHandoverScanImage_(input, principal) {
+  mnAuthzRequirePrincipal_(principal);
+  const canScan =
+    mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.CREATE') ||
+    mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM') ||
+    mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.TRACK');
+  mnAssert_(canScan, 'Bạn không có quyền quét ảnh bàn giao công nợ.', 'FORBIDDEN');
+
+  input = input || {};
+  const b64 = String(input.base64_data || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  mnAssert_(b64.length > 0, 'Dữ liệu ảnh quét không được để trống.');
+  mnAssert_(b64.length <= 460000, 'Ảnh quét quá lớn (tối đa ~340KB ảnh nén).');
+  const rawMime = String(input.mime_type || 'image/jpeg').toLowerCase();
+  const mime = ['image/jpeg', 'image/png', 'image/webp'].includes(rawMime) ? rawMime : 'image/jpeg';
+
+  let apiKey = '';
+  let model = 'gemini-2.5-flash';
+  try {
+    const props = (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties)
+      ? PropertiesService.getScriptProperties()
+      : null;
+    if (props) {
+      apiKey = String(props.getProperty('MN_GEMINI_API_KEY') || props.getProperty('GEMINI_API_KEY') || '').trim();
+      const customModel = String(props.getProperty('MN_GEMINI_MODEL') || '').trim();
+      if (/^[a-z0-9._-]+$/i.test(customModel)) model = customModel;
+    }
+  } catch (_) {}
+
+  if (!apiKey || typeof UrlFetchApp === 'undefined' || typeof UrlFetchApp.fetch !== 'function') {
+    return {
+      success: true,
+      engine: 'CLIENT_OCR_REQUIRED',
+      fallbackToClientOcr: true,
+      message: 'Chưa cấu hình MN_GEMINI_API_KEY trên GAS; tự động chuyển sang quét OCR trực tiếp trên trình duyệt.'
+    };
+  }
+
+  const prompt = [
+    'Bạn là trợ lý OCR chính xác tuyệt đối cho chứng từ công nợ Việt Nam (Lotus Glass / KiotViet).',
+    'Hãy đọc ảnh và phân loại thành 1 trong 2 dạng:',
+    '1) HANDOVER_TABLE: Bảng danh sách Excel/Zalo/giấy (thường gồm các cột: Ngày phiếu | Tên khách | Mã phiếu/số đơn | Số tiền VND | Tên Sale ở dòng đầu | Ngày bàn giao ở dòng đầu). Nếu cột Sale hoặc Ngày bàn giao để trống ở các dòng dưới, tự fill down từ dòng đầu.',
+    '2) KIOTVIET_ORDER: Ảnh chụp màn hình chi tiết đơn hàng trên app KiotViet (có mã DH0xxxxx, ngày giờ, tên khách, SĐT, sản phẩm, SKU VTC..., Tổng tiền hàng, Khách cần trả, Khách đã trả, phương thức thanh toán, Người bán).',
+    'Trả về DUY NHẤT JSON hợp lệ theo schema:',
+    '{"mode":"HANDOVER_TABLE|KIOTVIET_ORDER","sales_name_hint":"","handover_date":"YYYY-MM-DD hoặc rỗng","rows":[{"slip_date":"DD/MM/YYYY","customer_name":"","customer_phone":"","slip_code":"","order_code":"","assigned_amount":0,"paid_amount":0,"payment_method":"","sales_name_hint":"","handover_date":"DD/MM/YYYY","items_summary":"","notes":""}]}',
+    'Quy tắc: Giữ nguyên dấu tiếng Việt; assigned_amount là số nguyên VND (không dấu phẩy/chấm); với KIOTVIET_ORDER thì slip_code = order_code (VD DH067158) và assigned_amount lấy từ Khách cần trả (hoặc Tổng tiền hàng).'
+  ].join('\n');
+
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  let resp;
+  try {
+    resp = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mime, data: b64 } }
+          ]
+        }],
+        generationConfig: {
+          temperature: 0,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+  } catch (err) {
+    return {
+      success: true,
+      engine: 'CLIENT_OCR_REQUIRED',
+      fallbackToClientOcr: true,
+      geminiError: String((err && err.message) || 'NETWORK_ERROR').slice(0, 120)
+    };
+  }
+
+  const code = typeof resp.getResponseCode === 'function' ? Number(resp.getResponseCode()) : 0;
+  const rawBody = typeof resp.getContentText === 'function' ? String(resp.getContentText() || '') : '';
+  if (code !== 200) {
+    return {
+      success: true,
+      engine: 'CLIENT_OCR_REQUIRED',
+      fallbackToClientOcr: true,
+      geminiError: 'HTTP_' + code
+    };
+  }
+
+  let parsed = null;
+  try {
+    const outer = JSON.parse(rawBody);
+    const txt = String(
+      (((outer.candidates || [])[0] || {}).content || {}).parts &&
+      outer.candidates[0].content.parts[0] &&
+      outer.candidates[0].content.parts[0].text || ''
+    ).trim();
+    const cleanTxt = txt.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '').trim();
+    parsed = JSON.parse(cleanTxt);
+  } catch (_) {
+    return {
+      success: true,
+      engine: 'CLIENT_OCR_REQUIRED',
+      fallbackToClientOcr: true,
+      geminiError: 'INVALID_GEMINI_JSON'
+    };
+  }
+
+  const mode = String((parsed && parsed.mode) || '').toUpperCase() === 'KIOTVIET_ORDER'
+    ? 'KIOTVIET_ORDER'
+    : 'HANDOVER_TABLE';
+  const rawRows = Array.isArray(parsed && parsed.rows) ? parsed.rows : [];
+  let salesHint = String((parsed && parsed.sales_name_hint) || '').trim();
+  let handoverDate = mnDebtHandoverSafeDate_(parsed && parsed.handover_date);
+
+  // Build customer phone lookup for enrichment
+  const custByName = {};
+  const phoneByCustId = {};
+  MN_DB.all('CustomerContacts').forEach(cc => {
+    if (String(cc.status) !== 'ACTIVE' || !cc.phone) return;
+    const cid = String(cc.customer_id);
+    if (!phoneByCustId[cid] || cc.is_primary === true) phoneByCustId[cid] = String(cc.phone);
+  });
+  MN_DB.all('Customers').forEach(c => {
+    const key = String(c.customer_name || '').trim().toLocaleLowerCase('vi');
+    if (key && !custByName[key]) custByName[key] = { customerId: String(c.customer_id), phone: phoneByCustId[String(c.customer_id)] || '' };
+  });
+
+  const rows = [];
+  rawRows.forEach(r => {
+    if (!r || typeof r !== 'object') return;
+    const rSales = String(r.sales_name_hint || '').trim();
+    const rHoDate = mnDebtHandoverSafeDate_(r.handover_date);
+    if (rSales && !salesHint) salesHint = rSales;
+    if (rHoDate && !handoverDate) handoverDate = rHoDate;
+
+    const amt = Math.round(Number(String(r.assigned_amount == null ? 0 : r.assigned_amount).replace(/[^\d.-]/g, '')) || 0);
+    const paidAmt = Math.round(Number(String(r.paid_amount == null ? 0 : r.paid_amount).replace(/[^\d.-]/g, '')) || 0);
+    const custName = String(r.customer_name || '').trim();
+    const slipCode = String(r.slip_code || r.order_code || '').trim();
+    if (!custName && !slipCode && amt <= 0) return;
+
+    const matchedCust = custName ? (custByName[custName.toLocaleLowerCase('vi')] || null) : null;
+    const phone = String(r.customer_phone || (matchedCust ? matchedCust.phone : '') || '').trim();
+    const noteParts = [];
+    if (r.items_summary) noteParts.push(String(r.items_summary).trim());
+    if (paidAmt > 0) noteParts.push('App ghi đã trả: ' + paidAmt.toLocaleString('vi-VN') + 'đ' + (r.payment_method ? ' (' + r.payment_method + ')' : ''));
+    if (r.notes) noteParts.push(String(r.notes).trim());
+
+    rows.push({
+      slip_date: mnDebtHandoverSafeDate_(r.slip_date),
+      customer_name: custName,
+      customer_phone: phone,
+      customer_id: matchedCust ? matchedCust.customerId : '',
+      slip_code: slipCode,
+      order_code: String(r.order_code || '').trim(),
+      assigned_amount: Math.max(0, amt),
+      paid_amount: Math.max(0, paidAmt),
+      payment_method: String(r.payment_method || '').trim(),
+      sales_name_hint: rSales || salesHint,
+      handover_date: rHoDate || handoverDate,
+      notes: noteParts.join(' · ')
+    });
+  });
+
+  const salesUsers = mnDebtHandoverGetActiveRoleUsers_(['SALES', 'ADMIN']);
+  const matchedSalesUserId = mnDebtHandoverMatchSalesHint_(salesUsers, salesHint);
+
+  return {
+    success: true,
+    engine: 'GEMINI_VISION',
+    fallbackToClientOcr: false,
+    model: model,
+    mode: mode,
+    salesNameHint: salesHint,
+    matchedSalesUserId: matchedSalesUserId,
+    handoverDate: handoverDate,
+    rows: rows
+  };
 }

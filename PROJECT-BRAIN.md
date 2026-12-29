@@ -220,12 +220,19 @@ Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô
   2. **Mở rộng dịch vụ công nợ (`32_DebtHandoverService.gs`):** Hỗ trợ `auto_accept: true` (vào thẳng `ACCEPTED`/`IN_PROGRESS`), tự sinh mã phiếu `CN-YYMMDD-NN-XXXX` khi để trống, gắn ảnh riêng từng phiếu + mảng `extra_proofs` (tới 10 ảnh/lần); `mnDebtHandoverLogFollowUp_` hỗ trợ `attach_proof_only: true` + `set_as_primary_proof: true` (cho phép Admin/KT đính ảnh cả trên phiếu `PENDING_ACCEPT`); `mnDebtHandoverGetWorkspace_` trả thêm `proofGallery`, `proofCount`, `summary.missingProofSlips` và `customerSummaries`.
   3. **Giao diện Cổng Nội Bộ (`mn-portal.js`, `mn-portal.css`):** Nút **`📷 + Nhập nhanh phiếu & Ảnh`**, modal **`🖼 Hồ sơ ảnh chứng từ`** (lightbox Next/Prev + thumbnail rail + form tải thêm nhiều ảnh + chip ghi chú nhanh + `Ctrl+V`/drag-drop), lọc **`📷 Chưa có ảnh`**, subtab **`👥 Theo khách`** tổng hợp nợ/đã thu/quá hạn/ảnh chứng từ, và chip hẹn ngày nhanh trong modal Theo dõi.
 
+### Bài học #20 — Quét Ảnh Danh Sách Bàn Giao & Đơn KiotViet Tự Nhập Công Nợ (Hybrid Gemini Vision + Tesseract.js BBox)
+- **Thực tế vận hành:** Mỗi đợt bàn giao thường gửi kèm ảnh bảng Excel/Zalo (`Ngày | Khách | Mã số đơn | Tiền | Sale ở dòng đầu | Ngày bàn giao ở dòng đầu`) và ảnh chụp chi tiết đơn KiotViet trên điện thoại (`DH067158`, SĐT, SKU `VTC...`, tổng tiền, trạng thái tiền mặt).
+- **Kiến trúc Hybrid 2 lớp (`06_ApiGateway.gs` → 158 routes, `32_DebtHandoverService.gs`, `workers/backend2-proxy.js`, `mn-portal.js`):**
+  1. **Lớp AI (chính xác nhất):** Route `mnDebtHandoverScanImage` (nằm trong `BULK_ACTIONS`/`BULK_ADMIN_ACTIONS` 512 KB) gọi Gemini Vision (`MN_GEMINI_API_KEY` trong Script Properties, gửi qua header `x-goog-api-key`, tuyệt đối không đặt trong URL; model mặc định `gemini-2.5-flash`). Tự fill-down Sale & ngày bàn giao từ dòng đầu, khớp `matchedSalesUserId` và làm giàu SĐT khách hàng.
+  2. **Lớp trình duyệt (0 cấu hình, fallback tự động):** Nếu chưa gắn `MN_GEMINI_API_KEY` hoặc Gemini lỗi, backend trả `fallbackToClientOcr: true` để trình duyệt nạp lười `Tesseract.js@5` (`vie+eng`), tiền xử lý `<canvas>` phóng `2.5×` + grayscale + tăng tương phản, nhóm từ theo tọa độ `bbox` để giữ nguyên cột Excel, và phân tích cả 2 dạng (`HANDOVER_TABLE` & `KIOTVIET_ORDER`).
+  3. **Smart Merge & Khớp mã rút gọn:** `mergeScannedDebtRows` tự động gộp ảnh đơn `DH067158` vào đúng dòng `67158` trong bảng danh sách (bổ sung SĐT, ghi chú SKU và gắn ảnh chứng từ riêng cho dòng đó, không tạo trùng). Phía Backend `mnDebtHandoverCreateBatch_` cũng tự khớp `67158` ↔ `SalesOrders.order_code = DH067158` qua `ordersByShortNum`.
+
 ---
 
 ## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao
 
 ### Đã xác nhận hoàn tất trên môi trường mã nguồn & đối chiếu live
-- **Mã nguồn Backend 2 hiện tại (nhánh `feature/blogger-cdn-assets`):** **81 bảng nghiệp vụ** (+ 4 bảng hạ tầng), **235 FK**, **6 roles / 85 permissions / 161 grants**, **157 API Gateway routes** (`5 auth + 4 public + 148 business/admin`), **42 tệp nguồn** gộp vào `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` (0 hàm trùng, SHA-256 kiểm chứng).
+- **Mã nguồn Backend 2 hiện tại (nhánh `feature/blogger-cdn-assets`):** **81 bảng nghiệp vụ** (+ 4 bảng hạ tầng), **235 FK**, **6 roles / 85 permissions / 161 grants**, **158 API Gateway routes** (`5 auth + 4 public + 149 business/admin`), **42 tệp nguồn** gộp vào `gas/MN_PPTANSAIGON_TEST_BUNDLE.gs` (0 hàm trùng, SHA-256 kiểm chứng).
 - **Trạng thái môi trường TEST thực tế (kiểm tra lần cuối):**
   - Trước đây workbook TEST đã có 78 bảng, 6 roles / 77 permissions / 140 grants, bootstrap xong `ADMIN` đầu tiên (`0981500400`).
   - **Quan sát live mới nhất trên `https://lotusglass.ksprovip7777.workers.dev/?action=health` (và `?action=storefront&lang=vi`):** hiện đang trả `502 BACKEND2_UPSTREAM_INVALID_RESPONSE` (GAS upstream trả trang HTML lỗi/đăng nhập hoặc deployment URL `/exec` cũ không còn hợp lệ). Cần kiểm tra lại deployment Web App GAS TEST (`Anyone` access) và biến `BACKEND2_GAS_URL` trên Worker.

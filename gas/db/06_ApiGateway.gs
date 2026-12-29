@@ -16,7 +16,8 @@ const MN_API = Object.freeze({
     'mnKvStageOrderRows',
     'mnKvImportCustomerXlsx',
     'mnKvImportOrderXlsx',
-    'mnDebtHandoverCreateBatch'
+    'mnDebtHandoverCreateBatch',
+    'mnDebtHandoverScanImage'
   ]),
   ACTIONS:Object.freeze({
     mnAuthRegister:{method:'POST',handler:'AUTH'},
@@ -144,6 +145,7 @@ const MN_API = Object.freeze({
     mnDebtHandoverConfirmCollection:{method:'POST',handler:'BUSINESS'},
     mnDebtHandoverReconcileSlip:{method:'POST',handler:'BUSINESS'},
     mnDebtHandoverManageBatch:{method:'POST',handler:'BUSINESS'},
+    mnDebtHandoverScanImage:{method:'POST',handler:'BUSINESS'},
 
     mnAuthzAssignRole:{method:'POST',handler:'BUSINESS'},
     mnAuthzRevokeRole:{method:'POST',handler:'BUSINESS'},
@@ -510,6 +512,8 @@ function mnApiBusinessDispatch_(body) {
       return mnDebtHandoverReconcileSlip_(input,principal);
     case 'mnDebtHandoverManageBatch':
       return mnDebtHandoverManageBatch_(input,principal);
+    case 'mnDebtHandoverScanImage':
+      return mnDebtHandoverScanImage_(input,principal);
 
     case 'mnAuthzAssignRole':
       return mnAuthzAssignRoleToUser_(body.userId,body.roleCode,body.reason,principal);

@@ -227,7 +227,7 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     });
-    for (const bulkAction of ['mnCrmBulkCreateCustomers', 'mnKvStageOrderRows']) {
+    for (const bulkAction of ['mnCrmBulkCreateCustomers', 'mnKvStageOrderRows', 'mnDebtHandoverScanImage']) {
       const bulkRes = await worker.fetch(new Request('https://worker.test/', {
         method: 'POST',
         headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },

@@ -2885,3 +2885,110 @@ test('Debt Handover Phase 3: Quick-entry auto_accept with auto slip_code, multi-
   const audit = gas.ctx.mnAuditRelationalIntegrityReadOnly();
   assert.equal(audit.success, true, 'Relational audit failed: ' + JSON.stringify(audit.findings));
 });
+
+test('Debt Handover OCR Scan: fallback without key, Gemini Vision mock on 9-row list, and KiotViet short-code DH067158 linking', () => {
+  const { gas, admin, accountant, customer } = setupFullEnvironment();
+
+  const hieuRes = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: admin,
+    input: { phone: '0900000088', fullName: 'Võ Quang Hiếu', password: 'StaffPassword123!', roleCodes: ['SALES'] }
+  });
+  assert.equal(hieuRes.success, true);
+
+  // 1. Without MN_GEMINI_API_KEY -> cleanly requests browser OCR fallback
+  const fbRes = gas.post({
+    action: 'mnDebtHandoverScanImage',
+    sessionToken: accountant.token,
+    input: { base64_data: Buffer.from('fake-jpeg').toString('base64'), mime_type: 'image/jpeg' }
+  });
+  assert.equal(fbRes.success, true);
+  assert.equal(fbRes.engine, 'CLIENT_OCR_REQUIRED');
+  assert.equal(fbRes.fallbackToClientOcr, true);
+
+  // 2. With mock MN_GEMINI_API_KEY + UrlFetchApp -> parses exact 9-row table from uploaded Image 1
+  gas.propsStore.set('MN_GEMINI_API_KEY', 'test-gemini-key-only');
+  let capturedHeaders = null;
+  let capturedUrl = '';
+  gas.ctx.UrlFetchApp = {
+    fetch(url, params) {
+      capturedUrl = String(url);
+      capturedHeaders = params && params.headers;
+      const geminiPayload = {
+        mode: 'HANDOVER_TABLE',
+        sales_name_hint: 'Hiếu',
+        handover_date: '2026-12-09',
+        rows: [
+          { slip_date: '3/12/2026', customer_name: 'Trần Dương', slip_code: '67292', assigned_amount: 2770200, sales_name_hint: 'Hiếu', handover_date: '9/12/2026' },
+          { slip_date: '2/12/2026', customer_name: 'Thu Ba', slip_code: '67158', assigned_amount: 592173 },
+          { slip_date: '3/12/2026', customer_name: 'Anh Phi', slip_code: '67293', assigned_amount: 2683000 },
+          { slip_date: '4/12/2026', customer_name: 'Thúy Hiệp Thành', slip_code: '67432', assigned_amount: 3145000 },
+          { slip_date: '7/12/2026', customer_name: 'Kim Hồng', slip_code: '67694', assigned_amount: 2523095 },
+          { slip_date: '30/11/2026', customer_name: 'Thúy Hiệp Thành', slip_code: '66886', assigned_amount: 3145000 },
+          { slip_date: '30/11/2026', customer_name: 'CH cô Bảy', slip_code: '66887', assigned_amount: 384874 },
+          { slip_date: '7/12/2026', customer_name: 'Cô Năm', slip_code: '67691', assigned_amount: 5029186 },
+          { slip_date: '7/12/2026', customer_name: 'Thúy Hiệp Thành', slip_code: '67705', assigned_amount: 5031999 }
+        ]
+      };
+      return {
+        getResponseCode: () => 200,
+        getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(geminiPayload) }] } }] })
+      };
+    }
+  };
+  const scanRes = gas.post({
+    action: 'mnDebtHandoverScanImage',
+    sessionToken: accountant.token,
+    input: { base64_data: Buffer.from('fake-jpeg').toString('base64'), mime_type: 'image/jpeg' }
+  });
+  assert.equal(scanRes.success, true);
+  assert.equal(scanRes.engine, 'GEMINI_VISION');
+  assert.equal(scanRes.rows.length, 9);
+  assert.equal(scanRes.salesNameHint, 'Hiếu');
+  assert.equal(scanRes.matchedSalesUserId, hieuRes.userId);
+  assert.equal(scanRes.handoverDate, '2026-12-09');
+  assert.equal(scanRes.rows.reduce((s, r) => s + r.assigned_amount, 0), 25304527);
+  assert.ok(!capturedUrl.includes('test-gemini-key-only'), 'API key must NEVER be in URL query string');
+  assert.equal(capturedHeaders['x-goog-api-key'], 'test-gemini-key-only');
+
+  // 3. Short-code linking: manual slip "67158" auto-links to SalesOrder "DH067158"
+  const adminUserId = gas.db.all('Users').find(u => u.phone === '0900000001').user_id;
+  const custId = gas.db.all('Customers')[0].customer_id;
+  const orderId = 'ORD-KV-67158';
+  gas.db.insert('SalesOrders', {
+    sales_order_id: orderId,
+    order_code: 'DH067158',
+    customer_id: custId,
+    sales_user_id: hieuRes.userId,
+    created_by: adminUserId,
+    order_source: 'SALES',
+    order_date: '2026-12-02T07:39:00Z',
+    recipient_snapshot_json: JSON.stringify({ name: 'Thu Ba', phone: '0908497406' }),
+    pricing_snapshot_json: JSON.stringify({ currency: 'VND' }),
+    tax_snapshot_json: JSON.stringify({ tax_rate: 0 }),
+    subtotal: 592173,
+    discount_amount: 0,
+    tax_amount: 0,
+    delivery_fee: 0,
+    grand_total: 592173,
+    paid_amount_cache: 0,
+    payment_status: 'UNPAID',
+    fulfillment_status: 'CONFIRMED',
+    delivery_status: 'DELIVERED',
+    updated_at: new Date().toISOString()
+  }, adminUserId);
+
+  const linkBatch = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: accountant.token,
+    input: {
+      idempotency_key: 'DH-SCAN-LINK-67158',
+      auto_accept: true,
+      assigned_sales_user_id: hieuRes.userId,
+      handover_date: '2026-12-09',
+      manual_slips: [{ slip_code: '67158', slip_date: '2026-12-02', customer_name: 'Thu Ba', customer_phone: '0908497406', assigned_amount: 592173 }]
+    }
+  });
+  assert.equal(linkBatch.success, true);
+  assert.equal(gas.db.byId('DebtHandoverSlips', linkBatch.slipIds[0]).sales_order_id, orderId);
+});

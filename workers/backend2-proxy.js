@@ -20,7 +20,8 @@ const BULK_ADMIN_ACTIONS = new Set([
   'mnKvStageOrderRows',
   'mnKvImportCustomerXlsx',
   'mnKvImportOrderXlsx',
-  'mnDebtHandoverCreateBatch'
+  'mnDebtHandoverCreateBatch',
+  'mnDebtHandoverScanImage'
 ]);
 const STOREFRONT_MUTATION_RE = /^(mnCatalog(?!Get|List|Quote)|mnPromotion(?!Get|List)|mnMedia(Save|Bind|Delete))/;
 const STOREFRONT_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=300';
