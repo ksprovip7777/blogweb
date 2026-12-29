@@ -357,7 +357,8 @@
     if (!file) throw new Error('Vui lòng chọn tệp ảnh.');
     const prepared = await compressImageToWebp(file, opts.maxPx || 1000);
     const b64 = prepared.base64;
-    const chunkSize = 42000;
+    // Send single-shot when <= 440KB base64 to bypass GAS CacheService and avoid multi-request timeouts
+    const chunkSize = b64.length <= 440000 ? Math.max(1, b64.length) : 80000;
     const totalChunks = Math.max(1, Math.ceil(b64.length / chunkSize));
     const uploadId = genKey('MED').slice(0, 20);
     let lastRes = null;
@@ -6026,20 +6027,13 @@
     try {
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
-        setStatus('(' + (i + 1) + '/' + list.length + ') Đang chuẩn bị ảnh & tải lên Google Drive…');
+        setStatus('(' + (i + 1) + '/' + list.length + ') Đang phân tích ảnh…');
         const prep = await preprocessImageForOcr(f);
-        const [uploadRes, scanRes] = await Promise.all([
-          uploadDriveMediaAsset(f, { scope: 'proofs', subKey: 'scan-' + today, maxPx: 1400 }),
-          mnBackend2StaffRequest('mnDebtHandoverScanImage', {
-            input: { base64_data: prep.apiBase64, mime_type: prep.apiMime }
-          }).catch(() => ({ success: true, engine: 'CLIENT_OCR_REQUIRED', fallbackToClientOcr: true }))
-        ]);
 
-        const proofObj = {
-          fileId: (uploadRes && uploadRes.file && uploadRes.file.file_id) || '',
-          url: (uploadRes && uploadRes.cdnUrl) || '',
-          name: f.name || ('scan-' + (i + 1) + '.jpg')
-        };
+        // 1. Scan first (no parallel lock contention with Drive upload)
+        const scanRes = await mnBackend2StaffRequest('mnDebtHandoverScanImage', {
+          input: { base64_data: prep.apiBase64, mime_type: prep.apiMime }
+        }).catch(() => ({ success: true, engine: 'CLIENT_OCR_REQUIRED', fallbackToClientOcr: true }));
 
         let parsed = null;
         if (scanRes && scanRes.engine === 'GEMINI_VISION' && !scanRes.fallbackToClientOcr) {
@@ -6056,9 +6050,25 @@
           state.debtScanMeta.engine = '⚡ OCR tiếng Việt trên trình duyệt (Tesseract.js)';
         }
 
+        // 2. Upload proof image after scan; never abort OCR results if Drive times out
+        setStatus('(' + (i + 1) + '/' + list.length + ') Đang lưu ảnh gốc lên Google Drive…');
+        let uploadFailed = false;
+        const uploadRes = await uploadDriveMediaAsset(f, { scope: 'proofs', subKey: 'scan-' + today, maxPx: 1200 })
+          .catch(() => { uploadFailed = true; return null; });
+
+        const proofObj = {
+          fileId: (uploadRes && uploadRes.file && uploadRes.file.file_id) || '',
+          url: (uploadRes && uploadRes.cdnUrl) || '',
+          name: f.name || ('scan-' + (i + 1) + '.jpg'),
+          kind: parsed.mode
+        };
+        if (proofObj.url) {
+          state.debtScanMeta.batchProofs.push(proofObj);
+        } else if (uploadFailed) {
+          note('Đã quét xong ảnh nhưng lưu Google Drive tạm quá thời gian chờ — vẫn giữ dữ liệu để bạn rà soát & lưu.', true);
+        }
+
         const isBatchTable = parsed.mode === 'HANDOVER_TABLE' && parsed.rows.length > 1;
-        proofObj.kind = parsed.mode;
-        state.debtScanMeta.batchProofs.push(proofObj);
 
         if (parsed.salesNameHint && !state.debtScanMeta.salesNameHint) {
           state.debtScanMeta.salesNameHint = parsed.salesNameHint;

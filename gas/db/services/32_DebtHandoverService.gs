@@ -2664,10 +2664,13 @@ function mnDebtHandoverScanImage_(input, principal) {
             { inline_data: { mime_type: mime, data: b64 } }
           ]
         }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json'
-        }
+        generationConfig: Object.assign(
+          {
+            temperature: 0,
+            responseMimeType: 'application/json'
+          },
+          /^gemini-2\.5/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}
+        )
       })
     });
   } catch (err) {

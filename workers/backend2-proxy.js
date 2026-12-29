@@ -27,9 +27,9 @@ const STOREFRONT_MUTATION_RE = /^(mnCatalog(?!Get|List|Quote)|mnPromotion(?!Get|
 const STOREFRONT_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=300';
 const STOREFRONT_LANGS = ['', 'vi', 'en', 'zh-TW', 'zh-CN', 'zh', 'zh-Hant', 'zh-Hans'];
 let storefrontCacheEpoch = 1;
-const DEFAULT_UPSTREAM_TIMEOUT_MS = 25000;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 30000;
 const MIN_UPSTREAM_TIMEOUT_MS = 5000;
-const MAX_UPSTREAM_TIMEOUT_MS = 30000;
+const MAX_UPSTREAM_TIMEOUT_MS = 45000;
 
 function normalizeOrigin(value) {
   const cleaned = String(value || '').trim().replace(/^['"]+|['"]+$/g, '');

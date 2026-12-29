@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 6bbf4307ee4cddf48063018b1459ce8297bef963aa527a3d079acc4f1fd1f76b
+ * Source SHA-256: f504ee92177be982474455b867b120e0391bd85f3f927bfc3f6d0bea46121b89
  */
 
 
@@ -22821,10 +22821,13 @@ function mnDebtHandoverScanImage_(input, principal) {
             { inline_data: { mime_type: mime, data: b64 } }
           ]
         }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json'
-        }
+        generationConfig: Object.assign(
+          {
+            temperature: 0,
+            responseMimeType: 'application/json'
+          },
+          /^gemini-2\.5/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}
+        )
       })
     });
   } catch (err) {
