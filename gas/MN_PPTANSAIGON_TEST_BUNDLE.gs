@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 10b486f4fbdf3919dcc80008cdd9f82188440af9e51ebdd4bd0318dadacc1378
+ * Source SHA-256: 4bfd7f4ca7e4433a43602afca031329e8386a3331e0cd1944b75a075d17f4011
  */
 
 
@@ -3458,6 +3458,18 @@ function mnRestorePreviousDatabaseWorkbookAndLog() {
 const MN_API = Object.freeze({
   VERSION:'v1',
   MAX_BODY_CHARS:65536,
+  BULK_MAX_BODY_CHARS:524288,
+  BULK_ACTIONS:Object.freeze([
+    'mnCatalogBulkUpsert',
+    'mnCrmBulkCreateCustomers',
+    'mnMediaSaveDriveAsset',
+    'mnMediaBindToEntity',
+    'mnKvStageCustomerRows',
+    'mnKvStageOrderRows',
+    'mnKvImportCustomerXlsx',
+    'mnKvImportOrderXlsx',
+    'mnDebtHandoverCreateBatch'
+  ]),
   ACTIONS:Object.freeze({
     mnAuthRegister:{method:'POST',handler:'AUTH'},
     mnAuthLogin:{method:'POST',handler:'AUTH'},
@@ -3687,7 +3699,7 @@ function doPost(e) {
   try {
     const raw=e&&e.postData?String(e.postData.contents||''):'';
     mnAssert_(raw.length>0,'Request body không được để trống.','VALIDATION_ERROR');
-    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
+    mnAssert_(raw.length<=MN_API.BULK_MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let body;
     try { body=JSON.parse(raw); }
     catch(parseError) {
@@ -3699,6 +3711,8 @@ function doPost(e) {
     const route=MN_API.ACTIONS[action];
     if(!route||route.method!=='POST')
       return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND','API action không được hỗ trợ.',requestId));
+    const maxBodyChars = MN_API.BULK_ACTIONS.includes(action) ? MN_API.BULK_MAX_BODY_CHARS : MN_API.MAX_BODY_CHARS;
+    mnAssert_(raw.length<=maxBodyChars,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
     else if(route.handler==='PUBLIC') result=mnApiPublicDispatch_(body);
@@ -18838,6 +18852,7 @@ const MN_MEDIA_ALLOWED_MIMES = Object.freeze([
   'image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'
 ]);
 const MN_MEDIA_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MN_MEDIA_MAX_CHUNK_B64_CHARS = 95000;
 const MN_MEDIA_CHUNK_CACHE_TTL_SEC = 600;
 
 function mnMediaExtractDriveId_(raw) {
@@ -19162,6 +19177,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
       mnAuthzHasPermission_(principal, 'DELIVERY_PROOF.CREATE') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.CREATE') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.TRACK') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.ACCEPT') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE') ||
@@ -19186,6 +19202,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
     let fullBase64 = b64Part;
     if (totalChunks > 1) {
       mnAssert_(totalChunks <= 120, 'Ảnh vượt quá số mảnh tải lên cho phép.');
+      mnAssert_(b64Part.length <= MN_MEDIA_MAX_CHUNK_B64_CHARS, 'Mảnh dữ liệu ảnh vượt giới hạn 95KB của CacheService GAS; hãy giảm kích thước mảnh.');
       mnAssert_(typeof CacheService !== 'undefined' && CacheService.getScriptCache, 'CacheService chưa sẵn sàng cho tải lên phân mảnh.');
       const cache = CacheService.getScriptCache();
       const keyOf = idx => 'MN_MEDIA_CH_' + principal.userId + '_' + uploadId + '_' + idx;
@@ -19209,17 +19226,18 @@ function mnMediaSaveDriveAsset_(input, principal) {
     const rawName = String(input.file_name || (subKey + '.' + mnMediaMimeExt_(mime)));
     const fileSlug = mnMediaSlug_(rawName.replace(/\.[^.]+$/, ''), subKey) + '.' + mnMediaMimeExt_(mime);
     const logicalKey = scope + '/' + subKey + '/' + fileSlug;
-    const isPublic = scope !== 'proofs';
+    const isFolderPublic = scope !== 'proofs';
+    const shareFileByLink = input.make_public !== false;
 
     return MN_DB.withLock(() => {
       const tree = mnMediaEnsureFolderTreeUnlocked_(input.root_folder_id || '', principal.userId);
       let targetFolder = tree.scopes[scope] || tree.root;
       if (subKey && subKey !== 'general') {
-        targetFolder = mnMediaGetOrCreateSubfolder_(targetFolder, subKey, isPublic) || targetFolder;
+        targetFolder = mnMediaGetOrCreateSubfolder_(targetFolder, subKey, isFolderPublic) || targetFolder;
       }
       const blob = Utilities.newBlob(bytes, mime, fileSlug);
       const driveFile = targetFolder.createFile(blob);
-      if (isPublic && typeof driveFile.setSharing === 'function' &&
+      if (shareFileByLink && typeof driveFile.setSharing === 'function' &&
           DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK && DriveApp.Permission.VIEW) {
         try { driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
       }
@@ -19269,7 +19287,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
         if (!detectedName && typeof df.getName === 'function') detectedName = df.getName();
         if (typeof df.getMimeType === 'function' && df.getMimeType()) detectedMime = df.getMimeType();
         if (typeof df.getSize === 'function' && Number.isInteger(df.getSize())) detectedBytes = df.getSize();
-        if (scope !== 'proofs' && input.make_public !== false && typeof df.setSharing === 'function' &&
+        if (input.make_public !== false && typeof df.setSharing === 'function' &&
             DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK) {
           df.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
         }
@@ -20692,8 +20710,62 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
   );
   const allowedBatchIds = new Set(scopedBatches.map(b => String(b.handover_batch_id)));
 
+  const allEventsRaw = MN_DB.all('DebtHandoverEvents');
+  const proofGalleryBySlip = {};
+  const batchProofEventsByBatch = {};
+  allEventsRaw.forEach(ev => {
+    if (!ev.proof_url) return;
+    if (String(ev.event_type) === 'BATCH_CREATED' && !ev.handover_slip_id) {
+      const bid = String(ev.handover_batch_id || '');
+      if (!batchProofEventsByBatch[bid]) batchProofEventsByBatch[bid] = [];
+      batchProofEventsByBatch[bid].push(ev);
+    }
+  });
+  const pushProofItem = (bucket, seen, evOrObj) => {
+    const u = String(evOrObj.url || evOrObj.proof_url || '').trim();
+    if (!u || seen.has(u)) return;
+    seen.add(u);
+    const actor = evOrObj.event_by ? (usersById[String(evOrObj.event_by)] || {}) : {};
+    bucket.push({
+      url: u,
+      fileId: String(evOrObj.fileId || evOrObj.proof_file_id || ''),
+      eventType: String(evOrObj.eventType || evOrObj.event_type || 'SLIP_PROOF'),
+      eventAt: String(evOrObj.eventAt || evOrObj.event_at || ''),
+      eventByName: String(evOrObj.eventByName || actor.full_name || actor.username || 'SYSTEM'),
+      note: String(evOrObj.note || '')
+    });
+  };
+  const evsBySlipId = {};
+  allEventsRaw.forEach(ev => {
+    if (!ev.handover_slip_id || !ev.proof_url) return;
+    const sid = String(ev.handover_slip_id);
+    if (!evsBySlipId[sid]) evsBySlipId[sid] = [];
+    evsBySlipId[sid].push(ev);
+  });
+  scopedSlips.forEach(s => {
+    const sid = String(s.handover_slip_id);
+    const bucket = [];
+    const seen = new Set();
+    const slipEvs = (evsBySlipId[sid] || []).concat(batchProofEventsByBatch[String(s.handover_batch_id)] || []);
+    slipEvs.sort((a, b) => Date.parse(b.event_at || 0) - Date.parse(a.event_at || 0));
+    slipEvs.forEach(ev => pushProofItem(bucket, seen, ev));
+    if (s.proof_url) {
+      pushProofItem(bucket, seen, {
+        url: s.proof_url,
+        fileId: s.proof_file_id || '',
+        eventType: 'SLIP_PROOF',
+        eventAt: s.updated_at || s.created_at || '',
+        eventByName: (usersById[String(s.accepted_by || s.assigned_sales_user_id || '')] || {}).full_name || 'Hệ thống',
+        note: 'Ảnh đại diện phiếu công nợ'
+      });
+    }
+    proofGalleryBySlip[sid] = bucket;
+  });
+
   const slips = scopedSlips
     .map(s => {
+      const sid = String(s.handover_slip_id);
+      const gallery = proofGalleryBySlip[sid] || [];
       const batch = batchById[String(s.handover_batch_id)] || {};
       const salesUser = usersById[String(s.assigned_sales_user_id)] || {};
       const order = s.sales_order_id ? (ordersById[String(s.sales_order_id)] || {}) : {};
@@ -20748,7 +20820,9 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
         reconcileStatus: s.reconcile_status,
         discrepancyReason: s.discrepancy_reason || '',
         proofFileId: s.proof_file_id || '',
-        proofUrl: s.proof_url || '',
+        proofUrl: s.proof_url || (gallery[0] ? gallery[0].url : ''),
+        proofGallery: gallery,
+        proofCount: gallery.length,
         pendingReceiptId: s.pending_receipt_id || '',
         pendingPaymentMethod: s.pending_payment_method || '',
         pendingTransactionRef: s.pending_transaction_ref || '',
@@ -20824,7 +20898,7 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
 
   const allowedSlipIds = new Set(slips.map(s => String(s.handoverSlipId)));
   const filterSlipId = String(filters.slipId || '').trim();
-  const events = MN_DB.all('DebtHandoverEvents')
+  const events = allEventsRaw
     .filter(ev => {
       if (filterSlipId) {
         return String(ev.handover_slip_id) === filterSlipId && allowedSlipIds.has(filterSlipId);
@@ -20871,6 +20945,7 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     settledSlips: activeSlips.filter(s => s.slipStatus === 'SETTLED').length,
     overdueSlips: activeSlips.filter(s => s.isOverdue).length,
     dueTodaySlips: activeSlips.filter(s => s.isDueToday).length,
+    missingProofSlips: activeSlips.filter(s => s.proofCount === 0 && s.slipStatus !== 'SETTLED').length,
     totalAssignedAmount: activeSlips.reduce((sum, s) => sum + s.assignedAmount, 0),
     totalActualAmount: activeSlips.reduce((sum, s) => sum + s.actualAmount, 0),
     totalCollectedAmount: activeSlips.reduce((sum, s) => sum + s.collectedAmount, 0),
@@ -21034,6 +21109,62 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     }).sort((a, b) => b.totalRemainingAmount - a.totalRemainingAmount || b.totalSlips - a.totalSlips);
   }
 
+  const custAgg = {};
+  activeSlips.forEach(s => {
+    const cKey = s.customerId
+      ? ('ID:' + String(s.customerId))
+      : ('NM:' + String(s.customerName || '').trim().toLocaleLowerCase('vi') + '|' + mnDebtHandoverPhoneKey_(s.customerPhone || ''));
+    if (!custAgg[cKey]) {
+      custAgg[cKey] = {
+        customerKey: cKey,
+        customerId: s.customerId || '',
+        customerName: s.customerName || '',
+        customerPhone: s.customerPhone || '',
+        totalSlips: 0,
+        openSlips: 0,
+        overdueSlips: 0,
+        settledSlips: 0,
+        totalActualAmount: 0,
+        totalCollectedAmount: 0,
+        totalPendingSubmitAmount: 0,
+        totalRemainingAmount: 0,
+        overdueAmount: 0,
+        maxOverdueDays: 0,
+        latestProofUrl: '',
+        proofCount: 0,
+        nextDueDate: '',
+        collectionRatePct: 0
+      };
+    }
+    const c = custAgg[cKey];
+    if (!c.customerPhone && s.customerPhone) c.customerPhone = s.customerPhone;
+    c.totalSlips += 1;
+    if (s.slipStatus === 'SETTLED') c.settledSlips += 1;
+    else c.openSlips += 1;
+    if (s.isOverdue) {
+      c.overdueSlips += 1;
+      c.overdueAmount += s.remainingAmount;
+      if (s.overdueDays > c.maxOverdueDays) c.maxOverdueDays = s.overdueDays;
+    }
+    c.totalActualAmount += s.actualAmount;
+    c.totalCollectedAmount += s.collectedAmount;
+    c.totalPendingSubmitAmount += s.pendingCollectionAmount;
+    c.totalRemainingAmount += s.remainingAmount;
+    c.proofCount += s.proofCount;
+    if (!c.latestProofUrl && s.proofUrl) c.latestProofUrl = s.proofUrl;
+    if (s.slipStatus !== 'SETTLED' && s.dueDate && (!c.nextDueDate || s.dueDate < c.nextDueDate)) {
+      c.nextDueDate = s.dueDate;
+    }
+  });
+  const customerSummaries = Object.values(custAgg)
+    .map(c => {
+      c.collectionRatePct = c.totalActualAmount > 0
+        ? Math.round((c.totalCollectedAmount / c.totalActualAmount) * 1000) / 10
+        : 0;
+      return c;
+    })
+    .sort((a, b) => (b.overdueAmount - a.overdueAmount) || (b.totalRemainingAmount - a.totalRemainingAmount) || (b.totalSlips - a.totalSlips));
+
   return {
     success: true,
     canManage: isManager,
@@ -21051,7 +21182,8 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     salesUsers: salesUsers,
     warehouseUsers: warehouseUsers,
     eligibleOrders: eligibleOrders,
-    salesSummaries: salesSummaries
+    salesSummaries: salesSummaries,
+    customerSummaries: customerSummaries
   };
 }
 
@@ -21216,7 +21348,10 @@ function mnDebtHandoverCreateBatch_(input, principal) {
     const usedSlipCodes = new Set();
     const usedOrderIds = new Set();
     const slipRows = [];
-    const initialSlipStatus = isSelfClaim ? 'ACCEPTED' : 'PENDING_ACCEPT';
+    const extraProofEvents = [];
+    const autoAccept = isSelfClaim || (mnDebtHandoverIsManager_(principal) &&
+      (input.auto_accept === true || input.auto_accept === 'true' || input.auto_accept === '1'));
+    const initialSlipStatus = autoAccept ? 'ACCEPTED' : 'PENDING_ACCEPT';
 
     // 1. From internal SalesOrders
     orderIds.forEach(oid => {
@@ -21268,15 +21403,15 @@ function mnDebtHandoverCreateBatch_(input, principal) {
         pending_collection_amount: 0,
         remaining_amount: rem,
         slip_status: initialSlipStatus,
-        reconcile_status: isSelfClaim ? 'MATCHED' : 'UNRECONCILED',
+        reconcile_status: autoAccept ? 'MATCHED' : 'UNRECONCILED',
         discrepancy_reason: '',
         proof_file_id: batchProof.fileId,
         proof_url: batchProof.url,
         pending_receipt_id: '',
         pending_payment_method: '',
         pending_transaction_ref: '',
-        accepted_at: isSelfClaim ? now : '',
-        accepted_by: isSelfClaim ? principal.userId : '',
+        accepted_at: autoAccept ? now : '',
+        accepted_by: autoAccept ? principal.userId : '',
         reconciled_at: '',
         reconciled_by: '',
         promised_payment_date: '',
@@ -21292,7 +21427,8 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
     // 2. From manual / imported Excel/CSV slips
     manualSlips.forEach((raw, idx) => {
-      const slipCode = mnCatalogText_(raw.slip_code || raw.slipCode || raw.MaPhieu, 'mã phiếu dòng #' + (idx + 1));
+      const rawSlipCode = String(raw.slip_code || raw.slipCode || raw.MaPhieu || '').trim();
+      const slipCode = rawSlipCode || ('CN-' + handoverDate.replace(/-/g, '').slice(2) + '-' + String(idx + 1).padStart(2, '0') + '-' + mnOrderHash_({ batchId, idx, ts: now }).slice(0, 4).toUpperCase());
       mnAssert_(!usedSlipCodes.has(slipCode.toUpperCase()), 'Trùng mã phiếu trong cùng đợt: ' + slipCode);
 
       const amount = mnFinanceMoney_(
@@ -21350,6 +21486,39 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
       usedSlipCodes.add(slipCode.toUpperCase());
       const slipId = 'DHS-' + mnOrderHash_({ batchId, slipCode }).slice(0, 28).toUpperCase();
+      const slipProof = mnDebtHandoverResolveProof_(raw.proof_file_id || raw.proofFileId, raw.proof_url || raw.proofUrl);
+      const effProofFileId = slipProof.fileId || batchProof.fileId;
+      const effProofUrl = slipProof.url || batchProof.url;
+      if (slipProof.url && slipProof.url !== batchProof.url) {
+        extraProofEvents.push({
+          handover_batch_id: batchId,
+          handover_slip_id: slipId,
+          event_type: 'FOLLOW_UP',
+          contact_channel: 'NOTE',
+          proof_file_id: slipProof.fileId,
+          proof_url: slipProof.url,
+          old_status: initialSlipStatus,
+          new_status: initialSlipStatus,
+          note: String(raw.proof_note || 'Ảnh phiếu công nợ gốc').trim()
+        });
+      }
+      const rawExtraProofs = Array.isArray(raw.extra_proofs) ? raw.extra_proofs.slice(0, 10) : [];
+      rawExtraProofs.forEach((ep, pIdx) => {
+        if (!ep || typeof ep !== 'object') return;
+        const resolved = mnDebtHandoverResolveProof_(ep.proof_file_id || ep.proofFileId || ep.fileId, ep.proof_url || ep.proofUrl || ep.url);
+        if (!resolved.url) return;
+        extraProofEvents.push({
+          handover_batch_id: batchId,
+          handover_slip_id: slipId,
+          event_type: 'FOLLOW_UP',
+          contact_channel: 'NOTE',
+          proof_file_id: resolved.fileId,
+          proof_url: resolved.url,
+          old_status: initialSlipStatus,
+          new_status: initialSlipStatus,
+          note: String(ep.note || ('Đính kèm ảnh chứng từ #' + (pIdx + 2))).trim()
+        });
+      });
       slipRows.push({
         handover_slip_id: slipId,
         handover_batch_id: batchId,
@@ -21370,15 +21539,15 @@ function mnDebtHandoverCreateBatch_(input, principal) {
         pending_collection_amount: 0,
         remaining_amount: amount,
         slip_status: initialSlipStatus,
-        reconcile_status: 'UNRECONCILED',
+        reconcile_status: autoAccept ? 'MATCHED' : 'UNRECONCILED',
         discrepancy_reason: '',
-        proof_file_id: batchProof.fileId,
-        proof_url: batchProof.url,
+        proof_file_id: effProofFileId,
+        proof_url: effProofUrl,
         pending_receipt_id: '',
         pending_payment_method: '',
         pending_transaction_ref: '',
-        accepted_at: isSelfClaim ? now : '',
-        accepted_by: isSelfClaim ? principal.userId : '',
+        accepted_at: autoAccept ? now : '',
+        accepted_by: autoAccept ? principal.userId : '',
         reconciled_at: '',
         reconciled_by: '',
         promised_payment_date: '',
@@ -21398,7 +21567,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       : (input.source_type && ['INTERNAL_ORDERS', 'IMPORT_EXCEL', 'MANUAL', 'MIXED'].includes(String(input.source_type).toUpperCase())
           ? String(input.source_type).toUpperCase()
           : (orderIds.length && manualSlips.length ? 'MIXED' : (orderIds.length ? 'INTERNAL_ORDERS' : 'IMPORT_EXCEL')));
-    const initialBatchStatus = isSelfClaim ? 'IN_PROGRESS' : 'PENDING_ACCEPT';
+    const initialBatchStatus = autoAccept ? 'IN_PROGRESS' : 'PENDING_ACCEPT';
 
     MN_DB.insertUnlocked_('DebtHandoverBatches', {
       handover_batch_id: batchId,
@@ -21410,14 +21579,14 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       assigned_sales_user_id: assignedSalesId,
       source_type: sourceType,
       total_slips: slipRows.length,
-      accepted_slips: isSelfClaim ? slipRows.length : 0,
+      accepted_slips: autoAccept ? slipRows.length : 0,
       settled_slips: 0,
       total_assigned_amount: totalAssigned,
       total_actual_amount: totalAssigned,
       total_collected_amount: 0,
       total_remaining_amount: totalAssigned,
       batch_status: initialBatchStatus,
-      accepted_at: isSelfClaim ? now : '',
+      accepted_at: autoAccept ? now : '',
       completed_at: '',
       notes: notes,
       created_at: now,
@@ -21440,7 +21609,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
         ? ('Sale ' + (salesUser.full_name || salesUser.username) + ' tự khai báo nhận trực tiếp ' + slipRows.length + ' phiếu công nợ (tổng ' + totalAssigned + ' VND) từ ' + keeperLabel)
         : ('Bàn giao ' + slipRows.length + ' phiếu công nợ (tổng ' + totalAssigned + ' VND) cho ' + (salesUser.full_name || salesUser.username))
       ) + (rawNotes ? ' · ' + rawNotes : '')
-    }], principal.userId);
+    }].concat(extraProofEvents), principal.userId);
 
     if (isSelfClaim) {
       const notifyIds = [handedOverById]
@@ -21725,57 +21894,102 @@ function mnDebtHandoverLogFollowUp_(input, principal) {
   mnAuthzRequirePermission_(principal, 'DEBT_HANDOVER.TRACK');
   input = input || {};
   const slipId = mnCatalogText_(input.handover_slip_id || input.handoverSlipId, 'phiếu công nợ');
-  const noteText = mnCatalogText_(input.note, 'nội dung theo dõi công nợ');
-  const channel = String(input.contact_channel || input.channel || 'CALL').trim().toUpperCase();
+  const attachProofOnly = input.attach_proof_only === true || input.attach_proof_only === 'true' || input.attach_proof_only === '1';
+  const noteText = attachProofOnly
+    ? String(input.note || 'Đính kèm ảnh chứng từ công nợ').trim()
+    : mnCatalogText_(input.note, 'nội dung theo dõi công nợ');
+  const channel = String(input.contact_channel || input.channel || (attachProofOnly ? 'NOTE' : 'CALL')).trim().toUpperCase();
   mnAssert_(['CALL', 'ZALO', 'VISIT', 'PROMISE', 'NO_ANSWER', 'NOTE'].includes(channel),
     'Kênh liên hệ phải là CALL, ZALO, VISIT, PROMISE, NO_ANSWER hoặc NOTE.');
 
-  const promisedDate = mnDebtHandoverNormalizeDate_(input.promised_payment_date || input.promisedDate || '', 'ngày hẹn thanh toán', false);
-  const nextFollowUp = mnDebtHandoverNormalizeDate_(input.next_follow_up_at || input.nextFollowUpAt || '', 'ngày nhắc lại tiếp theo', false);
+  const promisedDate = attachProofOnly ? '' : mnDebtHandoverNormalizeDate_(input.promised_payment_date || input.promisedDate || '', 'ngày hẹn thanh toán', false);
+  const nextFollowUp = attachProofOnly ? '' : mnDebtHandoverNormalizeDate_(input.next_follow_up_at || input.nextFollowUpAt || '', 'ngày nhắc lại tiếp theo', false);
 
   return MN_DB.withLock(() => {
     mnDebtHandoverEnsureTablesUnlocked_();
     const slip = MN_DB.byId('DebtHandoverSlips', slipId);
     mnDebtHandoverAssertSlipAccess_(principal, slip);
+    const proof = mnDebtHandoverResolveProof_(input.proof_file_id || input.proofFileId, input.proof_url || input.proofUrl);
+    const extraProofs = [];
+    (Array.isArray(input.extra_proofs) ? input.extra_proofs.slice(0, 10) : []).forEach(ep => {
+      if (!ep || typeof ep !== 'object') return;
+      const r = mnDebtHandoverResolveProof_(ep.proof_file_id || ep.proofFileId || ep.fileId, ep.proof_url || ep.proofUrl || ep.url);
+      if (r.url) extraProofs.push({ fileId: r.fileId, url: r.url, note: String(ep.note || '').trim() });
+    });
+    if (attachProofOnly) {
+      mnAssert_(proof.url || extraProofs.length > 0, 'Vui lòng tải lên ít nhất 1 ảnh chứng từ công nợ.');
+    }
     mnAssert_(
-      !['SETTLED', 'RETURNED', 'CANCELLED'].includes(String(slip.slip_status)),
+      !['SETTLED', 'RETURNED', 'CANCELLED'].includes(String(slip.slip_status)) || attachProofOnly,
       'Phiếu công nợ đã đóng, không thể thêm nhật ký theo dõi.'
     );
-    mnAssert_(
-      String(slip.slip_status) !== 'PENDING_ACCEPT',
-      'Vui lòng xác nhận nhận phiếu công nợ trước khi cập nhật theo dõi.'
-    );
+    if (!mnDebtHandoverIsManager_(principal) && !attachProofOnly) {
+      mnAssert_(
+        String(slip.slip_status) !== 'PENDING_ACCEPT',
+        'Vui lòng xác nhận nhận phiếu công nợ trước khi cập nhật theo dõi.'
+      );
+    }
 
     const now = mnNow_();
     const oldStatus = String(slip.slip_status);
     let nextStatus = oldStatus;
-    if (['ACCEPTED', 'IN_PROGRESS', 'PROMISED'].includes(oldStatus)) {
+    if (!attachProofOnly && ['ACCEPTED', 'IN_PROGRESS', 'PROMISED'].includes(oldStatus)) {
       nextStatus = promisedDate ? 'PROMISED' : (oldStatus === 'ACCEPTED' ? 'IN_PROGRESS' : oldStatus);
     }
 
-    const patch = {
-      last_contacted_at: now,
-      last_contact_note: '[' + channel + '] ' + noteText.slice(0, 260),
-      follow_up_count: Number(slip.follow_up_count || 0) + 1,
-      slip_status: nextStatus
-    };
-    if (promisedDate) patch.promised_payment_date = promisedDate;
-    if (nextFollowUp) patch.next_follow_up_at = nextFollowUp;
-    else if (promisedDate && !slip.next_follow_up_at) patch.next_follow_up_at = promisedDate;
+    const patch = {};
+    if (!attachProofOnly) {
+      patch.last_contacted_at = now;
+      patch.last_contact_note = '[' + channel + '] ' + noteText.slice(0, 260);
+      patch.follow_up_count = Number(slip.follow_up_count || 0) + 1;
+      patch.slip_status = nextStatus;
+      if (promisedDate) patch.promised_payment_date = promisedDate;
+      if (nextFollowUp) patch.next_follow_up_at = nextFollowUp;
+      else if (promisedDate && !slip.next_follow_up_at) patch.next_follow_up_at = promisedDate;
+    }
 
-    const updated = MN_DB.updateUnlocked_('DebtHandoverSlips', slipId, patch, principal.userId, 'Cập nhật theo dõi phiếu #' + slip.slip_code).data;
+    const primaryProof = proof.url ? proof : (extraProofs[0] || { fileId: '', url: '' });
+    const setPrimary = input.set_as_primary_proof === true || input.set_as_primary_proof === 'true';
+    if (primaryProof.url && (!slip.proof_url || setPrimary)) {
+      patch.proof_file_id = primaryProof.fileId;
+      patch.proof_url = primaryProof.url;
+    }
 
-    mnDebtHandoverAppendEventsUnlocked_([{
-      handover_batch_id: slip.handover_batch_id,
-      handover_slip_id: slipId,
-      event_type: promisedDate ? 'PROMISE_SET' : 'FOLLOW_UP',
-      contact_channel: channel,
-      promised_date: promisedDate,
-      next_follow_up_at: patch.next_follow_up_at || '',
-      old_status: oldStatus,
-      new_status: nextStatus,
-      note: noteText
-    }], principal.userId);
+    const updated = Object.keys(patch).length
+      ? MN_DB.updateUnlocked_('DebtHandoverSlips', slipId, patch, principal.userId,
+          (attachProofOnly ? 'Đính kèm ảnh chứng từ phiếu #' : 'Cập nhật theo dõi phiếu #') + slip.slip_code).data
+      : slip;
+
+    const eventsToWrite = [];
+    if (!attachProofOnly || proof.url) {
+      eventsToWrite.push({
+        handover_batch_id: slip.handover_batch_id,
+        handover_slip_id: slipId,
+        event_type: promisedDate ? 'PROMISE_SET' : 'FOLLOW_UP',
+        contact_channel: channel,
+        promised_date: promisedDate,
+        next_follow_up_at: patch.next_follow_up_at || '',
+        proof_file_id: proof.fileId,
+        proof_url: proof.url,
+        old_status: oldStatus,
+        new_status: nextStatus,
+        note: noteText
+      });
+    }
+    extraProofs.forEach((ep, idx) => {
+      eventsToWrite.push({
+        handover_batch_id: slip.handover_batch_id,
+        handover_slip_id: slipId,
+        event_type: 'FOLLOW_UP',
+        contact_channel: 'NOTE',
+        proof_file_id: ep.fileId,
+        proof_url: ep.url,
+        old_status: nextStatus,
+        new_status: nextStatus,
+        note: ep.note || (noteText + (extraProofs.length > 1 ? ' (#' + (idx + (proof.url ? 2 : 1)) + ')' : ''))
+      });
+    });
+    if (eventsToWrite.length) mnDebtHandoverAppendEventsUnlocked_(eventsToWrite, principal.userId);
 
     return {
       success: true,
@@ -21783,7 +21997,10 @@ function mnDebtHandoverLogFollowUp_(input, principal) {
       status: updated.slip_status,
       followUpCount: Number(updated.follow_up_count || 0),
       promisedPaymentDate: updated.promised_payment_date || '',
-      nextFollowUpAt: updated.next_follow_up_at || ''
+      nextFollowUpAt: updated.next_follow_up_at || '',
+      proofUrl: updated.proof_url || '',
+      proofFileId: updated.proof_file_id || '',
+      attachedProofCount: (proof.url ? 1 : 0) + extraProofs.length
     };
   });
 }

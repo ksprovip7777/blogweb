@@ -125,8 +125,31 @@ def main() -> None:
         errors.append("Bundle source SHA-256 does not match current source files")
     if "const retrySafe = method === 'GET' || method === 'HEAD' || action === 'mnAuthMe';" not in client_text:
         errors.append("Blogger API client retry-safety guard is missing")
-    if ASSETS_CLIENT.is_file() and ASSETS_CLIENT.read_bytes() != CLIENT.read_bytes():
+    if (ASSETS_CLIENT.is_file() and ASSETS_CLIENT.read_bytes() != CLIENT.read_bytes()):
         errors.append("assets/js/api.js has drifted from root api.js")
+
+    # Enforce 1:1 bulk action parity between GAS Gateway and Cloudflare Worker proxy
+    worker_text = (ROOT / "workers" / "backend2-proxy.js").read_text(encoding="utf-8")
+    gw_bulk_m = re.search(r"BULK_ACTIONS:Object\.freeze\(\[(.*?)\]\)", gateway_text, re.S)
+    wk_bulk_m = re.search(r"const BULK_ADMIN_ACTIONS = new Set\(\[(.*?)\]\);", worker_text, re.S)
+    if not gw_bulk_m:
+        errors.append("06_ApiGateway.gs is missing MN_API.BULK_ACTIONS")
+    if not wk_bulk_m:
+        errors.append("workers/backend2-proxy.js is missing BULK_ADMIN_ACTIONS")
+    if gw_bulk_m and wk_bulk_m:
+        gw_bulk = set(re.findall(r"'(mn[A-Za-z0-9_]+)'", gw_bulk_m.group(1)))
+        wk_bulk = set(re.findall(r"'(mn[A-Za-z0-9_]+)'", wk_bulk_m.group(1)))
+        unknown_gw_bulk = sorted(gw_bulk - route_names)
+        unknown_wk_bulk = sorted(wk_bulk - route_names)
+        if unknown_gw_bulk:
+            errors.append("MN_API.BULK_ACTIONS contains unknown routes: " + ", ".join(unknown_gw_bulk))
+        if unknown_wk_bulk:
+            errors.append("Worker BULK_ADMIN_ACTIONS contains unknown routes: " + ", ".join(unknown_wk_bulk))
+        if gw_bulk != wk_bulk:
+            errors.append(
+                f"Worker BULK_ADMIN_ACTIONS != Gateway BULK_ACTIONS: "
+                f"missing_in_worker={sorted(gw_bulk - wk_bulk)}, extra_in_worker={sorted(wk_bulk - gw_bulk)}"
+            )
 
     # Validate Blogger XML themes
     for theme_name, expected_mode in THEMES:
@@ -210,6 +233,38 @@ def main() -> None:
                     )
                     if blob_chk.returncode != 0:
                         errors.append(f"{theme_name} pins missing asset '{asset_rel}' at commit {sha}")
+
+    # Validate UI/UX Pro Max 3-layer design tokens & WCAG 2.2 AA contrast guardrails
+    tokens_path = ROOT / "assets" / "mn-platform" / "mn-tokens.json"
+    portal_css_path = ROOT / "assets" / "mn-platform" / "mn-portal.css"
+    if not tokens_path.is_file():
+        errors.append("Missing 3-layer design token specification: assets/mn-platform/mn-tokens.json")
+    else:
+        import json as _json
+        tok = _json.loads(tokens_path.read_text(encoding="utf-8"))
+        for layer in ("primitive", "semantic", "component"):
+            if layer not in tok:
+                errors.append(f"mn-tokens.json is missing required token layer '{layer}'")
+        def _rel_lum(hex_str: str) -> float:
+            h = hex_str.lstrip("#")
+            rgb = [int(h[i:i+2], 16) / 255.0 for i in (0, 2, 4)]
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+        for role, meta in (tok.get("semantic", {}).get("color") or {}).items():
+            if role in ("surface", "bg", "line") or meta.get("decorativeOrLargeOnly"):
+                continue
+            val = meta.get("$value", "")
+            if re.match(r"^#[0-9a-fA-F]{6}$", val):
+                lum = _rel_lum(val)
+                contrast = (1.0 + 0.05) / (lum + 0.05)
+                if contrast < 4.5:
+                    errors.append(f"mn-tokens.json semantic.color.{role} ({val}) fails WCAG AA 4.5:1 on white ({contrast:.2f}:1)")
+    if portal_css_path.is_file():
+        pcss = portal_css_path.read_text(encoding="utf-8")
+        if "z-index: 9999" in pcss:
+            errors.append("mn-portal.css contains arbitrary z-index: 9999; use --mn-z-* scale tokens")
+        if "aspect-ratio: 4 / 3" in pcss:
+            errors.append("mn-portal.css uses aspect-ratio: 4 / 3 on product cards (crops 1:1 studio glass images)")
 
     if errors:
         for error in errors:

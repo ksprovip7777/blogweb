@@ -412,6 +412,45 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.match(portalCss, /\.mn-debt-step-box/);
   assert.match(portalCss, /\.mn-debt-bulk-bar/);
   assert.match(portalCss, /\.mn-debt-source-tag/);
+
+  // UI/UX Pro Max 3-layer Design Tokens, WCAG AA+, 1:1 Studio Glass & High-Density POS guards
+  const tokensJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'mn-platform', 'mn-tokens.json'), 'utf8'));
+  assert.ok(tokensJson.primitive && tokensJson.semantic && tokensJson.component);
+  assert.equal(tokensJson.semantic.color['accent-strong'].$value, '#c2410c');
+  assert.match(staffTheme, /Plus\+Jakarta\+Sans/);
+  assert.match(customerTheme, /id="mn-live-status"/);
+  assert.match(customerTheme, /function announceLiveStatus/);
+  assert.match(portalCss, /--mn-z-modal:\s*50/);
+  assert.doesNotMatch(portalCss, /z-index:\s*9999/);
+  assert.match(portalCss, /\.mn-bullet-grid/);
+  assert.match(portalCss, /\.mn-shell-staff\.is-compact/);
+  assert.match(portalCss, /font-variant-numeric:\s*tabular-nums/);
+  assert.match(portalJs, /function mnIcon/);
+  assert.match(portalJs, /toggle-staff-density/);
+  assert.match(portalJs, /aria-labelledby="mn-modal-title"/);
+
+  // Live Browser Multi-Device Audit regression guards (PC 1440px, Tablet 768px, Mobile 375px)
+  assert.doesNotMatch(customerTheme, /\bdisplayPrice\s*\(/);
+  assert.match(customerTheme, /var sfReqSeq = 0/);
+  assert.match(customerTheme, /\.mn-modal-sticky-cta/);
+  assert.match(customerTheme, /data-mn-act="toggle-all-cats"/);
+  assert.match(customerTheme, /function meaningfulUnitOptions/);
+  assert.match(customerTheme, /function localizeUnitName/);
+  assert.match(portalCss, /\.mn-cart-responsive-table/);
+  assert.match(portalCss, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)/);
+  assert.match(portalJs, /mn-cart-responsive-table/);
+
+  // Debt Quick-Entry, Multi-Photo Lightbox & Customer Debt Summary guards
+  assert.match(portalJs, /debt-quick-entry-modal/);
+  assert.match(portalJs, /debt-proof-gallery/);
+  assert.match(portalJs, /debt-attach-proofs/);
+  assert.match(portalJs, /debt-quick-create/);
+  assert.match(portalJs, /data-debt-paste-zone="1"/);
+  assert.match(portalJs, /NO_PROOF/);
+  assert.match(portalJs, /renderDebtHandoverCustomersSubtab/);
+  assert.match(portalJs, /proofFallbackUrl/);
+  assert.match(portalCss, /\.mn-debt-dropzone/);
+  assert.match(portalCss, /\.mn-debt-lightbox-img/);
 });
 
 test('Spreadsheet parser, all 9 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {

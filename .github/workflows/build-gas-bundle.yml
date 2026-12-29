@@ -11,6 +11,7 @@ on:
       - "assets/js/api.js"
       - "assets/mn-platform/**/*.js"
       - "assets/mn-platform/**/*.css"
+      - "assets/mn-platform/**/*.json"
       - "workers/**/*.js"
       - "workers/**/*.md"
       - "gas/db/BLOGGER-PORTAL-TEST-RUNBOOK.md"

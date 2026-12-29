@@ -11,6 +11,7 @@ const MN_MEDIA_ALLOWED_MIMES = Object.freeze([
   'image/webp', 'image/jpeg', 'image/png', 'image/avif', 'image/gif'
 ]);
 const MN_MEDIA_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MN_MEDIA_MAX_CHUNK_B64_CHARS = 95000;
 const MN_MEDIA_CHUNK_CACHE_TTL_SEC = 600;
 
 function mnMediaExtractDriveId_(raw) {
@@ -335,6 +336,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
       mnAuthzHasPermission_(principal, 'DELIVERY_PROOF.CREATE') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.CREATE') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM') ||
+      mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.TRACK') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.ACCEPT') ||
       mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE') ||
@@ -359,6 +361,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
     let fullBase64 = b64Part;
     if (totalChunks > 1) {
       mnAssert_(totalChunks <= 120, 'Ảnh vượt quá số mảnh tải lên cho phép.');
+      mnAssert_(b64Part.length <= MN_MEDIA_MAX_CHUNK_B64_CHARS, 'Mảnh dữ liệu ảnh vượt giới hạn 95KB của CacheService GAS; hãy giảm kích thước mảnh.');
       mnAssert_(typeof CacheService !== 'undefined' && CacheService.getScriptCache, 'CacheService chưa sẵn sàng cho tải lên phân mảnh.');
       const cache = CacheService.getScriptCache();
       const keyOf = idx => 'MN_MEDIA_CH_' + principal.userId + '_' + uploadId + '_' + idx;
@@ -382,17 +385,18 @@ function mnMediaSaveDriveAsset_(input, principal) {
     const rawName = String(input.file_name || (subKey + '.' + mnMediaMimeExt_(mime)));
     const fileSlug = mnMediaSlug_(rawName.replace(/\.[^.]+$/, ''), subKey) + '.' + mnMediaMimeExt_(mime);
     const logicalKey = scope + '/' + subKey + '/' + fileSlug;
-    const isPublic = scope !== 'proofs';
+    const isFolderPublic = scope !== 'proofs';
+    const shareFileByLink = input.make_public !== false;
 
     return MN_DB.withLock(() => {
       const tree = mnMediaEnsureFolderTreeUnlocked_(input.root_folder_id || '', principal.userId);
       let targetFolder = tree.scopes[scope] || tree.root;
       if (subKey && subKey !== 'general') {
-        targetFolder = mnMediaGetOrCreateSubfolder_(targetFolder, subKey, isPublic) || targetFolder;
+        targetFolder = mnMediaGetOrCreateSubfolder_(targetFolder, subKey, isFolderPublic) || targetFolder;
       }
       const blob = Utilities.newBlob(bytes, mime, fileSlug);
       const driveFile = targetFolder.createFile(blob);
-      if (isPublic && typeof driveFile.setSharing === 'function' &&
+      if (shareFileByLink && typeof driveFile.setSharing === 'function' &&
           DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK && DriveApp.Permission.VIEW) {
         try { driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
       }
@@ -442,7 +446,7 @@ function mnMediaSaveDriveAsset_(input, principal) {
         if (!detectedName && typeof df.getName === 'function') detectedName = df.getName();
         if (typeof df.getMimeType === 'function' && df.getMimeType()) detectedMime = df.getMimeType();
         if (typeof df.getSize === 'function' && Number.isInteger(df.getSize())) detectedBytes = df.getSize();
-        if (scope !== 'proofs' && input.make_public !== false && typeof df.setSharing === 'function' &&
+        if (input.make_public !== false && typeof df.setSharing === 'function' &&
             DriveApp.Access && DriveApp.Permission && DriveApp.Access.ANYONE_WITH_LINK) {
           df.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
         }

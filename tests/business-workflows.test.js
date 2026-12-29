@@ -2753,3 +2753,135 @@ test('Debt Handover Phase 2: Warehouse dispatch with Shipment/Driver join, Sales
   const audit = gas.ctx.mnAuditRelationalIntegrityReadOnly();
   assert.equal(audit.success, true, 'Relational audit failed: ' + JSON.stringify(audit.findings));
 });
+
+test('Debt Handover Phase 3: Quick-entry auto_accept with auto slip_code, multi-photo proof gallery, attach_proof_only & customerSummaries', () => {
+  const { gas, admin, accountant } = setupFullEnvironment();
+
+  const salesRes = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: admin,
+    input: { phone: '0900000099', fullName: 'Sale Ảnh CT', password: 'StaffPassword123!', roleCodes: ['SALES'] }
+  });
+  assert.equal(salesRes.success, true, 'Create sales failed: ' + JSON.stringify(salesRes));
+  const salesLogin = gas.post({ action: 'mnAuthStaffLogin', phone: '0900000099', password: 'StaffPassword123!' });
+  assert.equal(salesLogin.success, true);
+  const salesUserId = salesRes.userId;
+
+  // Insert 3 mock Drive Files rows for proof attachments
+  const proofFiles = ['MED-PROOF-A', 'MED-PROOF-B', 'MED-PROOF-C'].map((fid, i) => {
+    const url = 'https://lh3.googleusercontent.com/d/1DebtProofFileValid000' + (i + 1) + '=w1200';
+    gas.db.insert('Files', {
+      file_id: fid,
+      file_name: 'proofs/quick/slip_' + (i + 1) + '.webp',
+      mime_type: 'image/webp',
+      storage_provider: 'GOOGLE_DRIVE',
+      storage_file_id: '1DebtProofFileValid000' + (i + 1),
+      file_url: url,
+      file_size_bytes: 12000,
+      uploaded_by: salesUserId,
+      uploaded_at: new Date().toISOString()
+    }, salesUserId);
+    return { fid, url };
+  });
+
+  // 1. Accountant quick-creates a slip with blank slip_code, auto_accept: true, primary + extra_proofs
+  const quickRes = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: accountant.token,
+    input: {
+      idempotency_key: 'DH3-QUICK-01',
+      auto_accept: true,
+      source_type: 'MANUAL',
+      assigned_sales_user_id: salesUserId,
+      handover_date: '2026-12-29',
+      due_date: '2027-01-13',
+      manual_slips: [{
+        customer_name: 'Quán Cà Phê Sen',
+        customer_phone: '0911222333',
+        assigned_amount: 1250000,
+        proof_file_id: proofFiles[0].fid,
+        proof_url: proofFiles[0].url,
+        extra_proofs: [{ proof_file_id: proofFiles[1].fid, proof_url: proofFiles[1].url, note: 'Mặt sau phiếu giấy' }]
+      }]
+    }
+  });
+  assert.equal(quickRes.success, true, 'Quick create failed: ' + JSON.stringify(quickRes));
+  assert.equal(quickRes.batchStatus, 'IN_PROGRESS');
+  const slipId = quickRes.slipIds[0];
+  const createdSlip = gas.db.byId('DebtHandoverSlips', slipId);
+  assert.equal(createdSlip.slip_status, 'ACCEPTED');
+  assert.match(createdSlip.slip_code, /^CN-\d{6}-01-/);
+
+  // 2. Also create a second slip for same customer WITHOUT photo, left PENDING_ACCEPT
+  const secondRes = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: accountant.token,
+    input: {
+      idempotency_key: 'DH3-QUICK-02',
+      assigned_sales_user_id: salesUserId,
+      handover_date: '2026-12-29',
+      manual_slips: [{
+        slip_code: 'PN-NOIMG-01',
+        customer_name: 'Quán Cà Phê Sen',
+        customer_phone: '0911222333',
+        assigned_amount: 750000
+      }]
+    }
+  });
+  assert.equal(secondRes.success, true);
+  const slip2Id = secondRes.slipIds[0];
+
+  // Check missingProofSlips before attaching proof
+  const wsBefore = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token });
+  assert.equal(wsBefore.success, true);
+  assert.equal(wsBefore.summary.missingProofSlips, 1);
+  const s1Before = wsBefore.slips.find(s => s.handoverSlipId === slipId);
+  assert.equal(s1Before.proofCount, 2);
+  assert.equal(s1Before.proofGallery.length, 2);
+
+  // 3. Attach proof directly onto PENDING_ACCEPT slip using attach_proof_only + set_as_primary_proof
+  const attachRes = gas.post({
+    action: 'mnDebtHandoverLogFollowUp',
+    sessionToken: accountant.token,
+    input: {
+      handover_slip_id: slip2Id,
+      attach_proof_only: true,
+      proof_file_id: proofFiles[2].fid,
+      proof_url: proofFiles[2].url,
+      set_as_primary_proof: true,
+      note: 'Ảnh phiếu nợ gốc chụp tại kho'
+    }
+  });
+  assert.equal(attachRes.success, true, 'Attach proof failed: ' + JSON.stringify(attachRes));
+  assert.equal(attachRes.attachedProofCount, 1);
+  assert.equal(attachRes.proofUrl, proofFiles[2].url);
+
+  // 4. Verify workspace proofGallery, missingProofSlips = 0, and customerSummaries aggregation
+  const wsAfter = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token });
+  assert.equal(wsAfter.summary.missingProofSlips, 0);
+  const custSen = wsAfter.customerSummaries.find(c => c.customerName === 'Quán Cà Phê Sen');
+  assert.ok(custSen, 'Expected customerSummaries entry for Quán Cà Phê Sen');
+  assert.equal(custSen.totalSlips, 2);
+  assert.equal(custSen.totalActualAmount, 2000000);
+  assert.equal(custSen.totalRemainingAmount, 2000000);
+  assert.equal(custSen.proofCount, 3);
+
+  // 5. Verify Sales with DEBT_HANDOVER.TRACK can upload a proof asset with link-sharing enabled
+  const upProof = gas.post({
+    action: 'mnMediaSaveDriveAsset',
+    sessionToken: salesLogin.sessionToken,
+    input: {
+      mode: 'UPLOAD',
+      scope: 'proofs',
+      sub_key: 'quick-test',
+      file_name: 'receipt.webp',
+      mime_type: 'image/webp',
+      base64_data: Buffer.from('RIFF\x00\x00\x00\x00WEBP').toString('base64')
+    }
+  });
+  assert.equal(upProof.success, true, 'Proof upload by Sales failed: ' + JSON.stringify(upProof));
+  assert.ok(upProof.cdnUrl.startsWith('https://lh3.googleusercontent.com/d/'));
+
+  const audit = gas.ctx.mnAuditRelationalIntegrityReadOnly();
+  assert.equal(audit.success, true, 'Relational audit failed: ' + JSON.stringify(audit.findings));
+});

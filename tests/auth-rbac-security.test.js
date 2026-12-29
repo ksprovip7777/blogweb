@@ -513,3 +513,45 @@ test('Staff management, CRM edit/search, and workspace RBAC endpoints enforce st
   assert.equal(gas.post({ action: 'mnInventoryGetStaffWorkspace', sessionToken: custReg.sessionToken }).success, false);
   assert.equal(gas.post({ action: 'mnPromotionGetAdminWorkspace', sessionToken: custReg.sessionToken }).success, false);
 });
+
+test('Gateway enforces tiered body size limits: 64KB standard vs 512KB bulk routes', () => {
+  const gas = bootstrapTestPlatform();
+  const adminLogin = gas.post({
+    action: 'mnAuthStaffLogin',
+    phone: '0900000001',
+    password: 'AdminPassword123!'
+  });
+  assert.equal(adminLogin.success, true);
+
+  // >64KB on standard route (mnAuthMe) rejected with VALIDATION_ERROR
+  const stdTooLarge = gas.post({
+    action: 'mnAuthMe',
+    sessionToken: adminLogin.sessionToken,
+    pad: 'x'.repeat(70 * 1024)
+  });
+  assert.equal(stdTooLarge.success, false);
+  assert.equal(stdTooLarge.code, 'VALIDATION_ERROR');
+  assert.match(stdTooLarge.message, /vượt giới hạn/i);
+
+  // ~180KB on allowlisted bulk route (mnCatalogBulkUpsert) passes gateway body check
+  const bulkOk = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: adminLogin.sessionToken,
+    input: {
+      entity_type: 'UNITS',
+      rows: [{ unit_code: 'BIGUNIT', unit_name: 'Đơn vị kiểm thử', description: 'd'.repeat(180 * 1024) }]
+    }
+  });
+  assert.equal(bulkOk.success, true);
+  assert.equal(bulkOk.created, 1);
+
+  // >512KB on bulk route rejected with VALIDATION_ERROR
+  const bulkTooLarge = gas.post({
+    action: 'mnCatalogBulkUpsert',
+    sessionToken: adminLogin.sessionToken,
+    pad: 'y'.repeat(530 * 1024)
+  });
+  assert.equal(bulkTooLarge.success, false);
+  assert.equal(bulkTooLarge.code, 'VALIDATION_ERROR');
+  assert.match(bulkTooLarge.message, /vượt giới hạn/i);
+});

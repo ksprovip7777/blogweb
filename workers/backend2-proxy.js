@@ -9,7 +9,23 @@
  * Never point this Worker at Backend 1 or the legacy KV Debt Worker.
  * Never log request bodies, passwords, or session tokens.
  */
-const MAX_BODY_BYTES = 65536;
+const DEFAULT_MAX_BODY_BYTES = 65536;
+const BULK_ADMIN_MAX_BODY_BYTES = 524288;
+const BULK_ADMIN_ACTIONS = new Set([
+  'mnCatalogBulkUpsert',
+  'mnCrmBulkCreateCustomers',
+  'mnMediaSaveDriveAsset',
+  'mnMediaBindToEntity',
+  'mnKvStageCustomerRows',
+  'mnKvStageOrderRows',
+  'mnKvImportCustomerXlsx',
+  'mnKvImportOrderXlsx',
+  'mnDebtHandoverCreateBatch'
+]);
+const STOREFRONT_MUTATION_RE = /^(mnCatalog(?!Get|List|Quote)|mnPromotion(?!Get|List)|mnMedia(Save|Bind|Delete))/;
+const STOREFRONT_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=300';
+const STOREFRONT_LANGS = ['', 'vi', 'en', 'zh-TW', 'zh-CN', 'zh', 'zh-Hant', 'zh-Hans'];
+let storefrontCacheEpoch = 1;
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 25000;
 const MIN_UPSTREAM_TIMEOUT_MS = 5000;
 const MAX_UPSTREAM_TIMEOUT_MS = 30000;
@@ -91,7 +107,42 @@ function jsonResponse(body, status, headers) {
   return new Response(JSON.stringify(body), { status, headers: out });
 }
 
-async function fetchUpstreamJson(targetUrl, init, timeoutMs, headers, requestId) {
+function getEdgeCache() {
+  try {
+    if (typeof caches !== 'undefined' && caches && caches.default) {
+      return caches.default;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function buildStorefrontCacheKey(workerOrigin, clientOrigin, lang) {
+  const safeOrigin = encodeURIComponent(normalizeOrigin(clientOrigin) || 'public');
+  const safeLang = encodeURIComponent(String(lang || 'vi').toLowerCase());
+  return new Request(`${workerOrigin}/__edge_cache/storefront?v=${storefrontCacheEpoch}&origin=${safeOrigin}&lang=${safeLang}`, {
+    method: 'GET'
+  });
+}
+
+async function purgeStorefrontEdgeCache(workerOrigin, allowedList) {
+  storefrontCacheEpoch += 1;
+  const cache = getEdgeCache();
+  if (!cache) return;
+  const origins = ['public', ...(allowedList || [])];
+  const langs = Array.from(new Set(STOREFRONT_LANGS.map(lg => String(lg || 'vi').toLowerCase())));
+  const tasks = [];
+  for (const orig of origins) {
+    for (const lg of langs) {
+      const key = new Request(`${workerOrigin}/__edge_cache/storefront?v=${storefrontCacheEpoch - 1}&origin=${encodeURIComponent(orig)}&lang=${encodeURIComponent(lg)}`, {
+        method: 'GET'
+      });
+      tasks.push(cache.delete(key).catch(() => false));
+    }
+  }
+  await Promise.all(tasks);
+}
+
+async function fetchUpstreamJson(targetUrl, init, timeoutMs, headers, requestId, cachePolicy) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
@@ -126,8 +177,9 @@ async function fetchUpstreamJson(targetUrl, init, timeoutMs, headers, requestId)
   }
 
   // Guard against GAS returning HTML error/auth pages on misconfigured deployment.
+  let parsedUpstream;
   try {
-    JSON.parse(text);
+    parsedUpstream = JSON.parse(text);
   } catch (_) {
     return jsonResponse(
       { success: false, code: 'UPSTREAM_INVALID_RESPONSE', error: 'BACKEND2_UPSTREAM_INVALID_RESPONSE', requestId },
@@ -138,6 +190,11 @@ async function fetchUpstreamJson(targetUrl, init, timeoutMs, headers, requestId)
 
   const responseHeaders = new Headers(headers);
   responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
+  if (cachePolicy && response.status === 200 && parsedUpstream && parsedUpstream.success !== false) {
+    responseHeaders.set('Cache-Control', cachePolicy);
+  } else {
+    responseHeaders.set('Cache-Control', 'no-store');
+  }
   return new Response(text, { status: response.status, headers: responseHeaders });
 }
 
@@ -243,11 +300,48 @@ export default {
         return jsonResponse({ success: false, error: 'GET_ROUTE_NOT_ALLOWED', requestId }, 405, headers);
       }
       url.searchParams.set('action', action);
+      let normLang = '';
       if (action === 'storefront') {
         const lang = String(reqParams.get('lang') || '').trim();
         if (/^(vi|en|zh|zh-TW|zh-CN|zh-Hant|zh-Hans)$/i.test(lang)) {
+          normLang = lang;
           url.searchParams.set('lang', lang);
         }
+        const edgeCache = getEdgeCache();
+        const workerOrigin = new URL(request.url).origin;
+        const cacheKey = buildStorefrontCacheKey(workerOrigin, origin, normLang);
+        if (edgeCache) {
+          try {
+            const cachedRes = await edgeCache.match(cacheKey);
+            if (cachedRes) {
+              const hitHeaders = new Headers(cachedRes.headers);
+              hitHeaders.set('X-Request-Id', requestId);
+              hitHeaders.set('X-Edge-Cache', 'HIT');
+              if (isOriginAllowed(origin, allowed)) {
+                hitHeaders.set('Access-Control-Allow-Origin', origin);
+              }
+              return new Response(cachedRes.body, { status: cachedRes.status, headers: hitHeaders });
+            }
+          } catch (_) {}
+        }
+        const freshRes = await fetchUpstreamJson(
+          url.toString(),
+          { method: 'GET', redirect: 'follow', headers: { 'Accept': 'application/json' } },
+          timeoutMs,
+          headers,
+          requestId,
+          STOREFRONT_CACHE_CONTROL
+        );
+        const outHeaders = new Headers(freshRes.headers);
+        outHeaders.set('X-Edge-Cache', edgeCache ? 'MISS' : 'BYPASS');
+        const bodyText = await freshRes.text();
+        const clientRes = new Response(bodyText, { status: freshRes.status, headers: outHeaders });
+        if (edgeCache && freshRes.status === 200 && outHeaders.get('Cache-Control') === STOREFRONT_CACHE_CONTROL) {
+          try {
+            await edgeCache.put(cacheKey, new Response(bodyText, { status: 200, headers: outHeaders }));
+          } catch (_) {}
+        }
+        return clientRes;
       }
       return fetchUpstreamJson(
         url.toString(),
@@ -270,8 +364,8 @@ export default {
     const rawLength = request.headers.get('Content-Length');
     if (rawLength !== null) {
       const declaredLength = Number(rawLength);
-      if (!Number.isFinite(declaredLength) || declaredLength < 0 || declaredLength > MAX_BODY_BYTES) {
-        return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', requestId }, 413, headers);
+      if (!Number.isFinite(declaredLength) || declaredLength < 0 || declaredLength > BULK_ADMIN_MAX_BODY_BYTES) {
+        return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', maxBytes: BULK_ADMIN_MAX_BODY_BYTES, requestId }, 413, headers);
       }
     }
 
@@ -283,8 +377,8 @@ export default {
     }
 
     const byteLength = new TextEncoder().encode(body || '').byteLength;
-    if (!body || byteLength > MAX_BODY_BYTES) {
-      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', requestId }, 413, headers);
+    if (!body || byteLength > BULK_ADMIN_MAX_BODY_BYTES) {
+      return jsonResponse({ success: false, error: 'REQUEST_BODY_SIZE_INVALID', maxBytes: BULK_ADMIN_MAX_BODY_BYTES, requestId }, 413, headers);
     }
 
     let parsed;
@@ -297,11 +391,21 @@ export default {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return jsonResponse({ success: false, error: 'JSON_OBJECT_REQUIRED', requestId }, 400, headers);
     }
-    if (typeof parsed.action !== 'string' || !parsed.action.trim()) {
+    const actionName = typeof parsed.action === 'string' ? parsed.action.trim() : '';
+    if (!actionName) {
       return jsonResponse({ success: false, error: 'ACTION_REQUIRED', requestId }, 400, headers);
     }
 
-    return fetchUpstreamJson(
+    const actionMaxBytes = BULK_ADMIN_ACTIONS.has(actionName) ? BULK_ADMIN_MAX_BODY_BYTES : DEFAULT_MAX_BODY_BYTES;
+    if (byteLength > actionMaxBytes) {
+      return jsonResponse(
+        { success: false, error: 'REQUEST_BODY_SIZE_INVALID', maxBytes: actionMaxBytes, receivedBytes: byteLength, requestId },
+        413,
+        headers
+      );
+    }
+
+    const postRes = await fetchUpstreamJson(
       url.toString(),
       {
         method: 'POST',
@@ -316,5 +420,9 @@ export default {
       headers,
       requestId
     );
+    if (postRes.status === 200 && STOREFRONT_MUTATION_RE.test(actionName)) {
+      await purgeStorefrontEdgeCache(new URL(request.url).origin, allowed);
+    }
+    return postRes;
   }
 };

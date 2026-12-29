@@ -16,9 +16,14 @@
   <meta content="noindex, nofollow" name="ClaudeBot" />
   <meta content="no-referrer" name="referrer" />
 
-  <!-- Core Web Vitals: Preconnect CDN -->
+  <!-- Core Web Vitals: Preconnect Fonts & CDN -->
+  <link href="https://fonts.googleapis.com" rel="preconnect" />
+  <link crossorigin="anonymous" href="https://fonts.gstatic.com" rel="preconnect" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
   <link crossorigin="anonymous" href="https://cdn.jsdelivr.net" rel="preconnect" />
   <link href="https://cdn.jsdelivr.net" rel="dns-prefetch" />
+  <link crossorigin="anonymous" href="https://lh3.googleusercontent.com" rel="preconnect" />
+  <link href="https://lh3.googleusercontent.com" rel="dns-prefetch" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ksprovip7777/blogweb@a01f109c65d6a487d26adba32793d1a3c509b8ca/assets/mn-platform/mn-portal.css" />
 
@@ -62,8 +67,11 @@ body {
   background: $(body.background);
   color: $(text.color);
   font: $(body.font);
+  font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
+h1, h2, h3 { text-wrap: balance; }
 .mn-wrap { max-width: $(container.width); margin: 0 auto; padding: 0 16px; }
 .mn-internal-bar {
   background: $(surface.background);

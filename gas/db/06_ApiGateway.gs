@@ -6,6 +6,18 @@
 const MN_API = Object.freeze({
   VERSION:'v1',
   MAX_BODY_CHARS:65536,
+  BULK_MAX_BODY_CHARS:524288,
+  BULK_ACTIONS:Object.freeze([
+    'mnCatalogBulkUpsert',
+    'mnCrmBulkCreateCustomers',
+    'mnMediaSaveDriveAsset',
+    'mnMediaBindToEntity',
+    'mnKvStageCustomerRows',
+    'mnKvStageOrderRows',
+    'mnKvImportCustomerXlsx',
+    'mnKvImportOrderXlsx',
+    'mnDebtHandoverCreateBatch'
+  ]),
   ACTIONS:Object.freeze({
     mnAuthRegister:{method:'POST',handler:'AUTH'},
     mnAuthLogin:{method:'POST',handler:'AUTH'},
@@ -235,7 +247,7 @@ function doPost(e) {
   try {
     const raw=e&&e.postData?String(e.postData.contents||''):'';
     mnAssert_(raw.length>0,'Request body không được để trống.','VALIDATION_ERROR');
-    mnAssert_(raw.length<=MN_API.MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
+    mnAssert_(raw.length<=MN_API.BULK_MAX_BODY_CHARS,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let body;
     try { body=JSON.parse(raw); }
     catch(parseError) {
@@ -247,6 +259,8 @@ function doPost(e) {
     const route=MN_API.ACTIONS[action];
     if(!route||route.method!=='POST')
       return mnApiJson_(mnApiFailure_('ROUTE_NOT_FOUND','API action không được hỗ trợ.',requestId));
+    const maxBodyChars = MN_API.BULK_ACTIONS.includes(action) ? MN_API.BULK_MAX_BODY_CHARS : MN_API.MAX_BODY_CHARS;
+    mnAssert_(raw.length<=maxBodyChars,'Request body vượt giới hạn cho phép.','VALIDATION_ERROR');
     let result;
     if(route.handler==='AUTH') result=mnAuthDispatch_(body);
     else if(route.handler==='PUBLIC') result=mnApiPublicDispatch_(body);

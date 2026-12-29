@@ -125,8 +125,39 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
       headers: { Origin: 'https://customer-test.blogspot.com' }
     }), ENV);
     assert.equal(sfRes.status, 200);
+    assert.match(sfRes.headers.get('Cache-Control'), /public,\s*max-age=30,\s*s-maxage=120/);
+    assert.ok(sfRes.headers.get('X-Edge-Cache'));
     assert.match(capturedUpstreamUrl, /action=storefront/);
     assert.match(capturedUpstreamUrl, /lang=zh-TW/);
+
+    // Tiered body cap: >64KB rejected on standard route, allowed up to 512KB on mnCatalogBulkUpsert, >512KB rejected everywhere
+    const pad120k = 'x'.repeat(120 * 1024);
+    const stdTooBig = await worker.fetch(new Request('https://worker.test/', {
+      method: 'POST',
+      headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mnAuthMe', pad: pad120k })
+    }), ENV);
+    assert.equal(stdTooBig.status, 413);
+
+    global.fetch = async () => new Response(JSON.stringify({ success: true, created: 60 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+    const bulkOk = await worker.fetch(new Request('https://worker.test/', {
+      method: 'POST',
+      headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mnCatalogBulkUpsert', input: { entity_type: 'PRODUCTS', rows: [{ pad: pad120k }] } })
+    }), ENV);
+    assert.equal(bulkOk.status, 200);
+    assert.equal(bulkOk.headers.get('Cache-Control'), 'no-store');
+
+    const pad540k = 'y'.repeat(540 * 1024);
+    const bulkOverCap = await worker.fetch(new Request('https://worker.test/', {
+      method: 'POST',
+      headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mnCatalogBulkUpsert', pad: pad540k })
+    }), ENV);
+    assert.equal(bulkOverCap.status, 413);
 
     // Invalid lang value is dropped before forwarding upstream
     await worker.fetch(new Request('https://worker.test/?action=storefront&lang=invalid_script', {
@@ -190,6 +221,49 @@ test('Cloudflare Worker forwards valid JSON, guards non-JSON HTML upstream respo
     assert.match(okMedia.headers.get('Cache-Control'), /public,\s*max-age=604800/);
     assert.match(mediaAttemptUrls[0], /lh3\.googleusercontent\.com\/d\/1DriveFileIdValid12345=w480-rw/);
     assert.match(mediaAttemptUrls[1], /drive\.google\.com\/thumbnail\?id=1DriveFileIdValid12345&sz=w480/);
+
+    // 5. Additional bulk routes parity (mnCrmBulkCreateCustomers, mnKvStageOrderRows) accept >64KB up to 512KB
+    global.fetch = async () => new Response(JSON.stringify({ success: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+    for (const bulkAction of ['mnCrmBulkCreateCustomers', 'mnKvStageOrderRows']) {
+      const bulkRes = await worker.fetch(new Request('https://worker.test/', {
+        method: 'POST',
+        headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: bulkAction, input: { pad: pad120k } })
+      }), ENV);
+      assert.equal(bulkRes.status, 200, `Expected ${bulkAction} to accept 120KB payload`);
+    }
+
+    // 6. Storefront edge cache purge deletes normalized lowercase lang=zh-tw keys on catalog mutation
+    const deletedCacheUrls = [];
+    const origCaches = globalThis.caches;
+    globalThis.caches = {
+      default: {
+        async match() { return undefined; },
+        async put() { return undefined; },
+        async delete(req) { deletedCacheUrls.push(String(req.url)); return true; }
+      }
+    };
+    try {
+      const mutRes = await worker.fetch(new Request('https://worker.test/', {
+        method: 'POST',
+        headers: { Origin: 'https://staff-test.blogspot.com', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mnCatalogUpdateProduct', productId: 'p1', changes: {} })
+      }), ENV);
+      assert.equal(mutRes.status, 200);
+      assert.ok(
+        deletedCacheUrls.some(u => u.includes('lang=zh-tw') && u.includes('origin=public')),
+        `Expected edge cache purge to delete normalized lowercase lang=zh-tw key, got: ${deletedCacheUrls.slice(0, 6).join(', ')}`
+      );
+      assert.ok(
+        deletedCacheUrls.every(u => !u.includes('lang=zh-TW')),
+        'Edge cache purge must not emit mixed-case lang=zh-TW keys'
+      );
+    } finally {
+      globalThis.caches = origCaches;
+    }
   } finally {
     global.fetch = originalFetch;
   }

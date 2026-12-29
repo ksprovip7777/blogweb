@@ -440,13 +440,36 @@
     return String(prefix || 'MN') + '-' + Date.now().toString(36).toUpperCase() + '-' + rand.toUpperCase();
   };
 
+  const MN_SVG_PATHS = {
+    chart: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
+    zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    orders: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+    truck: '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+    clipboard: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>',
+    wallet: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    density: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>'
+  };
+
+  function mnIcon(name, size) {
+    const body = MN_SVG_PATHS[name];
+    if (!body) return '';
+    const sz = Number(size) || 15;
+    return '<svg class="mn-ico" width="' + sz + '" height="' + sz + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg> ';
+  }
+
   function statusBadge(status) {
     const s = String(status || '—').toUpperCase();
     let tone = 'neutral';
     if (['ACTIVE', 'CONFIRMED', 'DELIVERED', 'PAID', 'READY', 'ALLOCATED', 'APPROVED', 'RECEIVED', 'ISSUED', 'COMPLETED', 'APPLIED', 'ELIGIBLE', 'ACCEPTED', 'SETTLED', 'MATCHED'].includes(s)) tone = 'ok';
-    else if (['PENDING', 'DRAFT', 'PLANNED', 'IN_TRANSIT', 'PARTIAL', 'PARTIALLY_ALLOCATED', 'PARTIALLY_DELIVERED', 'WAITING_INBOUND', 'RUNNING', 'SCHEDULED', 'REQUESTED', 'REVIEW', 'NEEDS_REVIEW', 'UNCONFIRMED', 'PENDING_ACCEPT', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED', 'COLLECTION_SUBMITTED', 'ADJUSTED', 'UNRECONCILED'].includes(s)) tone = 'warn';
-    else if (['CANCELLED', 'FAILED', 'REJECTED', 'DELIVERY_EXCEPTION', 'UNPAID', 'RETURNED', 'REVERSED', 'ERROR', 'SUSPENDED', 'LOCKED', 'DISABLED', 'INACTIVE', 'INELIGIBLE', 'DISPUTED', 'OVERDUE'].includes(s)) tone = 'bad';
-    return '<span class="mn-badge mn-badge-' + tone + '">' + esc(s) + '</span>';
+    else if (['PENDING', 'DRAFT', 'PLANNED', 'IN_TRANSIT', 'PARTIAL', 'PARTIALLY_ALLOCATED', 'PARTIALLY_DELIVERED', 'WAITING_INBOUND', 'RUNNING', 'SCHEDULED', 'REQUESTED', 'REVIEW', 'NEEDS_REVIEW', 'UNCONFIRMED', 'PENDING_ACCEPT', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED', 'COLLECTION_SUBMITTED', 'ADJUSTED', 'UNRECONCILED', 'LOW'].includes(s)) tone = 'warn';
+    else if (['CANCELLED', 'FAILED', 'REJECTED', 'DELIVERY_EXCEPTION', 'UNPAID', 'RETURNED', 'REVERSED', 'ERROR', 'SUSPENDED', 'LOCKED', 'DISABLED', 'INACTIVE', 'INELIGIBLE', 'DISPUTED', 'OVERDUE', 'OUT'].includes(s)) tone = 'bad';
+    const ico = tone === 'ok' ? '✓ ' : (tone === 'warn' ? '● ' : (tone === 'bad' ? '✕ ' : ''));
+    return '<span class="mn-badge mn-badge-' + tone + '"><span aria-hidden="true">' + ico + '</span>' + esc(s) + '</span>';
   }
 
   let mnDriverGpsWatchId = null;
@@ -520,12 +543,15 @@
     debtBatchFilter: '',
     debtSalesFilter: '',
     debtQuery: '',
+    debtCustQuery: '',
     debtViewMode: '',
     debtSelectedSlipIds: [],
     debtSelectedOrderIds: [],
     debtOrderSalesFilter: '',
     debtOrderQuery: '',
     debtOrderDeliveredOnly: false,
+    debtModalPhotos: [],
+    debtModalUploading: false,
     posTabs: [],
     activePosTabId: '',
     posEntryMode: 'fast',
@@ -1101,17 +1127,28 @@
 
   // ==================== SHELL & AUTH ====================
 
+  const STAFF_DENSITY_KEY = 'mn_staff_density_v1';
+  function loadStaffDensity() {
+    try { return localStorage.getItem(STAFF_DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable'; }
+    catch (_) { return 'comfortable'; }
+  }
+
+  let lastModalFocusEl = null;
+
   function openModal(title, html) {
     state.modalSeq += 1;
     const bd = $('#mn-modal-backdrop');
     const ttl = $('#mn-modal-title');
     const body = $('#mn-modal-body');
     if (!bd || !ttl || !body) return;
+    if (document.activeElement && document.activeElement !== document.body) {
+      lastModalFocusEl = document.activeElement;
+    }
     ttl.textContent = String(title || '');
     body.innerHTML = html || '';
     bd.style.display = '';
     bd.hidden = false;
-    const firstInput = body.querySelector('input:not([type="hidden"]), select, textarea');
+    const firstInput = body.querySelector('input:not([type="hidden"]), select, textarea, button') || bd.querySelector('[data-action="modal-close"]');
     if (firstInput) setTimeout(() => { try { firstInput.focus(); } catch (_) {} }, 20);
   }
 
@@ -1124,6 +1161,10 @@
       bd.style.display = 'none';
     }
     if (body) body.innerHTML = '';
+    if (lastModalFocusEl && typeof lastModalFocusEl.focus === 'function') {
+      try { lastModalFocusEl.focus(); } catch (_) {}
+      lastModalFocusEl = null;
+    }
   }
 
   function triggerPrintHtml(html) {
@@ -1136,6 +1177,18 @@
   }
 
   function onKeyDown(e) {
+    if (e.key === 'Tab') {
+      const bd = $('#mn-modal-backdrop');
+      if (bd && !bd.hidden) {
+        const focusables = Array.from(bd.querySelectorAll('a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); return; }
+          if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); return; }
+        }
+      }
+    }
     if (e.key === 'Escape') {
       const bd = $('#mn-modal-backdrop');
       if (bd && !bd.hidden) { e.preventDefault(); closeModal(); }
@@ -1233,7 +1286,7 @@
     state.view = mode === 'staff' ? 'staff' : 'customer';
     const isStaff = state.view === 'staff';
     host().innerHTML =
-      '<section class="mn-shell' + (isStaff ? ' mn-shell-staff' : '') + '">' +
+      '<section class="mn-shell' + (isStaff ? ' mn-shell-staff' + (loadStaffDensity() === 'compact' ? ' is-compact' : '') : '') + '">' +
         '<header class="mn-head">' +
           '<div>' +
             '<span class="mn-kicker">MN · PPTANSAIGON</span>' +
@@ -1246,10 +1299,10 @@
         '</header>' +
         '<div id="mn-toast" class="mn-toast" role="alert" hidden></div>' +
         '<main id="mn-view"></main>' +
-        '<footer class="mn-foot">MN_PPTANSAIGON · Backend 2</footer>' +
+        '<footer class="mn-foot">' + esc(isStaff ? 'MN_PPTANSAIGON · Backend 2' : 'Lotus Glass · Thủy tinh Pha lê Việt Tiệp chính hãng') + '</footer>' +
       '</section>' +
       '<div id="mn-modal-backdrop" class="mn-modal-backdrop" hidden>' +
-        '<div class="mn-modal-card" role="dialog" aria-modal="true">' +
+        '<div class="mn-modal-card" role="dialog" aria-modal="true" aria-labelledby="mn-modal-title">' +
           '<div class="mn-modal-head">' +
             '<h3 id="mn-modal-title"></h3>' +
             '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="modal-close">✕ Đóng (Esc)</button>' +
@@ -1266,14 +1319,23 @@
     host().addEventListener('pointerenter', onTabIntent, true);
     host().addEventListener('focusin', onTabIntent, true);
     host().addEventListener('dragover', e => {
-      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"]');
       if (dz) { e.preventDefault(); dz.classList.add('is-dragover'); }
     });
     host().addEventListener('dragleave', e => {
-      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
+      const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone, [data-debt-paste-zone="1"]');
       if (dz) dz.classList.remove('is-dragover');
     });
     host().addEventListener('drop', e => {
+      const ddz = e.target && e.target.closest && e.target.closest('[data-debt-paste-zone="1"]');
+      if (ddz) {
+        e.preventDefault();
+        ddz.classList.remove('is-dragover');
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(f => String(f.type || '').startsWith('image/'));
+        if (!files.length) { note('Chỉ hỗ trợ kéo thả tệp ảnh.', true); return; }
+        uploadDebtProofFiles(files, ddz.dataset.subkey || ('debt-' + localIsoDate()), '#mn-debt-modal-photo-strip', '#mn-debt-modal-upload-status');
+        return;
+      }
       const dz = e.target && e.target.closest && e.target.closest('#mn-media-dropzone');
       if (!dz) return;
       e.preventDefault();
@@ -1293,13 +1355,43 @@
         })().catch(err => note((err && err.message) || 'Lỗi kéo thả ảnh Drive', true));
       }
     });
+    document.addEventListener('error', e => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG') return;
+      const fb = img.dataset && img.dataset.fallbackSrc;
+      if (fb && img.dataset.fallbackTried !== '1') {
+        img.dataset.fallbackTried = '1';
+        img.src = fb;
+      }
+    }, true);
+    document.addEventListener('paste', e => {
+      const bd = $('#mn-modal-backdrop');
+      if (!bd || bd.hidden) return;
+      const pz = bd.querySelector('[data-debt-paste-zone="1"]');
+      if (!pz) return;
+      const items = (e.clipboardData && e.clipboardData.items) || [];
+      const files = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const f = items[i].getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length) {
+        e.preventDefault();
+        uploadDebtProofFiles(files, pz.dataset.subkey || ('debt-' + localIsoDate()), '#mn-debt-modal-photo-strip', '#mn-debt-modal-upload-status');
+      }
+    });
     document.addEventListener('keydown', onKeyDown);
   }
 
   function syncPortalShellMeta() {
     const isStaff = state.view === 'staff';
     const sh = $('.mn-shell', host() || document);
-    if (sh) sh.classList.toggle('mn-shell-staff', isStaff);
+    if (sh) {
+      sh.classList.toggle('mn-shell-staff', isStaff);
+      sh.classList.toggle('is-compact', isStaff && loadStaffDensity() === 'compact');
+    }
     const titleEl = $('#mn-shell-title');
     const descEl = $('#mn-shell-desc');
     if (titleEl) titleEl.textContent = isStaff ? 'Cổng vận hành & Bán hàng nội bộ' : t('storeTitle');
@@ -1347,7 +1439,7 @@
           '<div style="height:6px;background:#cbd5e1;border-radius:999px;overflow:hidden;margin-top:6px;"><div style="height:100%;width:' + shipPct + '%;background:#0f766e;"></div></div>' +
           (totalGrams > 0 || totalCartons > 0 ? '<p class="mn-muted" style="margin:6px 0 0;font-size:12.5px;">Quy đổi đóng gói: ' + (totalCartons > 0 ? (Math.round(totalCartons * 100) / 100) + ' thùng · ' : '') + (totalGrams > 0 ? '~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '') + '</p>' : '') +
         '</div>' +
-        '<div class="mn-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>SKU · ĐVT · Quy cách</th><th>SL</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+        '<div class="mn-table-wrap mn-cart-responsive-table"><table><thead><tr><th>Sản phẩm</th><th>SKU · ĐVT · Quy cách</th><th>SL</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
         rows.map((x, i) => {
           const prod = state.products.find(pr => pr.productId === x.productId) || {};
           const unitOpts = Array.isArray(prod.unitOptions) ? prod.unitOptions : [];
@@ -1407,9 +1499,9 @@
     const isCounter = delType === 'COUNTER_PICKUP';
     const hasCoords = draft.latitude !== '' && draft.latitude != null && draft.longitude !== '' && draft.longitude != null;
     const delTypes = [
-      { deliveryType: 'STANDARD', label: 'STANDARD (Giao hàng tận nơi)' },
-      { deliveryType: 'EXPRESS', label: 'EXPRESS (Giao nhanh nội thành)' },
-      { deliveryType: 'COUNTER_PICKUP', label: 'COUNTER_PICKUP (Nhận tại kho / 0đ)' }
+      { deliveryType: 'STANDARD', label: 'Giao hàng tận nơi tiêu chuẩn' },
+      { deliveryType: 'EXPRESS', label: 'Giao nhanh nội thành' },
+      { deliveryType: 'COUNTER_PICKUP', label: 'Nhận trực tiếp tại kho (0đ phí giao)' }
     ];
     const receiptHtml = rec
       ? '<div id="mn-guest-receipt-box" class="mn-guest-receipt mn-mb">' +
@@ -1467,7 +1559,7 @@
             '<label>Lưu ý hàng dễ vỡ<input name="fragile_handling_note" value="' + esc(draft.fragile_handling_note || '') + '" placeholder="VD: Đóng thùng xốp chống sốc"></label>' +
           '</div>' +
           '<label>Thời gian giao mong muốn<input type="datetime-local" name="requested_delivery_at" value="' + esc(draft.requested_delivery_at || '') + '"></label>' +
-          '<label>Ghi chú đơn hàng<input name="customer_note" value="' + esc(draft.customer_note || '') + '" placeholder="Ghi chú xuất hóa đơn VAT hoặc dặn shipper…"></label>' +
+          '<label>Ghi chú đơn hàng<input name="customer_note" value="' + esc(draft.customer_note || '') + '" placeholder="Ghi chú xuất VAT hoặc dặn giao hàng…"></label>' +
           '<div id="mn-guest-quote-box" class="mn-span-2">' + renderGuestQuoteHtml(state.guestQuote) + '</div>' +
           '<div class="mn-actions-row mn-span-2">' +
             '<button class="mn-btn mn-outline" type="submit">🔍 Kiểm tra báo giá &amp; Phí giao</button>' +
@@ -1502,10 +1594,10 @@
         return (
           '<section class="mn-panel">' +
             switcher +
-            '<span class="mn-kicker">GUEST CHECKOUT · KHÔNG CẦN ĐĂNG NHẬP</span>' +
+            '<span class="mn-kicker">ĐẶT HÀNG NHANH · KHÔNG CẦN ĐĂNG NHẬP</span>' +
             '<h2>Giỏ hàng &amp; Đặt giao hàng trực tiếp</h2>' +
             renderGuestCheckoutView() +
-            (allowSwitch ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>' : '') +
+            (allowSwitch && urlWantsStaffPortal() ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>' : '') +
           '</section>'
         );
       }
@@ -1535,7 +1627,7 @@
             '<button type="button" class="mn-btn mn-outline" data-action="guest-panel-mode" data-mode="checkout">Mở giỏ hàng &amp; Đặt ngay →</button>' +
             '<h3 class="mn-mt">' + esc(t('asideTitle')) + '</h3>' +
             '<p>' + esc(t('asideDesc')) + '</p>' +
-            (allowSwitch
+            (allowSwitch && urlWantsStaffPortal()
               ? '<p class="mn-mt"><button type="button" class="mn-link" data-action="switch-portal-mode" data-mode="staff">' + esc(t('portalTabStaff')) + ' →</button></p>'
               : '') +
           '</aside>' +
@@ -1608,18 +1700,19 @@
     const isAcc = staffHasRole('ACCOUNTANT');
 
     let nav = '';
-    if (isAdmin || isSales || isWh || isAcc) nav += '<button type="button" data-staff="overview">📊 Tổng quan</button>';
-    if (isAdmin || isSales) nav += '<button type="button" data-staff="create-order">⚡ Bán hàng POS</button>';
-    if (isAdmin || isSales || isWh) nav += '<button type="button" data-staff="orders">Đơn hàng</button>';
-    if (isAdmin || isWh || isSales) nav += '<button type="button" data-staff="inventory">Kho &amp; Tồn</button>';
-    if (isAdmin || isWh || isDriver) nav += '<button type="button" data-staff="shipments">Giao vận</button>';
-    if (isAdmin || isAcc || isSales || isWh) nav += '<button type="button" data-staff="debt-handover">📋 Công nợ &amp; Bàn giao <span id="mn-nav-debt-badge" class="mn-pill" hidden></span></button>';
-    if (isAdmin || isAcc) nav += '<button type="button" data-staff="finance">Kế toán &amp; VAT</button>';
-    if (isAdmin || isSales || isWh || isDriver || isAcc) nav += '<button type="button" data-staff="operations">📅 Vận hành &amp; KPI</button>';
+    if (isAdmin || isSales || isWh || isAcc) nav += '<button type="button" data-staff="overview">' + mnIcon('chart') + 'Tổng quan</button>';
+    if (isAdmin || isSales) nav += '<button type="button" data-staff="create-order">' + mnIcon('zap') + 'Bán hàng POS</button>';
+    if (isAdmin || isSales || isWh) nav += '<button type="button" data-staff="orders">' + mnIcon('orders') + 'Đơn hàng</button>';
+    if (isAdmin || isWh || isSales) nav += '<button type="button" data-staff="inventory">' + mnIcon('box') + 'Kho &amp; Tồn</button>';
+    if (isAdmin || isWh || isDriver) nav += '<button type="button" data-staff="shipments">' + mnIcon('truck') + 'Giao vận</button>';
+    if (isAdmin || isAcc || isSales || isWh) nav += '<button type="button" data-staff="debt-handover">' + mnIcon('clipboard') + 'Công nợ &amp; Bàn giao <span id="mn-nav-debt-badge" class="mn-pill" hidden></span></button>';
+    if (isAdmin || isAcc) nav += '<button type="button" data-staff="finance">' + mnIcon('wallet') + 'Kế toán &amp; VAT</button>';
+    if (isAdmin || isSales || isWh || isDriver || isAcc) nav += '<button type="button" data-staff="operations">' + mnIcon('calendar') + 'Vận hành &amp; KPI</button>';
     if (isAdmin) {
-      nav += '<button type="button" data-staff="catalog-admin">Danh mục, Giá &amp; KM</button>';
-      nav += '<button type="button" data-staff="users">Hệ thống &amp; CRM</button>';
+      nav += '<button type="button" data-staff="catalog-admin">' + mnIcon('tag') + 'Danh mục, Giá &amp; KM</button>';
+      nav += '<button type="button" data-staff="users">' + mnIcon('users') + 'Hệ thống &amp; CRM</button>';
     }
+    const isCompact = loadStaffDensity() === 'compact';
 
     return (
       '<section class="mn-welcome">' +
@@ -1630,6 +1723,7 @@
         '</div>' +
         '<div class="mn-sync-bar">' +
           '<span id="mn-sync-pill" class="mn-sync-pill" hidden></span>' +
+          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="toggle-staff-density" aria-pressed="' + (isCompact ? 'true' : 'false') + '" title="Chuyển mật độ bảng Thoáng (44px) / Gọn (34px)">' + mnIcon('density') + (isCompact ? 'Bảng: Gọn' : 'Bảng: Thoáng') + '</button>' +
           '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="force-refresh-tab" title="Đồng bộ dữ liệu mới nhất">↻ Làm mới</button>' +
           '<button type="button" class="mn-btn mn-outline" data-action="logout-staff">Đăng xuất</button>' +
         '</div>' +
@@ -1856,7 +1950,7 @@
                 (totalGrams > 0 || totalCartons > 0 ? '<p class="mn-muted" style="margin:6px 0 0;font-size:12.5px;">Quy đổi đóng gói: ' + (totalCartons > 0 ? (Math.round(totalCartons * 100) / 100) + ' thùng · ' : '') + (totalGrams > 0 ? '~' + (Math.round(totalGrams / 100) / 10) + ' kg' : '') + '</p>' : '') +
                 (tierTips.length ? '<p style="margin:6px 0 0;font-size:12.5px;color:#0f766e;">💡 Gợi ý giá sỉ: ' + esc(tierTips.slice(0, 2).join(' · ')) + '</p>' : '') +
               '</div>' +
-              '<div class="mn-table-wrap"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · ĐVT · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
+              '<div class="mn-table-wrap mn-cart-responsive-table"><table><thead><tr><th>' + esc(t('colProduct')) + '</th><th>SKU · ĐVT · Quy cách</th><th>' + esc(t('colQty')) + '</th><th>Đơn giá / Tạm tính</th><th></th></tr></thead><tbody>' +
               rows.map((x, i) => {
                 const prod = state.products.find(pr => pr.productId === x.productId) || {};
                 const unitOpts = Array.isArray(prod.unitOptions) ? prod.unitOptions : [];
@@ -3432,6 +3526,12 @@
     });
     window.__mnLastOverviewReport = { orders, byStatus, lowStock };
 
+    const invBalances = inv ? (inv.balances || []) : [];
+    const healthyStockPct = invBalances.length ? Math.round(((invBalances.length - lowStock.length) / invBalances.length) * 100) : 100;
+    const orderConfirmPct = nonCancelled.length ? Math.round(((nonCancelled.length - draftOrders.length) / nonCancelled.length) * 100) : 100;
+    const debtAssignedTotal = Number(dSum.totalAssignedAmount || 0);
+    const debtCollectedPct = debtAssignedTotal > 0 ? Math.min(100, Math.round(((debtAssignedTotal - Number(dSum.totalRemainingAmount || 0)) / debtAssignedTotal) * 100)) : 100;
+
     p.innerHTML =
       kpiStrip([
         { label: 'Doanh số hôm nay (' + todayOrders.length + ' đơn)', value: money(todayRevenue) },
@@ -3439,12 +3539,29 @@
         { label: 'SKU sắp hết / âm tồn (≤5)', value: lowStock.length },
         { label: canFin ? 'VAT chờ duyệt · Phiếu dư' : 'Tổng đơn gần nhất', value: canFin ? (pendVat.length + ' VAT · ' + unallocRcts.length + ' PT') : orders.length }
       ]) +
+      '<div class="mn-bullet-grid" role="region" aria-label="Chỉ số hiệu suất vận hành (Bullet KPIs)">' +
+        '<div class="mn-bullet-card">' +
+          '<div class="mn-bullet-head"><span>Tỷ lệ đơn đã duyệt xử lý</span><strong>' + orderConfirmPct + '%</strong></div>' +
+          '<div class="mn-bullet-meta">' + (nonCancelled.length - draftOrders.length) + ' / ' + nonCancelled.length + ' đơn hợp lệ · Mục tiêu: 95%</div>' +
+          '<div class="mn-bullet-track" role="progressbar" aria-valuenow="' + orderConfirmPct + '" aria-valuemin="0" aria-valuemax="100"><div class="mn-bullet-fill' + (orderConfirmPct < 80 ? ' is-warn' : '') + '" style="width:' + orderConfirmPct + '%"></div><span class="mn-bullet-marker" style="left:95%" title="Mục tiêu 95%"></span></div>' +
+        '</div>' +
+        (canInv ? '<div class="mn-bullet-card">' +
+          '<div class="mn-bullet-head"><span>Độ phủ SKU đủ tồn an toàn (>5)</span><strong>' + healthyStockPct + '%</strong></div>' +
+          '<div class="mn-bullet-meta">' + (invBalances.length - lowStock.length) + ' / ' + invBalances.length + ' dòng tồn · Cảnh báo: ' + lowStock.length + ' SKU</div>' +
+          '<div class="mn-bullet-track" role="progressbar" aria-valuenow="' + healthyStockPct + '" aria-valuemin="0" aria-valuemax="100"><div class="mn-bullet-fill' + (healthyStockPct < 75 ? ' is-bad' : (healthyStockPct < 90 ? ' is-warn' : '')) + '" style="width:' + healthyStockPct + '%"></div><span class="mn-bullet-marker" style="left:90%" title="Ngưỡng an toàn 90%"></span></div>' +
+        '</div>' : '') +
+        (canDebt ? '<div class="mn-bullet-card">' +
+          '<div class="mn-bullet-head"><span>Tiến độ thu hồi phiếu nợ bàn giao</span><strong>' + debtCollectedPct + '%</strong></div>' +
+          '<div class="mn-bullet-meta">Còn phải thu: ' + money(dSum.totalRemainingAmount || 0) + ' · Quá hạn: ' + Number(dSum.overdueSlips || 0) + ' phiếu</div>' +
+          '<div class="mn-bullet-track" role="progressbar" aria-valuenow="' + debtCollectedPct + '" aria-valuemin="0" aria-valuemax="100"><div class="mn-bullet-fill' + (Number(dSum.overdueSlips || 0) > 0 ? ' is-warn' : '') + '" style="width:' + debtCollectedPct + '%"></div><span class="mn-bullet-marker" style="left:85%" title="Mục tiêu thu hồi 85%"></span></div>' +
+        '</div>' : '') +
+      '</div>' +
       '<div class="mn-panel-title">' +
         '<div><h3>Tổng quan vận hành &amp; Báo cáo nhanh</h3><p>Theo dõi nhanh đơn cần duyệt, cảnh báo tồn kho và phân tích cuối ngày chuẩn KiotViet</p></div>' +
         '<div class="mn-actions-row">' +
-          '<button type="button" class="mn-btn mn-outline" data-action="overview-export-csv">📥 Xuất báo cáo CSV</button>' +
-          (canDebt ? '<button type="button" class="mn-btn mn-outline" data-staff="debt-handover">📋 Phiếu nợ bàn giao' + (dSum.pendingAcceptSlips ? ' (' + dSum.pendingAcceptSlips + ' chờ nhận)' : '') + '</button>' : '') +
-          (staffHasRole('ADMIN') || staffHasRole('SALES') ? '<button type="button" class="mn-btn mn-primary" data-staff="create-order">⚡ Mở POS bán hàng</button>' : '') +
+          '<button type="button" class="mn-btn mn-outline" data-action="overview-export-csv">' + mnIcon('download') + 'Xuất báo cáo CSV</button>' +
+          (canDebt ? '<button type="button" class="mn-btn mn-outline" data-staff="debt-handover">' + mnIcon('clipboard') + 'Phiếu nợ bàn giao' + (dSum.pendingAcceptSlips ? ' (' + dSum.pendingAcceptSlips + ' chờ nhận)' : '') + '</button>' : '') +
+          (staffHasRole('ADMIN') || staffHasRole('SALES') ? '<button type="button" class="mn-btn mn-primary" data-staff="create-order">' + mnIcon('zap') + 'Mở POS bán hàng</button>' : '') +
         '</div>' +
       '</div>' +
       (canDebt && (dSum.totalSlips > 0 || dSum.pendingAcceptSlips > 0)
@@ -5149,6 +5266,7 @@
       if (f === 'ACTIVE' && !['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) return false;
       if (f === 'OVERDUE' && !s.isOverdue) return false;
       if (f === 'DUE_TODAY' && !s.isDueToday) return false;
+      if (f === 'NO_PROOF' && (Number(s.proofCount || 0) > 0 || s.proofUrl || ['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus))) return false;
       if (f === 'COLLECTION_SUBMITTED' && s.slipStatus !== 'COLLECTION_SUBMITTED') return false;
       if (f === 'DISPUTED' && s.slipStatus !== 'DISPUTED') return false;
       if (f === 'SETTLED' && s.slipStatus !== 'SETTLED') return false;
@@ -5156,6 +5274,210 @@
       if (q && !filterMatch([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.lastContactNote, s.notes].join(' '), q)) return false;
       return true;
     });
+  }
+
+  function proofFallbackUrl(raw, width = 1200) {
+    const did = extractDriveId(raw);
+    const base = (typeof MN_BACKEND2_API !== 'undefined' && MN_BACKEND2_API.baseUrl) ? String(MN_BACKEND2_API.baseUrl).trim() : '';
+    if (!did || !base) return '';
+    try {
+      const u = new URL(base);
+      u.searchParams.set('action', 'media');
+      u.searchParams.set('id', did);
+      u.searchParams.set('w', String(Math.max(80, Math.min(2000, Math.floor(Number(width) || 1200)))));
+      return u.toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function proofDriveViewUrl(raw) {
+    const did = extractDriveId(raw);
+    return did ? ('https://drive.google.com/file/d/' + encodeURIComponent(did) + '/view') : '';
+  }
+
+  function renderProofThumbImg(rawUrl, width, cls, alt) {
+    const safeRaw = safeImageUrl(rawUrl);
+    if (!safeRaw) return '';
+    const primary = fastImageUrl(safeRaw, width) || safeRaw;
+    const fb = proofFallbackUrl(safeRaw, width);
+    return '<img class="' + esc(cls || 'mn-proof-thumb') + '" src="' + esc(primary) + '"' +
+      (fb && fb !== primary ? ' data-fallback-src="' + esc(fb) + '"' : '') +
+      ' alt="' + esc(alt || 'Ảnh chứng từ công nợ') + '" loading="lazy">';
+  }
+
+  function renderDebtPhotoStrip(stripSel) {
+    const box = $(stripSel || '#mn-debt-modal-photo-strip');
+    if (!box) return;
+    const photos = state.debtModalPhotos || [];
+    if (!photos.length) {
+      box.innerHTML = '<small class="mn-muted">Chưa có ảnh nào được chọn. Kéo thả, bấm chọn / chụp ảnh hoặc dán <b>Ctrl+V</b>.</small>';
+      return;
+    }
+    box.innerHTML = photos.map((ph, idx) =>
+      '<div class="mn-debt-photo-chip">' +
+        renderProofThumbImg(ph.url, 220, 'mn-debt-photo-chip-img', ph.name || ('Ảnh ' + (idx + 1))) +
+        '<button type="button" class="mn-debt-photo-rm" data-action="debt-remove-staged-photo" data-idx="' + idx + '" aria-label="Gỡ ảnh">✕</button>' +
+        '<span class="mn-debt-photo-cap">' + (idx === 0 ? 'Ảnh chính' : ('#' + (idx + 1))) + '</span>' +
+      '</div>'
+    ).join('');
+  }
+
+  async function uploadDebtProofFiles(files, subKey, stripSel, statusSel) {
+    const list = Array.from(files || []).filter(f => f && String(f.type || '').startsWith('image/'));
+    if (!list.length) return;
+    const stEl = $(statusSel || '#mn-debt-modal-upload-status');
+    state.debtModalUploading = true;
+    let done = 0;
+    try {
+      for (const f of list) {
+        if (stEl) stEl.textContent = 'Đang nén & tải ảnh ' + (done + 1) + '/' + list.length + ' lên Google Drive…';
+        const res = await uploadDriveMediaAsset(f, { scope: 'proofs', subKey: subKey || ('debt-' + localIsoDate()), maxPx: 1400 });
+        const url = (res && res.cdnUrl) || '';
+        const fid = (res && res.file && res.file.file_id) || '';
+        if (url) {
+          state.debtModalPhotos.push({ fileId: fid, url, name: f.name || ('proof-' + Date.now() + '.webp') });
+          renderDebtPhotoStrip(stripSel);
+        }
+        done += 1;
+      }
+      if (stEl) stEl.textContent = '✓ Đã tải xong ' + done + ' ảnh lên Google Drive!';
+      note('Đã tải ' + done + ' ảnh chứng từ lên Google Drive.');
+    } catch (err) {
+      if (stEl) stEl.textContent = '✕ Lỗi tải ảnh: ' + ((err && err.message) || 'Thử lại');
+      note((err && err.message) || 'Lỗi tải ảnh chứng từ', true);
+    } finally {
+      state.debtModalUploading = false;
+    }
+  }
+
+  function debtDropzoneHtml(subKey) {
+    return (
+      '<div class="mn-debt-dropzone" data-debt-paste-zone="1" data-subkey="' + esc(subKey) + '">' +
+        '<div class="mn-debt-dropzone-head">' +
+          '<strong>📷 Tải / Chụp ảnh phiếu công nợ &amp; chứng từ</strong>' +
+          '<small class="mn-muted">Hỗ trợ nhiều ảnh · kéo thả · dán <b>Ctrl+V</b> · tự nén WebP lên Google Drive</small>' +
+        '</div>' +
+        '<div class="mn-row-actions">' +
+          '<label class="mn-btn mn-primary mn-btn-sm" style="cursor:pointer;">🖼 Chọn nhiều ảnh<input type="file" accept="image/*" multiple class="mn-debt-multi-upload" data-subkey="' + esc(subKey) + '" hidden></label>' +
+          '<label class="mn-btn mn-outline mn-btn-sm" style="cursor:pointer;">📸 Chụp từ Camera<input type="file" accept="image/*" capture="environment" class="mn-debt-multi-upload" data-subkey="' + esc(subKey) + '" hidden></label>' +
+          '<span id="mn-debt-modal-upload-status" class="mn-muted" style="font-size:12px;"></span>' +
+        '</div>' +
+        '<div id="mn-debt-modal-photo-strip" class="mn-debt-photo-strip mn-mt-sm"></div>' +
+      '</div>'
+    );
+  }
+
+  function openDebtQuickEntryModal() {
+    const ws = state.debtWorkspace || {};
+    const isDispatch = !!ws.canDispatch;
+    const isSelfClaim = !isDispatch && !!ws.canSelfClaim;
+    const salesUsers = ws.salesUsers || [];
+    const today = localIsoDate(new Date());
+    const defaultDue = localIsoDate(new Date(Date.now() + 15 * 86400000));
+    const myUserId = state.staff && state.staff.user ? String(state.staff.user.userId || '') : '';
+    const defaultSalesId = (salesUsers.find(u => String(u.userId) === myUserId) || salesUsers[0] || {}).userId || '';
+
+    const custMap = {};
+    (ws.slips || []).forEach(s => {
+      const nm = String(s.customerName || '').trim();
+      if (nm && !custMap[nm.toLocaleLowerCase('vi')]) custMap[nm.toLocaleLowerCase('vi')] = { name: nm, phone: s.customerPhone || '' };
+    });
+    (state.crmCustomersCache || []).forEach(c => {
+      const nm = String(c.customer_name || c.customerName || '').trim();
+      if (nm && !custMap[nm.toLocaleLowerCase('vi')]) custMap[nm.toLocaleLowerCase('vi')] = { name: nm, phone: c.phone || '' };
+    });
+    const custList = Object.values(custMap).slice(0, 200);
+    window.__mnDebtCustLookup = custMap;
+
+    state.debtModalPhotos = [];
+    openModal('📷 Nhập nhanh phiếu công nợ & Tải hình chứng từ',
+      '<form class="mn-form-grid" data-form="debt-quick-create">' +
+        '<input type="hidden" name="self_claim" value="' + (isSelfClaim ? '1' : '0') + '">' +
+        '<datalist id="mn-debt-cust-datalist">' + custList.map(c => '<option value="' + esc(c.name) + '"></option>').join('') + '</datalist>' +
+        '<label>Tên khách hàng <span class="mn-req-star">*</span><input id="mn-debt-quick-cust" name="customer_name" list="mn-debt-cust-datalist" required placeholder="Gõ tên khách / chọn từ gợi ý"></label>' +
+        '<label>Số điện thoại<input id="mn-debt-quick-phone" name="customer_phone" type="tel" placeholder="VD: 0901234567"></label>' +
+        '<label>Số tiền công nợ (VND) <span class="mn-req-star">*</span><input id="mn-debt-quick-amt" name="assigned_amount" type="number" min="1" step="1" required placeholder="VD: 2500000"><small id="mn-debt-quick-amt-fmt" class="mn-muted" style="color:#0f766e;font-weight:700;"></small></label>' +
+        '<label>Mã phiếu giấy (bỏ trống tự sinh)<input name="slip_code" placeholder="VD: PN-261229-01"></label>' +
+        '<label>Ngày phiếu<input name="slip_date" type="date" value="' + esc(today) + '" required></label>' +
+        '<label>Hạn thanh toán<input id="mn-debt-quick-due" name="due_date" type="date" value="' + esc(defaultDue) + '">' +
+          '<span class="mn-debt-quick-chips">' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-quick-due" data-days="7">+7 ngày</button>' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-quick-due" data-days="15">+15 ngày</button>' +
+            '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-quick-due" data-days="30">+30 ngày</button>' +
+          '</span>' +
+        '</label>' +
+        '<label>Người giao hàng / Thủ kho<input name="deliverer_name" placeholder="VD: Anh Hùng giao"></label>' +
+        (isDispatch
+          ? '<label>Nhân viên theo dõi<select name="assigned_sales_user_id" required>' +
+              salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (String(u.userId) === String(defaultSalesId) ? ' selected' : '') + '>' + esc(u.fullName + (u.phone ? ' · ' + u.phone : '')) + '</option>').join('') +
+            '</select></label>'
+          : '<input type="hidden" name="assigned_sales_user_id" value="' + esc(myUserId) + '">') +
+        '<div class="mn-span-2">' + debtDropzoneHtml('quick-' + today) + '</div>' +
+        '<label class="mn-span-2">Ghi chú phiếu công nợ<textarea name="notes" rows="2" placeholder="VD: Phiếu giấy giao sáng nay, khách hẹn cuối tháng CK..."></textarea></label>' +
+        (isDispatch ? '<label class="mn-span-2" style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="auto_accept" value="1" checked> Đưa vào danh sách theo dõi ngay (không chờ Sale bấm nhận)</label>' : '') +
+        '<button class="mn-btn mn-primary mn-span-2" style="min-height:46px;font-size:15px;" type="submit">💾 Lưu phiếu công nợ &amp; Ảnh chứng từ</button>' +
+      '</form>'
+    );
+    renderDebtPhotoStrip('#mn-debt-modal-photo-strip');
+  }
+
+  function openDebtProofGalleryModal(slipId, activeIdx = 0) {
+    const ws = state.debtWorkspace || {};
+    const slip = (ws.slips || []).find(s => String(s.handoverSlipId) === String(slipId));
+    if (!slip) return;
+    const gallery = Array.isArray(slip.proofGallery) && slip.proofGallery.length
+      ? slip.proofGallery
+      : (slip.proofUrl ? [{ url: slip.proofUrl, fileId: slip.proofFileId || '', eventType: 'SLIP_PROOF', eventAt: slip.updatedAt || '', eventByName: slip.assignedSalesName || '', note: 'Ảnh chứng từ' }] : []);
+    const idx = Math.max(0, Math.min(Math.max(0, gallery.length - 1), Number(activeIdx) || 0));
+    const cur = gallery[idx] || null;
+    const driveView = cur ? proofDriveViewUrl(cur.url) : '';
+    const canAttach = !!(ws.canTrack || ws.canManage || ws.canCollect);
+
+    state.debtModalPhotos = [];
+    const viewerHtml = cur
+      ? '<div class="mn-debt-lightbox-stage">' +
+          (gallery.length > 1 ? '<button type="button" class="mn-btn mn-outline mn-btn-sm mn-lb-nav" data-action="debt-proof-gallery" data-id="' + esc(slip.handoverSlipId) + '" data-idx="' + ((idx - 1 + gallery.length) % gallery.length) + '">◀</button>' : '') +
+          '<div class="mn-debt-lightbox-frame">' + renderProofThumbImg(cur.url, 1400, 'mn-debt-lightbox-img', slip.slipCode) + '</div>' +
+          (gallery.length > 1 ? '<button type="button" class="mn-btn mn-outline mn-btn-sm mn-lb-nav" data-action="debt-proof-gallery" data-id="' + esc(slip.handoverSlipId) + '" data-idx="' + ((idx + 1) % gallery.length) + '">▶</button>' : '') +
+        '</div>' +
+        '<div class="mn-actions-row mn-mt-sm" style="justify-content:space-between;">' +
+          '<div style="font-size:12.5px;"><strong>' + esc(debtEventLabel(cur.eventType)) + '</strong> (' + (idx + 1) + '/' + gallery.length + ')<br>' +
+            '<small class="mn-muted">' + esc(shortDate(cur.eventAt)) + ' · ' + esc(cur.eventByName || '') + (cur.note ? ' — ' + esc(cur.note) : '') + '</small></div>' +
+          '<div class="mn-row-actions">' +
+            '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(safeImageUrl(cur.url)) + '" target="_blank" rel="noopener noreferrer">↗ Mở ảnh gốc</a>' +
+            (driveView ? '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(driveView) + '" target="_blank" rel="noopener noreferrer">📁 Google Drive</a>' : '') +
+          '</div>' +
+        '</div>' +
+        (gallery.length > 1
+          ? '<div class="mn-debt-lightbox-rail mn-mt-sm">' + gallery.map((g, gi) =>
+              '<button type="button" class="mn-debt-rail-btn' + (gi === idx ? ' is-active' : '') + '" data-action="debt-proof-gallery" data-id="' + esc(slip.handoverSlipId) + '" data-idx="' + gi + '">' +
+                renderProofThumbImg(g.url, 140, 'mn-debt-rail-img', 'Ảnh ' + (gi + 1)) +
+              '</button>'
+            ).join('') + '</div>'
+          : '')
+      : '<p class="mn-empty">Phiếu công nợ #' + esc(slip.slipCode) + ' chưa có ảnh chứng từ nào. Tải ảnh ngay bên dưới!</p>';
+
+    const attachHtml = canAttach
+      ? '<form class="mn-form-grid mn-mt" data-form="debt-attach-proofs" style="border-top:1px solid var(--mn-line);padding-top:12px;">' +
+          '<input type="hidden" name="handover_slip_id" value="' + esc(slip.handoverSlipId) + '">' +
+          '<div class="mn-span-2">' + debtDropzoneHtml('slip-' + slip.slipCode) + '</div>' +
+          '<div class="mn-span-2 mn-debt-quick-chips">' +
+            ['Ảnh phiếu nợ gốc', 'Bill chuyển khoản', 'Ảnh Zalo hẹn trả', 'Biên nhận đã ký'].map(txt =>
+              '<button type="button" class="mn-debt-pill" data-action="debt-fill-note" data-target="mn-debt-attach-note" data-note="' + esc(txt) + '">' + esc(txt) + '</button>'
+            ).join('') +
+          '</div>' +
+          '<label class="mn-span-2">Ghi chú ảnh chứng từ<input id="mn-debt-attach-note" name="note" placeholder="VD: Ảnh phiếu giấy bản gốc có chữ ký khách"></label>' +
+          '<label class="mn-span-2" style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="set_as_primary_proof" value="1"' + (!gallery.length ? ' checked' : '') + '> Đặt ảnh đầu tiên làm ảnh đại diện phiếu</label>' +
+          '<button class="mn-btn mn-primary mn-span-2" type="submit">💾 Lưu ảnh vào phiếu #' + esc(slip.slipCode) + '</button>' +
+        '</form>'
+      : '';
+
+    openModal('🖼 Hồ sơ ảnh chứng từ · #' + slip.slipCode + ' (' + gallery.length + ' ảnh)',
+      '<div class="mn-address mn-mb"><strong>' + esc(slip.customerName) + '</strong> · Còn thu: <strong style="color:#b91c1c;">' + money(slip.remainingAmount) + '</strong></div>' +
+      viewerHtml + attachHtml
+    );
+    if (canAttach) renderDebtPhotoStrip('#mn-debt-modal-photo-strip');
   }
 
   function renderDebtAgeBadge(s) {
@@ -5262,6 +5584,7 @@
       DUE_TODAY: allSlips.filter(s => s.isDueToday).length,
       COLLECTION_SUBMITTED: allSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length,
       DISPUTED: allSlips.filter(s => s.slipStatus === 'DISPUTED').length,
+      NO_PROOF: allSlips.filter(s => !(Number(s.proofCount || 0) > 0 || s.proofUrl) && !['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus)).length,
       SETTLED: allSlips.filter(s => s.slipStatus === 'SETTLED').length,
       RETURNED: allSlips.filter(s => ['RETURNED', 'CANCELLED'].includes(s.slipStatus)).length
     };
@@ -5343,7 +5666,7 @@
                 '<div class="mn-debt-card-actions">' +
                   (s.customerPhone ? '<a class="mn-btn mn-outline mn-btn-sm" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 Gọi</a>' : '') +
                   '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '">💬 Zalo</button>' +
-                  (s.proofUrl ? '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">🖼 Ảnh</a>' : '') +
+                  '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">' + (Number(s.proofCount || 0) > 0 ? ('🖼 Ảnh (' + Number(s.proofCount) + ')') : '📷 + Ảnh') + '</button>' +
                   renderDebtSlipActionsHtml(s, ws, isMgr) +
                 '</div>' +
               '</article>';
@@ -5379,7 +5702,12 @@
                   (s.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(s.customerPhone) + '</a>' : '') +
                   '<div class="mn-row-actions mn-mt-sm">' +
                     '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '" title="Copy mẫu tin nhắn nhắc công nợ gửi Zalo">💬 Zalo</button>' +
-                    (s.proofUrl ? '<a class="mn-btn mn-outline mn-btn-sm" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">🖼 Chứng từ</a>' : '') +
+                    (s.proofUrl
+                      ? '<button type="button" class="mn-debt-thumb-btn" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '" title="Xem toàn bộ ảnh chứng từ">' +
+                          renderProofThumbImg(s.proofUrl, 120, 'mn-debt-thumb-mini', s.slipCode) +
+                          '<small style="padding-right:4px;font-weight:700;">' + Number(s.proofCount || 1) + '</small>' +
+                        '</button>'
+                      : '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">📷 + Ảnh</button>') +
                   '</div>' +
                 '</td>' +
                 '<td>' +
@@ -5416,8 +5744,9 @@
           '<button type="button" class="mn-btn ' + (viewMode === 'cards' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="cards">📱 Thẻ</button>' +
           '<button type="button" class="mn-btn ' + (viewMode === 'table' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="table">📋 Bảng</button>' +
           '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-export-csv">📥 Xuất CSV (<span id="mn-debt-csv-count">' + filtered.length + '</span>)</button>' +
-          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
-          (ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Bàn giao phiếu mới</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
+          (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Bàn giao theo đợt</button>' : '') +
         '</div>' +
       '</div>' +
       '<div class="mn-debt-filter-bar">' +
@@ -5426,6 +5755,7 @@
         pill('ACTIVE', '📌 Đang theo dõi', cnt.ACTIVE, false) +
         pill('OVERDUE', '🔥 Quá hạn', cnt.OVERDUE, true) +
         pill('DUE_TODAY', '⏰ Hẹn hôm nay', cnt.DUE_TODAY, false) +
+        pill('NO_PROOF', '📷 Chưa có ảnh', cnt.NO_PROOF, false) +
         pill('COLLECTION_SUBMITTED', '⏳ Chờ KT duyệt', cnt.COLLECTION_SUBMITTED, false) +
         pill('DISPUTED', '⚠️ Lệch / Khiếu nại', cnt.DISPUTED, true) +
         pill('SETTLED', '✅ Đã thu đủ', cnt.SETTLED, false) +
@@ -5456,8 +5786,9 @@
         '<div><h4>Danh sách đợt bàn giao phiếu công nợ (' + batches.length + ')</h4>' +
           '<p>Quản lý tiến độ tiếp nhận (Thủ kho/KT giao &amp; Sale tự nhận từ kho), in biên bản 2 bên và điều phối</p></div>' +
         '<div class="mn-row-actions">' +
-          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
-          (ws.canDispatch ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Tạo đợt bàn giao mới</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
+          (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Tạo đợt bàn giao mới</button>' : '') +
         '</div>' +
       '</div>' +
       (batches.length
@@ -5739,6 +6070,40 @@
     );
   }
 
+  function renderDebtHandoverCustomersSubtab(ws) {
+    const rows = ws.customerSummaries || [];
+    const cq = String(state.debtCustQuery || '').trim();
+    const filtered = cq ? rows.filter(r => filterMatch([r.customerName, r.customerPhone].join(' '), cq)) : rows;
+    return (
+      '<div class="mn-panel-title">' +
+        '<div><h4>Công nợ tổng hợp theo Khách hàng (' + filtered.length + ' / ' + rows.length + ')</h4>' +
+          '<p>Tổng hợp toàn bộ phiếu nợ, số tiền đã thu/còn lại, hạn gần nhất và ảnh chứng từ theo từng khách hàng</p></div>' +
+        '<div class="mn-row-actions">' +
+          '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh phiếu &amp; Ảnh</button>' : '') +
+        '</div>' +
+      '</div>' +
+      (filtered.length
+        ? '<div class="mn-table-wrap"><table><thead><tr>' +
+            '<th>Khách hàng &amp; Liên hệ</th><th>Số phiếu</th><th>Quá hạn · Hạn gần nhất</th><th>Tổng nợ</th><th>Đã thu</th><th>Còn phải thu</th><th>Ảnh CT</th><th>Thao tác</th>' +
+          '</tr></thead><tbody>' +
+          filtered.map(r =>
+            '<tr data-debt-cust-row="1">' +
+              '<td><strong>' + esc(r.customerName) + '</strong>' + (r.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(r.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(r.customerPhone) + '</a>' : '') + '</td>' +
+              '<td><strong>' + r.totalSlips + '</strong><br><small>Mở: ' + r.openSlips + ' · Xong: ' + r.settledSlips + '</small></td>' +
+              '<td>' + (r.overdueSlips ? '<span class="mn-badge mn-badge-bad">Quá hạn ' + r.overdueSlips + ' phiếu (' + r.maxOverdueDays + 'n)</span>' : '<span class="mn-badge mn-badge-ok">Đúng hạn</span>') + (r.nextDueDate ? '<br><small>Hạn kế: ' + esc(r.nextDueDate) + '</small>' : '') + '</td>' +
+              '<td>' + money(r.totalActualAmount) + '</td>' +
+              '<td style="color:#047857;"><strong>' + money(r.totalCollectedAmount) + '</strong><br><small>' + r.collectionRatePct + '%</small></td>' +
+              '<td><strong style="color:' + (r.totalRemainingAmount > 0 ? '#b91c1c' : '#047857') + ';">' + money(r.totalRemainingAmount) + '</strong>' + (r.totalPendingSubmitAmount > 0 ? '<br><small style="color:#b45309;">Chờ duyệt: ' + money(r.totalPendingSubmitAmount) + '</small>' : '') + '</td>' +
+              '<td>' + (r.latestProofUrl ? renderProofThumbImg(r.latestProofUrl, 100, 'mn-debt-thumb-mini', r.customerName) + '<small>' + Number(r.proofCount || 0) + ' ảnh</small>' : '<small class="mn-muted">Chưa có</small>') + '</td>' +
+              '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-filter-customer" data-name="' + esc(r.customerName) + '">👁 Xem phiếu</button></td>' +
+            '</tr>'
+          ).join('') +
+          '</tbody></table></div>'
+        : '<p class="mn-empty">Chưa có dữ liệu công nợ theo khách hàng khớp bộ lọc.</p>')
+    );
+  }
+
   async function renderStaffDebtHandoverTab(p, seq = state.staffLoadSeq, keepCache = false) {
     const ws = await ensureDebtWorkspace(!keepCache);
     if (seq !== state.staffLoadSeq) return;
@@ -5748,12 +6113,12 @@
     const canDispatch = !!ws.canDispatch;
     const canSelfClaim = !!ws.canSelfClaim;
     const isWarehouseOnly = !!ws.isWarehouseOnly;
-    const defaultSub = isWarehouseOnly ? 'handover' : (isMgr ? 'batches' : 'slips');
+    const defaultSub = isWarehouseOnly ? 'handover' : 'slips';
     const allowedSubs = isWarehouseOnly
-      ? ['handover', 'batches', 'slips']
+      ? ['handover', 'batches', 'slips', 'customers']
       : (isMgr
-          ? ['slips', 'batches', 'handover', 'self-claim', 'reconcile', 'scoreboard']
-          : (canSelfClaim ? ['slips', 'self-claim', 'batches'] : ['slips', 'batches']));
+          ? ['slips', 'customers', 'batches', 'handover', 'self-claim', 'reconcile', 'scoreboard']
+          : (canSelfClaim ? ['slips', 'customers', 'self-claim', 'batches'] : ['slips', 'customers', 'batches']));
 
     let sub = state.staffSubTabs.debt || defaultSub;
     if (!allowedSubs.includes(sub)) sub = defaultSub;
@@ -5767,8 +6132,10 @@
       tabs.push({ id: 'handover', label: '📤 Giao phiếu cho Sale (' + readyDelivCount + ' đơn nợ)' });
       tabs.push({ id: 'batches', label: '📦 Đợt đã giao & Sale tự nhận (' + Number(sum.totalBatches || 0) + ')' });
       tabs.push({ id: 'slips', label: '📄 Tra cứu phiếu (' + Number(sum.totalSlips || 0) + ')' });
+      tabs.push({ id: 'customers', label: '👥 Theo khách (' + (ws.customerSummaries || []).length + ')' });
     } else {
       tabs.push({ id: 'slips', label: '📄 Phiếu nợ (' + Number(sum.totalSlips || 0) + ')' });
+      tabs.push({ id: 'customers', label: '👥 Theo khách (' + (ws.customerSummaries || []).length + ')' });
       if (canSelfClaim && !isMgr) tabs.push({ id: 'self-claim', label: '📥 Tự nhận từ Thủ kho' });
       tabs.push({ id: 'batches', label: '📦 Đợt bàn giao (' + Number(sum.totalBatches || 0) + ')' });
       if (canDispatch) tabs.push({ id: 'handover', label: '➕ Tạo bàn giao mới' });
@@ -5779,7 +6146,8 @@
     }
 
     let bodyHtml = '';
-    if (sub === 'batches') bodyHtml = renderDebtHandoverBatchesSubtab(ws, isMgr);
+    if (sub === 'customers') bodyHtml = renderDebtHandoverCustomersSubtab(ws);
+    else if (sub === 'batches') bodyHtml = renderDebtHandoverBatchesSubtab(ws, isMgr);
     else if (sub === 'handover' && canDispatch) bodyHtml = renderDebtHandoverCreateSubtab(ws, false);
     else if (sub === 'self-claim' && canSelfClaim) bodyHtml = renderDebtHandoverCreateSubtab(ws, true);
     else if (sub === 'reconcile' && isMgr) bodyHtml = renderDebtHandoverReconcileSubtab(ws);
@@ -7366,6 +7734,16 @@
       return;
     }
 
+    if (act === 'toggle-staff-density') {
+      const next = loadStaffDensity() === 'compact' ? 'comfortable' : 'compact';
+      try { localStorage.setItem(STAFF_DENSITY_KEY, next); } catch (_) {}
+      const sh = $('.mn-shell', host() || document);
+      if (sh) sh.classList.toggle('is-compact', next === 'compact');
+      a.setAttribute('aria-pressed', next === 'compact' ? 'true' : 'false');
+      a.innerHTML = mnIcon('density') + (next === 'compact' ? 'Bảng: Gọn' : 'Bảng: Thoáng');
+      return;
+    }
+
     if (act === 'force-refresh-tab') {
       await task(a, async () => {
         if (state.view === 'staff' && state.staff) await loadStaff(state.activeStaffTab, { forceRefresh: true });
@@ -8771,6 +9149,40 @@
       await loadStaff('debt-handover', { keepCache: true });
       return;
     }
+    if (act === 'debt-quick-entry-modal') {
+      openDebtQuickEntryModal();
+      return;
+    }
+    if (act === 'debt-proof-gallery') {
+      openDebtProofGalleryModal(a.dataset.id, Number(a.dataset.idx) || 0);
+      return;
+    }
+    if (act === 'debt-remove-staged-photo') {
+      const idx = Number(a.dataset.idx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < state.debtModalPhotos.length) {
+        state.debtModalPhotos.splice(idx, 1);
+        renderDebtPhotoStrip('#mn-debt-modal-photo-strip');
+      }
+      return;
+    }
+    if (act === 'debt-set-date-offset') {
+      const tgt = document.getElementById(a.dataset.target || '');
+      if (tgt) tgt.value = localIsoDate(new Date(Date.now() + (Number(a.dataset.days) || 0) * 86400000));
+      return;
+    }
+    if (act === 'debt-fill-note') {
+      const tgt = document.getElementById(a.dataset.target || '');
+      if (tgt) tgt.value = a.dataset.note || '';
+      return;
+    }
+    if (act === 'debt-filter-customer') {
+      state.debtQuery = a.dataset.name || '';
+      state.debtSlipFilter = 'ALL';
+      state.debtBatchFilter = '';
+      state.staffSubTabs.debt = 'slips';
+      await loadStaff('debt-handover', { keepCache: true });
+      return;
+    }
     if (act === 'debt-accept-selected') {
       const ids = (state.debtSelectedSlipIds || []).slice();
       if (!ids.length) { note('Hãy tích chọn ít nhất 1 phiếu chờ nhận.', true); return; }
@@ -8933,8 +9345,18 @@
             '<option value="NO_ANSWER">📵 Không nghe máy / Chưa gặp</option>' +
             '<option value="NOTE">📝 Ghi chú theo dõi nội bộ</option>' +
           '</select></label>' +
-          '<label>Ngày khách hẹn thanh toán<input name="promised_payment_date" type="date" value="' + esc(slip.promisedPaymentDate || '') + '"></label>' +
+          '<label>Ngày khách hẹn thanh toán<input id="mn-debt-fu-promise" name="promised_payment_date" type="date" value="' + esc(slip.promisedPaymentDate || '') + '">' +
+            '<span class="mn-debt-quick-chips">' +
+              '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-fu-promise" data-days="1">Ngày mai</button>' +
+              '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-fu-promise" data-days="3">+3 ngày</button>' +
+              '<button type="button" class="mn-debt-pill" data-action="debt-set-date-offset" data-target="mn-debt-fu-promise" data-days="7">+7 ngày</button>' +
+            '</span>' +
+          '</label>' +
           '<label class="mn-span-2">Ngày nhắc thu tiếp theo<input name="next_follow_up_at" type="date" value="' + esc(slip.nextFollowUpAt || '') + '"></label>' +
+          '<input type="hidden" id="mn-debt-followup-fid" name="proof_file_id" value="">' +
+          '<label>Ảnh chụp Zalo / chứng từ hẹn trả (tùy chọn, Drive)<input type="file" accept="image/*" class="mn-inline-drive-upload" data-scope="proofs" data-subkey="followup-' + esc(slip.slipCode) + '" data-target-input="mn-debt-followup-url" data-target-file-id="mn-debt-followup-fid" data-preview="mn-debt-followup-prev"></label>' +
+          '<label>Link ảnh chứng từ (tự điền sau khi tải)<input id="mn-debt-followup-url" name="proof_url" type="url" placeholder="https://..."></label>' +
+          '<img id="mn-debt-followup-prev" class="mn-proof-thumb mn-span-2" hidden alt="Preview chứng từ theo dõi">' +
           '<label class="mn-span-2">Nội dung trao đổi / Kết quả <span class="mn-req-star">*</span><textarea name="note" rows="3" required placeholder="VD: Chị Lan hẹn thứ 6 chuyển khoản đủ 2.5 triệu..."></textarea></label>' +
           '<button class="mn-btn mn-primary mn-span-2" type="submit">Lưu nhật ký theo dõi</button>' +
         '</form>'
@@ -9080,6 +9502,12 @@
     f.dataset.submitting = '1';
     const b = $('button[type="submit"], button:not([type])', f);
     const d = Object.fromEntries(new FormData(f).entries());
+    ['phone', 'recipient_phone', 'customer_phone'].forEach(k => {
+      if (typeof d[k] === 'string' && d[k]) d[k] = d[k].trim().replace(/[\s().-]+/g, '');
+    });
+    ['sku', 'code', 'order_code', 'slip_code'].forEach(k => {
+      if (typeof d[k] === 'string' && d[k]) d[k] = d[k].trim();
+    });
 
     try {
       const ft = f.dataset.form;
@@ -9943,6 +10371,72 @@
           closeModal();
           note('Đã gửi báo chênh lệch phiếu công nợ tới Kế toán.');
           await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-quick-create') {
+          if (state.debtModalUploading) throw new Error('Ảnh chứng từ đang tải lên Drive, vui lòng đợi vài giây rồi bấm Lưu lại.');
+          const photos = (state.debtModalPhotos || []).slice();
+          const isSelfClaim = String(d.self_claim || '') === '1';
+          const autoAccept = !isSelfClaim && !!f.querySelector('[name="auto_accept"]:checked');
+          const slipPayload = {
+            slip_code: d.slip_code || '',
+            slip_date: d.slip_date || localIsoDate(new Date()),
+            due_date: d.due_date || '',
+            customer_name: d.customer_name,
+            customer_phone: d.customer_phone || '',
+            assigned_amount: Number(d.assigned_amount),
+            deliverer_name: d.deliverer_name || '',
+            notes: d.notes || '',
+            proof_file_id: photos[0] ? photos[0].fileId : '',
+            proof_url: photos[0] ? photos[0].url : '',
+            extra_proofs: photos.slice(1).map((ph, idx) => ({
+              proof_file_id: ph.fileId,
+              proof_url: ph.url,
+              note: 'Ảnh chứng từ #' + (idx + 2) + (ph.name ? (' · ' + ph.name) : '')
+            }))
+          };
+          const res = await mnBackend2StaffRequest('mnDebtHandoverCreateBatch', {
+            input: {
+              idempotency_key: f.dataset.idemKey || (f.dataset.idemKey = genKey('DHQ')),
+              self_claim: isSelfClaim,
+              auto_accept: autoAccept,
+              source_type: isSelfClaim ? 'SALES_SELF_CLAIM' : 'MANUAL',
+              assigned_sales_user_id: d.assigned_sales_user_id || '',
+              handover_date: d.slip_date || localIsoDate(new Date()),
+              due_date: d.due_date || '',
+              notes: d.notes || '',
+              manual_slips: [slipPayload]
+            }
+          });
+          delete f.dataset.idemKey;
+          state.debtModalPhotos = [];
+          state.staffSubTabs.debt = 'slips';
+          closeModal();
+          note('Đã lưu phiếu công nợ ' + res.batchCode + ' (' + money(res.totalAssignedAmount) + (photos.length ? (' · ' + photos.length + ' ảnh chứng từ') : '') + ')!');
+          await softRefreshStaff('debt-handover', ['debtWorkspace', 'opsWorkspace']);
+        } else if (ft === 'debt-attach-proofs') {
+          if (state.debtModalUploading) throw new Error('Ảnh đang tải lên Drive, vui lòng đợi xong.');
+          const photos = (state.debtModalPhotos || []).slice();
+          if (!photos.length) throw new Error('Vui lòng chọn / chụp / kéo thả hoặc dán ít nhất 1 ảnh chứng từ.');
+          const setPrimary = !!f.querySelector('[name="set_as_primary_proof"]:checked');
+          const slipId = d.handover_slip_id;
+          await mnBackend2StaffRequest('mnDebtHandoverLogFollowUp', {
+            input: {
+              handover_slip_id: slipId,
+              attach_proof_only: true,
+              proof_file_id: photos[0].fileId,
+              proof_url: photos[0].url,
+              extra_proofs: photos.slice(1).map((ph, idx) => ({
+                proof_file_id: ph.fileId,
+                proof_url: ph.url,
+                note: (d.note || 'Ảnh chứng từ') + ' (#' + (idx + 2) + ')'
+              })),
+              set_as_primary_proof: setPrimary,
+              note: d.note || 'Đính kèm ảnh chứng từ công nợ'
+            }
+          });
+          state.debtModalPhotos = [];
+          note('Đã lưu ' + photos.length + ' ảnh chứng từ vào phiếu!');
+          await softRefreshStaff('debt-handover', ['debtWorkspace']);
+          openDebtProofGalleryModal(slipId, 0);
         } else if (ft === 'debt-log-followup') {
           await mnBackend2StaffRequest('mnDebtHandoverLogFollowUp', {
             input: {
@@ -9950,6 +10444,8 @@
               contact_channel: d.contact_channel,
               promised_payment_date: d.promised_payment_date || '',
               next_follow_up_at: d.next_follow_up_at || '',
+              proof_file_id: d.proof_file_id || '',
+              proof_url: d.proof_url || '',
               note: d.note
             }
           });
@@ -10112,6 +10608,21 @@
     } else if (e.target.id === 'mn-debt-search') {
       state.debtQuery = e.target.value || '';
       applyDebtSlipDomSearch(state.debtQuery);
+    } else if (e.target.id === 'mn-debt-cust-search') {
+      state.debtCustQuery = e.target.value || '';
+      const cq = state.debtCustQuery.trim();
+      document.querySelectorAll('[data-debt-cust-row="1"]').forEach(tr => {
+        tr.hidden = !filterMatch(tr.textContent, cq);
+      });
+    } else if (e.target.id === 'mn-debt-quick-amt') {
+      const fmtEl = $('#mn-debt-quick-amt-fmt');
+      const v = Number(e.target.value);
+      if (fmtEl) fmtEl.textContent = (Number.isFinite(v) && v > 0) ? ('= ' + money(Math.round(v))) : '';
+    } else if (e.target.id === 'mn-debt-quick-cust') {
+      const nm = String(e.target.value || '').trim().toLocaleLowerCase('vi');
+      const rec = window.__mnDebtCustLookup && window.__mnDebtCustLookup[nm];
+      const phEl = $('#mn-debt-quick-phone');
+      if (rec && rec.phone && phEl && !phEl.value.trim()) phEl.value = rec.phone;
     } else if (e.target.id === 'mn-debt-order-search') {
       state.debtOrderQuery = e.target.value || '';
       applyDebtOrderPickerFilter();
@@ -10362,6 +10873,13 @@
       })().catch(err => note((err && err.message) || 'Lỗi tải ảnh Drive', true));
       return;
     }
+    if (e.target.classList && e.target.classList.contains('mn-debt-multi-upload') && e.target.files && e.target.files.length) {
+      const el = e.target;
+      const files = Array.from(el.files);
+      el.value = '';
+      uploadDebtProofFiles(files, el.dataset.subkey || ('debt-' + localIsoDate()), '#mn-debt-modal-photo-strip', '#mn-debt-modal-upload-status');
+      return;
+    }
     if (e.target.classList && e.target.classList.contains('mn-inline-drive-upload') && e.target.files && e.target.files.length) {
       const el = e.target;
       const files = Array.from(el.files);
@@ -10460,11 +10978,11 @@
 
     if (healthRes.status === 'fulfilled') {
       const h = healthRes.value;
-      $('#mn-api-status').textContent = 'Backend 2 · ' + h.status;
+      $('#mn-api-status').textContent = isStaff ? ('Backend 2 · ' + h.status) : '● Trực tuyến · Sẵn sàng nhận đơn';
       $('#mn-api-status').classList.add('is-ready');
     } else {
       const err = healthRes.reason;
-      $('#mn-api-status').textContent = 'Chưa kết nối TEST';
+      $('#mn-api-status').textContent = isStaff ? 'Chưa kết nối TEST' : 'Đang kết nối máy chủ…';
       $('#mn-api-status').title = (err && err.message) || '';
       $('#mn-api-status').classList.add('is-offline');
     }

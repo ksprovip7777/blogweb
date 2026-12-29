@@ -208,7 +208,7 @@ Blogger Theme Designer Variables — Lotus Glass Storefront (Chủ đề -> Tùy
 <Group description="Màu sắc thương hiệu Lotus Glass">
   <Variable name="brand.primary" description="Màu chủ đạo Ngọc lục bảo" type="color" default="#0f766e" value="#0f766e"/>
   <Variable name="brand.primaryHover" description="Màu chủ đạo khi di chuột" type="color" default="#115e59" value="#115e59"/>
-  <Variable name="brand.accent" description="Màu cam điểm nhấn Lotus Glass" type="color" default="#ec5f1a" value="#ec5f1a"/>
+  <Variable name="brand.accent" description="Màu cam điểm nhấn Lotus Glass chuẩn tương phản AA" type="color" default="#c2410c" value="#c2410c"/>
   <Variable name="sale.color" description="Màu nhãn Khuyến mãi" type="color" default="#dc2626" value="#dc2626"/>
   <Variable name="body.background" description="Màu nền trang" type="color" default="#ffffff" value="#ffffff"/>
   <Variable name="surface.background" description="Màu nền thẻ và khung nội dung" type="color" default="#ffffff" value="#ffffff"/>
@@ -236,6 +236,7 @@ html body #mn-platform-root {
   --mn-primary: $(brand.primary);
   --mn-primary-hover: $(brand.primaryHover);
   --mn-accent: $(brand.accent);
+  --mn-accent-strong: $(brand.accent);
   --mn-bg: $(section.alt);
   --mn-surface: $(surface.background);
   --mn-ink: $(text.color);
@@ -244,14 +245,23 @@ html body #mn-platform-root {
   --mn-radius: $(card.radius);
 }
 
-html { scroll-behavior: smooth; }
-@media (min-width: 820px) {
-  html { scroll-padding-top: 132px; }
-  [id^="section-"], #mn-portal-order, #mn-main-content { scroll-margin-top: 132px; }
+.mn-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-@media (max-width: 819px) {
-  html { scroll-padding-top: 16px; }
-  [id^="section-"], #mn-portal-order, #mn-main-content { scroll-margin-top: 16px; }
+h1, h2, h3, .mn-shop-title, .mn-post-title { text-wrap: balance; }
+.mn-shop-price, .mn-shop-spec, .mn-modal-specs-table td, .mn-tier-mini-table td, .mn-modal-qty-input, #mn-drawer-est-total, #mn-drawer-pack-info {
+  font-variant-numeric: tabular-nums;
+}
+
+html { scroll-behavior: smooth; }
+@media (min-width: 768px) {
+  html { scroll-padding-top: 140px; }
+  [id^="section-"], #mn-portal-order, #mn-main-content, #mn-platform-root { scroll-margin-top: 140px; }
+}
+@media (max-width: 767px) {
+  html { scroll-padding-top: 20px; }
+  [id^="section-"], #mn-portal-order, #mn-main-content, #mn-platform-root { scroll-margin-top: 20px; }
 }
 
 html.mn-portal-staff-focus .mn-slider-section,
@@ -305,7 +315,7 @@ body {
   -webkit-font-smoothing: antialiased;
   padding-bottom: 76px;
 }
-@media (min-width: 820px) {
+@media (min-width: 768px) {
   body { padding-bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -342,20 +352,22 @@ button, input, select, textarea { font-family: inherit; }
 .mn-font-tools {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .mn-font-tools span { font-size: 13px; font-weight: 700; }
 .mn-font-btn {
-  min-height: 32px;
-  padding: 4px 11px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 14px;
   border-radius: 999px;
   border: 1.5px solid $(brand.primary);
   background: #ffffff;
   color: $(brand.primary);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 13.5px;
   cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 .mn-font-btn:hover {
   background: $(pill.background);
@@ -375,20 +387,22 @@ button, input, select, textarea { font-family: inherit; }
 .mn-lang-tools {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .mn-lang-tools span { font-size: 13px; font-weight: 700; }
 .mn-lang-btn {
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 13px;
   border-radius: 999px;
   border: 1.5px solid $(brand.primary);
   background: #ffffff;
   color: $(brand.primary);
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 .mn-lang-btn:hover {
   background: $(pill.background);
@@ -473,23 +487,23 @@ button, input, select, textarea { font-family: inherit; }
   padding: 3px 6px 3px 14px;
 }
 .mn-header-search:focus-within { background: #ffffff; border-color: $(brand.primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14); }
-.mn-header-search input { flex: 1 1 auto; min-width: 90px; border: 0; background: transparent; padding: 7px 4px; font-size: 14.5px; color: $(text.color); outline: none; }
-.mn-search-clear { border: 0; background: transparent; color: $(text.muted); font-size: 16px; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; display: none; }
+.mn-header-search input { flex: 1 1 auto; min-width: 90px; min-height: 44px; border: 0; background: transparent; padding: 8px 6px; font-size: 14.5px; color: $(text.color); outline: none; }
+.mn-search-clear { border: 0; background: transparent; color: $(text.muted); font-size: 16px; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; display: none; }
 .mn-header-voice,
-.mn-header-submit { min-height: 38px; padding: 6px 13px; border-radius: 999px; border: 0; font-size: 13.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.mn-header-submit { min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 0; font-size: 13.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .mn-header-voice { background: $(pill.background); color: $(brand.primary); border: 1px solid #99f6e4; }
 .mn-header-submit { background: $(brand.primary); color: #ffffff; }
 .mn-header-submit:hover { background: $(brand.primaryHover); }
 
 .mn-header-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; white-space: nowrap; }
 .mn-header-account-btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 7px 13px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
   border-radius: 999px; border: 1.5px solid $(border.color); background: #ffffff; color: $(text.color);
   font-size: 13.5px; font-weight: 700; text-decoration: none; white-space: nowrap;
 }
 .mn-header-account-btn:hover { border-color: $(brand.primary); color: $(brand.primary); text-decoration: none; }
 .mn-header-cart-btn {
-  background: $(text.color); color: #ffffff; border: 0; min-height: 42px; padding: 7px 14px;
+  background: $(text.color); color: #ffffff; border: 0; min-height: 44px; padding: 8px 15px;
   border-radius: 999px; font-size: 13.5px; font-weight: 800; cursor: pointer;
   display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap;
 }
@@ -499,33 +513,35 @@ button, input, select, textarea { font-family: inherit; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 
-.mn-header-nav-bar { border-top: 1px solid $(border.color); padding: 4px 0; }
+.mn-header-nav-bar { border-top: 1px solid $(border.color); padding: 4px 0; position: relative; }
 .mn-nav-list { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; }
-.mn-nav-list a { display: inline-flex; align-items: center; min-height: 36px; padding: 5px 13px; border-radius: 999px; font-size: 14.5px; font-weight: 700; color: $(text.color); white-space: nowrap; }
+.mn-nav-list a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 13px; border-radius: 999px; font-size: 14.5px; font-weight: 700; color: $(text.color); white-space: nowrap; }
 .mn-nav-list a:hover, .mn-nav-list .selected a { background: $(pill.background); color: $(brand.primary); text-decoration: none; }
 @media (min-width: 1020px) {
   .mn-header-main { flex-wrap: nowrap; }
 }
-@media (max-width: 819px) {
+@media (max-width: 767px) {
   .mn-topbar-section { display: none; }
-  .mn-topbar-inner { padding: 5px 0; gap: 6px; font-size: 12px; justify-content: center; }
-  .mn-topbar-controls { gap: 8px; justify-content: center; width: 100%; }
+  .mn-topbar-inner { padding: 4px 0; gap: 4px; font-size: 12px; justify-content: center; }
+  .mn-topbar-controls { gap: 6px; justify-content: space-between; width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .mn-topbar-controls::-webkit-scrollbar { display: none; }
   .mn-site-header { position: static; }
-  .mn-header-main { padding: 7px 0; gap: 6px; }
-  .mn-brand-logo { height: 34px; }
-  .mn-brand-title { font-size: 14.5px; }
+  .mn-header-main { padding: 6px 0; gap: 6px; }
+  .mn-brand-logo { height: 32px; }
+  .mn-brand-title { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; max-width: 155px; }
   .mn-brand-desc { display: none; }
-  .mn-header-search { flex: 1 1 100%; max-width: none; order: 3; }
-  .mn-header-actions { margin-left: auto; }
-  .mn-header-account-btn, .mn-header-cart-btn { min-height: 38px; padding: 5px 11px; font-size: 13px; }
-  .mn-nav-list { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 2px 12px 2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .mn-header-search { flex: 1 1 100%; max-width: none; order: 3; padding: 2px 4px 2px 12px; }
+  .mn-header-actions { margin-left: auto; gap: 6px; }
+  .mn-header-account-btn, .mn-header-cart-btn { min-height: 44px; padding: 6px 11px; font-size: 12.5px; }
+  .mn-nav-list { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 2px 24px 2px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(90deg, #000 88%, transparent 100%); -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent 100%); }
   .mn-nav-list::-webkit-scrollbar { display: none; }
   .mn-nav-list li { flex: 0 0 auto; }
-  .mn-nav-list a { min-height: 34px; padding: 4px 10px; font-size: 13.5px; }
+  .mn-nav-list a { min-height: 44px; padding: 6px 11px; font-size: 13.5px; }
 }
 @media (max-width: 520px) {
   .mn-lang-tools > span, .mn-font-tools > span { display: none; }
-  .mn-font-btn, .mn-lang-btn { min-height: 28px; padding: 3px 9px; font-size: 12px; }
+  .mn-lang-tools, .mn-font-tools { gap: 4px; flex-wrap: nowrap; }
+  .mn-font-btn, .mn-lang-btn { min-height: 40px; min-width: 40px; padding: 5px 9px; font-size: 12px; }
 }
 
 /* 3. Hero Slider Banner */
@@ -545,12 +561,18 @@ button, input, select, textarea { font-family: inherit; }
 .mn-slide-stat { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.26); border-radius: 12px; padding: 12px 16px; min-width: 122px; }
 .mn-slide-stat strong { display: block; font-size: 18px; }
 .mn-slide-stat span { font-size: 12px; opacity: 0.92; }
-.mn-slider-controls { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, 0.36); backdrop-filter: blur(6px); pointer-events: auto; }
-.mn-slider-dots { display: inline-flex; gap: 8px; margin: 0; pointer-events: auto; }
-.mn-slider-dot { width: 11px; height: 11px; border-radius: 999px; border: 2px solid #ffffff; background: transparent; cursor: pointer; padding: 0; }
-.mn-slider-dot.is-active { width: 26px; background: #ffffff; }
-.mn-slider-arrow { pointer-events: auto; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); background: rgba(15, 23, 42, 0.45); color: #ffffff; font-size: 16px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.mn-slider-controls { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: rgba(15, 23, 42, 0.42); backdrop-filter: blur(6px); pointer-events: auto; }
+.mn-slider-dots { display: inline-flex; gap: 0; margin: 0; pointer-events: auto; }
+.mn-slider-dot { width: 36px; height: 44px; border: 0; background: transparent; cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.mn-slider-dot::after { content: ""; width: 11px; height: 11px; border-radius: 999px; border: 2px solid #ffffff; background: transparent; transition: width 0.18s ease, background-color 0.18s ease; }
+.mn-slider-dot.is-active::after { width: 24px; background: #ffffff; }
+.mn-slider-arrow { pointer-events: auto; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); background: rgba(15, 23, 42, 0.48); color: #ffffff; font-size: 18px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .mn-slider-arrow:hover { background: rgba(15, 23, 42, 0.85); }
+@media (max-width: 767px) {
+  .mn-slide { min-height: 210px; padding: 22px 18px 56px; gap: 14px; }
+  .mn-slide p { font-size: 14px; margin-bottom: 12px; }
+  .mn-slide-stat { padding: 8px 12px; min-width: 98px; }
+}
 
 /* 4. Kiểu tiêu đề khu vực căn giữa */
 .mn-home-section { padding: 36px 0; }
@@ -573,37 +595,55 @@ button, input, select, textarea { font-family: inherit; }
   box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.14);
 }
 .mn-catalogue-visual {
-  aspect-ratio: 4 / 3; width: 100%; display: flex; align-items: center; justify-content: center;
-  font-size: 44px; background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 100%); overflow: hidden;
+  aspect-ratio: 16 / 10; width: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 36px; background: #ffffff; border-bottom: 1px solid $(border.color); overflow: hidden;
 }
-.mn-catalogue-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.mn-catalogue-info { padding: 14px 12px 16px; }
-.mn-catalogue-info h3 { margin: 0 0 4px; font-size: 17px; font-weight: 800; color: $(text.color); }
-.mn-catalogue-info p { margin: 0 0 6px; font-size: 13.5px; color: $(text.muted); }
-.mn-cat-count-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: $(pill.background); color: $(brand.primary); font-size: 12.5px; font-weight: 800; }
+.mn-catalogue-visual img { width: 100%; height: 100%; object-fit: contain; padding: 8px; display: block; }
+.mn-catalogue-info { padding: 12px 12px 14px; display: flex; flex-direction: column; align-items: center; flex: 1; }
+.mn-catalogue-info h3 { margin: 0 0 4px; font-size: 16px; font-weight: 800; color: $(text.color); line-height: 1.3; }
+.mn-catalogue-info p { margin: 0 0 8px; font-size: 13px; color: $(text.muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mn-cat-count-pill { margin-top: auto; display: inline-block; padding: 3px 10px; border-radius: 999px; background: $(pill.background); color: $(brand.primary); font-size: 12px; font-weight: 800; }
+.mn-cat-more-wrap { grid-column: 1 / -1; text-align: center; margin-top: 6px; }
+@media (max-width: 600px) {
+  .mn-catalogue-4grid { gap: 10px; }
+  .mn-catalogue-visual { aspect-ratio: 3 / 2; font-size: 28px; }
+  .mn-catalogue-info { padding: 9px 8px 11px; }
+  .mn-catalogue-info h3 { font-size: 14px; }
+  .mn-catalogue-info p { display: none; }
+}
 
 .mn-cat-filter-panel { margin-top: 22px; background: $(section.alt); border: 1.5px solid $(border.color); border-radius: $(card.radius); padding: 18px; }
 .mn-cat-filter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .mn-cat-filter-head h3 { margin: 0; font-size: 18px; font-weight: 800; }
 .mn-cat-filter-desc { margin: -6px 0 14px; padding: 10px 14px; background: #ffffff; border-left: 4px solid $(brand.primary); border-radius: 8px; color: $(text.muted); font-size: 14px; line-height: 1.5; }
-.mn-unit-pills { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
-.mn-unit-chip { padding: 3px 8px; border-radius: 999px; border: 1px solid $(border.color); background: #f8fafc; color: $(text.color); font-size: 11px; font-weight: 700; cursor: pointer; }
+.mn-unit-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.mn-unit-chip { min-height: 36px; padding: 5px 11px; border-radius: 999px; border: 1px solid $(border.color); background: #f8fafc; color: $(text.color); font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; }
+#mn-product-modal .mn-unit-chip { min-height: 44px; padding: 6px 14px; font-size: 13px; }
 .mn-unit-chip.is-active { background: $(brand.primary); border-color: $(brand.primary); color: #ffffff; }
 
 /* KHU 2, 3, 4: Lưới Sản Phẩm & Khuyến Mãi ĐỒNG BỘ DATABASE THẬT */
 .mn-feed-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1040px) { .mn-feed-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .mn-feed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
-@media (max-width: 420px) { .mn-feed-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .mn-feed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+@media (max-width: 345px) { .mn-feed-grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { html.mn-font-xl .mn-feed-grid { grid-template-columns: 1fr; } }
 
 .mn-shop-card {
+  position: relative;
   background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius);
   overflow: hidden; display: flex; flex-direction: column;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
+.mn-card-wish-overlay {
+  position: absolute; top: 8px; right: 8px; z-index: 3; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid rgba(226, 232, 240, 0.95); background: rgba(255, 255, 255, 0.94); color: #64748b;
+  font-size: 18px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.1);
+}
+.mn-card-wish-overlay.is-active { color: #be123c; background: #fff1f2; border-color: #fda4af; }
 .mn-shop-card:hover { transform: translateY(-3px); border-color: $(brand.primary); box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12); }
-.mn-shop-media { position: relative; display: block; aspect-ratio: 1 / 1; background: $(section.alt); overflow: hidden; cursor: pointer; border: 0; padding: 0; width: 100%; }
-.mn-shop-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s ease; }
+.mn-shop-media { position: relative; display: block; aspect-ratio: 1 / 1; background: #ffffff; overflow: hidden; cursor: pointer; border: 0; border-bottom: 1px solid $(border.color); padding: 8px; width: 100%; }
+.mn-shop-media img { width: 100%; height: 100%; object-fit: contain; display: block; transition: transform 0.22s ease; }
 .mn-shop-card:hover .mn-shop-media img { transform: scale(1.04); }
 .mn-badge-tag { position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 800; color: #ffffff; z-index: 2; }
 .mn-badge-new { background: #2563eb; }
@@ -619,6 +659,13 @@ button, input, select, textarea { font-family: inherit; }
 .mn-shop-price { margin-top: auto; margin-bottom: 10px; font-size: 17px; font-weight: 800; color: $(brand.accent); }
 .mn-shop-price small { font-size: 12.5px; color: $(text.muted); font-weight: 600; }
 .mn-shop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 520px) {
+  .mn-shop-body { padding: 10px; }
+  .mn-shop-title { font-size: 14.5px; }
+  .mn-shop-price { font-size: 15.5px; margin-bottom: 8px; }
+  .mn-shop-actions { grid-template-columns: 1fr; gap: 6px; }
+  .mn-shop-actions .mn-card-btn:not(.is-buy) { display: none; }
+}
 .mn-card-btn {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 10px;
   border-radius: 9px; font-size: 13.5px; font-weight: 700; border: 1.5px solid $(brand.primary);
@@ -657,15 +704,19 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-modal-head { padding: 16px 20px; border-bottom: 1px solid $(border.color); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mn-modal-head h3 { margin: 0; font-size: 18px; font-weight: 800; color: $(text.color); }
-.mn-modal-close { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #f1f5f9; font-size: 18px; font-weight: 800; cursor: pointer; }
+.mn-modal-close { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #f1f5f9; font-size: 18px; font-weight: 800; cursor: pointer; }
 .mn-modal-close:hover { background: #e2e8f0; }
-.mn-modal-body { padding: 20px; overflow-y: auto; display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+.mn-modal-body { padding: 20px; overflow-y: auto; display: grid; grid-template-columns: 280px 1fr; gap: 20px; }
 @media (max-width: 680px) { .mn-modal-body { grid-template-columns: 1fr; } }
-.mn-modal-img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; border: 1px solid $(border.color); background: $(section.alt); }
+.mn-modal-img { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; padding: 8px; border-radius: 12px; border: 1px solid $(border.color); background: #ffffff; }
 .mn-modal-specs-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; }
 .mn-modal-specs-table th, .mn-modal-specs-table td { border-bottom: 1px solid $(border.color); padding: 7px 4px; text-align: left; }
 .mn-modal-specs-table th { color: $(text.muted); width: 44%; font-weight: 600; }
-.mn-modal-qty-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; }
+.mn-modal-qty-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; }
+.mn-modal-sticky-cta {
+  position: sticky; bottom: -20px; background: #ffffff; padding: 10px 0 4px;
+  border-top: 1px solid $(border.color); margin-top: 10px; z-index: 4;
+}
 .mn-modal-qty-ctrl { display: inline-flex; align-items: center; gap: 8px; }
 .mn-modal-qty-btn { width: 46px; height: 46px; border-radius: 10px; border: 1.5px solid $(border.color); background: #f8fafc; font-size: 22px; font-weight: 800; cursor: pointer; }
 .mn-modal-qty-input { width: 68px; height: 46px; text-align: center; font-size: 17px; font-weight: 800; border: 1.5px solid $(border.color); border-radius: 10px; }
@@ -733,21 +784,22 @@ button, input, select, textarea { font-family: inherit; }
 @media (min-width: 820px) { .mn-footer-bottom { padding-right: 64px; } }
 
 /* Nút nổi Desktop & Thanh đáy Mobile */
-.mn-float-contact { position: fixed; right: 12px; bottom: 16px; z-index: 55; display: none; flex-direction: column; gap: 8px; }
-@media (min-width: 820px) { .mn-float-contact { display: flex; } }
+.mn-float-contact { position: fixed; right: 12px; bottom: 20px; z-index: 45; display: none; flex-direction: column; gap: 8px; }
+@media (min-width: 1380px) { .mn-float-contact { display: flex; } }
+@media (min-width: 768px) and (max-width: 1379px) { .mn-float-contact { display: flex; right: 8px; bottom: 14px; opacity: 0.92; } .mn-wrap { padding-right: 60px; } }
 .mn-float-btn { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 19px; color: #ffffff; text-decoration: none; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25); }
 .mn-float-btn:hover { transform: scale(1.08); color: #ffffff; text-decoration: none; }
 .mn-float-btn.is-call { background: $(call.background); }
 .mn-float-btn.is-zalo { background: $(zalo.background); }
 .mn-float-btn.is-top { background: $(brand.primary); }
 
-.mn-mobile-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: $(surface.background); border-top: 2px solid $(border.color); box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12); }
+.mn-mobile-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 48; background: $(surface.background); border-top: 2px solid $(border.color); box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12); padding-bottom: env(safe-area-inset-bottom); }
 .mn-mobile-bar-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
-.mn-mobile-bar a { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 62px; padding: 6px 4px; font-size: 12.5px; font-weight: 800; color: $(text.color); text-decoration: none; }
+.mn-mobile-bar a { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 60px; padding: 6px 4px; font-size: 12.5px; font-weight: 800; color: $(text.color); text-decoration: none; }
 .mn-mobile-bar a.is-call { background: $(call.background); color: #ffffff; }
 .mn-mobile-bar a.is-zalo { background: $(zalo.background); color: #ffffff; }
 .mn-mobile-bar .ico { font-size: 20px; line-height: 1.1; }
-@media (min-width: 820px) { .mn-mobile-bar { display: none; } }
+@media (min-width: 768px) { .mn-mobile-bar { display: none; } }
 
 .mn-noscript-box { background: $(surface.background); border: 1px solid $(border.color); border-radius: $(card.radius); padding: 20px; margin: 16px auto; max-width: $(container.width); }
 
@@ -770,40 +822,50 @@ button, input, select, textarea { font-family: inherit; }
 }
 .mn-sf-pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mn-sf-pill {
-  min-height: 36px; padding: 5px 13px; border-radius: 999px; border: 1.5px solid $(border.color);
-  background: #ffffff; color: $(text.color); font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  min-height: 44px; padding: 7px 15px; border-radius: 999px; border: 1.5px solid $(border.color);
+  background: #ffffff; color: $(text.color); font-size: 13.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 .mn-sf-pill:hover, .mn-sf-pill.is-active { background: $(brand.primary); border-color: $(brand.primary); color: #ffffff; }
 .mn-sf-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mn-sf-controls select {
-  min-height: 38px; padding: 5px 10px; border-radius: 9px; border: 1.5px solid $(border.color);
-  background: #f8fafc; font-size: 13px; font-weight: 600; color: $(text.color);
+  min-height: 44px; padding: 6px 12px; border-radius: 9px; border: 1.5px solid $(border.color);
+  background: #f8fafc; font-size: 13.5px; font-weight: 600; color: $(text.color);
 }
 .mn-sf-check {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 9px;
-  border: 1px solid $(border.color); background: #f8fafc; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 6px 12px; border-radius: 9px;
+  border: 1px solid $(border.color); background: #f8fafc; font-size: 13.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
-.mn-modal-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mn-sf-check input[type="checkbox"] { width: 18px; height: 18px; accent-color: $(brand.primary); margin: 0; }
+.mn-modal-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .mn-modal-thumb {
-  width: 52px; height: 52px; object-fit: cover; border-radius: 8px; border: 2px solid $(border.color); cursor: pointer;
+  width: 56px; height: 56px; object-fit: contain; padding: 3px; background: #ffffff; border-radius: 8px; border: 2px solid $(border.color); cursor: pointer;
 }
 .mn-modal-thumb.is-active { border-color: $(brand.primary); }
 .mn-tier-mini-table { width: 100%; border-collapse: collapse; margin: 8px 0 10px; font-size: 13px; }
 .mn-tier-mini-table th, .mn-tier-mini-table td { border: 1px solid $(border.color); padding: 5px 8px; text-align: left; }
 .mn-tier-mini-table th { background: $(pill.background); color: $(brand.primary); font-weight: 800; }
-.mn-cmp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; }
+.mn-cmp-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; font-size: 12px; }
 .mn-cmp-btn {
-  border: 1px solid $(border.color); background: #ffffff; color: $(text.muted); border-radius: 7px;
-  padding: 4px 8px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid $(border.color); background: #ffffff; color: $(text.muted); border-radius: 8px;
+  padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
+.mn-sf-controls .mn-cmp-btn, .mn-drawer-item .mn-cmp-btn, .mn-drawer-quick-sku .mn-cmp-btn { min-height: 44px; min-width: 44px; }
 .mn-cmp-btn.is-active { border-color: $(brand.primary); background: $(pill.background); color: $(brand.primary); }
 .mn-compare-bar {
-  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 150;
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 47;
   background: #0f172a; color: #ffffff; border-radius: 999px; padding: 8px 14px;
-  display: none; align-items: center; gap: 10px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.35); flex-wrap: wrap;
+  display: none; align-items: center; gap: 10px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.35); flex-wrap: nowrap;
 }
 .mn-compare-bar.is-open { display: inline-flex; }
-@media (max-width: 819px) { .mn-compare-bar { bottom: 70px; max-width: calc(100vw - 24px); border-radius: 14px; } }
+@media (max-width: 767px) {
+  .mn-compare-bar {
+    left: 8px; right: 8px; transform: none; bottom: calc(68px + env(safe-area-inset-bottom));
+    border-radius: 12px; justify-content: space-between; padding: 6px 10px; gap: 6px; font-size: 12px;
+  }
+  .mn-compare-bar .mn-cmp-btn { min-height: 36px; padding: 4px 10px; }
+}
 .mn-drawer-backdrop {
   position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 240;
   display: none; justify-content: flex-end;
@@ -1040,32 +1102,32 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
 
           <div class="mn-sf-toolbar" id="mn-sf-toolbar">
             <div class="mn-sf-pills" id="mn-sf-quick-pills">
-              <button class="mn-sf-pill is-active" data-mn-act="sf-mode" data-mn-mode="all" type="button">Tất cả sản phẩm</button>
-              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="featured" type="button">⭐ Nổi bật</button>
-              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="bestseller" type="button">🔥 Bán chạy</button>
-              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="tiered" type="button">🏷️ Giá sỉ bậc thang</button>
-              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="wishlist" type="button">❤️ Yêu thích (<span id="mn-wl-pill-count">0</span>)</button>
+              <button class="mn-sf-pill is-active" data-i18n="fltAll" data-mn-act="sf-mode" data-mn-mode="all" type="button">Tất cả sản phẩm</button>
+              <button class="mn-sf-pill" data-i18n="fltFeatured" data-mn-act="sf-mode" data-mn-mode="featured" type="button">⭐ Nổi bật</button>
+              <button class="mn-sf-pill" data-i18n="fltBest" data-mn-act="sf-mode" data-mn-mode="bestseller" type="button">🔥 Bán chạy</button>
+              <button class="mn-sf-pill" data-i18n="fltTiered" data-mn-act="sf-mode" data-mn-mode="tiered" type="button">🏷️ Giá sỉ bậc thang</button>
+              <button class="mn-sf-pill" data-mn-act="sf-mode" data-mn-mode="wishlist" type="button"><span data-i18n="fltWish">❤️ Yêu thích</span> (<span id="mn-wl-pill-count">0</span>)</button>
             </div>
             <div class="mn-sf-controls">
-              <select aria-label="Chất liệu" id="mn-flt-material"><option value="">Mọi chất liệu</option></select>
-              <select aria-label="Thương hiệu" id="mn-flt-brand"><option value="">Mọi thương hiệu</option></select>
+              <select aria-label="Chất liệu" id="mn-flt-material"><option data-i18n="fltMatAll" value="">Mọi chất liệu</option></select>
+              <select aria-label="Thương hiệu" id="mn-flt-brand"><option data-i18n="fltBrandAll" value="">Mọi thương hiệu</option></select>
               <select aria-label="Dung tích" id="mn-flt-vol">
-                <option value="">Mọi dung tích (ml)</option>
-                <option value="lt250">Dưới 250 ml</option>
-                <option value="250_500">250 – 500 ml</option>
-                <option value="gt500">Trên 500 ml</option>
+                <option data-i18n="fltVolAll" value="">Mọi dung tích (ml)</option>
+                <option data-i18n="fltVolLt250" value="lt250">Dưới 250 ml</option>
+                <option data-i18n="fltVol250_500" value="250_500">250 – 500 ml</option>
+                <option data-i18n="fltVolGt500" value="gt500">Trên 500 ml</option>
               </select>
               <select aria-label="Sắp xếp" id="mn-flt-sort">
-                <option value="default">Sắp xếp: Mặc định</option>
-                <option value="price_asc">Giá tăng dần</option>
-                <option value="price_desc">Giá giảm dần</option>
-                <option value="sold_desc">Bán chạy nhất</option>
-                <option value="vol_asc">Dung tích tăng dần</option>
+                <option data-i18n="fltSortDef" value="default">Sắp xếp: Mặc định</option>
+                <option data-i18n="fltSortPriceAsc" value="price_asc">Giá tăng dần</option>
+                <option data-i18n="fltSortPriceDesc" value="price_desc">Giá giảm dần</option>
+                <option data-i18n="fltSortSold" value="sold_desc">Bán chạy nhất</option>
+                <option data-i18n="fltSortVol" value="vol_asc">Dung tích tăng dần</option>
               </select>
-              <label class="mn-sf-check"><input id="mn-flt-priced" type="checkbox"/> Chỉ SP có giá</label>
-              <label class="mn-sf-check"><input id="mn-flt-vat" type="checkbox"/> Giá gồm VAT</label>
-              <label class="mn-sf-check"><input id="mn-flt-carton" type="checkbox"/> Giá nguyên thùng</label>
-              <button class="mn-cmp-btn" data-mn-act="sf-reset-filters" type="button">↺ Đặt lại</button>
+              <label class="mn-sf-check"><input id="mn-flt-priced" type="checkbox"/> <span data-i18n="fltPricedOnly">Chỉ SP có giá</span></label>
+              <label class="mn-sf-check"><input id="mn-flt-vat" type="checkbox"/> <span data-i18n="fltVatInc">Giá gồm VAT</span></label>
+              <label class="mn-sf-check"><input id="mn-flt-carton" type="checkbox"/> <span data-i18n="fltCartonPrice">Giá nguyên thùng</span></label>
+              <button class="mn-cmp-btn" data-i18n="fltReset" data-mn-act="sf-reset-filters" type="button">↺ Đặt lại</button>
             </div>
           </div>
 
@@ -1325,24 +1387,26 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 </b:loop>
 
               <b:else/>
-                <div class="mn-heading-center">
-                  <b:if cond="data:view.isLabelSearch">
-                    <h1><span data-i18n="topicPrefix">Chủ đề: </span><span class="mn-i18n-term"><data:view.search.label/></span></h1>
-                    <p><a data-i18n="btnBackHomeArrow" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
-                  <b:elseif cond="data:view.isSearch"/>
-                    <b:if cond="data:view.search.query">
-                      <h1><span data-i18n="searchResultPrefix">Kết quả tìm bài viết: </span>“<data:view.search.query/>”</h1>
+                <b:if cond="data:posts.notEmpty or not data:view.isHomepage">
+                  <div class="mn-heading-center">
+                    <b:if cond="data:view.isLabelSearch">
+                      <h1><span data-i18n="topicPrefix">Chủ đề: </span><span class="mn-i18n-term"><data:view.search.label/></span></h1>
+                      <p><a data-i18n="btnBackHomeArrow" expr:href="data:blog.homepageUrl">← Quay lại trang chủ Lotus Glass</a></p>
+                    <b:elseif cond="data:view.isSearch"/>
+                      <b:if cond="data:view.search.query">
+                        <h1><span data-i18n="searchResultPrefix">Kết quả tìm bài viết: </span>“<data:view.search.query/>”</h1>
+                      <b:else/>
+                        <h1 data-i18n="ftLinkSearch">Tìm kiếm</h1>
+                      </b:if>
+                      <p><a data-i18n="btnClearSearch" expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
+                      <div id="mn-search-product-hits" style="margin:18px 0;text-align:left;"></div>
                     <b:else/>
-                      <h1 data-i18n="ftLinkSearch">Tìm kiếm</h1>
+                      <h2 data-i18n="secNewsTitle">Tin Tức</h2>
+                      <p data-i18n="secNewsDesc">Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
                     </b:if>
-                    <p><a data-i18n="btnClearSearch" expr:href="data:blog.homepageUrl">← Xóa từ tìm kiếm</a></p>
-                    <div id="mn-search-product-hits" style="margin:18px 0;text-align:left;"></div>
-                  <b:else/>
-                    <h2 data-i18n="secNewsTitle">Tin Tức</h2>
-                    <p data-i18n="secNewsDesc">Cập nhật tin tức mới nhất, cẩm nang chọn và bảo quản thủy tinh Lotus Glass</p>
-                  </b:if>
-                  <div class="mn-heading-line"></div>
-                </div>
+                    <div class="mn-heading-line"></div>
+                  </div>
+                </b:if>
 
                 <b:if cond="data:posts.notEmpty">
                   <div class="mn-news-grid">
@@ -1356,7 +1420,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                       <b:if cond="data:olderPageUrl"><a class="mn-btn-big" data-i18n="pagerOlder" expr:href="data:olderPageUrl">Xem thêm bài cũ hơn &#8594;</a></b:if>
                     </nav>
                   </b:if>
-                <b:else/>
+                <b:elseif cond="not data:view.isHomepage"/>
                   <div class="mn-error-box">
                     <p data-i18n="noNewsYet">Chưa có bài viết tin tức nào. Bạn có thể đăng bài mới trực tiếp trong trang quản trị Blogger.</p>
                     <a class="mn-btn-big" data-i18n="btnBackHome" expr:href="data:blog.homepageUrl">🏠 Về trang chủ</a>
@@ -1440,21 +1504,23 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           <div id="mn-modal-tiers"></div>
           <table class="mn-modal-specs-table" id="mn-modal-specs"><tbody></tbody></table>
           <p class="mn-post-excerpt" id="mn-modal-desc"></p>
-          <div class="mn-modal-qty-row">
-            <strong data-i18n="modalQtyLabel">Số lượng đặt:</strong>
-            <div class="mn-modal-qty-ctrl">
-              <button aria-label="Giảm số lượng" class="mn-modal-qty-btn" data-mn-act="modal-dec" type="button">−</button>
-              <input class="mn-modal-qty-input" id="mn-modal-qty" inputmode="numeric" max="999" min="1" type="number" value="1" />
-              <button aria-label="Tăng số lượng" class="mn-modal-qty-btn" data-mn-act="modal-inc" type="button">+</button>
+          <div class="mn-modal-sticky-cta">
+            <div class="mn-modal-qty-row">
+              <strong data-i18n="modalQtyLabel">Số lượng đặt:</strong>
+              <div class="mn-modal-qty-ctrl">
+                <button aria-label="Giảm số lượng" class="mn-modal-qty-btn" data-mn-act="modal-dec" type="button">−</button>
+                <input class="mn-modal-qty-input" id="mn-modal-qty" inputmode="numeric" max="999" min="1" type="number" value="1" />
+                <button aria-label="Tăng số lượng" class="mn-modal-qty-btn" data-mn-act="modal-inc" type="button">+</button>
+              </div>
             </div>
-          </div>
-          <div style="display:grid;gap:8px;">
-            <button class="mn-btn-big is-accent" data-i18n="modalAddCart" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="mn-card-btn" hidden="hidden" id="mn-modal-add-carton" data-mn-act="modal-add-carton" style="flex:1;" type="button"></button>
-              <button class="mn-card-btn mn-wish-btn" id="mn-modal-wish-btn" data-mn-act="modal-toggle-wish" style="flex:1;" type="button">♡ Yêu thích</button>
-              <button class="mn-card-btn" id="mn-modal-compare-btn" data-mn-act="modal-toggle-compare" style="flex:1;" type="button">⚖️ So sánh</button>
-              <button class="mn-card-btn" data-mn-act="modal-copy-specs" style="flex:1;" type="button">📋 Copy thông số</button>
+            <div style="display:grid;gap:8px;">
+              <button class="mn-btn-big is-accent" data-i18n="modalAddCart" data-mn-act="modal-add-cart" style="width:100%" type="button">🛒 THÊM VÀO GIỎ HÀNG</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="mn-card-btn" hidden="hidden" id="mn-modal-add-carton" data-mn-act="modal-add-carton" style="flex:1;" type="button"></button>
+                <button class="mn-card-btn mn-wish-btn" id="mn-modal-wish-btn" data-mn-act="modal-toggle-wish" style="flex:1;" type="button">♡ Yêu thích</button>
+                <button class="mn-card-btn" id="mn-modal-compare-btn" data-mn-act="modal-toggle-compare" style="flex:1;" type="button">⚖️ So sánh</button>
+                <button class="mn-card-btn" data-mn-act="modal-copy-specs" style="flex:1;" type="button">📋 Copy thông số</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1556,11 +1622,14 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     </div>
   </footer>
 
-  <!-- Nút Liên hệ nổi bên phải trên Desktop -->
+  <!-- Vùng thông báo trạng thái nguyên tử cho trình đọc màn hình -->
+  <div aria-atomic="true" aria-live="polite" class="mn-sr-only" id="mn-live-status" role="status"></div>
+
+  <!-- Nút Liên hệ nổi bên phải trên Desktop (SVG chuẩn Phosphor/Lucide) -->
   <div aria-label="Liên hệ nhanh" class="mn-float-contact">
-    <a class="mn-float-btn is-call" href="tel:18006639" title="Gọi ngay Hotline 1800 6639">📞</a>
-    <a class="mn-float-btn is-zalo" href="/p/lien-he.html#zalo-oa" title="Zalo OA: Thủy tinh pha lê Việt Tiệp">💬</a>
-    <a class="mn-float-btn is-top" href="#mn-main-content" title="Lên đầu trang">↑</a>
+    <a aria-label="Gọi ngay Hotline 1800 6639" class="mn-float-btn is-call" href="tel:18006639" title="Gọi ngay Hotline 1800 6639"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.63a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.45-1.2a2 2 0 0 1 2.11-.45c.85.3 1.73.51 2.63.63A2 2 0 0 1 22 16.92z"/></svg></a>
+    <a aria-label="Zalo OA Thủy tinh pha lê Việt Tiệp" class="mn-float-btn is-zalo" href="/p/lien-he.html#zalo-oa" title="Zalo OA: Thủy tinh pha lê Việt Tiệp"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></a>
+    <a aria-label="Lên đầu trang" class="mn-float-btn is-top" href="#mn-main-content" title="Lên đầu trang"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24" width="20"><path d="M18 15l-6-6-6 6"/></svg></a>
   </div>
 
   <!-- Thanh Hỗ Trợ 1 Chạm Dưới Đáy Điện Thoại -->
@@ -1570,10 +1639,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         <b:widget-settings>
           <b:widget-setting name="content"><![CDATA[
 <div class="mn-mobile-bar-grid">
-  <a href="/"><span class="ico">🏠</span><span data-i18n="mobHome">Trang chủ</span></a>
-  <a href="#mn-portal-order"><span class="ico">🛍️</span><span data-i18n="mobOrder">Đặt hàng</span></a>
-  <a class="is-call" href="tel:18006639"><span class="ico">📞</span><span data-i18n="mobCall">Gọi 1800 6639</span></a>
-  <a class="is-zalo" href="/p/lien-he.html#zalo-oa"><span class="ico">💬</span><span>Zalo OA</span></a>
+  <a href="/"><span aria-hidden="true" class="ico"><svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span><span data-i18n="mobHome">Trang chủ</span></a>
+  <a href="#mn-portal-order"><span aria-hidden="true" class="ico"><svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span><span data-i18n="mobOrder">Đặt hàng</span></a>
+  <a class="is-call" href="tel:18006639"><span aria-hidden="true" class="ico"><svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.63 2.63a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.45-1.2a2 2 0 0 1 2.11-.45c.85.3 1.73.51 2.63.63A2 2 0 0 1 22 16.92z"/></svg></span><span data-i18n="mobCall">Gọi 1800 6639</span></a>
+  <a class="is-zalo" href="/p/lien-he.html#zalo-oa"><span aria-hidden="true" class="ico"><svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24" width="20"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span>Zalo OA</span></a>
 </div>
 ]]></b:widget-setting>
         </b:widget-settings>
@@ -1612,7 +1681,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
     var FALLBACK_IMG = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f0fdfa"/><text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#0f766e" font-family="sans-serif" font-size="24" font-weight="800">LOTUS GLASS</text><text x="50%" y="57%" dominant-baseline="middle" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="13">Thủy Tinh Gia Dụng</text></svg>'
     );
-    var CAT_ICONS = ['🥃', '🥣', '🏺', '🎁', '☕', '🍺', '🍱', '💐'];
+    var CAT_ICONS = ['<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#0f766e" stroke-width="1.8" aria-hidden="true"><path d="M6 3h12l-1.5 16a2 2 0 0 1-2 1.8h-5a2 2 0 0 1-2-1.8L6 3z"/><line x1="6.5" y1="8" x2="17.5" y2="8"/></svg>'];
+    var showAllCategories = false;
     var sfData = { categories: [], products: [], newProducts: [], bestSellers: [], promotions: [] };
     var productMap = {};
     var activeModalProduct = null;
@@ -1782,6 +1852,32 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         drawerCheckout: '🛍️ Đặt hàng ngay',
         drawerFreeShipReady: '✓ Tuyệt vời! Đơn hàng đã đủ ngưỡng Miễn phí vận chuyển (≥ 500.000đ).',
         drawerFreeShipNeed: '🚚 Mua thêm {left}đ để nhận Miễn phí vận chuyển (500.000đ).',
+        fltAll: 'Tất cả sản phẩm',
+        fltFeatured: '⭐ Nổi bật',
+        fltBest: '🔥 Bán chạy',
+        fltTiered: '🏷️ Giá sỉ bậc thang',
+        fltWish: '❤️ Yêu thích',
+        fltMatAll: 'Mọi chất liệu',
+        fltBrandAll: 'Mọi thương hiệu',
+        fltVolAll: 'Mọi dung tích (ml)',
+        fltVolLt250: 'Dưới 250 ml',
+        fltVol250_500: '250 – 500 ml',
+        fltVolGt500: 'Trên 500 ml',
+        fltSortDef: 'Sắp xếp: Mặc định',
+        fltSortPriceAsc: 'Giá tăng dần',
+        fltSortPriceDesc: 'Giá giảm dần',
+        fltSortSold: 'Bán chạy nhất',
+        fltSortVol: 'Dung tích tăng dần',
+        fltPricedOnly: 'Chỉ SP có giá',
+        fltVatInc: 'Giá gồm VAT',
+        fltCartonPrice: 'Giá nguyên thùng',
+        fltReset: '↺ Đặt lại',
+        cmpBtn: '⚖️ So sánh',
+        cmpActive: '✓ Đang so sánh',
+        cmpCountFmt: 'So sánh {n}/4 SP',
+        wholesaleFrom: 'Sỉ ≥',
+        catShowAll: 'Xem thêm {n} danh mục khác ▼',
+        catShowLess: 'Thu gọn danh mục ▲',
         terms: {
           'Trang chủ': 'Trang chủ', 'Home': 'Trang chủ',
           'Giới thiệu': 'Giới thiệu', 'Liên hệ': 'Liên hệ',
@@ -1940,6 +2036,32 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         drawerCheckout: '🛍️ Proceed to Order',
         drawerFreeShipReady: '✓ Unlocked! This cart qualifies for Free Shipping (≥ 500,000 VND).',
         drawerFreeShipNeed: '🚚 Add {left}đ more to unlock Free Shipping (500,000đ).',
+        fltAll: 'All Products',
+        fltFeatured: '⭐ Featured',
+        fltBest: '🔥 Best Sellers',
+        fltTiered: '🏷️ Wholesale Tiers',
+        fltWish: '❤️ Wishlist',
+        fltMatAll: 'All Materials',
+        fltBrandAll: 'All Brands',
+        fltVolAll: 'All Capacities (ml)',
+        fltVolLt250: 'Under 250 ml',
+        fltVol250_500: '250 – 500 ml',
+        fltVolGt500: 'Over 500 ml',
+        fltSortDef: 'Sort: Default',
+        fltSortPriceAsc: 'Price: Low to High',
+        fltSortPriceDesc: 'Price: High to Low',
+        fltSortSold: 'Most Popular',
+        fltSortVol: 'Capacity: Low to High',
+        fltPricedOnly: 'Priced Only',
+        fltVatInc: 'Incl. VAT',
+        fltCartonPrice: 'Full Carton Price',
+        fltReset: '↺ Reset',
+        cmpBtn: '⚖️ Compare',
+        cmpActive: '✓ Comparing',
+        cmpCountFmt: 'Compare {n}/4',
+        wholesaleFrom: 'Wholesale ≥',
+        catShowAll: 'Show {n} more categories ▼',
+        catShowLess: 'Show fewer categories ▲',
         terms: {
           'Trang chủ': 'Home', 'Home': 'Home',
           'Giới thiệu': 'About Us', 'Liên hệ': 'Contact',
@@ -2098,6 +2220,32 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         drawerCheckout: '🛍️ 立即前往下單',
         drawerFreeShipReady: '✓ 已達標！此筆訂單可享免運優惠（滿 500,000 越盾）。',
         drawerFreeShipNeed: '🚚 再加購 {left}đ 即可享免運優惠（滿 500,000 越盾）。',
+        fltAll: '全部商品',
+        fltFeatured: '⭐ 精選推薦',
+        fltBest: '🔥 熱銷排行',
+        fltTiered: '🏷️ 批發階梯價',
+        fltWish: '❤️ 收藏清單',
+        fltMatAll: '所有材質',
+        fltBrandAll: '所有品牌',
+        fltVolAll: '所有容量 (ml)',
+        fltVolLt250: '250 ml 以下',
+        fltVol250_500: '250 – 500 ml',
+        fltVolGt500: '500 ml 以上',
+        fltSortDef: '排序：預設',
+        fltSortPriceAsc: '價格：由低至高',
+        fltSortPriceDesc: '價格：由高至低',
+        fltSortSold: '最熱銷優先',
+        fltSortVol: '容量：由小至大',
+        fltPricedOnly: '僅顯示已標價',
+        fltVatInc: '含稅價格 (VAT)',
+        fltCartonPrice: '整箱批發價',
+        fltReset: '↺ 重設',
+        cmpBtn: '⚖️ 比較',
+        cmpActive: '✓ 已加入比較',
+        cmpCountFmt: '已選 {n}/4 項比較',
+        wholesaleFrom: '批發 ≥',
+        catShowAll: '展開其餘 {n} 個分類 ▼',
+        catShowLess: '收合分類清單 ▲',
         terms: {
           'Trang chủ': '首頁', 'Home': '首頁',
           'Giới thiệu': '關於我們', 'Liên hệ': '聯絡我們',
@@ -2590,31 +2738,64 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       };
     }
 
+    function localizeUnitName(uName) {
+      var s = String(uName || '').trim();
+      if (!s || currentLang === 'vi') return s;
+      var low = s.toLowerCase();
+      var mapEn = { 'cái': 'pc', 'cai': 'pc', 'ly': 'glass', 'bộ': 'set', 'bo': 'set', 'hộp': 'box', 'hop': 'box', 'lố': 'doz', 'lo': 'doz', 'thùng': 'carton', 'thung': 'carton' };
+      var mapZh = { 'cái': '個', 'cai': '個', 'ly': '杯', 'bộ': '套組', 'bo': '套組', 'hộp': '盒', 'hop': '盒', 'lố': '打', 'lo': '打', 'thùng': '箱', 'thung': '箱' };
+      var tbl = currentLang === 'zh' ? mapZh : mapEn;
+      return tbl[low] || s;
+    }
+
+    function localizePackFormula(txt) {
+      var s = String(txt || '');
+      if (!s || currentLang === 'vi') return s;
+      if (currentLang === 'en') return s.replace(/thùng/gi, 'Carton').replace(/hộp/gi, 'Box').replace(/lố/gi, 'Doz').replace(/cái/gi, 'pcs').replace(/bộ/gi, 'sets');
+      return s.replace(/thùng/gi, '箱').replace(/hộp/gi, '盒').replace(/lố/gi, '打').replace(/cái/gi, '個').replace(/bộ/gi, '套');
+    }
+
+    function meaningfulUnitOptions(opts) {
+      if (!Array.isArray(opts) || opts.length <= 1) return [];
+      var distinct = [];
+      var seenSig = {};
+      opts.forEach(function(uo) {
+        var sig = String(Number(uo.pieceFactor || 1)) + ':' + String(uo.unitPrice != null ? uo.unitPrice : '');
+        if (!seenSig[sig] || Number(uo.pieceFactor || 1) > 1) {
+          seenSig[sig] = true;
+          distinct.push(uo);
+        }
+      });
+      return distinct.length > 1 ? opts : [];
+    }
+
     function renderProductCard(p, badgeText, badgeClass) {
       var img = safeUrl(p.mainImageUrl) || FALLBACK_IMG;
       var specs = [];
       if (p.volumeMl) specs.push(p.volumeMl + ' ml');
-      var packTxt = (p.packaging && p.packaging.formula) ? p.packaging.formula : (p.cartonQuantity ? (p.cartonQuantity + ' ' + d('cartonUnit') + (p.cartonWeightKg ? ' · ' + p.cartonWeightKg + 'kg' : '')) : '');
+      var rawPack = (p.packaging && p.packaging.formula) ? p.packaging.formula : (p.cartonQuantity && Number(p.cartonQuantity) > 1 ? (p.cartonQuantity + ' ' + d('cartonUnit')) : '');
+      var packTxt = localizePackFormula(rawPack);
       if (packTxt) specs.push(packTxt);
-      if (p.material) specs.push(p.material);
-      else if (p.brand) specs.push(p.brand);
+      else if (p.material) specs.push(p.material);
       var opts = Array.isArray(p.unitOptions) ? p.unitOptions : [];
+      var visibleOpts = meaningfulUnitOptions(opts);
       var activeOpt = sfFilters.carton && p.cartonQuantity
         ? (opts.find(function(o) { return o.canonicalCode === 'THUNG'; }) || pickStorefrontUnitOpt(p))
         : pickStorefrontUnitOpt(p);
       var unitP = effectiveDisplayPrice(p, activeOpt.unitPrice != null ? activeOpt.unitPrice : p.publicUnitPrice);
       var priceHtml = '<small>' + esc(d('loginQuoteHint')) + '</small>';
       if (unitP) {
-        if (sfFilters.carton && p.cartonQuantity && (!activeOpt || activeOpt.canonicalCode !== 'THUNG')) {
+        if (sfFilters.carton && p.cartonQuantity && Number(p.cartonQuantity) > 1 && (!activeOpt || activeOpt.canonicalCode !== 'THUNG')) {
           var baseP = effectiveDisplayPrice(p) || unitP;
-          priceHtml = fmtVnd(baseP * Number(p.cartonQuantity)) + ' <small>/ thùng (' + p.cartonQuantity + (sfFilters.vat && p.taxRate ? ', VAT+' : '') + ')</small>';
+          priceHtml = fmtVnd(baseP * Number(p.cartonQuantity)) + ' <small>/ ' + esc(localizeUnitName('thùng')) + ' (' + p.cartonQuantity + (sfFilters.vat && p.taxRate ? ', VAT+' : '') + ')</small>';
         } else {
-          priceHtml = fmtVnd(unitP) + (activeOpt.unitName ? (' <small>/ ' + esc(activeOpt.unitName) + (sfFilters.vat && p.taxRate ? ' · VAT+' : '') + '</small>') : '');
+          var uDisp = localizeUnitName(activeOpt.unitName || p.unitName || '');
+          priceHtml = fmtVnd(unitP) + (uDisp ? (' <small>/ ' + esc(uDisp) + (sfFilters.vat && p.taxRate ? ' · VAT+' : '') + '</small>') : '');
         }
       }
-      var unitPillsHtml = opts.length > 1
-        ? '<div class="mn-unit-pills">' + opts.map(function(uo) {
-            return '<button type="button" class="mn-unit-chip' + (String(uo.unitId) === String(activeOpt.unitId) ? ' is-active' : '') + '" data-mn-act="card-unit" data-mn-id="' + esc(p.productId) + '" data-mn-unit="' + esc(uo.unitId) + '">' + esc(uo.unitName) + (uo.pieceFactor > 1 ? ' (' + uo.pieceFactor + ')' : '') + '</button>';
+      var unitPillsHtml = visibleOpts.length > 1
+        ? '<div class="mn-unit-pills">' + visibleOpts.map(function(uo) {
+            return '<button type="button" class="mn-unit-chip' + (String(uo.unitId) === String(activeOpt.unitId) ? ' is-active' : '') + '" data-mn-act="card-unit" data-mn-id="' + esc(p.productId) + '" data-mn-unit="' + esc(uo.unitId) + '">' + esc(localizeUnitName(uo.unitName)) + (uo.pieceFactor > 1 ? ' (' + uo.pieceFactor + ')' : '') + '</button>';
           }).join('') + '</div>'
         : '';
       var hasTiers = Array.isArray(p.priceTiers) && p.priceTiers.length > 1;
@@ -2626,22 +2807,20 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="' + esc(p.productName) + '" />' +
           '<span class="mn-sku-badge">' + esc(p.sku) + '</span>' +
         '</button>' +
+        '<button type="button" aria-label="Yêu thích" class="mn-card-wish-overlay mn-wish-btn' + (isWish ? ' is-active' : '') + '" data-mn-act="toggle-wish" data-mn-id="' + esc(p.productId) + '">' + (isWish ? '♥' : '♡') + '</button>' +
         '<div class="mn-shop-body">' +
           '<div class="mn-shop-cat">' + esc(p.categoryName || 'Lotus Glass') + '</div>' +
           '<h3 class="mn-shop-title">' + esc(p.productName) + '</h3>' +
-          (specs.length ? '<div class="mn-shop-specs">' + specs.slice(0, 3).map(function(s) { return '<span class="mn-shop-spec">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
+          (specs.length ? '<div class="mn-shop-specs">' + specs.slice(0, 2).map(function(s) { return '<span class="mn-shop-spec">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
           unitPillsHtml +
-          '<div class="mn-shop-price">' + priceHtml + (hasTiers ? '<div><small style="color:#0f766e;">Sỉ ≥' + p.priceTiers[p.priceTiers.length - 1].minQuantity + ': ' + fmtVnd(effectiveDisplayPrice(p, p.priceTiers[p.priceTiers.length - 1].unitPrice)) + '</small></div>' : '') + '</div>' +
+          '<div class="mn-shop-price">' + priceHtml + (hasTiers ? '<div><small style="color:#0f766e;">' + esc(d('wholesaleFrom')) + p.priceTiers[p.priceTiers.length - 1].minQuantity + ': ' + fmtVnd(effectiveDisplayPrice(p, p.priceTiers[p.priceTiers.length - 1].unitPrice)) + '</small></div>' : '') + '</div>' +
           '<div class="mn-shop-actions">' +
             '<button type="button" class="mn-card-btn" data-mn-act="open-product" data-mn-id="' + esc(p.productId) + '">' + esc(d('specBtn')) + '</button>' +
             '<button type="button" class="mn-card-btn is-buy" data-mn-act="quick-add" data-mn-id="' + esc(p.productId) + '">' + esc(d('quickAddBtn')) + '</button>' +
           '</div>' +
           '<div class="mn-cmp-row">' +
-            '<span class="mn-sku-pill" style="background:#f8fafc;color:#475569;border:1px solid #e2e8f0;">' + (p.weightGram ? p.weightGram + 'g' : esc(p.brand || 'Lotus')) + '</span>' +
-            '<div style="display:flex;gap:4px;">' +
-              '<button type="button" class="mn-cmp-btn mn-wish-btn' + (isWish ? ' is-active' : '') + '" data-mn-act="toggle-wish" data-mn-id="' + esc(p.productId) + '">' + (isWish ? '♥' : '♡') + '</button>' +
-              '<button type="button" class="mn-cmp-btn' + (isCmp ? ' is-active' : '') + '" data-mn-act="toggle-compare" data-mn-id="' + esc(p.productId) + '">' + (isCmp ? '✓ So sánh' : '⚖️ So sánh') + '</button>' +
-            '</div>' +
+            '<span class="mn-sku-pill" style="background:#f8fafc;color:#475569;border:1px solid #e2e8f0;">' + (p.weightGram ? p.weightGram + 'g' : esc(p.brand || 'Lotus Glass')) + '</span>' +
+            '<button type="button" class="mn-cmp-btn' + (isCmp ? ' is-active' : '') + '" data-mn-act="toggle-compare" data-mn-id="' + esc(p.productId) + '">' + esc(isCmp ? d('cmpActive') : d('cmpBtn')) + '</button>' +
           '</div>' +
         '</div>' +
       '</article>';
@@ -2673,9 +2852,16 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       }
     }
 
+    var lastModalTriggerEl = null;
+    function announceLiveStatus(msg) {
+      var el = document.getElementById('mn-live-status');
+      if (el && msg) el.textContent = String(msg);
+    }
+
     function openProductModal(productId) {
       var p = productMap[String(productId)];
       if (!p) return;
+      if (document.activeElement && document.activeElement !== document.body) lastModalTriggerEl = document.activeElement;
       activeModalProduct = p;
       activeModalUnitId = cardUnitChoice[String(p.productId)] || '';
       recentIds = [String(p.productId)].concat(recentIds.filter(function(x) { return x !== String(p.productId); })).slice(0, 8);
@@ -2747,6 +2933,8 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         wBtn.textContent = inWish ? '♥ Đã thích' : '♡ Yêu thích';
       }
       document.getElementById('mn-product-modal').classList.add('is-open');
+      var closeBtn = document.querySelector('#mn-product-modal .mn-modal-close');
+      if (closeBtn) setTimeout(function() { try { closeBtn.focus(); } catch (e) {} }, 20);
     }
 
     function closeProductModal() {
@@ -2755,6 +2943,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
       }
       activeModalProduct = null;
+      if (lastModalTriggerEl && typeof lastModalTriggerEl.focus === 'function') {
+        try { lastModalTriggerEl.focus(); } catch (e) {}
+        lastModalTriggerEl = null;
+      }
     }
 
     function syncCompareBar() {
@@ -2762,11 +2954,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var sum = document.getElementById('mn-compare-summary');
       if (!bar || !sum) return;
       bar.classList.toggle('is-open', compareIds.length > 0);
-      sum.textContent = 'So sánh ' + compareIds.length + '/4 sản phẩm';
+      sum.textContent = String(d('cmpCountFmt') || 'So sánh {n}/4 SP').replace('{n}', String(compareIds.length));
       document.querySelectorAll('[data-mn-act="toggle-compare"]').forEach(function(btn) {
         var active = compareIds.indexOf(String(btn.getAttribute('data-mn-id') || '')) !== -1;
         btn.classList.toggle('is-active', active);
-        btn.textContent = active ? '✓ Đang so sánh' : '⚖️ So sánh';
+        btn.textContent = active ? d('cmpActive') : d('cmpBtn');
       });
     }
 
@@ -2786,7 +2978,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         ['Trọng lượng / Đóng thùng', function(p) { return esc([p.weightGram ? p.weightGram + 'g' : '', p.cartonQuantity ? p.cartonQuantity + ' sp/thùng' : '', p.cartonWeightKg ? p.cartonWeightKg + 'kg' : ''].filter(Boolean).join(' · ') || '—'); }]
       ];
       body.innerHTML = '<table class="mn-modal-specs-table"><thead><tr><th>Thông số</th>' +
-        items.map(function(p) { return '<th><img style="width:72px;height:72px;object-fit:cover;border-radius:8px;display:block;margin-bottom:6px;" src="' + esc(safeUrl(p.mainImageUrl) || FALLBACK_IMG) + '" alt="" />' + esc(p.productName) + '</th>'; }).join('') +
+        items.map(function(p) { return '<th><img style="width:72px;height:72px;object-fit:contain;background:#ffffff;padding:4px;border:1px solid #e2e8f0;border-radius:8px;display:block;margin-bottom:6px;" src="' + esc(safeUrl(p.mainImageUrl) || FALLBACK_IMG) + '" alt="" />' + esc(p.productName) + '</th>'; }).join('') +
         '</tr></thead><tbody>' +
         specRows.map(function(r) {
           return '<tr><th>' + esc(r[0]) + '</th>' + items.map(function(p) { return '<td>' + r[1](p) + '</td>'; }).join('') + '</tr>';
@@ -2812,6 +3004,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           quantity: Math.max(1, Number(qty) || 1)
         }
       }));
+      announceLiveStatus('Đã thêm ' + Math.max(1, Number(qty) || 1) + ' ' + ((uOpt && uOpt.unitName) || p.unitName || 'sản phẩm') + ' ' + p.productName + ' vào giỏ hàng.');
     }
 
     function normSearchText(s) {
@@ -2934,17 +3127,26 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (elProds) elProds.textContent = String(stats.totalProducts || 0);
       if (elPromos) elPromos.textContent = String(stats.totalActivePromotions || 0);
 
-      // Khu 1: Danh mục Catalogue thật từ Database
+      // Khu 1: Danh mục Catalogue thật từ Database (Ẩn danh mục trống 0 SP & thu gọn 8 ô đầu chống dài trang trên Mobile)
       var catBox = document.getElementById('mn-db-catalogue');
       if (catBox) {
-        var cats = sfData.categories || [];
+        var allCats = sfData.categories || [];
+        var nonEmptyCats = allCats.filter(function(c) { return Number(c.productCount || 0) > 0; });
+        var cats = nonEmptyCats.length ? nonEmptyCats : allCats;
         if (!cats.length) {
           catBox.innerHTML = '<div class="mn-feed-empty">' + esc(d('emptyCats')) + '</div>';
         } else {
-          catBox.innerHTML = cats.map(function(c, idx) {
+          var capLimit = 8;
+          var shownCats = (!showAllCategories && cats.length > capLimit) ? cats.slice(0, capLimit) : cats;
+          var moreBtnHtml = cats.length > capLimit
+            ? '<div class="mn-cat-more-wrap"><button type="button" class="mn-btn-big is-outline" data-mn-act="toggle-all-cats">' +
+                esc(showAllCategories ? d('catShowLess') : String(d('catShowAll')).replace('{n}', String(cats.length - capLimit))) +
+              '</button></div>'
+            : '';
+          catBox.innerHTML = shownCats.map(function(c, idx) {
             var img = safeUrl(c.imageUrl, 240);
             var ico = CAT_ICONS[idx % CAT_ICONS.length];
-            return '<button type="button" class="mn-catalogue-card" data-mn-act="filter-cat" data-mn-id="' + esc(c.categoryId) + '">' +
+            return '<button type="button" class="mn-catalogue-card' + (String(c.categoryId) === activeFilterCatId ? ' is-selected' : '') + '" data-mn-act="filter-cat" data-mn-id="' + esc(c.categoryId) + '">' +
               '<div class="mn-catalogue-visual">' + (img ? '<img loading="lazy" decoding="async" width="120" height="120" src="' + esc(img) + '" alt="' + esc(c.categoryName) + '" />' : '<span>' + ico + '</span>') + '</div>' +
               '<div class="mn-catalogue-info">' +
                 '<h3>' + esc(c.categoryName) + '</h3>' +
@@ -2952,7 +3154,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
                 '<span class="mn-cat-count-pill">' + Number(c.productCount || 0) + ' ' + esc(d('unitProducts')) + '</span>' +
               '</div>' +
             '</button>';
-          }).join('');
+          }).join('') + moreBtnHtml;
         }
       }
 
@@ -3000,13 +3202,13 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       if (matSel) {
         var mats = [];
         allProds.forEach(function(p) { if (p.material && mats.indexOf(p.material) === -1) mats.push(p.material); });
-        matSel.innerHTML = '<option value="">Mọi chất liệu</option>' + mats.map(function(m) { return '<option value="' + esc(m) + '"' + (sfFilters.material === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('');
+        matSel.innerHTML = '<option data-i18n="fltMatAll" value="">' + esc(d('fltMatAll')) + '</option>' + mats.map(function(m) { return '<option value="' + esc(m) + '"' + (sfFilters.material === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('');
       }
       var brandSel = document.getElementById('mn-flt-brand');
       if (brandSel) {
         var brands = [];
         allProds.forEach(function(p) { if (p.brand && brands.indexOf(p.brand) === -1) brands.push(p.brand); });
-        brandSel.innerHTML = '<option value="">Mọi thương hiệu</option>' + brands.map(function(b) { return '<option value="' + esc(b) + '"' + (sfFilters.brand === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('');
+        brandSel.innerHTML = '<option data-i18n="fltBrandAll" value="">' + esc(d('fltBrandAll')) + '</option>' + brands.map(function(b) { return '<option value="' + esc(b) + '"' + (sfFilters.brand === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('');
       }
       syncCompareBar();
       syncWishlistPills();
@@ -3050,6 +3252,11 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
       var act = actEl.getAttribute('data-mn-act');
       var id = actEl.getAttribute('data-mn-id') || '';
 
+      if (act === 'toggle-all-cats') {
+        showAllCategories = !showAllCategories;
+        renderStorefront(sfData);
+        return;
+      }
       if (act === 'open-product') { openProductModal(id); return; }
       if (act === 'close-modal') { closeProductModal(); return; }
       if (act === 'pick-modal-img') {
@@ -3328,12 +3535,12 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           totalEst += unitP * qty;
           totalGrams += Number(p.weightGram || 0) * qty * uFactor;
           var unitOpts = Array.isArray(p.unitOptions) ? p.unitOptions : [];
-          var unitSelectHtml = unitOpts.length > 1
-            ? '<select class="mn-drawer-unit-select" data-mn-idx="' + dIdx + '" style="margin-top:4px;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-weight:700;max-width:100%;">' +
+            var unitSelectHtml = unitOpts.length > 1
+            ? '<select class="mn-drawer-unit-select" data-mn-idx="' + dIdx + '" style="margin-top:4px;min-height:38px;font-size:12.5px;padding:4px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-weight:700;max-width:100%;">' +
                 unitOpts.map(function(uo) {
-                  var uoPrice = uo.unitPrice != null ? fmtVnd(displayPrice(p, uo.unitPrice)) : '';
+                  var uoPrice = uo.unitPrice != null ? fmtVnd(effectiveDisplayPrice(p, uo.unitPrice)) : '';
                   return '<option value="' + esc(uo.unitId) + '"' + (uOpt && String(uo.unitId) === String(uOpt.unitId) ? ' selected="selected"' : '') + '>' +
-                    esc(uo.label) + (uoPrice ? ' · ' + uoPrice : '') + '</option>';
+                    esc(localizeUnitName(uo.label || uo.unitName)) + (uoPrice ? ' · ' + uoPrice : '') + '</option>';
                 }).join('') +
               '</select>'
             : '';
@@ -3439,8 +3646,10 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
         })
       ]);
     }
+    var sfReqSeq = 0;
     function loadPublicStorefront(langOverride) {
       if (!document.getElementById('mn-db-catalogue')) return;
+      var mySeq = ++sfReqSeq;
       var baseUrl = String(window.MN_BACKEND2_API_URL || '').trim();
       if (!baseUrl || baseUrl.indexOf('example.workers.dev') !== -1) {
         var msg = '<div class="mn-feed-empty">Chưa điền URL Cloudflare Worker trong Widget Bố cục (HTML8) hoặc cuối file theme XML.</div>';
@@ -3477,6 +3686,7 @@ body#layout .section { background: #ffffff; border: 1px dashed #0f766e; border-r
           if (!json || json.success === false) throw new Error((json && json.message) || 'Storefront error');
           var freshSig = buildStorefrontSig(json);
           try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), sig: freshSig, data: json })); } catch (e) {}
+          if (mySeq !== sfReqSeq || toApiLang(currentLang) !== reqLang) return;
           if (!renderedCached || freshSig !== cachedSig) {
             renderStorefront(json);
           }

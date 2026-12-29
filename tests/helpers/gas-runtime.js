@@ -57,8 +57,12 @@ function createGasRuntime(options = {}) {
       return entry.value;
     },
     put(key, value, expirationInSeconds = 600) {
+      const serialized = String(value);
+      if (Buffer.byteLength(serialized, 'utf8') > 102400) {
+        throw new Error('Argument too large: value');
+      }
       cacheStore.set(String(key), {
-        value: String(value),
+        value: serialized,
         expiresAt: Date.now() + Number(expirationInSeconds) * 1000
       });
     },
