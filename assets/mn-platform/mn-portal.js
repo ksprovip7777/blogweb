@@ -476,7 +476,27 @@
     tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
     users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
-    density: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>'
+    density: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>',
+    search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+    printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    scale: '<path d="M12 3v18"/><path d="M5 7h14"/><path d="M3 16l3-9 3 9a3 3 0 0 1-6 0z"/><path d="M15 16l3-9 3 9a3 3 0 0 1-6 0z"/>',
+    arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
+    history: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
+    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    table: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>',
+    grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+    banknote: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+    bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+    refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'
   };
 
   function mnIcon(name, size) {
@@ -1181,6 +1201,9 @@
     body.innerHTML = html || '';
     bd.style.display = '';
     bd.hidden = false;
+    const shell = host() && host().querySelector('.mn-shell');
+    if (shell) shell.inert = true;
+    try { if (document.body) document.body.style.overflow = 'hidden'; } catch (_) {}
     const firstInput = body.querySelector('input:not([type="hidden"]), select, textarea, button') || bd.querySelector('[data-action="modal-close"]');
     if (firstInput) setTimeout(() => { try { firstInput.focus(); } catch (_) {} }, 20);
   }
@@ -1194,6 +1217,9 @@
       bd.style.display = 'none';
     }
     if (body) body.innerHTML = '';
+    const shell = host() && host().querySelector('.mn-shell');
+    if (shell) shell.inert = false;
+    try { if (document.body) document.body.style.overflow = ''; } catch (_) {}
     if (lastModalFocusEl && typeof lastModalFocusEl.focus === 'function') {
       try { lastModalFocusEl.focus(); } catch (_) {}
       lastModalFocusEl = null;
@@ -1226,6 +1252,17 @@
       const bd = $('#mn-modal-backdrop');
       if (bd && !bd.hidden) { e.preventDefault(); closeModal(); }
       return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const bd = $('#mn-modal-backdrop');
+      if (bd && !bd.hidden && bd.querySelector('.mn-debt-lightbox-stage')) {
+        const navs = bd.querySelectorAll('.mn-lb-nav');
+        if (navs.length >= 2) {
+          e.preventDefault();
+          (e.key === 'ArrowLeft' ? navs[0] : navs[1]).click();
+          return;
+        }
+      }
     }
     if (e.key === 'Enter' && e.target && e.target.id === 'mn-staff-order-search') {
       e.preventDefault();
@@ -3243,28 +3280,96 @@
     if (state.activeStaffTab === 'debt-handover') rerenderDebtTabInPlace(true);
   }
 
+  function announceDebtStatus(msg) {
+    const el = $('#mn-debt-live-status');
+    if (!el) return;
+    el.textContent = String(msg || '');
+  }
+
   function debtBuildTabsList(ws, isMgr, canDispatch, canSelfClaim, isWarehouseOnly) {
     const sum = ws.summary || {};
     const pendingVerifyCount = Number(sum.pendingSubmitSlips || 0) + Number(sum.disputedSlips || 0);
     const tabs = [];
     if (isWarehouseOnly) {
       const readyDelivCount = (ws.eligibleOrders || []).filter(o => !o.alreadyHandedOver).length;
-      tabs.push({ id: 'handover', label: '📤 Giao phiếu cho Sale (' + readyDelivCount + ' đơn nợ)' });
-      tabs.push({ id: 'batches', label: '📦 Đợt đã giao & Sale tự nhận (' + Number(sum.totalBatches || 0) + ')' });
-      tabs.push({ id: 'slips', label: '📄 Tra cứu phiếu (' + Number(sum.totalSlips || 0) + ')' });
-      tabs.push({ id: 'customers', label: '👥 Theo khách (' + (ws.customerSummaries || []).length + ')' });
+      tabs.push({ id: 'handover', icon: 'plus', label: 'Giao phiếu cho Sale', count: readyDelivCount });
+      tabs.push({ id: 'batches', icon: 'box', label: 'Đợt đã giao & Tự nhận', count: Number(sum.totalBatches || 0) });
+      tabs.push({ id: 'slips', icon: 'orders', label: 'Tra cứu phiếu', count: Number(sum.totalSlips || 0) });
+      tabs.push({ id: 'customers', icon: 'users', label: 'Theo khách', count: (ws.customerSummaries || []).length });
     } else {
-      tabs.push({ id: 'slips', label: '📄 Phiếu nợ (' + Number(sum.totalSlips || 0) + ')' });
-      tabs.push({ id: 'customers', label: '👥 Theo khách (' + (ws.customerSummaries || []).length + ')' });
-      if (canSelfClaim && !isMgr) tabs.push({ id: 'self-claim', label: '📥 Tự nhận từ Thủ kho' });
-      tabs.push({ id: 'batches', label: '📦 Đợt bàn giao (' + Number(sum.totalBatches || 0) + ')' });
-      if (canDispatch) tabs.push({ id: 'handover', label: '➕ Tạo bàn giao mới' });
+      tabs.push({ id: 'slips', icon: 'orders', label: 'Phiếu nợ', count: Number(sum.totalSlips || 0) });
+      tabs.push({ id: 'customers', icon: 'users', label: 'Theo khách', count: (ws.customerSummaries || []).length });
+      if (canSelfClaim && !isMgr) tabs.push({ id: 'self-claim', icon: 'download', label: 'Tự nhận từ Thủ kho', count: null });
+      tabs.push({ id: 'batches', icon: 'box', label: 'Đợt bàn giao', count: Number(sum.totalBatches || 0) });
+      if (canDispatch) tabs.push({ id: 'handover', icon: 'plus', label: 'Tạo bàn giao mới', count: null });
       if (isMgr) {
-        tabs.push({ id: 'reconcile', label: '⚖️ Chờ duyệt & Đối soát (' + pendingVerifyCount + ')' });
-        tabs.push({ id: 'scoreboard', label: '📊 Hiệu suất theo Sale' });
+        tabs.push({ id: 'reconcile', icon: 'scale', label: 'Chờ duyệt & Đối soát', count: pendingVerifyCount });
+        tabs.push({ id: 'scoreboard', icon: 'chart', label: 'Hiệu suất theo Sale', count: null });
       }
     }
     return tabs;
+  }
+
+  function renderDebtSubnavHtml(active, tabs) {
+    return '<div class="mn-subnav-pills" role="tablist" aria-label="Phân mục công nợ">' + tabs.map(tb => {
+      const isActive = active === tb.id;
+      return '<button type="button" role="tab" aria-selected="' + (isActive ? 'true' : 'false') + '" class="' + (isActive ? 'active' : '') + '" data-action="staff-subtab" data-group="debt" data-subtab="' + esc(tb.id) + '">' +
+        (tb.icon ? mnIcon(tb.icon, 14) : '') +
+        '<span>' + esc(tb.label) + '</span>' +
+        (tb.count !== null && tb.count !== undefined ? '<span class="mn-debt-tab-count">' + Number(tb.count) + '</span>' : '') +
+      '</button>';
+    }).join('') + '</div>';
+  }
+
+  function renderDebtKpiGridHtml(sum) {
+    const actual = Number(sum.totalActualAmount || 0);
+    const collected = Number(sum.totalCollectedAmount || 0);
+    const pending = Number(sum.totalPendingSubmitAmount || 0);
+    const remaining = Number(sum.totalRemainingAmount || 0);
+    const colPct = actual > 0 ? Math.min(100, Math.round((collected / actual) * 1000) / 10) : 0;
+    const penPct = actual > 0 ? Math.min(100 - colPct, Math.round((pending / actual) * 1000) / 10) : 0;
+    return '<div class="mn-debt-kpi-grid">' +
+      '<div class="mn-debt-kpi-card">' +
+        '<span class="mn-debt-kpi-label">' + mnIcon('bell', 13) + 'Chờ Sale nhận · Theo dõi</span>' +
+        '<strong class="mn-debt-kpi-val">' + Number(sum.pendingAcceptSlips || 0) + ' / ' + Number(sum.trackingSlips || 0) + '</strong>' +
+        '<span class="mn-debt-kpi-sub">' + Number(sum.totalSlips || 0) + ' phiếu đang quản lý · ' + Number(sum.totalBatches || 0) + ' đợt</span>' +
+      '</div>' +
+      '<div class="mn-debt-kpi-card is-danger">' +
+        '<span class="mn-debt-kpi-label">' + mnIcon('wallet', 13) + 'Tổng còn phải thu</span>' +
+        '<strong class="mn-debt-kpi-val">' + esc(money(remaining)) + '</strong>' +
+        '<span class="mn-debt-kpi-sub">Quá hạn: ' + esc(money(sum.overdueAmount || 0)) + '</span>' +
+      '</div>' +
+      '<div class="mn-debt-kpi-card is-ok">' +
+        '<span class="mn-debt-kpi-label">' + mnIcon('check', 13) + 'Đã thu xác nhận</span>' +
+        '<strong class="mn-debt-kpi-val">' + esc(money(collected)) + '</strong>' +
+        '<span class="mn-debt-kpi-sub">Tỷ lệ thu hồi: ' + colPct + '% (' + Number(sum.settledSlips || 0) + ' xong)</span>' +
+      '</div>' +
+      '<div class="mn-debt-kpi-card is-warn">' +
+        '<span class="mn-debt-kpi-label">' + mnIcon('clock', 13) + 'Quá hạn · Hẹn hôm nay</span>' +
+        '<strong class="mn-debt-kpi-val">' + Number(sum.overdueSlips || 0) + ' / ' + Number(sum.dueTodaySlips || 0) + '</strong>' +
+        '<span class="mn-debt-kpi-sub">Thiếu ảnh CT: ' + Number(sum.missingProofSlips || 0) + ' phiếu</span>' +
+      '</div>' +
+      '<div class="mn-debt-kpi-card is-accent">' +
+        '<span class="mn-debt-kpi-label">' + mnIcon('banknote', 13) + 'Chờ KT xác nhận thu</span>' +
+        '<strong class="mn-debt-kpi-val">' + esc(money(pending)) + '</strong>' +
+        '<span class="mn-debt-kpi-sub">' + Number(sum.pendingSubmitSlips || 0) + ' báo thu · ' + Number(sum.disputedSlips || 0) + ' báo lệch</span>' +
+      '</div>' +
+      '<div class="mn-debt-bullet-card">' +
+        '<div class="mn-debt-bullet-head">' +
+          '<span><strong>Tiến độ thu hồi toàn danh mục</strong></span>' +
+          '<span>Đã thu <strong>' + colPct + '%</strong> · Chờ duyệt <strong>' + penPct + '%</strong> / Tổng ' + esc(money(actual)) + '</span>' +
+        '</div>' +
+        '<div class="mn-debt-bullet-track" role="img" aria-label="Tiến độ thu hồi ' + colPct + '% đã xác nhận, ' + penPct + '% chờ duyệt">' +
+          '<span class="mn-debt-bullet-seg is-collected" style="width:' + colPct + '%;"></span>' +
+          '<span class="mn-debt-bullet-seg is-pending" style="width:' + penPct + '%;"></span>' +
+        '</div>' +
+        '<div class="mn-debt-bullet-legend">' +
+          '<span><i class="mn-debt-bullet-dot" style="background:var(--mn-primary);"></i>Đã xác nhận (' + esc(money(collected)) + ')</span>' +
+          '<span><i class="mn-debt-bullet-dot" style="background:#d97706;"></i>Chờ KT duyệt (' + esc(money(pending)) + ')</span>' +
+          '<span><i class="mn-debt-bullet-dot" style="background:#cbd5e1;"></i>Còn lại (' + esc(money(remaining)) + ')</span>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
   }
 
   function debtRenderActiveBodyHtml(ws, sub, isMgr, canDispatch, canSelfClaim) {
@@ -3295,23 +3400,24 @@
     const bodyBox = $('#mn-debt-body', p);
     if (!kpiBox || !navBox || !bodyBox) {
       p.innerHTML =
-        '<div id="mn-debt-kpi-strip"></div>' +
-        '<div id="mn-debt-subnav"></div>' +
-        '<div id="mn-debt-body"></div>';
+        '<section class="mn-debt-panel" aria-label="Quản lý và theo dõi công nợ">' +
+          '<div id="mn-debt-kpi-strip"></div>' +
+          '<div id="mn-debt-subnav" class="mn-debt-subnav-wrap"></div>' +
+          '<span id="mn-debt-live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>' +
+          '<div id="mn-debt-body"></div>' +
+        '</section>';
     }
     const kEl = $('#mn-debt-kpi-strip', p);
     const nEl = $('#mn-debt-subnav', p);
     const bEl = $('#mn-debt-body', p);
-    if (kEl) {
-      kEl.innerHTML = kpiStrip([
-        { label: 'Chờ Sale nhận · Đang theo dõi', value: Number(sum.pendingAcceptSlips || 0) + ' chờ · ' + Number(sum.trackingSlips || 0) + ' theo dõi' },
-        { label: 'Tổng còn phải thu', value: money(sum.totalRemainingAmount || 0) },
-        { label: 'Đã thu xác nhận (' + Number(sum.collectionRatePct || 0) + '%)', value: money(sum.totalCollectedAmount || 0) },
-        { label: 'Quá hạn · Hẹn hôm nay', value: Number(sum.overdueSlips || 0) + ' quá hạn · ' + Number(sum.dueTodaySlips || 0) + ' hôm nay' },
-        { label: 'Chờ KT xác nhận thu', value: money(sum.totalPendingSubmitAmount || 0) }
-      ]);
+    if (kEl) kEl.innerHTML = renderDebtKpiGridHtml(sum);
+    if (nEl) {
+      nEl.innerHTML = renderDebtSubnavHtml(sub, debtBuildTabsList(ws, isMgr, canDispatch, canSelfClaim, isWarehouseOnly));
+      const activeTabEl = nEl.querySelector('[aria-selected="true"]');
+      if (activeTabEl && typeof activeTabEl.scrollIntoView === 'function') {
+        try { activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+      }
     }
-    if (nEl) nEl.innerHTML = subnavPills('debt', sub, debtBuildTabsList(ws, isMgr, canDispatch, canSelfClaim, isWarehouseOnly));
     if (bEl) bEl.innerHTML = debtRenderActiveBodyHtml(ws, sub, isMgr, canDispatch, canSelfClaim);
     if (snap) restorePanelScroll(p, snap);
   }
@@ -6633,71 +6739,72 @@
               (s.discrepancyReason ? '<div style="color:#b91c1c;">⚠️ ' + esc(s.discrepancyReason) + '</div>' : '') +
             '</div>' +
             '<div class="mn-debt-card-actions">' +
-              (s.customerPhone ? '<a class="mn-btn mn-outline mn-btn-sm" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 Gọi</a>' : '') +
-              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '">💬 Zalo</button>' +
-              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">' + (Number(s.proofCount || 0) > 0 ? ('🖼 Ảnh (' + Number(s.proofCount) + ')') : '📷 + Ảnh') + '</button>' +
+              (s.customerPhone ? '<a class="mn-btn mn-outline mn-btn-sm" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">' + mnIcon('phone', 14) + 'Gọi</a>' : '') +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('message', 14) + 'Zalo</button>' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon(Number(s.proofCount || 0) > 0 ? 'image' : 'camera', 14) + (Number(s.proofCount || 0) > 0 ? ('Ảnh (' + Number(s.proofCount) + ')') : '+ Ảnh') + '</button>' +
               renderDebtSlipActionsHtml(s, ws, isMgr) +
             '</div>' +
           '</article>';
         }).join('') + '</div>'
-      : '<div class="mn-table-wrap"><table><thead><tr>' +
-          (ws.canAccept && pendingIdsSet.size > 0 ? '<th style="width:30px;"></th>' : '') +
-          '<th>Phiếu · Đợt · Đơn</th>' +
-          '<th>Khách hàng &amp; Liên hệ</th>' +
-          '<th>Công nợ (VND)</th>' +
-          '<th>Hạn thu &amp; Theo dõi</th>' +
-          '<th>Trạng thái</th>' +
-          '<th>Thao tác</th>' +
+      : '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Danh sách phiếu công nợ bàn giao"><table class="mn-debt-table"><thead><tr>' +
+          (ws.canAccept && pendingIdsSet.size > 0 ? '<th scope="col" style="width:30px;"><span class="visually-hidden">Chọn</span></th>' : '') +
+          '<th scope="col">Phiếu · Đợt · Đơn</th>' +
+          '<th scope="col">Khách hàng &amp; Liên hệ</th>' +
+          '<th scope="col" style="text-align:right;">Công nợ (VND)</th>' +
+          '<th scope="col">Hạn thu &amp; Theo dõi</th>' +
+          '<th scope="col">Trạng thái</th>' +
+          '<th scope="col">Thao tác</th>' +
         '</tr></thead><tbody>' +
         slice.map(s => {
           const pct = s.actualAmount > 0 ? Math.min(100, Math.round((s.collectedAmount / s.actualAmount) * 100)) : 0;
           const canPick = ws.canAccept && s.slipStatus === 'PENDING_ACCEPT';
-          return '<tr data-debt-slip-item="1" data-slip-id="' + esc(s.handoverSlipId) + '">' +
+          const rowCls = s.isOverdue ? ' class="is-overdue"' : (s.slipStatus === 'PENDING_ACCEPT' ? ' class="is-pending-accept"' : '');
+          return '<tr' + rowCls + ' data-debt-slip-item="1" data-slip-id="' + esc(s.handoverSlipId) + '">' +
             (ws.canAccept && pendingIdsSet.size > 0
-              ? '<td>' + (canPick ? '<input type="checkbox" class="mn-debt-slip-chk" value="' + esc(s.handoverSlipId) + '"' + (selSlipSet.has(String(s.handoverSlipId)) ? ' checked' : '') + '>' : '') + '</td>'
+              ? '<td>' + (canPick ? '<input type="checkbox" class="mn-debt-slip-chk" aria-label="Chọn phiếu ' + esc(s.slipCode) + '" value="' + esc(s.handoverSlipId) + '"' + (selSlipSet.has(String(s.handoverSlipId)) ? ' checked' : '') + '>' : '') + '</td>'
               : '') +
             '<td>' +
               '<strong>#' + esc(s.slipCode) + '</strong>' +
-              (s.batchSourceType === 'SALES_SELF_CLAIM' ? ' <span class="mn-debt-source-tag">📥 Tự nhận</span>' : '') + '<br>' +
+              (s.batchSourceType === 'SALES_SELF_CLAIM' ? ' <span class="mn-debt-source-tag">Tự nhận</span>' : '') + '<br>' +
               '<small class="mn-muted">Đợt: ' + esc(s.batchCode) + (s.slipDate ? ' · ' + esc(s.slipDate) : '') + '</small>' +
               orderLinkHtml(s) +
-              (s.delivererName ? '<br><small class="mn-muted">🚚 ' + esc(s.delivererName) + (s.shipmentCode ? ' · ' + esc(s.shipmentCode) : '') + '</small>' : '') +
+              (s.delivererName ? '<br><small class="mn-muted">' + mnIcon('truck', 12) + esc(s.delivererName) + (s.shipmentCode ? ' · ' + esc(s.shipmentCode) : '') + '</small>' : '') +
               (isMgr ? '<br><small>Sale: <strong>' + esc(s.assignedSalesName || '—') + '</strong></small>' : '') +
             '</td>' +
             '<td>' +
               '<strong>' + esc(s.customerName) + '</strong>' +
-              (s.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(s.customerPhone) + '</a>' : '') +
+              (s.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">' + mnIcon('phone', 12) + esc(s.customerPhone) + '</a>' : '') +
               '<div class="mn-row-actions mn-mt-sm">' +
-                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '" title="Copy mẫu tin nhắn nhắc công nợ gửi Zalo">💬 Zalo</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-copy-zalo" data-id="' + esc(s.handoverSlipId) + '" aria-label="Copy tin nhắc Zalo cho ' + esc(s.customerName) + '">' + mnIcon('message', 13) + 'Zalo</button>' +
                 (s.proofUrl
-                  ? '<button type="button" class="mn-debt-thumb-btn" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '" title="Xem toàn bộ ảnh chứng từ">' +
+                  ? '<button type="button" class="mn-debt-thumb-btn" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '" aria-label="Xem ' + Number(s.proofCount || 1) + ' ảnh chứng từ phiếu ' + esc(s.slipCode) + '">' +
                       renderProofThumbImg(s.proofUrl, 120, 'mn-debt-thumb-mini', s.slipCode) +
                       '<small style="padding-right:4px;font-weight:700;">' + Number(s.proofCount || 1) + '</small>' +
                     '</button>'
-                  : '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">📷 + Ảnh</button>') +
+                  : '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-proof-gallery" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('camera', 13) + '+ Ảnh</button>') +
               '</div>' +
             '</td>' +
-            '<td>' +
-              '<small>Giao: ' + money(s.assignedAmount) + (s.discrepancyAmount !== 0 ? ' · <span style="color:#b91c1c;">Lệch ' + (s.discrepancyAmount > 0 ? '+' : '') + money(s.discrepancyAmount) + '</span>' : '') + '</small><br>' +
-              '<small>Đã thu: <strong style="color:#047857;">' + money(s.collectedAmount) + '</strong></small><br>' +
-              '<strong>Còn thu: <span style="color:' + (s.remainingAmount > 0 ? '#b91c1c' : '#047857') + ';">' + money(s.remainingAmount) + '</span></strong>' +
-              (s.pendingCollectionAmount > 0 ? '<br><small style="color:#b45309;">⏳ Chờ KT duyệt: <strong>' + money(s.pendingCollectionAmount) + '</strong> (' + esc(s.pendingPaymentMethod || '') + ')</small>' : '') +
+            '<td class="mn-debt-num-cell">' +
+              '<small class="mn-muted">Giao: ' + money(s.assignedAmount) + (s.discrepancyAmount !== 0 ? ' · <span style="color:var(--mn-danger);">Lệch ' + (s.discrepancyAmount > 0 ? '+' : '') + money(s.discrepancyAmount) + '</span>' : '') + '</small><br>' +
+              '<small>Đã thu: <strong style="color:var(--mn-ok);">' + money(s.collectedAmount) + '</strong></small><br>' +
+              '<strong>Còn thu: <span style="color:' + (s.remainingAmount > 0 ? 'var(--mn-danger)' : 'var(--mn-ok)') + ';">' + money(s.remainingAmount) + '</span></strong>' +
+              (s.pendingCollectionAmount > 0 ? '<br><small style="color:var(--mn-warn);">Chờ KT duyệt: <strong>' + money(s.pendingCollectionAmount) + '</strong> (' + esc(s.pendingPaymentMethod || '') + ')</small>' : '') +
               '<div class="mn-debt-progress" title="Tiến độ thu hồi ' + pct + '%"><span style="width:' + pct + '%;"></span></div>' +
             '</td>' +
             '<td>' +
               (s.dueDate ? '<small>Hạn thu: <strong>' + esc(s.dueDate) + '</strong></small> ' : '') +
               renderDebtAgeBadge(s) +
-              (s.promisedPaymentDate ? '<br><small style="color:#0f766e;">🤝 Khách hẹn trả: <strong>' + esc(s.promisedPaymentDate) + '</strong></small>' : '') +
-              (s.nextFollowUpAt ? '<br><small>⏰ Nhắc tiếp: <strong>' + esc(s.nextFollowUpAt) + '</strong></small>' : '') +
+              (s.promisedPaymentDate ? '<br><small style="color:var(--mn-primary);">Hẹn trả: <strong>' + esc(s.promisedPaymentDate) + '</strong></small>' : '') +
+              (s.nextFollowUpAt ? '<br><small>Nhắc tiếp: <strong>' + esc(s.nextFollowUpAt) + '</strong></small>' : '') +
               (s.lastContactNote ? '<br><small class="mn-muted">' + esc(s.lastContactNote) + ' (' + s.followUpCount + ' lần)</small>' : '<br><small class="mn-muted">Chưa có nhật ký chăm sóc</small>') +
-              (s.discrepancyReason ? '<br><small style="color:#b91c1c;">⚠️ ' + esc(s.discrepancyReason) + '</small>' : '') +
+              (s.discrepancyReason ? '<br><small style="color:var(--mn-danger);">' + mnIcon('alert', 12) + esc(s.discrepancyReason) + '</small>' : '') +
             '</td>' +
             '<td>' +
               statusBadge(s.slipStatus) +
               '<br><small class="mn-muted">' + esc(debtSlipStatusLabel(s.slipStatus)) + '</small>' +
               (s.reconcileStatus && s.reconcileStatus !== 'UNRECONCILED' ? '<br>' + statusBadge(s.reconcileStatus) : '') +
             '</td>' +
-            '<td><div class="mn-row-actions">' + renderDebtSlipActionsHtml(s, ws, isMgr) + '</div></td>' +
+            '<td><div class="mn-debt-actions-cell">' + renderDebtSlipActionsHtml(s, ws, isMgr) + '</div></td>' +
           '</tr>';
         }).join('') +
         '</tbody></table></div>';
@@ -6724,6 +6831,7 @@
     if (cntEl) cntEl.textContent = String(filtered.length);
     const csvCntEl = $('#mn-debt-csv-count');
     if (csvCntEl) csvCntEl.textContent = String(filtered.length);
+    announceDebtStatus('Đang hiển thị ' + filtered.length + ' phiếu công nợ' + (qNorm ? (' khớp từ khóa "' + query + '"') : ''));
   }
 
   function applyDebtOrderPickerFilter() {
@@ -6746,20 +6854,20 @@
     const canReconcileSlip = isMgr && ws.canReconcile && !['RETURNED', 'CANCELLED'].includes(s.slipStatus) && s.slipStatus !== 'COLLECTION_SUBMITTED';
     const canEditDue = isMgr && !['SETTLED', 'RETURNED', 'CANCELLED'].includes(s.slipStatus);
     return (
-      (canRespond ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-slip" data-id="' + esc(s.handoverSlipId) + '">✓ Nhận phiếu</button>' : '') +
-      (canTrackSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-followup-modal" data-id="' + esc(s.handoverSlipId) + '">📞 Theo dõi</button>' : '') +
-      (canCollectSlip ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-collect-modal" data-id="' + esc(s.handoverSlipId) + '">💰 Báo thu</button>' : '') +
-      (canDisputeSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-dispute-modal" data-id="' + esc(s.handoverSlipId) + '">⚠️ Báo lệch</button>' : '') +
+      (canRespond ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-accept-slip" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('check', 13) + 'Nhận phiếu</button>' : '') +
+      (canTrackSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-followup-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('phone', 13) + 'Theo dõi</button>' : '') +
+      (canCollectSlip ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-collect-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('banknote', 13) + 'Báo thu</button>' : '') +
+      (canDisputeSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-dispute-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('alert', 13) + 'Báo lệch</button>' : '') +
       (canConfirmPay
-        ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="CONFIRM">✓ Duyệt thu</button>' +
-          '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="REJECT">✕ Từ chối</button>'
+        ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="CONFIRM">' + mnIcon('check', 13) + 'Duyệt thu</button>' +
+          '<button type="button" class="mn-btn mn-danger mn-btn-sm" data-action="debt-confirm-collection" data-id="' + esc(s.handoverSlipId) + '" data-decision="REJECT">' + mnIcon('x', 13) + 'Từ chối</button>'
         : '') +
-      (canReconcileSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">⚖️ Đối soát</button>' : '') +
-      (canEditDue ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-due-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '" data-due="' + esc(s.dueDate || '') + '">📅 Đổi hạn</button>' : '') +
+      (canReconcileSlip ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('scale', 13) + 'Đối soát</button>' : '') +
+      (canEditDue ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-due-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '" data-due="' + esc(s.dueDate || '') + '">' + mnIcon('calendar', 13) + 'Đổi hạn</button>' : '') +
       (isMgr && !['SETTLED', 'RETURNED', 'CANCELLED', 'COLLECTION_SUBMITTED'].includes(s.slipStatus)
-        ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reassign-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '">↪ Chuyển Sale</button>'
+        ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-reassign-modal" data-batch-id="' + esc(s.handoverBatchId) + '" data-slip-id="' + esc(s.handoverSlipId) + '">' + mnIcon('arrowRight', 13) + 'Chuyển Sale</button>'
         : '') +
-      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">📜 Lịch sử</button>'
+      '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('history', 13) + 'Lịch sử</button>'
     );
   }
 
@@ -6800,10 +6908,13 @@
     const pendingBatches = batches.filter(b => b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED');
     const viewMode = debtEffectiveViewMode();
 
-    const pill = (id, label, count, danger) =>
-      '<button type="button" class="mn-debt-pill' + (state.debtSlipFilter === id ? ' active' : '') + (danger && count > 0 ? ' is-danger' : '') + '" data-action="debt-filter" data-filter="' + id + '">' +
-        label + ' (' + count + ')' +
+    const pill = (id, label, count, danger) => {
+      const isAct = state.debtSlipFilter === id;
+      return '<button type="button" aria-pressed="' + (isAct ? 'true' : 'false') + '" class="mn-debt-pill' + (isAct ? ' active' : '') + (danger && count > 0 ? ' is-danger' : '') + '" data-action="debt-filter" data-filter="' + id + '">' +
+        '<span>' + esc(label) + '</span><span>(' + count + ')</span>' +
       '</button>';
+    };
+    const hasActiveFilters = (state.debtSlipFilter && state.debtSlipFilter !== 'ALL') || !!state.debtBatchFilter || !!state.debtSalesFilter || !!String(savedQuery || '').trim();
 
     const acceptBanner = (ws.canAccept && cnt.PENDING_ACCEPT > 0)
       ? '<div class="mn-debt-alert-banner mn-mb">' +
@@ -6829,46 +6940,57 @@
 
     return (
       acceptBanner +
-      '<div class="mn-panel-title">' +
-        '<div><h4>' + (isMgr ? 'Toàn bộ phiếu công nợ đã bàn giao' : 'Danh sách phiếu công nợ Sale phụ trách') + ' (<span id="mn-debt-shown-count">' + filtered.length + '</span>)</h4>' +
-          '<p>Theo dõi tiến độ thu hồi, lịch hẹn khách trả, gửi nhắc Zalo và nộp chứng từ thu tiền về Kế toán</p></div>' +
-        '<div class="mn-row-actions">' +
-          '<button type="button" class="mn-btn ' + (viewMode === 'cards' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="cards">📱 Thẻ</button>' +
-          '<button type="button" class="mn-btn ' + (viewMode === 'table' ? 'mn-primary' : 'mn-outline') + ' mn-btn-sm" data-action="debt-view-mode" data-mode="table">📋 Bảng</button>' +
-          '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-export-csv">📥 Xuất CSV (<span id="mn-debt-csv-count">' + filtered.length + '</span>)</button>' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
-          (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
-          (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Bàn giao theo đợt</button>' : '') +
+      '<div class="mn-debt-toolbar">' +
+        '<div class="mn-debt-toolbar-top">' +
+          '<div><h4>' + (isMgr ? 'Toàn bộ phiếu công nợ đã bàn giao' : 'Danh sách phiếu công nợ Sale phụ trách') + ' (<span id="mn-debt-shown-count">' + filtered.length + '</span>)</h4>' +
+            '<p>Theo dõi tiến độ thu hồi, lịch hẹn khách trả, gửi nhắc Zalo và nộp chứng từ thu tiền về Kế toán</p></div>' +
+          '<div class="mn-row-actions">' +
+            '<div class="mn-debt-seg" role="group" aria-label="Chế độ hiển thị danh sách phiếu">' +
+              '<button type="button" aria-pressed="' + (viewMode === 'cards' ? 'true' : 'false') + '" class="' + (viewMode === 'cards' ? 'is-active' : '') + '" data-action="debt-view-mode" data-mode="cards">' + mnIcon('grid', 14) + 'Thẻ</button>' +
+              '<button type="button" aria-pressed="' + (viewMode === 'table' ? 'true' : 'false') + '" class="' + (viewMode === 'table' ? 'is-active' : '') + '" data-action="debt-view-mode" data-mode="table">' + mnIcon('table', 14) + 'Bảng</button>' +
+            '</div>' +
+            '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-export-csv">' + mnIcon('download', 14) + 'Xuất CSV (<span id="mn-debt-csv-count">' + filtered.length + '</span>)</button>' +
+            ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">' + mnIcon('scan', 14) + 'Quét ảnh danh sách</button>' : '') +
+            ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">' + mnIcon('camera', 14) + '+ Nhập nhanh &amp; Ảnh</button>' : '') +
+            (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">' + mnIcon('download', 14) + 'Tự nhận từ Thủ kho</button>' : '') +
+            (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">' + mnIcon('plus', 14) + 'Bàn giao theo đợt</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="mn-debt-filter-bar" role="group" aria-label="Lọc trạng thái phiếu công nợ">' +
+          pill('ALL', 'Tất cả', cnt.ALL, false) +
+          pill('PENDING_ACCEPT', 'Chờ nhận', cnt.PENDING_ACCEPT, true) +
+          pill('ACTIVE', 'Đang theo dõi', cnt.ACTIVE, false) +
+          pill('OVERDUE', 'Quá hạn', cnt.OVERDUE, true) +
+          pill('DUE_TODAY', 'Hẹn hôm nay', cnt.DUE_TODAY, false) +
+          pill('NO_PROOF', 'Chưa có ảnh', cnt.NO_PROOF, false) +
+          pill('COLLECTION_SUBMITTED', 'Chờ KT duyệt', cnt.COLLECTION_SUBMITTED, false) +
+          pill('DISPUTED', 'Lệch / Khiếu nại', cnt.DISPUTED, true) +
+          pill('SETTLED', 'Đã thu đủ', cnt.SETTLED, false) +
+          pill('RETURNED', 'Thu hồi / Hủy', cnt.RETURNED, false) +
+        '</div>' +
+        '<div class="mn-debt-search-row">' +
+          '<div class="mn-debt-search-box">' +
+            '<label for="mn-debt-search" class="visually-hidden">Tìm kiếm phiếu công nợ</label>' +
+            mnIcon('search', 15) +
+            '<input id="mn-debt-search" class="mn-search" type="search" value="' + esc(savedQuery) + '" placeholder="Tìm mã phiếu, mã đơn, tên khách, SĐT, tài xế, ghi chú…">' +
+          '</div>' +
+          '<label for="mn-debt-batch-filter" class="visually-hidden">Lọc theo đợt bàn giao</label>' +
+          '<select id="mn-debt-batch-filter" style="max-width:240px;">' +
+            '<option value="">Tất cả đợt bàn giao (' + batches.length + ')</option>' +
+            batches.map(b => '<option value="' + esc(b.handoverBatchId) + '"' + (state.debtBatchFilter === b.handoverBatchId ? ' selected' : '') + '>' + esc(b.batchCode + ' · ' + b.assignedSalesName + ' (' + b.totalSlips + ')') + '</option>').join('') +
+          '</select>' +
+          (ws.canDispatch
+            ? '<label for="mn-debt-sales-filter" class="visually-hidden">Lọc theo nhân viên Sale</label>' +
+              '<select id="mn-debt-sales-filter" style="max-width:210px;">' +
+                '<option value="">Tất cả Sale phụ trách</option>' +
+                salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (state.debtSalesFilter === u.userId ? ' selected' : '') + '>' + esc(u.fullName) + '</option>').join('') +
+              '</select>'
+            : '') +
+          (hasActiveFilters ? '<button type="button" class="mn-debt-clear-btn" data-action="debt-clear-filters">' + mnIcon('x', 13) + 'Xóa lọc</button>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="mn-debt-filter-bar">' +
-        pill('ALL', 'Tất cả', cnt.ALL, false) +
-        pill('PENDING_ACCEPT', '🔔 Chờ nhận', cnt.PENDING_ACCEPT, true) +
-        pill('ACTIVE', '📌 Đang theo dõi', cnt.ACTIVE, false) +
-        pill('OVERDUE', '🔥 Quá hạn', cnt.OVERDUE, true) +
-        pill('DUE_TODAY', '⏰ Hẹn hôm nay', cnt.DUE_TODAY, false) +
-        pill('NO_PROOF', '📷 Chưa có ảnh', cnt.NO_PROOF, false) +
-        pill('COLLECTION_SUBMITTED', '⏳ Chờ KT duyệt', cnt.COLLECTION_SUBMITTED, false) +
-        pill('DISPUTED', '⚠️ Lệch / Khiếu nại', cnt.DISPUTED, true) +
-        pill('SETTLED', '✅ Đã thu đủ', cnt.SETTLED, false) +
-        pill('RETURNED', 'Thu hồi / Hủy', cnt.RETURNED, false) +
-      '</div>' +
-      '<div class="mn-actions-row mn-mb">' +
-        '<input id="mn-debt-search" class="mn-search" type="search" value="' + esc(savedQuery) + '" placeholder="Tìm mã phiếu, mã đơn, tên khách, SĐT, tài xế, ghi chú…">' +
-        '<select id="mn-debt-batch-filter" style="max-width:240px;">' +
-          '<option value="">Tất cả đợt bàn giao (' + batches.length + ')</option>' +
-          batches.map(b => '<option value="' + esc(b.handoverBatchId) + '"' + (state.debtBatchFilter === b.handoverBatchId ? ' selected' : '') + '>' + esc(b.batchCode + ' · ' + b.assignedSalesName + ' (' + b.totalSlips + ')') + '</option>').join('') +
-        '</select>' +
-        (ws.canDispatch
-          ? '<select id="mn-debt-sales-filter" style="max-width:210px;">' +
-              '<option value="">Tất cả Sale phụ trách</option>' +
-              salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (state.debtSalesFilter === u.userId ? ' selected' : '') + '>' + esc(u.fullName) + '</option>').join('') +
-            '</select>'
-          : '') +
-      '</div>' +
       bulkAcceptBar +
-      (isServerPaged ? '<div class="mn-debt-scan-banner mn-mb"><span>Đang hiển thị trang <strong>' + Number(pg.page || 1) + '/' + Number(pg.totalPages || 1) + '</strong> (' + allSlips.length + ' / <strong>' + Number(pg.totalMatched || sumRef.totalSlips || 0) + '</strong> phiếu)</span><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-server-search">🔍 Lọc toàn bộ trên máy chủ</button></div>' : '') +
+      (isServerPaged ? '<div class="mn-debt-scan-banner mn-mb"><span>Đang hiển thị trang <strong>' + Number(pg.page || 1) + '/' + Number(pg.totalPages || 1) + '</strong> (' + allSlips.length + ' / <strong>' + Number(pg.totalMatched || sumRef.totalSlips || 0) + '</strong> phiếu)</span><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-server-search">' + mnIcon('search', 14) + 'Lọc toàn bộ trên máy chủ</button></div>' : '') +
       listHtml +
       (pg && Number(pg.totalPages || 1) > 1
         ? '<div class="mn-debt-ocr-foot mn-mt-sm">' +
@@ -6896,13 +7018,13 @@
         '</div>' +
       '</div>' +
       (batches.length
-        ? '<div class="mn-table-wrap"><table><thead><tr>' +
-            '<th>Mã đợt · Ngày · Nguồn</th>' +
-            '<th>Sale nhận · Bên giao</th>' +
-            '<th>Tiến độ phiếu</th>' +
-            '<th>Giá trị công nợ</th>' +
-            '<th>Trạng thái</th>' +
-            '<th>Thao tác</th>' +
+        ? '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Danh sách đợt bàn giao công nợ"><table class="mn-debt-table"><thead><tr>' +
+            '<th scope="col">Mã đợt · Ngày · Nguồn</th>' +
+            '<th scope="col">Sale nhận · Bên giao</th>' +
+            '<th scope="col">Tiến độ phiếu</th>' +
+            '<th scope="col" style="text-align:right;">Giá trị công nợ</th>' +
+            '<th scope="col">Trạng thái</th>' +
+            '<th scope="col">Thao tác</th>' +
           '</tr></thead><tbody>' +
           batches.map(b => {
             const pct = b.totalActualAmount > 0 ? Math.min(100, Math.round((b.totalCollectedAmount / b.totalActualAmount) * 100)) : 0;
@@ -7041,7 +7163,7 @@
           '<span class="mn-muted">Đã chọn: <strong id="mn-debt-sel-count">' + selectedOrders.length + '</strong> đơn · <strong id="mn-debt-sel-total">' + money(selectedTotal) + '</strong></span>' +
         '</div>' +
         (visibleOrders.length
-          ? '<div class="mn-debt-order-picker"><table><thead><tr><th style="width:34px;"></th><th>Mã đơn · Giao vận</th><th>Khách hàng</th>' + (!isSelfClaim ? '<th>Sale đơn</th>' : '') + '<th>Tổng · Đã thu</th><th>Còn nợ</th><th>Tình trạng BG</th></tr></thead><tbody>' +
+          ? '<div class="mn-debt-order-picker" tabindex="0" role="region" aria-label="Danh sách đơn hàng nội bộ còn công nợ"><table><thead><tr><th scope="col" style="width:34px;"><span class="visually-hidden">Chọn</span></th><th scope="col">Mã đơn · Giao vận</th><th scope="col">Khách hàng</th>' + (!isSelfClaim ? '<th scope="col">Sale đơn</th>' : '') + '<th scope="col">Tổng · Đã thu</th><th scope="col">Còn nợ</th><th scope="col">Tình trạng BG</th></tr></thead><tbody>' +
             visibleOrders.map(o =>
               '<tr data-sales-id="' + esc(o.salesUserId || '') + '" data-delivery-status="' + esc(o.deliveryStatus || '') + '">' +
                 '<td><input type="checkbox" class="mn-debt-ord-chk" value="' + esc(o.orderId) + '"' +
@@ -7099,7 +7221,7 @@
           '<p>Khi bấm Xác nhận, hệ thống tự động duyệt Phiếu thu, phân bổ vào Đơn hàng và ghi giảm Sổ công nợ khách hàng nguyên tử</p></div>' +
       '</div>' +
       (submitted.length
-        ? '<div class="mn-table-wrap"><table><thead><tr><th>Phiếu · Đợt</th><th>Khách hàng · Sale</th><th>Khoản báo thu</th><th>Chứng từ</th><th>Thao tác</th></tr></thead><tbody>' +
+        ? '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Khoản tiền Sale nộp chờ Kế toán xác nhận"><table class="mn-debt-table"><thead><tr><th scope="col">Phiếu · Đợt</th><th scope="col">Khách hàng · Sale</th><th scope="col" style="text-align:right;">Khoản báo thu</th><th scope="col">Chứng từ</th><th scope="col">Thao tác</th></tr></thead><tbody>' +
           submitted.map(s =>
             '<tr>' +
               '<td><strong>#' + esc(s.slipCode) + '</strong><br><small>' + esc(s.batchCode) + (s.orderCode ? ' · Đơn ' + esc(s.orderCode) : '') + '</small></td>' +
@@ -7126,7 +7248,7 @@
 
       '<h4 class="mn-mt">Phiếu Sale báo chênh lệch / Khiếu nại cần đối soát (' + disputed.length + ')</h4>' +
       (disputed.length
-        ? '<div class="mn-table-wrap"><table><thead><tr><th>Phiếu · Đợt</th><th>Khách hàng · Sale</th><th>Số tiền NPP giao</th><th>Lý do chênh lệch</th><th>Chứng từ</th><th>Thao tác</th></tr></thead><tbody>' +
+        ? '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Phiếu Sale báo chênh lệch cần đối soát"><table class="mn-debt-table"><thead><tr><th scope="col">Phiếu · Đợt</th><th scope="col">Khách hàng · Sale</th><th scope="col" style="text-align:right;">Số tiền NPP giao</th><th scope="col">Lý do chênh lệch</th><th scope="col">Chứng từ</th><th scope="col">Thao tác</th></tr></thead><tbody>' +
           disputed.map(s =>
             '<tr>' +
               '<td><strong>#' + esc(s.slipCode) + '</strong><br><small>' + esc(s.batchCode) + '</small></td>' +
@@ -7153,8 +7275,8 @@
           '<p>Theo dõi tổng công nợ đang giao, tỷ lệ thu hồi và tình trạng quá hạn của từng nhân sự Kinh doanh</p></div>' +
       '</div>' +
       (rows.length
-        ? '<div class="mn-table-wrap"><table><thead><tr>' +
-            '<th>Nhân viên Sale</th><th>Số phiếu</th><th>Chờ nhận · Quá hạn</th><th>Tổng bàn giao</th><th>Đã thu xác nhận</th><th>Chờ KT duyệt</th><th>Còn phải thu</th><th>Tỷ lệ thu hồi</th><th>Thao tác</th>' +
+        ? '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Hiệu suất thu hồi công nợ theo Sale"><table class="mn-debt-table"><thead><tr>' +
+            '<th scope="col">Nhân viên Sale</th><th scope="col">Số phiếu</th><th scope="col">Chờ nhận · Quá hạn</th><th scope="col" style="text-align:right;">Tổng bàn giao</th><th scope="col" style="text-align:right;">Đã thu xác nhận</th><th scope="col" style="text-align:right;">Chờ KT duyệt</th><th scope="col" style="text-align:right;">Còn phải thu</th><th scope="col">Tỷ lệ thu hồi</th><th scope="col">Thao tác</th>' +
           '</tr></thead><tbody>' +
           rows.map(r =>
             '<tr>' +
@@ -7213,6 +7335,7 @@
         ? '<button type="button" class="mn-btn mn-outline" data-action="debt-cust-more">Xem thêm khách hàng (còn ' + (filtered.length - visCap) + ')</button>'
         : '';
     }
+    announceDebtStatus('Đang hiển thị ' + filtered.length + ' khách hàng' + (cqNorm ? (' khớp "' + query + '"') : ''));
   }
 
   function renderDebtHandoverCustomersSubtab(ws) {
@@ -7225,17 +7348,23 @@
     const visCap = Number(state.debtCustVisible) || 100;
     const shownCust = cqNorm ? filtered : filtered.slice(0, visCap);
     return (
-      '<div class="mn-panel-title">' +
-        '<div><h4>Công nợ tổng hợp theo Khách hàng (<span id="mn-debt-cust-count">' + filtered.length + ' / ' + rows.length + '</span>)</h4>' +
-          '<p>Tổng hợp toàn bộ phiếu nợ, số tiền đã thu/còn lại, hạn gần nhất và ảnh chứng từ theo từng khách hàng</p></div>' +
-        '<div class="mn-row-actions">' +
-          '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
+      '<div class="mn-debt-toolbar">' +
+        '<div class="mn-debt-toolbar-top">' +
+          '<div><h4>Công nợ tổng hợp theo Khách hàng (<span id="mn-debt-cust-count">' + filtered.length + ' / ' + rows.length + '</span>)</h4>' +
+            '<p>Tổng hợp toàn bộ phiếu nợ, số tiền đã thu/còn lại, hạn gần nhất và ảnh chứng từ theo từng khách hàng</p></div>' +
+          '<div class="mn-row-actions">' +
+            '<div class="mn-debt-search-box" style="min-width:220px;">' +
+              '<label for="mn-debt-cust-search" class="visually-hidden">Tìm khách hàng công nợ</label>' +
+              mnIcon('search', 15) +
+              '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
+            '</div>' +
+            ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">' + mnIcon('scan', 14) + 'Quét ảnh danh sách</button>' : '') +
+            ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">' + mnIcon('camera', 14) + '+ Nhập nhanh &amp; Ảnh</button>' : '') +
+          '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="mn-table-wrap"><table><thead><tr>' +
-        '<th>Khách hàng &amp; Liên hệ</th><th>Số phiếu</th><th>Quá hạn · Hạn gần nhất</th><th>Tổng nợ</th><th>Đã thu</th><th>Còn phải thu</th><th>Ảnh CT</th><th>Thao tác</th>' +
+      '<div class="mn-table-wrap" tabindex="0" role="region" aria-label="Công nợ tổng hợp theo khách hàng"><table class="mn-debt-table"><thead><tr>' +
+        '<th scope="col">Khách hàng &amp; Liên hệ</th><th scope="col">Số phiếu</th><th scope="col">Quá hạn · Hạn gần nhất</th><th scope="col" style="text-align:right;">Tổng nợ</th><th scope="col" style="text-align:right;">Đã thu</th><th scope="col" style="text-align:right;">Còn phải thu</th><th scope="col">Ảnh CT</th><th scope="col">Thao tác</th>' +
       '</tr></thead><tbody id="mn-debt-cust-tbody">' +
       (shownCust.length
         ? renderDebtCustomersRowsHtml(shownCust)
@@ -10272,6 +10401,21 @@
         rerenderDebtTabInPlace(true);
       } else {
         await loadStaff('debt-handover', { keepCache: true });
+      }
+      return;
+    }
+    if (act === 'debt-clear-filters') {
+      state.debtSlipFilter = 'ALL';
+      state.debtBatchFilter = '';
+      state.debtSalesFilter = '';
+      state.debtQuery = '';
+      state.debtPage = 1;
+      state.debtSlipRenderCap = 80;
+      if (!debtFilterNeedsServer(state.debtWorkspace)) {
+        rerenderDebtTabInPlace(false);
+        announceDebtStatus('Đã xóa toàn bộ bộ lọc công nợ');
+      } else {
+        await loadStaff('debt-handover', { forceRefresh: true });
       }
       return;
     }

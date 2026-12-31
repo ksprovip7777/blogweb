@@ -459,8 +459,39 @@ test('Debt Handover live-scale totals, CANCELLED archive retrieval, RBAC isolati
     'debt-slip-more',
     'rerenderDebtTabInPlace',
     'snapshotDebtWorkspaceLight',
-    'restoreDebtWorkspaceLight'
+    'restoreDebtWorkspaceLight',
+    'mn-debt-panel',
+    'mn-debt-live-status',
+    'role="tablist"',
+    'aria-selected',
+    'aria-pressed',
+    'scope="col"',
+    'debt-clear-filters',
+    'shell.inert',
+    "mnIcon('scan'",
+    "mnIcon('camera'",
+    "mnIcon('search'"
   ]) {
-    assert.ok(portalJs.includes(sym), 'Missing Debt Handover optimization symbol in mn-portal.js: ' + sym);
+    assert.ok(portalJs.includes(sym), 'Missing Debt Handover symbol in mn-portal.js: ' + sym);
   }
+
+  // 10. Frontend mn-portal.css modern web & UI/UX Pro Max invariants + validator guards
+  const portalCss = fs.readFileSync(path.resolve(__dirname, '..', 'assets', 'mn-platform', 'mn-portal.css'), 'utf8');
+  for (const tok of [
+    'content-visibility: auto',
+    'contain-intrinsic-size',
+    '@container',
+    '@property --mn-fade-start',
+    '.visually-hidden',
+    ':focus-visible',
+    'scroll-padding-top',
+    'pointer: coarse',
+    '.mn-debt-toolbar',
+    '.mn-debt-kpi-grid',
+    '.mn-debt-bullet-card'
+  ]) {
+    assert.ok(portalCss.includes(tok), 'Missing Debt Handover CSS token in mn-portal.css: ' + tok);
+  }
+  assert.ok(!portalCss.includes('z-index: 9999'), 'Forbidden z-index: 9999 found in mn-portal.css');
+  assert.ok(!portalCss.includes('aspect-ratio: 4 / 3'), 'Forbidden aspect-ratio: 4 / 3 found in mn-portal.css');
 });
