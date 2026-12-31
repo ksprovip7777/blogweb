@@ -227,6 +227,17 @@ Hệ thống vận hành phân phối ly thủy tinh **MN_PPTANSAIGON** theo mô
   2. **Lớp trình duyệt (0 cấu hình, fallback tự động):** Nếu chưa gắn `MN_GEMINI_API_KEY` hoặc Gemini lỗi, backend trả `fallbackToClientOcr: true` để trình duyệt nạp lười `Tesseract.js@5` (`vie+eng`), tiền xử lý `<canvas>` phóng `2.5×` + grayscale + tăng tương phản, nhóm từ theo tọa độ `bbox` để giữ nguyên cột Excel, và phân tích cả 2 dạng (`HANDOVER_TABLE` & `KIOTVIET_ORDER`).
   3. **Smart Merge & Khớp mã rút gọn:** `mergeScannedDebtRows` tự động gộp ảnh đơn `DH067158` vào đúng dòng `67158` trong bảng danh sách (bổ sung SĐT, ghi chú SKU và gắn ảnh chứng từ riêng cho dòng đó, không tạo trùng). Phía Backend `mnDebtHandoverCreateBatch_` cũng tự khớp `67158` ↔ `SalesOrders.order_code = DH067158` qua `ordersByShortNum`.
 
+### Bài học #21 — Phân tích Toàn bộ 5 Tệp KiotViet Gốc (`30/12/2026`), Phân Trang Công Nợ Máy Chủ & Phân Loại Ghi Chú
+- **Phát hiện thực tế khi kiểm toán `data/Kiotviet/` (`578` KH, `2.453` đơn / `5.084` dòng hàng, `312` SP, `3` bảng giá):**
+  1. **Trần cắt âm thầm `350` phiếu của `mnDebtHandoverGetWorkspace_`:** nếu nạp `2.395+` phiếu công nợ từ KiotViet mà không phân trang phía máy chủ, UI sẽ mất trắng >2.000 phiếu và lệch tổng.
+  2. **Mã khách `{DEL}` & thiếu trong `DanhSachKhachHang`:** `65` mã `{DEL}` (`221` đơn, tự khôi phục `44/65` mã sống) và `16` mã ngoài danh sách; `1` SĐT trùng `0903199945` (`KHTSG048` / `SG6092`); `2` mã rác `SP000001`/`SP000002` (`a123`); `24` SKU hợp lệ chưa có trong Master V6 và `17` SKU V6 thiếu giá nay có giá từ `BangGia`; `161` ảnh `lh3.googleusercontent.com/d/...` sẵn.
+  3. **Đối soát lệch số trên ảnh Excel bàn giao mẫu:** `DH067292` (Excel `Trần Dương | 2.770.200đ` vs KiotViet `CH Cô Bảy | 2.045.687đ`) và `DH067293` (Excel `2.683.000đ` vs KiotViet `2.346.957đ`).
+- **Nâng cấp đã triển khai:**
+  1. `32_DebtHandoverService.gs`: bổ sung lọc & phân trang phía máy chủ (`query`, `status`, `batchId`, `salesUserId`, `dateFrom`, `dateTo`, `page`, `limit` mặc định `350`, tối đa `1.000`, trả `pagination` trong khi `summary`/`batches`/`salesSummaries`/`customerSummaries` luôn tính trên **100%** phiếu), nâng `batches` `120 → 200`, và tự khử hậu tố `{DEL}` khi khớp `customer_code`.
+  2. `22_KiotVietOrderImport.gs`: bổ sung `mnKvOrderClassifyNote_()` tự gắn nhãn `BREAKAGE` / `PROMOTION` / `GIFT` / `VAT` / `DELIVERY` / `PAYMENT` + trích SĐT khi tạo `KVNoteReviews`.
+  3. `mn-portal.js`: hiển thị đúng KPI/pill tổng từ `ws.summary` khi phân trang, thêm nút `← Trước / Sau →`, `🔍 Lọc toàn bộ trên máy chủ` và `Xem thêm khách hàng` (giới hạn DOM ban đầu `100` dòng).
+  4. Bộ công cụ Python `tools/process_kiotviet_exports.py` & `tools/import_kiotviet_debt_batches.py` (nạp resumable theo `--scope dec2026|completed|customers|all`, **bỏ qua 100% `Khách đã trả` / nợ KiotViet — mặc định toàn bộ phiếu là chưa thu tiền `paid = 0`**).
+
 ---
 
 ## 4. Trạng thái Môi trường TEST & Hướng dẫn Bàn giao

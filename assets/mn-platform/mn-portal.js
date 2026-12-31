@@ -545,6 +545,9 @@
     debtSalesFilter: '',
     debtQuery: '',
     debtCustQuery: '',
+    debtCustVisible: 100,
+    debtPage: 1,
+    debtLimit: 250,
     debtViewMode: '',
     debtSelectedSlipIds: [],
     debtSelectedOrderIds: [],
@@ -2912,13 +2915,21 @@
   async function ensureDebtWorkspace(forceRefresh) {
     return coalescedFetch('debtWorkspace', forceRefresh, async () => {
       try {
-        const res = await mnBackend2StaffRequest('mnDebtHandoverGetWorkspace', { filters: {} });
+        const filters = {
+          page: Number(state.debtPage) || 1,
+          limit: Number(state.debtLimit) || 250
+        };
+        if (state.debtSlipFilter && state.debtSlipFilter !== 'ALL') filters.status = state.debtSlipFilter;
+        if (state.debtBatchFilter) filters.batchId = state.debtBatchFilter;
+        if (state.debtSalesFilter) filters.salesUserId = state.debtSalesFilter;
+        if (String(state.debtQuery || '').trim()) filters.query = String(state.debtQuery).trim();
+        const res = await mnBackend2StaffRequest('mnDebtHandoverGetWorkspace', { filters });
         syncDebtNavBadge(res);
         return res;
       } catch (err) {
         if (!isLegacyGasErr(err)) throw err;
         state.gasOutdatedWarning = true;
-        return { canManage: false, canDispatch: false, canSelfClaim: false, summary: {}, batches: [], slips: [], events: [], salesUsers: [], warehouseUsers: [], eligibleOrders: [], salesSummaries: [], _legacyFallback: true };
+        return { canManage: false, canDispatch: false, canSelfClaim: false, summary: {}, pagination: { page: 1, limit: 250, totalMatched: 0, totalPages: 1, hasMore: false }, batches: [], slips: [], events: [], salesUsers: [], warehouseUsers: [], eligibleOrders: [], salesSummaries: [], customerSummaries: [], _legacyFallback: true };
       }
     });
   }
@@ -6195,16 +6206,19 @@
     state.debtSelectedSlipIds = (state.debtSelectedSlipIds || []).filter(id => pendingIdsSet.has(String(id)));
     const selSlipSet = new Set(state.debtSelectedSlipIds);
 
+    const pg = ws.pagination || null;
+    const sumRef = ws.summary || {};
+    const isServerPaged = !!(pg && Number(sumRef.totalSlips || 0) > allSlips.length);
     const cnt = {
-      ALL: allSlips.filter(s => s.slipStatus !== 'CANCELLED').length,
-      PENDING_ACCEPT: allSlips.filter(s => s.slipStatus === 'PENDING_ACCEPT').length,
-      ACTIVE: allSlips.filter(s => ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)).length,
-      OVERDUE: allSlips.filter(s => s.isOverdue).length,
-      DUE_TODAY: allSlips.filter(s => s.isDueToday).length,
-      COLLECTION_SUBMITTED: allSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length,
-      DISPUTED: allSlips.filter(s => s.slipStatus === 'DISPUTED').length,
-      NO_PROOF: allSlips.filter(s => !(Number(s.proofCount || 0) > 0 || s.proofUrl) && !['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus)).length,
-      SETTLED: allSlips.filter(s => s.slipStatus === 'SETTLED').length,
+      ALL: isServerPaged ? Number(sumRef.totalSlips || 0) : allSlips.filter(s => s.slipStatus !== 'CANCELLED').length,
+      PENDING_ACCEPT: isServerPaged ? Number(sumRef.pendingAcceptSlips || 0) : allSlips.filter(s => s.slipStatus === 'PENDING_ACCEPT').length,
+      ACTIVE: isServerPaged ? Number(sumRef.trackingSlips || 0) : allSlips.filter(s => ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)).length,
+      OVERDUE: isServerPaged ? Number(sumRef.overdueSlips || 0) : allSlips.filter(s => s.isOverdue).length,
+      DUE_TODAY: isServerPaged ? Number(sumRef.dueTodaySlips || 0) : allSlips.filter(s => s.isDueToday).length,
+      COLLECTION_SUBMITTED: isServerPaged ? Number(sumRef.pendingSubmitSlips || 0) : allSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length,
+      DISPUTED: isServerPaged ? Number(sumRef.disputedSlips || 0) : allSlips.filter(s => s.slipStatus === 'DISPUTED').length,
+      NO_PROOF: isServerPaged ? Number(sumRef.missingProofSlips || 0) : allSlips.filter(s => !(Number(s.proofCount || 0) > 0 || s.proofUrl) && !['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus)).length,
+      SETTLED: isServerPaged ? Number(sumRef.settledSlips || 0) : allSlips.filter(s => s.slipStatus === 'SETTLED').length,
       RETURNED: allSlips.filter(s => ['RETURNED', 'CANCELLED'].includes(s.slipStatus)).length
     };
     const pendingBatches = batches.filter(b => b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED');
@@ -6395,7 +6409,17 @@
           : '') +
       '</div>' +
       bulkAcceptBar +
-      listHtml
+      (isServerPaged ? '<div class="mn-debt-scan-banner mn-mb"><span>Đang hiển thị trang <strong>' + Number(pg.page || 1) + '/' + Number(pg.totalPages || 1) + '</strong> (' + allSlips.length + ' / <strong>' + Number(pg.totalMatched || sumRef.totalSlips || 0) + '</strong> phiếu)</span><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-server-search">🔍 Lọc toàn bộ trên máy chủ</button></div>' : '') +
+      listHtml +
+      (pg && Number(pg.totalPages || 1) > 1
+        ? '<div class="mn-debt-ocr-foot mn-mt-sm">' +
+            '<span>Trang <strong>' + Number(pg.page) + ' / ' + Number(pg.totalPages) + '</strong> · Tổng khớp <strong>' + Number(pg.totalMatched) + '</strong> phiếu</span>' +
+            '<div class="mn-row-actions">' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-page-go" data-page="' + Math.max(1, Number(pg.page) - 1) + '"' + (Number(pg.page) <= 1 ? ' disabled' : '') + '>← Trước</button>' +
+              '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-page-go" data-page="' + Math.min(Number(pg.totalPages), Number(pg.page) + 1) + '"' + (!pg.hasMore ? ' disabled' : '') + '>Sau →</button>' +
+            '</div>' +
+          '</div>'
+        : '')
     );
   }
 
@@ -6696,6 +6720,8 @@
     const rows = ws.customerSummaries || [];
     const cq = String(state.debtCustQuery || '').trim();
     const filtered = cq ? rows.filter(r => filterMatch([r.customerName, r.customerPhone].join(' '), cq)) : rows;
+    const visCap = Number(state.debtCustVisible) || 100;
+    const shownCust = cq ? filtered : filtered.slice(0, visCap);
     return (
       '<div class="mn-panel-title">' +
         '<div><h4>Công nợ tổng hợp theo Khách hàng (' + filtered.length + ' / ' + rows.length + ')</h4>' +
@@ -6706,11 +6732,11 @@
           ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
         '</div>' +
       '</div>' +
-      (filtered.length
+      (shownCust.length
         ? '<div class="mn-table-wrap"><table><thead><tr>' +
             '<th>Khách hàng &amp; Liên hệ</th><th>Số phiếu</th><th>Quá hạn · Hạn gần nhất</th><th>Tổng nợ</th><th>Đã thu</th><th>Còn phải thu</th><th>Ảnh CT</th><th>Thao tác</th>' +
           '</tr></thead><tbody>' +
-          filtered.map(r =>
+          shownCust.map(r =>
             '<tr data-debt-cust-row="1">' +
               '<td><strong>' + esc(r.customerName) + '</strong>' + (r.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(r.customerPhone.replace(/\s+/g, '')) + '">📞 ' + esc(r.customerPhone) + '</a>' : '') + '</td>' +
               '<td><strong>' + r.totalSlips + '</strong><br><small>Mở: ' + r.openSlips + ' · Xong: ' + r.settledSlips + '</small></td>' +
@@ -6722,7 +6748,10 @@
               '<td><button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-filter-customer" data-name="' + esc(r.customerName) + '">👁 Xem phiếu</button></td>' +
             '</tr>'
           ).join('') +
-          '</tbody></table></div>'
+          '</tbody></table></div>' +
+          (!cq && filtered.length > visCap
+            ? '<div class="mn-actions-row mn-mt-sm" style="justify-content:center;"><button type="button" class="mn-btn mn-outline" data-action="debt-cust-more">Xem thêm khách hàng (còn ' + (filtered.length - visCap) + ')</button></div>'
+            : '')
         : '<p class="mn-empty">Chưa có dữ liệu công nợ theo khách hàng khớp bộ lọc.</p>')
     );
   }
@@ -9888,7 +9917,23 @@
       state.debtQuery = a.dataset.name || '';
       state.debtSlipFilter = 'ALL';
       state.debtBatchFilter = '';
+      state.debtPage = 1;
       state.staffSubTabs.debt = 'slips';
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-page-go') {
+      state.debtPage = Math.max(1, Number(a.dataset.page) || 1);
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-server-search') {
+      state.debtPage = 1;
+      await loadStaff('debt-handover', { forceRefresh: true });
+      return;
+    }
+    if (act === 'debt-cust-more') {
+      state.debtCustVisible = (Number(state.debtCustVisible) || 100) + 100;
       await loadStaff('debt-handover', { keepCache: true });
       return;
     }
@@ -9922,7 +9967,10 @@
     }
     if (act === 'debt-filter') {
       state.debtSlipFilter = a.dataset.filter || 'ALL';
-      await loadStaff('debt-handover', { keepCache: true });
+      state.debtPage = 1;
+      const ws = state.debtWorkspace || {};
+      const needServer = ws.pagination && Number((ws.summary || {}).totalSlips || 0) > (ws.slips || []).length;
+      await loadStaff('debt-handover', needServer ? { forceRefresh: true } : { keepCache: true });
       return;
     }
     if (act === 'debt-view-batch-slips') {

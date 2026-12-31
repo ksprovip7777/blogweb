@@ -1012,6 +1012,42 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     })
     .sort((a, b) => (b.overdueAmount - a.overdueAmount) || (b.totalRemainingAmount - a.totalRemainingAmount) || (b.totalSlips - a.totalSlips));
 
+  const normText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const fStatus = String(filters.status || '').trim().toUpperCase();
+  const fBatchId = String(filters.batchId || '').trim();
+  const fSalesId = String(filters.salesUserId || '').trim();
+  const fQuery = normText(filters.query || '');
+  const fDateFrom = String(filters.dateFrom || '').trim().slice(0, 10);
+  const fDateTo = String(filters.dateTo || '').trim().slice(0, 10);
+  const filteredForReturn = slips.filter(s => {
+    if (fBatchId && String(s.handoverBatchId) !== fBatchId) return false;
+    if (fSalesId && String(s.assignedSalesUserId) !== fSalesId) return false;
+    if (fDateFrom && s.slipDate && s.slipDate < fDateFrom) return false;
+    if (fDateTo && s.slipDate && s.slipDate > fDateTo) return false;
+    if (fStatus && fStatus !== 'ALL') {
+      if (fStatus === 'ACTIVE' && !['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) return false;
+      else if (fStatus === 'OVERDUE' && !s.isOverdue) return false;
+      else if (fStatus === 'DUE_TODAY' && !s.isDueToday) return false;
+      else if (fStatus === 'NO_PROOF' && (Number(s.proofCount || 0) > 0 || s.proofUrl || ['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus))) return false;
+      else if (fStatus === 'RETURNED' && !['RETURNED', 'CANCELLED'].includes(s.slipStatus)) return false;
+      else if (!['ACTIVE', 'OVERDUE', 'DUE_TODAY', 'NO_PROOF', 'RETURNED'].includes(fStatus) && s.slipStatus !== fStatus) return false;
+    }
+    if (fQuery) {
+      const hay = normText([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.delivererName, s.notes, s.lastContactNote].join(' '));
+      if (!hay.includes(fQuery)) return false;
+    }
+    return true;
+  });
+
+  const reqLimit = Number(filters.limit);
+  const limit = Number.isFinite(reqLimit) && reqLimit > 0 ? Math.min(1000, Math.floor(reqLimit)) : 350;
+  const reqPage = Number(filters.page);
+  const totalMatched = filteredForReturn.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / limit));
+  const page = Number.isFinite(reqPage) && reqPage >= 1 ? Math.min(totalPages, Math.floor(reqPage)) : 1;
+  const startIdx = (page - 1) * limit;
+  const pagedSlips = filteredForReturn.slice(startIdx, startIdx + limit);
+
   return {
     success: true,
     canManage: isManager,
@@ -1023,8 +1059,15 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     canCollect: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT'),
     canReconcile: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE'),
     summary: summary,
-    batches: batches.slice(0, 120),
-    slips: slips.slice(0, 350),
+    pagination: {
+      page: page,
+      limit: limit,
+      totalMatched: totalMatched,
+      totalPages: totalPages,
+      hasMore: page < totalPages
+    },
+    batches: batches.slice(0, 200),
+    slips: pagedSlips,
     events: events,
     salesUsers: salesUsers,
     warehouseUsers: warehouseUsers,
@@ -1329,7 +1372,11 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
       let matchedCust = raw.customer_id ? customersById[String(raw.customer_id)] : null;
       if (!matchedCust && matchedOrder) matchedCust = customersById[String(matchedOrder.customer_id)] || null;
-      if (!matchedCust && raw.customer_code) matchedCust = customersByCode[String(raw.customer_code).trim().toUpperCase()] || null;
+      if (!matchedCust && raw.customer_code) {
+        const rawCodeUp = String(raw.customer_code).trim().toUpperCase();
+        const cleanCodeUp = rawCodeUp.replace(/\{DEL\d*\}/gi, '').trim();
+        matchedCust = customersByCode[rawCodeUp] || customersByCode[cleanCodeUp] || null;
+      }
       const phoneRaw = String(raw.customer_phone || raw.phone || '').trim();
       if (!matchedCust && phoneRaw) matchedCust = customerByPhone[mnDebtHandoverPhoneKey_(phoneRaw)] || null;
       const custNameRaw = String(raw.customer_name || raw.customerName || raw.KhachHang || '').trim();

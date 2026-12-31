@@ -2992,3 +2992,77 @@ test('Debt Handover OCR Scan: fallback without key, Gemini Vision mock on 9-row 
   assert.equal(linkBatch.success, true);
   assert.equal(gas.db.byId('DebtHandoverSlips', linkBatch.slipIds[0]).sales_order_id, orderId);
 });
+
+test('Debt Handover Scale Pagination, {DEL} customer matching, 100%-unpaid reset & KiotViet note classifier', () => {
+  const { gas, admin, accountant } = setupFullEnvironment();
+
+  const salesRes = gas.post({
+    action: 'mnAuthCreateStaff',
+    sessionToken: admin,
+    input: { phone: '0900000077', fullName: 'Sale Pagination Test', password: 'StaffPassword123!', roleCodes: ['SALES'] }
+  });
+  assert.equal(salesRes.success, true);
+
+  // Create live CRM customer KH-TESTDEL
+  const crmCust = gas.post({
+    action: 'mnCrmCreateCustomer',
+    sessionToken: admin,
+    input: { customer_code: 'KH-TESTDEL', customer_name: 'Khách {DEL} Test', customer_type: 'RETAIL', contact: { full_name: 'Khách {DEL} Test', phone: '0919888777' } }
+  });
+  assert.equal(crmCust.success, true);
+
+  // Create 5 unpaid slips including one with {DEL} customer_code
+  const batchRes = gas.post({
+    action: 'mnDebtHandoverCreateBatch',
+    sessionToken: accountant.token,
+    input: {
+      idempotency_key: 'DH-PAG-TEST-01',
+      auto_accept: true,
+      source_type: 'IMPORT_EXCEL',
+      assigned_sales_user_id: salesRes.userId,
+      handover_date: '2026-12-30',
+      manual_slips: [
+        { slip_code: 'DH100001', slip_date: '2026-12-01', customer_name: 'Khách 1', customer_code: 'KH-TESTDEL{DEL}', assigned_amount: 1000000 },
+        { slip_code: 'DH100002', slip_date: '2026-12-02', customer_name: 'Khách 2', assigned_amount: 2000000 },
+        { slip_code: 'DH100003', slip_date: '2026-12-03', customer_name: 'Khách 3', assigned_amount: 3000000 },
+        { slip_code: 'DH100004', slip_date: '2026-12-04', customer_name: 'Khách 4', assigned_amount: 4000000 },
+        { slip_code: 'DH100005', slip_date: '2026-12-05', customer_name: 'Khách 5', assigned_amount: 5000000 }
+      ]
+    }
+  });
+  assert.equal(batchRes.success, true);
+  // Verify {DEL} stripped code matched live CRM customer AND 100% unpaid (collected=0, remaining=assigned)
+  const delSlip = gas.db.byId('DebtHandoverSlips', batchRes.slipIds[0]);
+  assert.equal(delSlip.customer_id, crmCust.customerId);
+  assert.equal(delSlip.collected_amount, 0);
+  assert.equal(delSlip.remaining_amount, 1000000);
+
+  // Server-side pagination: limit=2 returns 2 slips, but summary keeps ALL 5 slips / 15,000,000 VND!
+  const pg1 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token, filters: { page: 1, limit: 2 } });
+  assert.equal(pg1.success, true);
+  assert.equal(pg1.slips.length, 2);
+  assert.equal(pg1.pagination.page, 1);
+  assert.equal(pg1.pagination.totalMatched, 5);
+  assert.equal(pg1.pagination.totalPages, 3);
+  assert.equal(pg1.pagination.hasMore, true);
+  assert.equal(pg1.summary.totalSlips, 5);
+  assert.equal(pg1.summary.totalRemainingAmount, 15000000);
+
+  const pg3 = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token, filters: { page: 3, limit: 2 } });
+  assert.equal(pg3.slips.length, 1);
+  assert.equal(pg3.pagination.hasMore, false);
+
+  // Server-side search query
+  const qRes = gas.post({ action: 'mnDebtHandoverGetWorkspace', sessionToken: accountant.token, filters: { query: 'DH100004' } });
+  assert.equal(qRes.slips.length, 1);
+  assert.equal(qRes.slips[0].slipCode, 'DH100004');
+
+  // KiotViet deterministic note classifier
+  const cls1 = gas.ctx.mnKvOrderClassifyNote_('Trả 1 hộp bị bể, giao chành xe 0908123456');
+  assert.equal(cls1.category, 'BREAKAGE');
+  assert.ok(cls1.entities.tags.includes('DELIVERY'));
+  assert.deepStrictEqual(Array.from(cls1.entities.phones), ['0908123456']);
+  const cls2 = gas.ctx.mnKvOrderClassifyNote_('KM tem cào tặng quà');
+  assert.equal(cls2.category, 'PROMOTION');
+  assert.ok(cls2.entities.tags.includes('GIFT'));
+});

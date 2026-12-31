@@ -523,6 +523,12 @@ test('All active platform JS/GS files compile cleanly in V8 and Blogger themes i
   assert.equal(row67158.customer_phone, '0908497406');
   assert.equal(row67158.proof_file_id, 'MED-KV-67158');
   assert.match(row67158.notes, /VTC234TRONHT/);
+
+  // Debt pagination & large customer list guards
+  assert.match(portalJs, /debt-page-go/);
+  assert.match(portalJs, /debt-server-search/);
+  assert.match(portalJs, /debt-cust-more/);
+  assert.match(portalJs, /isServerPaged/);
 });
 
 test('Spreadsheet parser, all 9 CSV import templates, and round-trip CSV/Excel parsing work reliably', () => {

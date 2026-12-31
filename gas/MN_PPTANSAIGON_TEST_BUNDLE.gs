@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: f504ee92177be982474455b867b120e0391bd85f3f927bfc3f6d0bea46121b89
+ * Source SHA-256: fd38aa80cb0a909fb2f609c3081acb128da54cbd2e3631f6228cb0d706c3def9
  */
 
 
@@ -13936,19 +13936,41 @@ function mnKvOrderPlanItems_(orderCode,kvOrderId,newRows,existingRows) {
   return plans;
 }
 
+function mnKvOrderClassifyNote_(rawNote) {
+  const low = String(rawNote || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  if (!low) return { category: '', entities: {}, version: 'v1.0', confidence: 0 };
+  const tags = [];
+  if (/\b(vo|be|hu|bu|den bu|doi tra|tra 1 hop)\b/.test(low)) tags.push('BREAKAGE');
+  if (/\b(km|khuyen mai|chiet khau|tem cao|voucher)\b/.test(low)) tags.push('PROMOTION');
+  if (/\b(tang|qua tang|t\/k)\b/.test(low)) tags.push('GIFT');
+  if (/\b(vat|hoa don|xuat hd|mst)\b/.test(low)) tags.push('VAT');
+  if (/\b(giao|kho|chanh|nha xe|dia chi|gui)\b/.test(low)) tags.push('DELIVERY');
+  if (/\b(ck|chuyen khoan|tien mat|dat coc|coc)\b/.test(low)) tags.push('PAYMENT');
+  const phoneM = String(rawNote || '').match(/\b(0\d{8,10})\b/);
+  return {
+    category: tags.length ? tags[0] : 'GENERAL',
+    entities: { tags: tags, phones: phoneM ? [phoneM[1]] : [] },
+    version: 'v1.0',
+    confidence: tags.length ? 0.85 : 0.4
+  };
+}
+
 function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
   const orderNote=String(header.kv_order_note||'');
   if (orderNote.trim()) {
     const noteId=String(kvOrderId)+':ORDER_NOTE:'+mnKvHash_(orderNote).slice(0,20);
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
+      const cls=mnKvOrderClassifyNote_(orderNote);
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_order_id)===String(kvOrderId) && row.note_scope==='ORDER_NOTE'
       ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:'',
         note_scope:'ORDER_NOTE',raw_note_text:orderNote,
-        suggested_category:'',suggested_entities_json:'',
-        classifier_version:'',confidence_score:'',
+        suggested_category:cls.category,suggested_entities_json:JSON.stringify(cls.entities),
+        classifier_version:cls.version,confidence_score:cls.confidence,
         review_status:'PENDING',reviewed_by:'',reviewed_at:'',
         review_note:'',approved_action_json:'',applied_at:'',
         applied_reference_type:'',applied_reference_id:'',
@@ -13967,14 +13989,15 @@ function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
     if (!itemId) return;
     const noteId=String(itemId)+':ITEM_NOTE:'+mnKvHash_(note).slice(0,20);
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
+      const cls=mnKvOrderClassifyNote_(note);
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_item_id)===String(itemId) && row.note_scope==='ITEM_NOTE'
       ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:String(itemId),
         note_scope:'ITEM_NOTE',raw_note_text:note,
-        suggested_category:'',suggested_entities_json:'',
-        classifier_version:'',confidence_score:'',
+        suggested_category:cls.category,suggested_entities_json:JSON.stringify(cls.entities),
+        classifier_version:cls.version,confidence_score:cls.confidence,
         review_status:'PENDING',reviewed_by:'',reviewed_at:'',
         review_note:'',approved_action_json:'',applied_at:'',
         applied_reference_type:'',applied_reference_id:'',
@@ -21169,6 +21192,42 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     })
     .sort((a, b) => (b.overdueAmount - a.overdueAmount) || (b.totalRemainingAmount - a.totalRemainingAmount) || (b.totalSlips - a.totalSlips));
 
+  const normText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const fStatus = String(filters.status || '').trim().toUpperCase();
+  const fBatchId = String(filters.batchId || '').trim();
+  const fSalesId = String(filters.salesUserId || '').trim();
+  const fQuery = normText(filters.query || '');
+  const fDateFrom = String(filters.dateFrom || '').trim().slice(0, 10);
+  const fDateTo = String(filters.dateTo || '').trim().slice(0, 10);
+  const filteredForReturn = slips.filter(s => {
+    if (fBatchId && String(s.handoverBatchId) !== fBatchId) return false;
+    if (fSalesId && String(s.assignedSalesUserId) !== fSalesId) return false;
+    if (fDateFrom && s.slipDate && s.slipDate < fDateFrom) return false;
+    if (fDateTo && s.slipDate && s.slipDate > fDateTo) return false;
+    if (fStatus && fStatus !== 'ALL') {
+      if (fStatus === 'ACTIVE' && !['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) return false;
+      else if (fStatus === 'OVERDUE' && !s.isOverdue) return false;
+      else if (fStatus === 'DUE_TODAY' && !s.isDueToday) return false;
+      else if (fStatus === 'NO_PROOF' && (Number(s.proofCount || 0) > 0 || s.proofUrl || ['SETTLED', 'CANCELLED', 'RETURNED'].includes(s.slipStatus))) return false;
+      else if (fStatus === 'RETURNED' && !['RETURNED', 'CANCELLED'].includes(s.slipStatus)) return false;
+      else if (!['ACTIVE', 'OVERDUE', 'DUE_TODAY', 'NO_PROOF', 'RETURNED'].includes(fStatus) && s.slipStatus !== fStatus) return false;
+    }
+    if (fQuery) {
+      const hay = normText([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.delivererName, s.notes, s.lastContactNote].join(' '));
+      if (!hay.includes(fQuery)) return false;
+    }
+    return true;
+  });
+
+  const reqLimit = Number(filters.limit);
+  const limit = Number.isFinite(reqLimit) && reqLimit > 0 ? Math.min(1000, Math.floor(reqLimit)) : 350;
+  const reqPage = Number(filters.page);
+  const totalMatched = filteredForReturn.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / limit));
+  const page = Number.isFinite(reqPage) && reqPage >= 1 ? Math.min(totalPages, Math.floor(reqPage)) : 1;
+  const startIdx = (page - 1) * limit;
+  const pagedSlips = filteredForReturn.slice(startIdx, startIdx + limit);
+
   return {
     success: true,
     canManage: isManager,
@@ -21180,8 +21239,15 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
     canCollect: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT'),
     canReconcile: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE'),
     summary: summary,
-    batches: batches.slice(0, 120),
-    slips: slips.slice(0, 350),
+    pagination: {
+      page: page,
+      limit: limit,
+      totalMatched: totalMatched,
+      totalPages: totalPages,
+      hasMore: page < totalPages
+    },
+    batches: batches.slice(0, 200),
+    slips: pagedSlips,
     events: events,
     salesUsers: salesUsers,
     warehouseUsers: warehouseUsers,
@@ -21486,7 +21552,11 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
       let matchedCust = raw.customer_id ? customersById[String(raw.customer_id)] : null;
       if (!matchedCust && matchedOrder) matchedCust = customersById[String(matchedOrder.customer_id)] || null;
-      if (!matchedCust && raw.customer_code) matchedCust = customersByCode[String(raw.customer_code).trim().toUpperCase()] || null;
+      if (!matchedCust && raw.customer_code) {
+        const rawCodeUp = String(raw.customer_code).trim().toUpperCase();
+        const cleanCodeUp = rawCodeUp.replace(/\{DEL\d*\}/gi, '').trim();
+        matchedCust = customersByCode[rawCodeUp] || customersByCode[cleanCodeUp] || null;
+      }
       const phoneRaw = String(raw.customer_phone || raw.phone || '').trim();
       if (!matchedCust && phoneRaw) matchedCust = customerByPhone[mnDebtHandoverPhoneKey_(phoneRaw)] || null;
       const custNameRaw = String(raw.customer_name || raw.customerName || raw.KhachHang || '').trim();

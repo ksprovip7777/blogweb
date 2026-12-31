@@ -245,19 +245,41 @@ function mnKvOrderPlanItems_(orderCode,kvOrderId,newRows,existingRows) {
   return plans;
 }
 
+function mnKvOrderClassifyNote_(rawNote) {
+  const low = String(rawNote || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  if (!low) return { category: '', entities: {}, version: 'v1.0', confidence: 0 };
+  const tags = [];
+  if (/\b(vo|be|hu|bu|den bu|doi tra|tra 1 hop)\b/.test(low)) tags.push('BREAKAGE');
+  if (/\b(km|khuyen mai|chiet khau|tem cao|voucher)\b/.test(low)) tags.push('PROMOTION');
+  if (/\b(tang|qua tang|t\/k)\b/.test(low)) tags.push('GIFT');
+  if (/\b(vat|hoa don|xuat hd|mst)\b/.test(low)) tags.push('VAT');
+  if (/\b(giao|kho|chanh|nha xe|dia chi|gui)\b/.test(low)) tags.push('DELIVERY');
+  if (/\b(ck|chuyen khoan|tien mat|dat coc|coc)\b/.test(low)) tags.push('PAYMENT');
+  const phoneM = String(rawNote || '').match(/\b(0\d{8,10})\b/);
+  return {
+    category: tags.length ? tags[0] : 'GENERAL',
+    entities: { tags: tags, phones: phoneM ? [phoneM[1]] : [] },
+    version: 'v1.0',
+    confidence: tags.length ? 0.85 : 0.4
+  };
+}
+
 function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
   const orderNote=String(header.kv_order_note||'');
   if (orderNote.trim()) {
     const noteId=String(kvOrderId)+':ORDER_NOTE:'+mnKvHash_(orderNote).slice(0,20);
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
+      const cls=mnKvOrderClassifyNote_(orderNote);
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_order_id)===String(kvOrderId) && row.note_scope==='ORDER_NOTE'
       ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:'',
         note_scope:'ORDER_NOTE',raw_note_text:orderNote,
-        suggested_category:'',suggested_entities_json:'',
-        classifier_version:'',confidence_score:'',
+        suggested_category:cls.category,suggested_entities_json:JSON.stringify(cls.entities),
+        classifier_version:cls.version,confidence_score:cls.confidence,
         review_status:'PENDING',reviewed_by:'',reviewed_at:'',
         review_note:'',approved_action_json:'',applied_at:'',
         applied_reference_type:'',applied_reference_id:'',
@@ -276,14 +298,15 @@ function mnKvOrderCreateNoteReviews_(kvOrderId,plannedItems,header,actorId) {
     if (!itemId) return;
     const noteId=String(itemId)+':ITEM_NOTE:'+mnKvHash_(note).slice(0,20);
     if (!MN_DB.byId('KVNoteReviews',noteId)) {
+      const cls=mnKvOrderClassifyNote_(note);
       const previous=MN_DB.all('KVNoteReviews').filter(row=>
         String(row.kv_item_id)===String(itemId) && row.note_scope==='ITEM_NOTE'
       ).slice(-1)[0];
       MN_DB.insertUnlocked_('KVNoteReviews',{
         note_review_id:noteId,kv_order_id:String(kvOrderId),kv_item_id:String(itemId),
         note_scope:'ITEM_NOTE',raw_note_text:note,
-        suggested_category:'',suggested_entities_json:'',
-        classifier_version:'',confidence_score:'',
+        suggested_category:cls.category,suggested_entities_json:JSON.stringify(cls.entities),
+        classifier_version:cls.version,confidence_score:cls.confidence,
         review_status:'PENDING',reviewed_by:'',reviewed_at:'',
         review_note:'',approved_action_json:'',applied_at:'',
         applied_reference_type:'',applied_reference_id:'',
