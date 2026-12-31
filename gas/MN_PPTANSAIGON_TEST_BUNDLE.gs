@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: fd38aa80cb0a909fb2f609c3081acb128da54cbd2e3631f6228cb0d706c3def9
+ * Source SHA-256: 06197b7814c4c4866e1042c1a0921164f1cd9b0f28a9fc6864bc62eb21234a24
  */
 
 
@@ -221,6 +221,7 @@ const MN_DB = {
   _idempotencyCache: null,
   _fkSetCache: {},
   _cacheDbId: '',
+  _tzCache: '',
   _journalRows: {},
   _dirtyInLock: false,
 
@@ -237,6 +238,7 @@ const MN_DB = {
       this._formattedMaxRows = {};
       this._idempotencyCache = null;
       this._fkSetCache = {};
+      this._tzCache = '';
       this._journalRows = {};
       this._dirtyInLock = false;
       this._cacheDbId = id;
@@ -341,6 +343,7 @@ const MN_DB = {
           if (!hasData) continue;
           const o = {};
           for (let c = 0; c < headers.length; c++) o[headers[c]] = r[c];
+          if (d) this._normalizeDateFieldsInRow_(d, o);
           rows.push(o);
           if (pkColIdx >= 0 && r[pkColIdx] !== '' && r[pkColIdx] !== null) {
             rowIdx[String(r[pkColIdx])] = i + 2;
@@ -368,9 +371,11 @@ const MN_DB = {
     const count = Math.max(0, Math.min(size, totalRows - start));
     if (!count) return { rows: [], offset: start, nextOffset: start, totalRows, hasMore: false };
     const values = sh.getRange(start + 2, 1, count, headers.length).getValues();
+    const d = MN_SCHEMA._tables[table] || null;
     const rows = values.filter(r => r.some(v => v !== '' && v !== null)).map(r => {
       const o = {};
       for (let i = 0; i < headers.length; i++) o[headers[i]] = r[i];
+      if (d) this._normalizeDateFieldsInRow_(d, o);
       return o;
     });
     const nextOffset = start + count;
@@ -557,12 +562,70 @@ const MN_DB = {
    * Numeric-looking identifiers become strings; Date objects become explicit
    * local-time text rather than causing an otherwise valid repair to fail.
    */
+  _dateTimeZone_() {
+    if (this._tzCache) return this._tzCache;
+    try {
+      const ss = mnDb_();
+      if (ss && typeof ss.getSpreadsheetTimeZone === 'function') {
+        const tz = ss.getSpreadsheetTimeZone();
+        if (tz) { this._tzCache = tz; return tz; }
+      }
+    } catch (_) {}
+    try {
+      if (typeof Session !== 'undefined' && typeof Session.getScriptTimeZone === 'function') {
+        const tz = Session.getScriptTimeZone();
+        if (tz) { this._tzCache = tz; return tz; }
+      }
+    } catch (_) {}
+    this._tzCache = MN.DEFAULT_TIMEZONE || 'Asia/Ho_Chi_Minh';
+    return this._tzCache;
+  },
+
+  _normalizeDateCell_(value) {
+    if (value === null || value === undefined || value === '') return value;
+    if (typeof value === 'string') {
+      const s = value.trim();
+      if (!s) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const ms = Date.parse(s);
+      if (!isNaN(ms)) {
+        const d = new Date(ms);
+        return typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function'
+          ? Utilities.formatDate(d, this._dateTimeZone_(), 'yyyy-MM-dd')
+          : s.slice(0, 10);
+      }
+      return s;
+    }
+    if (value instanceof Date && !isNaN(value.getTime())) {
+      return typeof Utilities !== 'undefined' && typeof Utilities.formatDate === 'function'
+        ? Utilities.formatDate(value, this._dateTimeZone_(), 'yyyy-MM-dd')
+        : value.toISOString().slice(0, 10);
+    }
+    return value;
+  },
+
+  _normalizeDateFieldsInRow_(d, row) {
+    if (!d || !row) return;
+    const cols = d.columns;
+    for (let i = 0; i < cols.length; i++) {
+      const col = cols[i];
+      if (col.type !== 'DATE') continue;
+      const v = row[col.name];
+      if (v === '' || v === null || v === undefined) continue;
+      row[col.name] = this._normalizeDateCell_(v);
+    }
+  },
+
   normalizeTextColumns_(table, row) {
     const d = MN_SCHEMA.table(table);
     d.columns.forEach(column => {
-      if (!['ID', 'TEXT', 'URL'].includes(column.type)) return;
       const value = row[column.name];
       if (value === null || value === undefined || value === '') return;
+      if (column.type === 'DATE') {
+        row[column.name] = this._normalizeDateCell_(value);
+        return;
+      }
+      if (!['ID', 'TEXT', 'URL'].includes(column.type)) return;
       if (value instanceof Date && !isNaN(value.getTime())) {
         row[column.name] = Utilities.formatDate(
           value, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss"
@@ -602,7 +665,7 @@ const MN_DB = {
   _ensureSheetCapacityAndFormat_(table, startRow, numRows) {
     const d = MN_SCHEMA.table(table), sh = this.sheet(table);
     const cols = d.columns;
-    const isText = col => ['ID', 'TEXT', 'URL', 'JSON'].includes(col.type);
+    const isText = col => ['ID', 'TEXT', 'URL', 'JSON', 'DATE'].includes(col.type);
     const neededLastRow = startRow + numRows - 1;
     let maxRows = this._sheetMaxRows_(table, sh);
 

@@ -3065,4 +3065,32 @@ test('Debt Handover Scale Pagination, {DEL} customer matching, 100%-unpaid reset
   const cls2 = gas.ctx.mnKvOrderClassifyNote_('KM tem cào tặng quà');
   assert.equal(cls2.category, 'PROMOTION');
   assert.ok(cls2.entities.tags.includes('GIFT'));
+
+  // Regression: Google Sheets auto-coerced Date objects in DATE columns must normalize to YYYY-MM-DD on read & follow-up update
+  const targetSlip = pg1.slips[0];
+  const rawSlipSheet = gas.ctx.mnDb_().getSheetByName('DebtHandoverSlips');
+  const slipHeaders = rawSlipSheet.getRange(1, 1, 1, rawSlipSheet.getLastColumn()).getValues()[0];
+  const slipDateCol = slipHeaders.indexOf('slip_date') + 1;
+  const dueDateCol = slipHeaders.indexOf('due_date') + 1;
+  const pkCol = slipHeaders.indexOf('handover_slip_id') + 1;
+  for (let r = 2; r <= rawSlipSheet.getLastRow(); r++) {
+    if (String(rawSlipSheet.getRange(r, pkCol).getValue()) === targetSlip.handoverSlipId) {
+      rawSlipSheet.getRange(r, slipDateCol).setValue(new Date('2026-11-26T06:00:00.000Z'));
+      rawSlipSheet.getRange(r, dueDateCol).setValue('Fri Dec 11 2026 00:00:00 GMT-0600 (Central Standard Time)');
+      break;
+    }
+  }
+  const fuRes = gas.post({
+    action: 'mnDebtHandoverLogFollowUp',
+    sessionToken: accountant.token,
+    input: { handover_slip_id: targetSlip.handoverSlipId, contact_channel: 'NOTE', note: 'Sổ ký nợ test DATE coercion' },
+  });
+  assert.equal(fuRes.success, true, JSON.stringify(fuRes));
+  const reloadedSlip = gas.post({
+    action: 'mnDebtHandoverGetWorkspace',
+    sessionToken: accountant.token,
+    filters: { query: targetSlip.slipCode },
+  }).slips[0];
+  assert.equal(reloadedSlip.slipDate, '2026-11-26');
+  assert.equal(reloadedSlip.dueDate, '2026-12-11');
 });
