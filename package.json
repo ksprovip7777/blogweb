@@ -1,0 +1,15 @@
+{
+  "name": "mn-pptansaigon-platform",
+  "version": "2.0.0",
+  "private": true,
+  "description": "MN_PPTANSAIGON Backend 2 (Google Apps Script), Cloudflare Worker proxy, and Blogger Two-Portal platform",
+  "scripts": {
+    "build:bundle": "python scripts/build_gas_bundle.py",
+    "validate": "python scripts/validate_backend2_contract.py",
+    "test": "node --test tests/*.test.js",
+    "check": "npm run build:bundle && npm run validate && npm test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "meta": {
+    "project": "MN_PPTANSAIGON (Lotus Glass)",
+    "version": "2.1.0",
+    "wcagTarget": "AA (4.5:1 normal text, 3.0:1 UI components, 44x44px touch targets)"
+  },
+  "primitive": {
+    "color": {
+      "emerald-700": { "$type": "color", "$value": "#0f766e" },
+      "emerald-800": { "$type": "color", "$value": "#115e59" },
+      "emerald-50": { "$type": "color", "$value": "#f0fdfa" },
+      "orange-700": { "$type": "color", "$value": "#c2410c" },
+      "orange-600": { "$type": "color", "$value": "#ea580c" },
+      "amber-700": { "$type": "color", "$value": "#a16207" },
+      "slate-900": { "$type": "color", "$value": "#0f172a" },
+      "slate-800": { "$type": "color", "$value": "#1e293b" },
+      "slate-600": { "$type": "color", "$value": "#475569" },
+      "slate-200": { "$type": "color", "$value": "#e2e8f0" },
+      "slate-50": { "$type": "color", "$value": "#f8fafc" },
+      "white": { "$type": "color", "$value": "#ffffff" },
+      "green-700": { "$type": "color", "$value": "#146c43" },
+      "green-50": { "$type": "color", "$value": "#eaf8f0" },
+      "brown-700": { "$type": "color", "$value": "#9a5b13" },
+      "amber-50": { "$type": "color", "$value": "#fff6e5" },
+      "red-700": { "$type": "color", "$value": "#b42318" },
+      "red-600": { "$type": "color", "$value": "#dc2626" },
+      "red-50": { "$type": "color", "$value": "#fef3f2" }
+    },
+    "font": {
+      "sans": {
+        "$type": "fontFamily",
+        "$value": "\"Plus Jakarta Sans\", Inter, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+      },
+      "display": {
+        "$type": "fontFamily",
+        "$value": "\"Cormorant Garamond\", Georgia, serif"
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": "ui-monospace, SFMono-Regular, Consolas, monospace"
+      }
+    },
+    "zIndex": {
+      "base": { "$type": "number", "$value": 1 },
+      "sticky": { "$type": "number", "$value": 20 },
+      "header": { "$type": "number", "$value": 30 },
+      "drawer": { "$type": "number", "$value": 40 },
+      "modal": { "$type": "number", "$value": 50 },
+      "toast": { "$type": "number", "$value": 60 }
+    }
+  },
+  "semantic": {
+    "color": {
+      "primary": { "$type": "color", "$value": "#0f766e", "contrastOnWhite": 5.47 },
+      "primary-hover": { "$type": "color", "$value": "#115e59", "contrastOnWhite": 7.35 },
+      "accent-strong": { "$type": "color", "$value": "#c2410c", "contrastOnWhite": 5.68 },
+      "accent": { "$type": "color", "$value": "#ea580c", "contrastOnWhite": 3.56, "decorativeOrLargeOnly": true },
+      "gold": { "$type": "color", "$value": "#a16207", "contrastOnWhite": 4.73 },
+      "ink": { "$type": "color", "$value": "#0f172a", "contrastOnWhite": 17.85 },
+      "muted": { "$type": "color", "$value": "#475569", "contrastOnWhite": 7.58 },
+      "surface": { "$type": "color", "$value": "#ffffff" },
+      "bg": { "$type": "color", "$value": "#f8fafc" },
+      "line": { "$type": "color", "$value": "#e2e8f0" },
+      "ok": { "$type": "color", "$value": "#146c43", "contrastOnWhite": 6.45 },
+      "warn": { "$type": "color", "$value": "#9a5b13", "contrastOnWhite": 5.32 },
+      "danger": { "$type": "color", "$value": "#b42318", "contrastOnWhite": 6.14 }
+    }
+  },
+  "component": {
+    "productCard": {
+      "mediaAspectRatio": "1 / 1",
+      "mediaBackground": "#ffffff",
+      "mediaObjectFit": "contain",
+      "mediaPadding": "8px"
+    },
+    "touchTarget": {
+      "minHeightPx": 44,
+      "minGapPx": 8
+    },
+    "dataTable": {
+      "stickyHeader": true,
+      "tabularNumbers": true,
+      "rowHeightComfortablePx": 44,
+      "rowHeightCompactPx": 34
+    }
+  }
+}
