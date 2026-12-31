@@ -470,7 +470,14 @@ test('Debt Handover live-scale totals, CANCELLED archive retrieval, RBAC isolati
     'shell.inert',
     "mnIcon('scan'",
     "mnIcon('camera'",
-    "mnIcon('search'"
+    "mnIcon('search'",
+    'debtHasActiveFilters',
+    'syncDebtClearFiltersBtn',
+    'resetDebtFilters',
+    'applyDebtFilterChange',
+    'mn-debt-clear-btn',
+    'mn-debt-col-actions',
+    'aria-label="Tìm kiếm phiếu công nợ"'
   ]) {
     assert.ok(portalJs.includes(sym), 'Missing Debt Handover symbol in mn-portal.js: ' + sym);
   }
@@ -488,7 +495,12 @@ test('Debt Handover live-scale totals, CANCELLED archive retrieval, RBAC isolati
     'pointer: coarse',
     '.mn-debt-toolbar',
     '.mn-debt-kpi-grid',
-    '.mn-debt-bullet-card'
+    '.mn-debt-bullet-card',
+    'grid-template-columns: minmax(0, 1fr)',
+    '.mn-debt-panel > *',
+    '.mn-debt-col-actions',
+    '.mn-debt-actions-cell .mn-btn',
+    '@container debt-panel (width < 420px)'
   ]) {
     assert.ok(portalCss.includes(tok), 'Missing Debt Handover CSS token in mn-portal.css: ' + tok);
   }

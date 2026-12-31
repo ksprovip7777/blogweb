@@ -3286,6 +3286,78 @@
     el.textContent = String(msg || '');
   }
 
+  function debtHasActiveFilters() {
+    return (
+      (state.debtSlipFilter && state.debtSlipFilter !== 'ALL') ||
+      !!state.debtBatchFilter ||
+      !!state.debtSalesFilter ||
+      !!String(state.debtQuery || '').trim()
+    );
+  }
+
+  function syncDebtClearFiltersBtn() {
+    const btn = $('#mn-debt-clear-btn');
+    if (btn) btn.hidden = !debtHasActiveFilters();
+  }
+
+  async function applyDebtFilterChange(patch, opts) {
+    opts = opts || {};
+    const p = patch || {};
+    if (Object.prototype.hasOwnProperty.call(p, 'query')) {
+      clearTimeout(__mnDebtSearchTimer);
+      __mnDebtSearchTimer = null;
+      state.debtQuery = String(p.query || '');
+    }
+    if (Object.prototype.hasOwnProperty.call(p, 'filter')) state.debtSlipFilter = p.filter || 'ALL';
+    if (Object.prototype.hasOwnProperty.call(p, 'batchId')) state.debtBatchFilter = p.batchId || '';
+    if (Object.prototype.hasOwnProperty.call(p, 'salesId')) state.debtSalesFilter = p.salesId || '';
+    if (p.subtab) state.staffSubTabs.debt = p.subtab;
+    state.debtSlipRenderCap = 80;
+    state.debtPage = 1;
+
+    if (!debtFilterNeedsServer(state.debtWorkspace)) {
+      rerenderDebtTabInPlace(opts.preserveScroll !== false);
+    } else if (opts.keepCache) {
+      await loadStaff('debt-handover', { keepCache: true });
+    } else {
+      await loadStaff('debt-handover', { forceRefresh: true });
+    }
+    syncDebtClearFiltersBtn();
+    const shown = Array.isArray(window.__mnLastDebtFilteredSlips) ? window.__mnLastDebtFilteredSlips.length : 0;
+    const q = String(state.debtQuery || '').trim();
+    announceDebtStatus(
+      opts.statusMessage ||
+      ('Đang hiển thị ' + shown + ' phiếu công nợ' + (state.debtSlipFilter && state.debtSlipFilter !== 'ALL' ? (' · lọc ' + state.debtSlipFilter) : '') + (q ? (' · từ khóa "' + q + '"') : ''))
+    );
+  }
+
+  async function resetDebtFilters() {
+    clearTimeout(__mnDebtSearchTimer);
+    __mnDebtSearchTimer = null;
+    state.debtSlipFilter = 'ALL';
+    state.debtBatchFilter = '';
+    state.debtSalesFilter = '';
+    state.debtQuery = '';
+    state.debtPage = 1;
+    state.debtSlipRenderCap = 80;
+
+    const qEl = $('#mn-debt-search');
+    if (qEl) qEl.value = '';
+    const bEl = $('#mn-debt-batch-filter');
+    if (bEl) bEl.value = '';
+    const sEl = $('#mn-debt-sales-filter');
+    if (sEl) sEl.value = '';
+    syncDebtClearFiltersBtn();
+
+    if (!debtFilterNeedsServer(state.debtWorkspace)) {
+      rerenderDebtTabInPlace(false);
+    } else {
+      await loadStaff('debt-handover', { forceRefresh: true });
+    }
+    const shown = Array.isArray(window.__mnLastDebtFilteredSlips) ? window.__mnLastDebtFilteredSlips.length : 0;
+    announceDebtStatus('Đã xóa toàn bộ bộ lọc công nợ · hiển thị ' + shown + ' phiếu');
+  }
+
   function debtBuildTabsList(ws, isMgr, canDispatch, canSelfClaim, isWarehouseOnly) {
     const sum = ws.summary || {};
     const pendingVerifyCount = Number(sum.pendingSubmitSlips || 0) + Number(sum.disputedSlips || 0);
@@ -6763,7 +6835,7 @@
             (ws.canAccept && pendingIdsSet.size > 0
               ? '<td>' + (canPick ? '<input type="checkbox" class="mn-debt-slip-chk" aria-label="Chọn phiếu ' + esc(s.slipCode) + '" value="' + esc(s.handoverSlipId) + '"' + (selSlipSet.has(String(s.handoverSlipId)) ? ' checked' : '') + '>' : '') + '</td>'
               : '') +
-            '<td>' +
+            '<td class="mn-debt-col-slip">' +
               '<strong>#' + esc(s.slipCode) + '</strong>' +
               (s.batchSourceType === 'SALES_SELF_CLAIM' ? ' <span class="mn-debt-source-tag">Tự nhận</span>' : '') + '<br>' +
               '<small class="mn-muted">Đợt: ' + esc(s.batchCode) + (s.slipDate ? ' · ' + esc(s.slipDate) : '') + '</small>' +
@@ -6771,7 +6843,7 @@
               (s.delivererName ? '<br><small class="mn-muted">' + mnIcon('truck', 12) + esc(s.delivererName) + (s.shipmentCode ? ' · ' + esc(s.shipmentCode) : '') + '</small>' : '') +
               (isMgr ? '<br><small>Sale: <strong>' + esc(s.assignedSalesName || '—') + '</strong></small>' : '') +
             '</td>' +
-            '<td>' +
+            '<td class="mn-debt-col-cust">' +
               '<strong>' + esc(s.customerName) + '</strong>' +
               (s.customerPhone ? '<br><a class="mn-link" href="tel:' + esc(s.customerPhone.replace(/\s+/g, '')) + '">' + mnIcon('phone', 12) + esc(s.customerPhone) + '</a>' : '') +
               '<div class="mn-row-actions mn-mt-sm">' +
@@ -6791,7 +6863,7 @@
               (s.pendingCollectionAmount > 0 ? '<br><small style="color:var(--mn-warn);">Chờ KT duyệt: <strong>' + money(s.pendingCollectionAmount) + '</strong> (' + esc(s.pendingPaymentMethod || '') + ')</small>' : '') +
               '<div class="mn-debt-progress" title="Tiến độ thu hồi ' + pct + '%"><span style="width:' + pct + '%;"></span></div>' +
             '</td>' +
-            '<td>' +
+            '<td class="mn-debt-col-due">' +
               (s.dueDate ? '<small>Hạn thu: <strong>' + esc(s.dueDate) + '</strong></small> ' : '') +
               renderDebtAgeBadge(s) +
               (s.promisedPaymentDate ? '<br><small style="color:var(--mn-primary);">Hẹn trả: <strong>' + esc(s.promisedPaymentDate) + '</strong></small>' : '') +
@@ -6799,12 +6871,12 @@
               (s.lastContactNote ? '<br><small class="mn-muted">' + esc(s.lastContactNote) + ' (' + s.followUpCount + ' lần)</small>' : '<br><small class="mn-muted">Chưa có nhật ký chăm sóc</small>') +
               (s.discrepancyReason ? '<br><small style="color:var(--mn-danger);">' + mnIcon('alert', 12) + esc(s.discrepancyReason) + '</small>' : '') +
             '</td>' +
-            '<td>' +
+            '<td class="mn-debt-col-status">' +
               statusBadge(s.slipStatus) +
               '<br><small class="mn-muted">' + esc(debtSlipStatusLabel(s.slipStatus)) + '</small>' +
               (s.reconcileStatus && s.reconcileStatus !== 'UNRECONCILED' ? '<br>' + statusBadge(s.reconcileStatus) : '') +
             '</td>' +
-            '<td><div class="mn-debt-actions-cell">' + renderDebtSlipActionsHtml(s, ws, isMgr) + '</div></td>' +
+            '<td class="mn-debt-col-actions"><div class="mn-debt-actions-cell">' + renderDebtSlipActionsHtml(s, ws, isMgr) + '</div></td>' +
           '</tr>';
         }).join('') +
         '</tbody></table></div>';
@@ -6831,6 +6903,7 @@
     if (cntEl) cntEl.textContent = String(filtered.length);
     const csvCntEl = $('#mn-debt-csv-count');
     if (csvCntEl) csvCntEl.textContent = String(filtered.length);
+    syncDebtClearFiltersBtn();
     announceDebtStatus('Đang hiển thị ' + filtered.length + ' phiếu công nợ' + (qNorm ? (' khớp từ khóa "' + query + '"') : ''));
   }
 
@@ -6972,7 +7045,7 @@
           '<div class="mn-debt-search-box">' +
             '<label for="mn-debt-search" class="visually-hidden">Tìm kiếm phiếu công nợ</label>' +
             mnIcon('search', 15) +
-            '<input id="mn-debt-search" class="mn-search" type="search" value="' + esc(savedQuery) + '" placeholder="Tìm mã phiếu, mã đơn, tên khách, SĐT, tài xế, ghi chú…">' +
+            '<input id="mn-debt-search" class="mn-search" type="search" aria-label="Tìm kiếm phiếu công nợ" value="' + esc(savedQuery) + '" placeholder="Tìm mã phiếu, mã đơn, tên khách, SĐT, tài xế, ghi chú…">' +
           '</div>' +
           '<label for="mn-debt-batch-filter" class="visually-hidden">Lọc theo đợt bàn giao</label>' +
           '<select id="mn-debt-batch-filter" style="max-width:240px;">' +
@@ -6986,7 +7059,7 @@
                 salesUsers.map(u => '<option value="' + esc(u.userId) + '"' + (state.debtSalesFilter === u.userId ? ' selected' : '') + '>' + esc(u.fullName) + '</option>').join('') +
               '</select>'
             : '') +
-          (hasActiveFilters ? '<button type="button" class="mn-debt-clear-btn" data-action="debt-clear-filters">' + mnIcon('x', 13) + 'Xóa lọc</button>' : '') +
+          '<button type="button" id="mn-debt-clear-btn" class="mn-debt-clear-btn" data-action="debt-clear-filters"' + (hasActiveFilters ? '' : ' hidden') + '>' + mnIcon('x', 13) + 'Xóa lọc</button>' +
         '</div>' +
       '</div>' +
       bulkAcceptBar +
@@ -7011,8 +7084,8 @@
         '<div><h4>Danh sách đợt bàn giao phiếu công nợ (' + batches.length + ')</h4>' +
           '<p>Quản lý tiến độ tiếp nhận (Thủ kho/KT giao &amp; Sale tự nhận từ kho), in biên bản 2 bên và điều phối</p></div>' +
         '<div class="mn-row-actions">' +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">🤖 Quét ảnh danh sách</button>' : '') +
-          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">📷 + Nhập nhanh &amp; Ảnh</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">' + mnIcon('scan', 14) + 'Quét ảnh danh sách</button>' : '') +
+          ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">' + mnIcon('camera', 14) + '+ Nhập nhanh &amp; Ảnh</button>' : '') +
           (ws.canSelfClaim && !ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="self-claim">📥 Tự nhận từ Thủ kho</button>' : '') +
           (ws.canDispatch ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="staff-subtab" data-group="debt" data-subtab="handover">+ Tạo đợt bàn giao mới</button>' : '') +
         '</div>' +
@@ -7257,8 +7330,8 @@
               '<td style="color:#b91c1c;">' + esc(s.discrepancyReason || 'Chưa ghi lý do') + '</td>' +
               '<td>' + (s.proofUrl ? '<a class="mn-link" href="' + esc(s.proofUrl) + '" target="_blank" rel="noopener noreferrer">Xem chứng từ</a>' : '—') + '</td>' +
               '<td><div class="mn-row-actions">' +
-                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">⚖️ Đối soát &amp; Chốt tiền</button>' +
-                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">📜 Lịch sử</button>' +
+                '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-reconcile-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('scale', 13) + 'Đối soát &amp; Chốt tiền</button>' +
+                '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-slip-history-modal" data-id="' + esc(s.handoverSlipId) + '">' + mnIcon('history', 13) + 'Lịch sử</button>' +
               '</div></td>' +
             '</tr>'
           ).join('') +
@@ -7353,10 +7426,10 @@
           '<div><h4>Công nợ tổng hợp theo Khách hàng (<span id="mn-debt-cust-count">' + filtered.length + ' / ' + rows.length + '</span>)</h4>' +
             '<p>Tổng hợp toàn bộ phiếu nợ, số tiền đã thu/còn lại, hạn gần nhất và ảnh chứng từ theo từng khách hàng</p></div>' +
           '<div class="mn-row-actions">' +
-            '<div class="mn-debt-search-box" style="min-width:220px;">' +
+            '<div class="mn-debt-search-box" style="flex:1 1 220px;min-width:0;">' +
               '<label for="mn-debt-cust-search" class="visually-hidden">Tìm khách hàng công nợ</label>' +
               mnIcon('search', 15) +
-              '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
+              '<input id="mn-debt-cust-search" class="mn-inline-search" type="search" aria-label="Tìm khách hàng công nợ" value="' + esc(cq) + '" placeholder="Tìm tên khách, SĐT…">' +
             '</div>' +
             ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-primary mn-btn-sm" data-action="debt-scan-modal">' + mnIcon('scan', 14) + 'Quét ảnh danh sách</button>' : '') +
             ((ws.canDispatch || ws.canSelfClaim) ? '<button type="button" class="mn-btn mn-outline mn-btn-sm" data-action="debt-quick-entry-modal">' + mnIcon('camera', 14) + '+ Nhập nhanh &amp; Ảnh</button>' : '') +
@@ -10405,18 +10478,7 @@
       return;
     }
     if (act === 'debt-clear-filters') {
-      state.debtSlipFilter = 'ALL';
-      state.debtBatchFilter = '';
-      state.debtSalesFilter = '';
-      state.debtQuery = '';
-      state.debtPage = 1;
-      state.debtSlipRenderCap = 80;
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(false);
-        announceDebtStatus('Đã xóa toàn bộ bộ lọc công nợ');
-      } else {
-        await loadStaff('debt-handover', { forceRefresh: true });
-      }
+      await resetDebtFilters();
       return;
     }
     if (act === 'debt-slip-more') {
@@ -10627,39 +10689,15 @@
       return;
     }
     if (act === 'debt-filter') {
-      state.debtSlipFilter = a.dataset.filter || 'ALL';
-      state.debtSlipRenderCap = 80;
-      state.debtPage = 1;
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(true);
-      } else {
-        await loadStaff('debt-handover', { forceRefresh: true });
-      }
+      await applyDebtFilterChange({ filter: a.dataset.filter || 'ALL' }, { preserveScroll: true });
       return;
     }
     if (act === 'debt-view-batch-slips') {
-      state.debtBatchFilter = a.dataset.id || '';
-      state.debtSlipFilter = 'ALL';
-      state.debtSlipRenderCap = 80;
-      state.staffSubTabs.debt = 'slips';
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(false);
-      } else {
-        await loadStaff('debt-handover', { forceRefresh: true });
-      }
+      await applyDebtFilterChange({ batchId: a.dataset.id || '', filter: 'ALL', subtab: 'slips' }, { preserveScroll: false });
       return;
     }
     if (act === 'debt-view-sales-slips') {
-      state.debtSalesFilter = a.dataset.id || '';
-      state.debtBatchFilter = '';
-      state.debtSlipFilter = 'ALL';
-      state.debtSlipRenderCap = 80;
-      state.staffSubTabs.debt = 'slips';
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(false);
-      } else {
-        await loadStaff('debt-handover', { keepCache: true });
-      }
+      await applyDebtFilterChange({ salesId: a.dataset.id || '', batchId: '', filter: 'ALL', subtab: 'slips' }, { preserveScroll: false, keepCache: true });
       return;
     }
     if (act === 'debt-pick-sales-orders') {
@@ -12098,6 +12136,7 @@
     } else if (e.target.id === 'mn-debt-search') {
       state.debtQuery = e.target.value || '';
       state.debtSlipRenderCap = 80;
+      syncDebtClearFiltersBtn();
       clearTimeout(__mnDebtSearchTimer);
       const qVal = state.debtQuery;
       __mnDebtSearchTimer = setTimeout(() => applyDebtSlipDomSearch(qVal), 120);
@@ -12240,23 +12279,11 @@
     }
     if (e.target.id === 'mn-bulk-pl-select') { state.priceBatchListId = e.target.value || ''; return; }
     if (e.target.id === 'mn-debt-batch-filter') {
-      state.debtBatchFilter = e.target.value || '';
-      state.debtSlipRenderCap = 80;
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(true);
-      } else {
-        loadStaff('debt-handover', { forceRefresh: true });
-      }
+      applyDebtFilterChange({ batchId: e.target.value || '' }, { preserveScroll: true });
       return;
     }
     if (e.target.id === 'mn-debt-sales-filter') {
-      state.debtSalesFilter = e.target.value || '';
-      state.debtSlipRenderCap = 80;
-      if (!debtFilterNeedsServer(state.debtWorkspace)) {
-        rerenderDebtTabInPlace(true);
-      } else {
-        loadStaff('debt-handover', { keepCache: true });
-      }
+      applyDebtFilterChange({ salesId: e.target.value || '' }, { preserveScroll: true, keepCache: true });
       return;
     }
     if (e.target.id === 'mn-debt-order-sales-filter') {
