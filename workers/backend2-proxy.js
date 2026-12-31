@@ -88,7 +88,7 @@ function baseHeaders(request, env, requestId) {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Request-Id, Accept',
     'Access-Control-Expose-Headers': 'X-Request-Id',
-    'Access-Control-Max-Age': '600',
+    'Access-Control-Max-Age': '86400',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',

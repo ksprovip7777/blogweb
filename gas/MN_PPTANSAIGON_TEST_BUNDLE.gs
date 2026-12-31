@@ -6,7 +6,7 @@
  * Backend 1 (gas/src/) is intentionally excluded.
  * Generated deterministically by scripts/build_gas_bundle.py.
  * Paste this entire file into a NEW standalone Google Apps Script project.
- * Source SHA-256: 06197b7814c4c4866e1042c1a0921164f1cd9b0f28a9fc6864bc62eb21234a24
+ * Source SHA-256: 699f549b10a930771d888af91835a617492e1ce71fcd27dec48ec9add5d9a190
  */
 
 
@@ -224,6 +224,8 @@ const MN_DB = {
   _tzCache: '',
   _journalRows: {},
   _dirtyInLock: false,
+  _inLock: false,
+  _pendingInvalidationTables: null,
 
   _ensureCacheScope_() {
     const id = mnDbId_();
@@ -360,6 +362,11 @@ const MN_DB = {
 
   all(table) {
     return this._allRaw_(table).map(r => Object.assign({}, r));
+  },
+
+  /** Read-only snapshot reference without per-row cloning. Callers MUST NOT mutate returned rows. */
+  allReadOnly(table) {
+    return this._allRaw_(table);
   },
 
   /** Bounded read page for archive/export jobs; offset counts physical data rows. */
@@ -725,10 +732,84 @@ const MN_DB = {
    * connection, sheet handles, and row-1 headers warm across lock acquisitions),
    * and flushes pending SpreadsheetApp writes before releasing the lock.
    */
+  _uniqueKey_(row, fields, treatEmptyAsBlank) {
+    const vals = new Array(fields.length);
+    for (let i = 0; i < fields.length; i++) {
+      const v = row[fields[i]];
+      if (!treatEmptyAsBlank && (v === '' || v === null || v === undefined)) return null;
+      vals[i] = String(v ?? '');
+    }
+    return JSON.stringify(vals);
+  },
+
+  _buildUniqueIndexes_(d, rows) {
+    const uniqueRules = d.unique || [];
+    const uniqueActiveRules = d.uniqueActive || [];
+    const uniqueSets = uniqueRules.map(fields => {
+      const set = new Set();
+      for (let i = 0; i < rows.length; i++) {
+        const k = this._uniqueKey_(rows[i], fields, false);
+        if (k !== null) set.add(k);
+      }
+      return set;
+    });
+    const uniqueActiveSets = uniqueActiveRules.map(rule => {
+      const set = new Set();
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i][rule.activeColumn] !== rule.activeValue) continue;
+        const k = this._uniqueKey_(rows[i], rule.columns, true);
+        if (k !== null) set.add(k);
+      }
+      return set;
+    });
+    return { uniqueRules, uniqueSets, uniqueActiveRules, uniqueActiveSets };
+  },
+
+  _checkForeignKeysAndValidate_(table, d, row) {
+    (d.foreignKeys || []).forEach(fk => {
+      const value = row[fk.column];
+      if (value === '' || value === null || value === undefined) {
+        mnAssert_(fk.nullable, 'Thiếu FK: ' + table + '.' + fk.column);
+        return;
+      }
+      const parentDef = MN_SCHEMA.table(fk.table);
+      mnAssert_(parentDef.columns.some(c => c.name === fk.ref), 'FK đích không có trong schema.');
+      const targetSet = this._pkSet_(fk.table, fk.ref);
+      mnAssert_(targetSet.has(String(value)),
+        'FK không tồn tại: ' + table + '.' + fk.column + ' → ' + fk.table + '.' + fk.ref);
+    });
+    if (typeof d.validate === 'function') d.validate(row, this);
+  },
+
+  _notifyTableChanged_(table) {
+    if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
+        typeof mnAuthzInvalidateCatalogCache_ === 'function') {
+      mnAuthzInvalidateCatalogCache_();
+    }
+    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
+         table === 'PriceLists' || table === 'PriceListItems' || table === 'TaxRules' ||
+         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
+        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
+      mnCatalogInvalidateStorefrontCache_();
+    }
+    if (typeof mnDebtHandoverInvalidateForTable_ === 'function') {
+      mnDebtHandoverInvalidateForTable_(table);
+    }
+  },
+
+  _flushInvalidations_() {
+    const pending = this._pendingInvalidationTables;
+    this._pendingInvalidationTables = null;
+    if (!pending || !pending.size) return;
+    pending.forEach(t => this._notifyTableChanged_(t));
+  },
+
   withLock(callback) {
     return mnWithLock_(() => {
       this.clearDataCache();
       this._dirtyInLock = false;
+      this._inLock = true;
+      this._pendingInvalidationTables = new Set();
       let succeeded = false;
       try {
         const res = callback();
@@ -739,7 +820,11 @@ const MN_DB = {
           SpreadsheetApp.flush();
           this._dirtyInLock = false;
         }
-        if (!succeeded) {
+        this._inLock = false;
+        if (succeeded) {
+          this._flushInvalidations_();
+        } else {
+          this._pendingInvalidationTables = null;
           this.clearDataCache();
         }
       }
@@ -765,15 +850,10 @@ const MN_DB = {
       }
     }
     this._clearFkSetsForTable_(table);
-    if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
-        typeof mnAuthzInvalidateCatalogCache_ === 'function') {
-      mnAuthzInvalidateCatalogCache_();
-    }
-    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
-         table === 'PriceLists' || table === 'PriceListItems' || table === 'TaxRules' ||
-         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
-        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
-      mnCatalogInvalidateStorefrontCache_();
+    if (this._inLock && this._pendingInvalidationTables) {
+      this._pendingInvalidationTables.add(table);
+    } else {
+      this._notifyTableChanged_(table);
     }
   },
 
@@ -834,6 +914,8 @@ const MN_DB = {
 
     const existingRows = this._allRaw_(table);
     const pkMap = this._ensurePkCache_(table);
+    const stagedPkSet = new Set();
+    const uIdx = this._buildUniqueIndexes_(d, existingRows);
     const prepared = [];
     for (let i = 0; i < inputs.length; i++) {
       const row = Object.assign({}, inputs[i] || {});
@@ -844,7 +926,41 @@ const MN_DB = {
       if (hasUpdatedBy && actorId) row.updated_by = actorId;
       this.normalizeTextColumns_(table, row);
       this._validateRowValues_(table, d, row);
-      this._validateRowRelations_(table, d, row, null, existingRows, pkMap, prepared);
+
+      const pkStr = String(row[d.pk]);
+      mnAssert_(!pkMap[pkStr] && !stagedPkSet.has(pkStr),
+        'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + row[d.pk]);
+
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const key = this._uniqueKey_(row, uIdx.uniqueRules[u], false);
+        if (key !== null) {
+          mnAssert_(!uIdx.uniqueSets[u].has(key),
+            'Vi phạm UNIQUE ' + table + ': ' + uIdx.uniqueRules[u].join(' + '));
+        }
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (row[rule.activeColumn] !== rule.activeValue) continue;
+        const key = this._uniqueKey_(row, rule.columns, true);
+        if (key !== null) {
+          mnAssert_(!uIdx.uniqueActiveSets[u].has(key),
+            'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
+        }
+      }
+      this._checkForeignKeysAndValidate_(table, d, row);
+
+      stagedPkSet.add(pkStr);
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const key = this._uniqueKey_(row, uIdx.uniqueRules[u], false);
+        if (key !== null) uIdx.uniqueSets[u].add(key);
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (row[rule.activeColumn] === rule.activeValue) {
+          const key = this._uniqueKey_(row, rule.columns, true);
+          if (key !== null) uIdx.uniqueActiveSets[u].add(key);
+        }
+      }
       prepared.push(row);
     }
 
@@ -938,6 +1054,7 @@ const MN_DB = {
 
     const baseRows = this._allRaw_(table);
     const pkMap = this._ensurePkCache_(table);
+    const uIdx = this._buildUniqueIndexes_(d, baseRows);
     const stagedMap = Object.create(null);
     const stagedList = [];
     let maxPhysicalRow = 2;
@@ -955,10 +1072,50 @@ const MN_DB = {
       this.normalizeTextColumns_(table, next);
       this._validateRowValues_(table, d, next);
 
-      // Build current snapshot reflecting earlier staged updates in this batch.
-      const effectiveRows = baseRows.map(r => stagedMap[String(r[d.pk])] || r);
-      const effectivePkMap = Object.assign(Object.create(null), pkMap, stagedMap);
-      this._validateRowRelations_(table, d, next, old[d.pk], effectiveRows, effectivePkMap, null);
+      // Maintain unique indexes incrementally in O(1) per row.
+      const removedUnique = [];
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const oldKey = this._uniqueKey_(old, uIdx.uniqueRules[u], false);
+        if (oldKey !== null && uIdx.uniqueSets[u].delete(oldKey)) {
+          removedUnique.push([u, oldKey]);
+        }
+        const newKey = this._uniqueKey_(next, uIdx.uniqueRules[u], false);
+        if (newKey !== null && uIdx.uniqueSets[u].has(newKey)) {
+          for (let r = 0; r < removedUnique.length; r++) uIdx.uniqueSets[removedUnique[r][0]].add(removedUnique[r][1]);
+          mnAssert_(false, 'Vi phạm UNIQUE ' + table + ': ' + uIdx.uniqueRules[u].join(' + '));
+        }
+      }
+      const removedActive = [];
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (old[rule.activeColumn] === rule.activeValue) {
+          const oldKey = this._uniqueKey_(old, rule.columns, true);
+          if (oldKey !== null && uIdx.uniqueActiveSets[u].delete(oldKey)) {
+            removedActive.push([u, oldKey]);
+          }
+        }
+        if (next[rule.activeColumn] === rule.activeValue) {
+          const newKey = this._uniqueKey_(next, rule.columns, true);
+          if (newKey !== null && uIdx.uniqueActiveSets[u].has(newKey)) {
+            for (let r = 0; r < removedUnique.length; r++) uIdx.uniqueSets[removedUnique[r][0]].add(removedUnique[r][1]);
+            for (let r = 0; r < removedActive.length; r++) uIdx.uniqueActiveSets[removedActive[r][0]].add(removedActive[r][1]);
+            mnAssert_(false, 'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
+          }
+        }
+      }
+      this._checkForeignKeysAndValidate_(table, d, next);
+
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const newKey = this._uniqueKey_(next, uIdx.uniqueRules[u], false);
+        if (newKey !== null) uIdx.uniqueSets[u].add(newKey);
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (next[rule.activeColumn] === rule.activeValue) {
+          const newKey = this._uniqueKey_(next, rule.columns, true);
+          if (newKey !== null) uIdx.uniqueActiveSets[u].add(newKey);
+        }
+      }
 
       const physicalRow = this._rowIndexCache[table] ? this._rowIndexCache[table][idStr] : 0;
       mnAssert_(physicalRow >= 2, 'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
@@ -981,10 +1138,30 @@ const MN_DB = {
     })));
     this._ensureSheetCapacityAndFormat_(table, maxPhysicalRow, 1);
 
+    // Coalesce contiguous physical rows into single range setValues() RPCs.
+    const latestByRow = Object.create(null);
+    for (let i = 0; i < stagedList.length; i++) {
+      latestByRow[stagedList[i].physicalRow] = stagedList[i];
+    }
+    const sortedRows = Object.keys(latestByRow).map(Number).sort((a, b) => a - b);
+    let runStart = 0;
+    while (runStart < sortedRows.length) {
+      let runEnd = runStart;
+      while (runEnd + 1 < sortedRows.length && sortedRows[runEnd + 1] === sortedRows[runEnd] + 1) {
+        runEnd++;
+      }
+      const startPhysical = sortedRows[runStart];
+      const runMatrix = [];
+      for (let k = runStart; k <= runEnd; k++) {
+        const nextRow = latestByRow[sortedRows[k]].next;
+        runMatrix.push(headers.map(h => nextRow[h] ?? ''));
+      }
+      sh.getRange(startPhysical, 1, runMatrix.length, headers.length).setValues(runMatrix);
+      runStart = runEnd + 1;
+    }
+
     for (let i = 0; i < stagedList.length; i++) {
       const item = stagedList[i];
-      sh.getRange(item.physicalRow, 1, 1, headers.length)
-        .setValues([headers.map(h => item.next[h] ?? '')]);
       this._cacheUpsertRow_(table, d.pk, item.next, item.physicalRow);
     }
     this._dirtyInLock = true;
@@ -20277,6 +20454,558 @@ const MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES = Object.freeze([
   'DISPUTED'
 ]);
 
+const MN_DEBT_CACHE_TTL_SEC = 180;
+const MN_DEBT_LOOKUP_CACHE_TTL_SEC = 300;
+const MN_DEBT_CACHE_VER_TTL_SEC = 21600;
+const MN_DEBT_CACHE_CHUNK_CHARS = 50000;
+const MN_DEBT_CACHE_MAX_CHUNK_BYTES = 95000;
+const MN_DEBT_CACHE_MAX_CHUNKS = 20;
+const MN_DEBT_CACHE_MEM_VER_ = Object.create(null);
+
+const MN_DEBT_TABLES_ = new Set(['DebtHandoverBatches', 'DebtHandoverSlips', 'DebtHandoverEvents']);
+const MN_DEBT_LOOKUP_TABLES_ = new Set(['Users', 'Roles', 'UserRoles', 'Customers', 'CustomerContacts', 'SalesAssignments']);
+const MN_DEBT_ORDER_TABLES_ = new Set(['SalesOrders', 'Shipments', 'ShipmentItems']);
+
+function mnDebtHandoverScriptCache_() {
+  try {
+    return (typeof CacheService !== 'undefined' && CacheService && typeof CacheService.getScriptCache === 'function')
+      ? CacheService.getScriptCache()
+      : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function mnDebtHandoverCacheVerKey_(scope) {
+  return 'mn_dh_v:' + String(mnDbId_() || 'default') + ':' + String(scope || 'debt');
+}
+
+function mnDebtHandoverGetCacheVer_(scope) {
+  const key = mnDebtHandoverCacheVerKey_(scope);
+  const cache = mnDebtHandoverScriptCache_();
+  if (cache) {
+    try {
+      const hit = cache.get(key);
+      if (hit) {
+        MN_DEBT_CACHE_MEM_VER_[key] = String(hit);
+        return String(hit);
+      }
+    } catch (_) {}
+  }
+  return MN_DEBT_CACHE_MEM_VER_[key] || '1';
+}
+
+function mnDebtHandoverBumpCacheVer_(scope) {
+  const key = mnDebtHandoverCacheVerKey_(scope);
+  const next = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  MN_DEBT_CACHE_MEM_VER_[key] = next;
+  const cache = mnDebtHandoverScriptCache_();
+  if (cache) {
+    try { cache.put(key, next, MN_DEBT_CACHE_VER_TTL_SEC); } catch (_) {}
+  }
+  return next;
+}
+
+function mnDebtHandoverInvalidateForTable_(table) {
+  const t = String(table || '');
+  if (MN_DEBT_TABLES_.has(t)) mnDebtHandoverBumpCacheVer_('debt');
+  else if (MN_DEBT_LOOKUP_TABLES_.has(t)) mnDebtHandoverBumpCacheVer_('lookup');
+  else if (MN_DEBT_ORDER_TABLES_.has(t)) mnDebtHandoverBumpCacheVer_('orders');
+}
+
+function mnDebtHandoverCacheGetJson_(keyPrefix) {
+  const cache = mnDebtHandoverScriptCache_();
+  if (!cache) return null;
+  try {
+    const manifestRaw = cache.get(keyPrefix + ':m');
+    if (!manifestRaw) return null;
+    const manifest = JSON.parse(manifestRaw);
+    const n = Number(manifest && manifest.n);
+    if (!Number.isInteger(n) || n <= 0 || n > MN_DEBT_CACHE_MAX_CHUNKS) return null;
+    const keys = [];
+    for (let i = 0; i < n; i++) keys.push(keyPrefix + ':c' + i);
+    if (typeof cache.getAll === 'function') {
+      const map = cache.getAll(keys) || {};
+      let buf = '';
+      for (let i = 0; i < n; i++) {
+        const part = map[keys[i]];
+        if (typeof part !== 'string') return null;
+        buf += part;
+      }
+      return JSON.parse(buf);
+    }
+    let buf = '';
+    for (let i = 0; i < n; i++) {
+      const part = cache.get(keys[i]);
+      if (typeof part !== 'string') return null;
+      buf += part;
+    }
+    return JSON.parse(buf);
+  } catch (_) {
+    return null;
+  }
+}
+
+function mnDebtHandoverUtf8Bytes_(str) {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xD800 && code <= 0xDBFF) { bytes += 4; i++; }
+    else bytes += 3;
+  }
+  return bytes;
+}
+
+function mnDebtHandoverCachePutJson_(keyPrefix, obj, ttlSec) {
+  const cache = mnDebtHandoverScriptCache_();
+  if (!cache) return false;
+  try {
+    const serialized = JSON.stringify(obj);
+    if (!serialized) return false;
+    const chunks = [];
+    let pos = 0;
+    while (pos < serialized.length) {
+      let end = Math.min(serialized.length, pos + MN_DEBT_CACHE_CHUNK_CHARS);
+      let part = serialized.slice(pos, end);
+      while (part.length > 1000 && mnDebtHandoverUtf8Bytes_(part) > MN_DEBT_CACHE_MAX_CHUNK_BYTES) {
+        end = pos + Math.floor((end - pos) * 0.7);
+        part = serialized.slice(pos, end);
+      }
+      // Avoid splitting a UTF-16 surrogate pair across chunks.
+      if (end < serialized.length) {
+        const lastCode = part.charCodeAt(part.length - 1);
+        if (lastCode >= 0xD800 && lastCode <= 0xDBFF) {
+          end -= 1;
+          part = serialized.slice(pos, end);
+        }
+      }
+      chunks.push(part);
+      if (chunks.length > MN_DEBT_CACHE_MAX_CHUNKS) return false;
+      pos = end;
+    }
+    const ttl = Math.max(30, Number(ttlSec) || MN_DEBT_CACHE_TTL_SEC);
+    const entries = {};
+    for (let i = 0; i < chunks.length; i++) {
+      entries[keyPrefix + ':c' + i] = chunks[i];
+    }
+    entries[keyPrefix + ':m'] = JSON.stringify({ n: chunks.length, len: serialized.length });
+    if (typeof cache.putAll === 'function') {
+      cache.putAll(entries, ttl);
+    } else {
+      Object.keys(entries).forEach(k => cache.put(k, entries[k], ttl));
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function mnDebtHandoverParseTs_(val) {
+  if (!val) return 0;
+  if (val instanceof Date) return val.getTime() || 0;
+  const ms = Date.parse(val);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function mnDebtHandoverLoadUserRoleLookup_(bypassCache) {
+  const skip = !!bypassCache || !!MN_DB._inLock;
+  const cacheKey = 'mn_dh_ur:' + String(mnDbId_() || 'default') + ':' + mnDebtHandoverGetCacheVer_('lookup');
+  if (!skip) {
+    const cached = mnDebtHandoverCacheGetJson_(cacheKey);
+    if (cached && cached.usersById) return cached;
+  }
+  const roleIdToCode = {};
+  const roles = MN_DB.allReadOnly('Roles');
+  for (let i = 0; i < roles.length; i++) {
+    const r = roles[i];
+    if (String(r.status) === 'ACTIVE') {
+      roleIdToCode[String(r.role_id)] = String(r.role_code).toUpperCase();
+    }
+  }
+  const rolesByUser = {};
+  const userRoles = MN_DB.allReadOnly('UserRoles');
+  for (let i = 0; i < userRoles.length; i++) {
+    const ur = userRoles[i];
+    if (String(ur.status) !== 'ACTIVE' || ur.revoked_at) continue;
+    const code = roleIdToCode[String(ur.role_id)];
+    if (!code) continue;
+    const uid = String(ur.user_id);
+    if (!rolesByUser[uid]) rolesByUser[uid] = [];
+    if (!rolesByUser[uid].includes(code)) rolesByUser[uid].push(code);
+  }
+  const usersById = {};
+  const salesUsers = [];
+  const warehouseUsers = [];
+  const users = MN_DB.allReadOnly('Users');
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    const uid = String(u.user_id);
+    const slim = {
+      user_id: uid,
+      full_name: String(u.full_name || ''),
+      username: String(u.username || ''),
+      phone: String(u.phone || ''),
+      email: String(u.email || ''),
+      status: String(u.status || '')
+    };
+    usersById[uid] = slim;
+    if (slim.status !== 'ACTIVE') continue;
+    const rc = rolesByUser[uid] || [];
+    if (rc.includes('SALES') || rc.includes('ADMIN')) {
+      salesUsers.push({
+        userId: uid,
+        fullName: slim.full_name || slim.username,
+        phone: slim.phone,
+        email: slim.email,
+        roleCodes: rc.filter(c => c === 'SALES' || c === 'ADMIN')
+      });
+    }
+    if (rc.includes('WAREHOUSE_DISPATCH') || rc.includes('ACCOUNTANT') || rc.includes('ADMIN')) {
+      warehouseUsers.push({
+        userId: uid,
+        fullName: slim.full_name || slim.username,
+        phone: slim.phone,
+        email: slim.email,
+        roleCodes: rc.filter(c => c === 'WAREHOUSE_DISPATCH' || c === 'ACCOUNTANT' || c === 'ADMIN')
+      });
+    }
+  }
+  salesUsers.sort((a, b) => {
+    const aIsSales = a.roleCodes.includes('SALES') ? 0 : 1;
+    const bIsSales = b.roleCodes.includes('SALES') ? 0 : 1;
+    return (aIsSales - bIsSales) || a.fullName.localeCompare(b.fullName, 'vi');
+  });
+  warehouseUsers.sort((a, b) => {
+    const rank = u => u.roleCodes.includes('WAREHOUSE_DISPATCH') ? 0 : (u.roleCodes.includes('ACCOUNTANT') ? 1 : 2);
+    return (rank(a) - rank(b)) || a.fullName.localeCompare(b.fullName, 'vi');
+  });
+  const result = { usersById, salesUsers, warehouseUsers };
+  if (!skip) mnDebtHandoverCachePutJson_(cacheKey, result, MN_DEBT_LOOKUP_CACHE_TTL_SEC);
+  return result;
+}
+
+function mnDebtHandoverLoadCustomerLookup_(bypassCache) {
+  const skip = !!bypassCache || !!MN_DB._inLock;
+  const cacheKey = 'mn_dh_cu:' + String(mnDbId_() || 'default') + ':' + mnDebtHandoverGetCacheVer_('lookup');
+  if (!skip) {
+    const cached = mnDebtHandoverCacheGetJson_(cacheKey);
+    if (cached && cached.customersById) return cached;
+  }
+  const customersById = {};
+  const customers = MN_DB.allReadOnly('Customers');
+  for (let i = 0; i < customers.length; i++) {
+    const c = customers[i];
+    const cid = String(c.customer_id);
+    customersById[cid] = {
+      customer_id: cid,
+      customer_code: String(c.customer_code || ''),
+      customer_name: String(c.customer_name || ''),
+      status: String(c.status || '')
+    };
+  }
+  const phoneByCustomer = {};
+  const contacts = MN_DB.allReadOnly('CustomerContacts');
+  for (let i = 0; i < contacts.length; i++) {
+    const cc = contacts[i];
+    if (String(cc.status) !== 'ACTIVE' || !cc.phone) continue;
+    const cid = String(cc.customer_id);
+    if (!phoneByCustomer[cid] || cc.is_primary === true) phoneByCustomer[cid] = String(cc.phone);
+  }
+  const result = { customersById, phoneByCustomer };
+  if (!skip) mnDebtHandoverCachePutJson_(cacheKey, result, MN_DEBT_LOOKUP_CACHE_TTL_SEC);
+  return result;
+}
+
+function mnDebtHandoverNormText_(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+}
+
+function mnDebtHandoverBuildEventDto_(ev, usersById) {
+  const actor = ev.event_by ? (usersById[String(ev.event_by)] || {}) : {};
+  return {
+    eventId: ev.handover_event_id,
+    handoverBatchId: ev.handover_batch_id,
+    handoverSlipId: ev.handover_slip_id || '',
+    eventType: ev.event_type,
+    contactChannel: ev.contact_channel || '',
+    amount: ev.amount === '' || ev.amount == null ? null : Number(ev.amount),
+    promisedDate: ev.promised_date || '',
+    nextFollowUpAt: ev.next_follow_up_at || '',
+    proofFileId: ev.proof_file_id || '',
+    proofUrl: ev.proof_url || '',
+    receiptId: ev.receipt_id || '',
+    oldStatus: ev.old_status || '',
+    newStatus: ev.new_status || '',
+    note: ev.note || '',
+    eventAt: ev.event_at || '',
+    eventByName: actor.full_name || actor.username || 'SYSTEM'
+  };
+}
+
+function mnDebtHandoverBuildSlipDto_(s, ctx) {
+  const sid = String(s.handover_slip_id);
+  const gallery = (ctx.proofGalleryBySlip && ctx.proofGalleryBySlip[sid]) || (s.proof_url ? [{
+    url: String(s.proof_url),
+    fileId: String(s.proof_file_id || ''),
+    eventType: 'SLIP_PROOF',
+    eventAt: String(s.updated_at || s.created_at || ''),
+    eventByName: ((ctx.usersById || {})[String(s.accepted_by || s.assigned_sales_user_id || '')] || {}).full_name || 'Hệ thống',
+    note: 'Ảnh đại diện phiếu công nợ'
+  }] : []);
+  const batch = (ctx.batchById && ctx.batchById[String(s.handover_batch_id)]) || {};
+  const usersById = ctx.usersById || {};
+  const salesUser = usersById[String(s.assigned_sales_user_id)] || {};
+  const order = s.sales_order_id && ctx.ordersById ? (ctx.ordersById[String(s.sales_order_id)] || {}) : {};
+  const shipMeta = s.sales_order_id && ctx.shipmentMetaByOrder ? (ctx.shipmentMetaByOrder[String(s.sales_order_id)] || null) : null;
+  const cust = s.customer_id && ctx.customersById ? (ctx.customersById[String(s.customer_id)] || {}) : {};
+  const accUser = s.accepted_by ? (usersById[String(s.accepted_by)] || {}) : {};
+  const recUser = s.reconciled_by ? (usersById[String(s.reconciled_by)] || {}) : {};
+  const today = ctx.today || mnDebtHandoverToday_();
+  const remaining = Number(s.remaining_amount || 0);
+  const isOpen = MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(s.slip_status));
+  const effectiveDue = String(s.due_date || batch.due_date || '');
+  const overdueDays = (isOpen && remaining > 0 && effectiveDue && effectiveDue < today)
+    ? mnDebtHandoverDaysBetween_(effectiveDue, today)
+    : 0;
+  const isDueToday = isOpen && remaining > 0 && (
+    effectiveDue === today ||
+    String(s.promised_payment_date || '') === today ||
+    String(s.next_follow_up_at || '') === today
+  );
+  const agingBase = String(s.slip_date || batch.handover_date || String(s.created_at || '').slice(0, 10));
+  const agingDays = agingBase ? Math.max(0, mnDebtHandoverDaysBetween_(agingBase, today)) : 0;
+
+  return {
+    handoverSlipId: s.handover_slip_id,
+    handoverBatchId: s.handover_batch_id,
+    batchCode: batch.batch_code || '',
+    batchTitle: batch.batch_title || '',
+    batchSourceType: batch.source_type || '',
+    handoverDate: batch.handover_date || '',
+    slipCode: s.slip_code,
+    slipDate: s.slip_date || '',
+    deliveryDate: s.delivery_date || (shipMeta ? shipMeta.deliveryDate : ''),
+    dueDate: effectiveDue,
+    salesOrderId: s.sales_order_id || '',
+    orderCode: order.order_code || '',
+    orderPaymentStatus: order.payment_status || '',
+    orderDeliveryStatus: order.delivery_status || '',
+    shipmentCode: shipMeta ? shipMeta.shipmentCode : '',
+    customerId: s.customer_id || '',
+    customerCode: cust.customer_code || '',
+    customerName: s.customer_name || cust.customer_name || '',
+    customerPhone: s.customer_phone || (ctx.phoneByCustomer ? (ctx.phoneByCustomer[String(s.customer_id || '')] || '') : ''),
+    delivererName: s.deliverer_name || (shipMeta ? shipMeta.driverName : ''),
+    assignedSalesUserId: s.assigned_sales_user_id,
+    assignedSalesName: salesUser.full_name || salesUser.username || '',
+    assignedAmount: Number(s.assigned_amount || 0),
+    actualAmount: Number(s.actual_amount || 0),
+    discrepancyAmount: Number(s.discrepancy_amount || 0),
+    collectedAmount: Number(s.collected_amount || 0),
+    pendingCollectionAmount: Number(s.pending_collection_amount || 0),
+    remainingAmount: remaining,
+    slipStatus: s.slip_status,
+    reconcileStatus: s.reconcile_status,
+    discrepancyReason: s.discrepancy_reason || '',
+    proofFileId: s.proof_file_id || '',
+    proofUrl: s.proof_url || (gallery[0] ? gallery[0].url : ''),
+    proofGallery: gallery,
+    proofCount: gallery.length,
+    pendingReceiptId: s.pending_receipt_id || '',
+    pendingPaymentMethod: s.pending_payment_method || '',
+    pendingTransactionRef: s.pending_transaction_ref || '',
+    acceptedAt: s.accepted_at || '',
+    acceptedByName: accUser.full_name || '',
+    reconciledAt: s.reconciled_at || '',
+    reconciledByName: recUser.full_name || '',
+    promisedPaymentDate: s.promised_payment_date || '',
+    nextFollowUpAt: s.next_follow_up_at || '',
+    lastContactedAt: s.last_contacted_at || '',
+    lastContactNote: s.last_contact_note || '',
+    followUpCount: Number(s.follow_up_count || 0),
+    notes: s.notes || '',
+    overdueDays: overdueDays,
+    isOverdue: overdueDays > 0,
+    isDueToday: isDueToday,
+    agingDays: agingDays,
+    createdAt: s.created_at || '',
+    updatedAt: s.updated_at || ''
+  };
+}
+
+function mnDebtHandoverBuildBatchDto_(b, batchSlipDtos, ctx) {
+  const usersById = ctx.usersById || {};
+  const ho = usersById[String(b.handed_over_by)] || {};
+  const sa = usersById[String(b.assigned_sales_user_id)] || {};
+  const list = batchSlipDtos || [];
+  let pendingAcceptSlips = 0, pendingConfirmSlips = 0, disputedSlips = 0, overdueSlips = 0;
+  let nonCancelCount = 0, acceptedCount = 0, settledCount = 0;
+  let sumAssigned = 0, sumActual = 0, sumCollected = 0, sumRemaining = 0;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (s.slipStatus === 'CANCELLED') continue;
+    nonCancelCount++;
+    if (s.slipStatus !== 'PENDING_ACCEPT') acceptedCount++;
+    if (s.slipStatus === 'SETTLED') settledCount++;
+    if (s.slipStatus === 'PENDING_ACCEPT') pendingAcceptSlips++;
+    if (s.slipStatus === 'COLLECTION_SUBMITTED') pendingConfirmSlips++;
+    if (s.slipStatus === 'DISPUTED') disputedSlips++;
+    sumAssigned += s.assignedAmount;
+    sumCollected += s.collectedAmount;
+    if (s.slipStatus !== 'RETURNED') {
+      sumActual += s.actualAmount;
+      sumRemaining += s.remainingAmount;
+      if (s.isOverdue) overdueSlips++;
+    }
+  }
+  const partialScope = !ctx.canDispatch && String(b.assigned_sales_user_id) !== String(ctx.principalUserId || '');
+  return {
+    handoverBatchId: b.handover_batch_id,
+    batchCode: b.batch_code,
+    batchTitle: b.batch_title,
+    handoverDate: b.handover_date,
+    dueDate: b.due_date || '',
+    handedOverBy: b.handed_over_by,
+    handedOverByName: ho.full_name || ho.username || '',
+    assignedSalesUserId: b.assigned_sales_user_id,
+    assignedSalesName: sa.full_name || sa.username || '',
+    assignedSalesPhone: sa.phone || '',
+    sourceType: b.source_type,
+    totalSlips: partialScope ? nonCancelCount : Number(b.total_slips || 0),
+    acceptedSlips: partialScope ? acceptedCount : Number(b.accepted_slips || 0),
+    settledSlips: partialScope ? settledCount : Number(b.settled_slips || 0),
+    pendingAcceptSlips: pendingAcceptSlips,
+    pendingConfirmSlips: pendingConfirmSlips,
+    disputedSlips: disputedSlips,
+    overdueSlips: overdueSlips,
+    totalAssignedAmount: partialScope ? sumAssigned : Number(b.total_assigned_amount || 0),
+    totalActualAmount: partialScope ? sumActual : Number(b.total_actual_amount || 0),
+    totalCollectedAmount: partialScope ? sumCollected : Number(b.total_collected_amount || 0),
+    totalRemainingAmount: partialScope ? sumRemaining : Number(b.total_remaining_amount || 0),
+    batchStatus: b.batch_status,
+    acceptedAt: b.accepted_at || '',
+    completedAt: b.completed_at || '',
+    notes: b.notes || '',
+    createdAt: b.created_at || '',
+    updatedAt: b.updated_at || ''
+  };
+}
+
+function mnDebtHandoverBuildDeltaPayload_(slipIds, batchIds, rawEvents, principal, opts) {
+  opts = opts || {};
+  const today = mnDebtHandoverToday_();
+  const sIdList = Array.from(new Set((slipIds || []).filter(Boolean).map(String)));
+  const bIdList = Array.from(new Set((batchIds || []).filter(Boolean).map(String)));
+  const usersById = opts.usersById || {};
+  if (!Object.keys(usersById).length) {
+    const users = MN_DB.allReadOnly('Users');
+    for (let i = 0; i < users.length; i++) {
+      const u = users[i];
+      usersById[String(u.user_id)] = {
+        user_id: String(u.user_id),
+        full_name: String(u.full_name || ''),
+        username: String(u.username || ''),
+        phone: String(u.phone || '')
+      };
+    }
+  }
+  const batchById = {};
+  bIdList.forEach(bid => {
+    const b = MN_DB.byId('DebtHandoverBatches', bid);
+    if (b) batchById[bid] = b;
+  });
+  const slipRows = [];
+  sIdList.forEach(sid => {
+    const s = MN_DB.byId('DebtHandoverSlips', sid);
+    if (s) {
+      slipRows.push(s);
+      const bid = String(s.handover_batch_id);
+      if (!batchById[bid]) {
+        const b = MN_DB.byId('DebtHandoverBatches', bid);
+        if (b) batchById[bid] = b;
+      }
+    }
+  });
+  const customersById = opts.customersById || {};
+  const phoneByCustomer = opts.phoneByCustomer || {};
+  const ordersById = opts.ordersById || {};
+  const needCust = !Object.keys(customersById).length && slipRows.some(s => s.customer_id);
+  if (needCust) {
+    slipRows.forEach(s => {
+      if (!s.customer_id) return;
+      const cid = String(s.customer_id);
+      if (!customersById[cid]) {
+        const c = MN_DB.byId('Customers', cid);
+        if (c) customersById[cid] = c;
+      }
+    });
+  }
+  const needOrder = !Object.keys(ordersById).length && slipRows.some(s => s.sales_order_id);
+  if (needOrder) {
+    slipRows.forEach(s => {
+      if (!s.sales_order_id) return;
+      const oid = String(s.sales_order_id);
+      if (!ordersById[oid]) {
+        const o = MN_DB.byId('SalesOrders', oid);
+        if (o) ordersById[oid] = o;
+      }
+    });
+  }
+  const ctx = {
+    today,
+    batchById,
+    usersById,
+    ordersById,
+    shipmentMetaByOrder: opts.shipmentMetaByOrder || null,
+    customersById,
+    phoneByCustomer,
+    proofGalleryBySlip: opts.proofGalleryBySlip || null,
+    canDispatch: mnDebtHandoverCanDispatch_(principal),
+    principalUserId: principal ? principal.userId : ''
+  };
+  const updatedSlips = slipRows.map(s => mnDebtHandoverBuildSlipDto_(s, ctx));
+  const updatedBatches = [];
+  if (bIdList.length) {
+    const allSlips = MN_DB.allReadOnly('DebtHandoverSlips');
+    const byBid = {};
+    for (let i = 0; i < allSlips.length; i++) {
+      const r = allSlips[i];
+      const bid = String(r.handover_batch_id);
+      if (!batchById[bid]) continue;
+      if (!byBid[bid]) byBid[bid] = [];
+      byBid[bid].push(r);
+    }
+    bIdList.forEach(bid => {
+      const b = batchById[bid];
+      if (!b) return;
+      const bSlipDtos = (byBid[bid] || []).map(r => {
+        const rem = Number(r.remaining_amount || 0);
+        const effDue = String(r.due_date || b.due_date || '');
+        const isOpen = MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(r.slip_status));
+        return {
+          slipStatus: r.slip_status,
+          assignedAmount: Number(r.assigned_amount || 0),
+          actualAmount: Number(r.actual_amount || 0),
+          collectedAmount: Number(r.collected_amount || 0),
+          remainingAmount: rem,
+          isOverdue: isOpen && rem > 0 && effDue && effDue < today
+        };
+      });
+      updatedBatches.push(mnDebtHandoverBuildBatchDto_(b, bSlipDtos, ctx));
+    });
+  }
+  const newEvents = (rawEvents || []).map(ev => mnDebtHandoverBuildEventDto_(ev, usersById));
+  return {
+    updatedSlip: updatedSlips.length === 1 ? updatedSlips[0] : (updatedSlips[0] || null),
+    updatedSlips,
+    updatedBatch: updatedBatches.length === 1 ? updatedBatches[0] : (updatedBatches[0] || null),
+    updatedBatches,
+    newEvents
+  };
+}
+
 function mnDebtHandoverIsManager_(principal) {
   return mnAuthzHasRole_(principal, 'ADMIN') || mnAuthzHasRole_(principal, 'ACCOUNTANT');
 }
@@ -20291,21 +21020,27 @@ function mnDebtHandoverCanDispatch_(principal) {
 
 function mnDebtHandoverBuildOrderShipmentMeta_(usersById) {
   const shipmentsById = {};
-  MN_DB.all('Shipments').forEach(sh => { shipmentsById[String(sh.shipment_id)] = sh; });
+  const shipments = MN_DB.allReadOnly('Shipments');
+  for (let i = 0; i < shipments.length; i++) {
+    const sh = shipments[i];
+    shipmentsById[String(sh.shipment_id)] = sh;
+  }
   const metaByOrder = {};
-  MN_DB.all('ShipmentItems').forEach(si => {
+  const items = MN_DB.allReadOnly('ShipmentItems');
+  for (let i = 0; i < items.length; i++) {
+    const si = items[i];
     const oid = String(si.sales_order_id || '');
-    if (!oid) return;
+    if (!oid) continue;
     const sh = shipmentsById[String(si.shipment_id)];
-    if (!sh || String(sh.shipment_status) === 'CANCELLED') return;
-    const drv = sh.driver_user_id ? (usersById[String(sh.driver_user_id)] || {}) : {};
-    const delivDate = String(sh.actual_return_at || sh.actual_departure_at || sh.planned_departure_at || '').slice(0, 10);
+    if (!sh || String(sh.shipment_status) === 'CANCELLED') continue;
+    const sortTs = mnDebtHandoverParseTs_(sh.actual_return_at || sh.actual_departure_at || sh.planned_departure_at || 0);
     const prev = metaByOrder[oid];
-    // Prefer delivered/latest shipment metadata
     const isBetter = !prev ||
       (String(si.delivery_status) === 'DELIVERED' && prev.itemDeliveryStatus !== 'DELIVERED') ||
-      Date.parse(sh.actual_return_at || sh.actual_departure_at || 0) >= Date.parse(prev.sortTs || 0);
+      sortTs >= prev.sortTsNum;
     if (isBetter) {
+      const drv = sh.driver_user_id ? (usersById[String(sh.driver_user_id)] || {}) : {};
+      const delivDate = String(sh.actual_return_at || sh.actual_departure_at || sh.planned_departure_at || '').slice(0, 10);
       metaByOrder[oid] = {
         shipmentId: sh.shipment_id,
         shipmentCode: sh.shipment_code || '',
@@ -20314,10 +21049,10 @@ function mnDebtHandoverBuildOrderShipmentMeta_(usersById) {
         driverName: drv.full_name || drv.username || '',
         driverPhone: drv.phone || '',
         deliveryDate: /^\d{4}-\d{2}-\d{2}$/.test(delivDate) ? delivDate : '',
-        sortTs: sh.actual_return_at || sh.actual_departure_at || sh.planned_departure_at || ''
+        sortTsNum: sortTs
       };
     }
-  });
+  }
   return metaByOrder;
 }
 
@@ -20446,29 +21181,38 @@ function mnDebtHandoverResolveProof_(proofFileId, proofUrl) {
 function mnDebtHandoverGetActiveRoleUsers_(roleCodes) {
   const wanted = new Set((roleCodes || []).map(r => String(r).toUpperCase()));
   const roleIdToCode = {};
-  MN_DB.all('Roles').forEach(r => {
+  const roles = MN_DB.allReadOnly('Roles');
+  for (let i = 0; i < roles.length; i++) {
+    const r = roles[i];
     if (String(r.status) === 'ACTIVE' && wanted.has(String(r.role_code).toUpperCase())) {
       roleIdToCode[String(r.role_id)] = String(r.role_code).toUpperCase();
     }
-  });
+  }
   const rolesByUser = {};
-  MN_DB.all('UserRoles').forEach(ur => {
-    if (String(ur.status) !== 'ACTIVE' || ur.revoked_at) return;
+  const userRoles = MN_DB.allReadOnly('UserRoles');
+  for (let i = 0; i < userRoles.length; i++) {
+    const ur = userRoles[i];
+    if (String(ur.status) !== 'ACTIVE' || ur.revoked_at) continue;
     const code = roleIdToCode[String(ur.role_id)];
-    if (!code) return;
+    if (!code) continue;
     const uid = String(ur.user_id);
     if (!rolesByUser[uid]) rolesByUser[uid] = [];
     if (!rolesByUser[uid].includes(code)) rolesByUser[uid].push(code);
-  });
-  return MN_DB.all('Users')
-    .filter(u => String(u.status) === 'ACTIVE' && rolesByUser[String(u.user_id)])
-    .map(u => ({
+  }
+  const users = MN_DB.allReadOnly('Users');
+  const out = [];
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    if (String(u.status) !== 'ACTIVE' || !rolesByUser[String(u.user_id)]) continue;
+    out.push({
       userId: String(u.user_id),
       fullName: String(u.full_name || u.username || ''),
       phone: String(u.phone || ''),
       email: String(u.email || ''),
       roleCodes: rolesByUser[String(u.user_id)]
-    }));
+    });
+  }
+  return out;
 }
 
 function mnDebtHandoverNotifyUnlocked_(recipientUserIds, type, title, message, entityType, entityId, actorId) {
@@ -20527,26 +21271,37 @@ function mnDebtHandoverAppendEventsUnlocked_(events, actorId) {
 function mnDebtHandoverRecalcBatchUnlocked_(batchId, actorId, reason) {
   const batch = MN_DB.byId('DebtHandoverBatches', batchId);
   if (!batch) return null;
-  const slips = MN_DB.all('DebtHandoverSlips').filter(s => String(s.handover_batch_id) === String(batchId));
-  const nonCancelled = slips.filter(s => String(s.slip_status) !== 'CANCELLED');
-  const activePortfolio = nonCancelled.filter(s => String(s.slip_status) !== 'RETURNED');
-
-  const totalSlips = nonCancelled.length;
-  const acceptedSlips = nonCancelled.filter(s => String(s.slip_status) !== 'PENDING_ACCEPT').length;
-  const settledSlips = nonCancelled.filter(s => String(s.slip_status) === 'SETTLED').length;
-  const totalAssigned = nonCancelled.reduce((sum, s) => sum + Number(s.assigned_amount || 0), 0);
-  const totalActual = activePortfolio.reduce((sum, s) => sum + Number(s.actual_amount || 0), 0);
-  const totalCollected = nonCancelled.reduce((sum, s) => sum + Number(s.collected_amount || 0), 0);
-  const totalRemaining = activePortfolio.reduce((sum, s) => sum + Number(s.remaining_amount || 0), 0);
+  const allSlips = MN_DB.allReadOnly('DebtHandoverSlips');
+  const bidStr = String(batchId);
+  let totalSlips = 0, acceptedSlips = 0, settledSlips = 0;
+  let totalAssigned = 0, totalActual = 0, totalCollected = 0, totalRemaining = 0;
+  let anyDisputed = false, allPending = true, allDone = true;
+  for (let i = 0; i < allSlips.length; i++) {
+    const s = allSlips[i];
+    if (String(s.handover_batch_id) !== bidStr) continue;
+    const st = String(s.slip_status);
+    if (st === 'CANCELLED') continue;
+    totalSlips++;
+    if (st !== 'PENDING_ACCEPT') { acceptedSlips++; allPending = false; }
+    if (st === 'SETTLED') settledSlips++;
+    if (st !== 'SETTLED' && st !== 'RETURNED') allDone = false;
+    if (st === 'DISPUTED') anyDisputed = true;
+    totalAssigned += Number(s.assigned_amount || 0);
+    totalCollected += Number(s.collected_amount || 0);
+    if (st !== 'RETURNED') {
+      totalActual += Number(s.actual_amount || 0);
+      totalRemaining += Number(s.remaining_amount || 0);
+    }
+  }
 
   let nextStatus = 'IN_PROGRESS';
-  if (!nonCancelled.length) {
+  if (!totalSlips) {
     nextStatus = 'CANCELLED';
-  } else if (nonCancelled.every(s => ['SETTLED', 'RETURNED'].includes(String(s.slip_status)))) {
+  } else if (allDone) {
     nextStatus = 'COMPLETED';
-  } else if (nonCancelled.some(s => String(s.slip_status) === 'DISPUTED')) {
+  } else if (anyDisputed) {
     nextStatus = 'DISPUTED';
-  } else if (nonCancelled.every(s => String(s.slip_status) === 'PENDING_ACCEPT')) {
+  } else if (allPending) {
     nextStatus = 'PENDING_ACCEPT';
   } else if (totalCollected > 0) {
     nextStatus = 'PARTIAL_COLLECTED';
@@ -20604,7 +21359,7 @@ function mnDebtHandoverSyncOrderUnlocked_(orderId, actorId, note, allocatedRecei
   if (!orderId || !mnDebtHandoverTablesExist_()) return { synced: 0 };
   const order = MN_DB.byId('SalesOrders', orderId);
   if (!order) return { synced: 0 };
-  const slips = MN_DB.all('DebtHandoverSlips').filter(s =>
+  const slips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s =>
     String(s.sales_order_id || '') === String(orderId) &&
     !['CANCELLED', 'RETURNED'].includes(String(s.slip_status))
   );
@@ -20613,6 +21368,7 @@ function mnDebtHandoverSyncOrderUnlocked_(orderId, actorId, note, allocatedRecei
   const orderRemaining = Math.max(0, Number(order.grand_total || 0) - Number(order.paid_amount_cache || 0));
   const touchedBatchIds = new Set();
   const events = [];
+  const updates = [];
 
   slips.forEach(slip => {
     const actualAmt = Number(slip.actual_amount || 0);
@@ -20661,13 +21417,7 @@ function mnDebtHandoverSyncOrderUnlocked_(orderId, actorId, note, allocatedRecei
       patch.pending_transaction_ref = '';
     }
 
-    MN_DB.updateUnlocked_(
-      'DebtHandoverSlips',
-      slip.handover_slip_id,
-      patch,
-      actorId || null,
-      note || 'Đồng bộ công nợ từ phân bổ phiếu thu đơn ' + order.order_code
-    );
+    updates.push({ id: slip.handover_slip_id, changes: patch });
     touchedBatchIds.add(String(slip.handover_batch_id));
     events.push({
       handover_batch_id: slip.handover_batch_id,
@@ -20682,6 +21432,14 @@ function mnDebtHandoverSyncOrderUnlocked_(orderId, actorId, note, allocatedRecei
     });
   });
 
+  if (updates.length) {
+    MN_DB.batchUpdateUnlocked_(
+      'DebtHandoverSlips',
+      updates,
+      actorId || null,
+      note || 'Đồng bộ công nợ từ phân bổ phiếu thu đơn ' + order.order_code
+    );
+  }
   if (events.length) mnDebtHandoverAppendEventsUnlocked_(events, actorId || null);
   touchedBatchIds.forEach(bid => mnDebtHandoverRecalcBatchUnlocked_(bid, actorId || null, 'Sync batch after order payment'));
   return { synced: events.length };
@@ -20695,7 +21453,7 @@ function mnDebtHandoverSyncOrderUnlocked_(orderId, actorId, note, allocatedRecei
 function mnDebtHandoverCancelByOrderUnlocked_(orderId, actorId, reason) {
   if (!orderId || !mnDebtHandoverTablesExist_()) return { cancelled: 0 };
   const order = MN_DB.byId('SalesOrders', orderId);
-  const openSlips = MN_DB.all('DebtHandoverSlips').filter(s =>
+  const openSlips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s =>
     String(s.sales_order_id || '') === String(orderId) &&
     !['CANCELLED', 'RETURNED'].includes(String(s.slip_status))
   );
@@ -20705,12 +21463,16 @@ function mnDebtHandoverCancelByOrderUnlocked_(orderId, actorId, reason) {
   const touchedBatchIds = new Set();
   const events = [];
   const salesToNotify = [];
+  const updates = [];
 
   openSlips.forEach(slip => {
-    MN_DB.updateUnlocked_('DebtHandoverSlips', slip.handover_slip_id, {
-      slip_status: 'CANCELLED',
-      notes: [slip.notes, cancelNote].filter(Boolean).join(' · ')
-    }, actorId || null, cancelNote);
+    updates.push({
+      id: slip.handover_slip_id,
+      changes: {
+        slip_status: 'CANCELLED',
+        notes: [slip.notes, cancelNote].filter(Boolean).join(' · ')
+      }
+    });
     touchedBatchIds.add(String(slip.handover_batch_id));
     salesToNotify.push(slip.assigned_sales_user_id);
     events.push({
@@ -20725,6 +21487,7 @@ function mnDebtHandoverCancelByOrderUnlocked_(orderId, actorId, reason) {
     });
   });
 
+  MN_DB.batchUpdateUnlocked_('DebtHandoverSlips', updates, actorId || null, cancelNote);
   mnDebtHandoverAppendEventsUnlocked_(events, actorId || null);
   touchedBatchIds.forEach(bid => mnDebtHandoverRecalcBatchUnlocked_(bid, actorId || null, 'Sync batch after order cancellation'));
   mnDebtHandoverNotifyUnlocked_(
@@ -20754,515 +21517,447 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
   const isSales = mnAuthzHasRole_(principal, 'SALES');
   mnAssert_(canDispatch || isSales, 'Chỉ Admin, Kế toán, Thủ kho hoặc Sales được truy cập công nợ bàn giao.', 'FORBIDDEN');
 
+  const slipsOnly = filters.slipsOnly === true || filters.slipsOnly === 'true';
+  const filterSlipId = String(filters.slipId || '').trim();
+  const includeEvents = filters.includeEvents !== undefined
+    ? (filters.includeEvents === true || filters.includeEvents === 'true')
+    : (!slipsOnly || !!filterSlipId);
+  const includeEligibleOrders = filters.includeEligibleOrders !== undefined
+    ? (filters.includeEligibleOrders === true || filters.includeEligibleOrders === 'true')
+    : !slipsOnly;
+  const includeLookups = filters.includeLookups !== undefined
+    ? (filters.includeLookups === true || filters.includeLookups === 'true')
+    : !slipsOnly;
+
+  const fStatus = String(filters.status || '').trim().toUpperCase();
+  const fBatchId = String(filters.batchId || '').trim();
+  const fSalesId = String(filters.salesUserId || '').trim();
+  const fQuery = mnDebtHandoverNormText_(filters.query || '');
+  const fDateFrom = String(filters.dateFrom || '').trim().slice(0, 10);
+  const fDateTo = String(filters.dateTo || '').trim().slice(0, 10);
+  let wantCancelled = filters.includeCancelled === true || filters.includeCancelled === 'true' ||
+    fStatus === 'CANCELLED' || fStatus === 'RETURNED';
+
   const today = mnDebtHandoverToday_();
-  const usersById = {};
-  MN_DB.all('Users').forEach(u => { usersById[String(u.user_id)] = u; });
+  const dbId = String(mnDbId_() || 'default');
+  const debtVer = mnDebtHandoverGetCacheVer_('debt');
+  const lookupVer = mnDebtHandoverGetCacheVer_('lookup');
+  const ordersVer = mnDebtHandoverGetCacheVer_('orders');
+  const roleTag = isManager ? 'M' : (isWarehouse && !isSales ? 'W' : 'S');
+  const scopeTag = canDispatch ? 'ALL' : String(principal.userId);
+  const snapKey = 'mn_dh_ws:' + dbId + ':' + roleTag + ':' + scopeTag + ':' + debtVer + ':' + lookupVer + ':' + ordersVer + ':' + today;
 
-  const ordersById = {};
-  MN_DB.all('SalesOrders').forEach(o => { ordersById[String(o.sales_order_id)] = o; });
-  const shipmentMetaByOrder = mnDebtHandoverBuildOrderShipmentMeta_(usersById);
+  let snap = (!MN_DB._inLock) ? mnDebtHandoverCacheGetJson_(snapKey) : null;
 
-  const customersById = {};
-  MN_DB.all('Customers').forEach(c => { customersById[String(c.customer_id)] = c; });
+  // Check if requested batchId is a CANCELLED batch
+  if (snap && fBatchId && !wantCancelled) {
+    const targetBatch = (snap.batches || []).find(b => String(b.handoverBatchId) === fBatchId);
+    if (targetBatch && String(targetBatch.batchStatus) === 'CANCELLED') wantCancelled = true;
+  }
 
-  const phoneByCustomer = {};
-  MN_DB.all('CustomerContacts').forEach(cc => {
-    if (String(cc.status) !== 'ACTIVE' || !cc.phone) return;
-    const cid = String(cc.customer_id);
-    if (!phoneByCustomer[cid] || cc.is_primary === true) phoneByCustomer[cid] = String(cc.phone);
-  });
+  let userLookup = null;
+  let custLookup = null;
+  let ordersById = null;
+  let rawOrdersCache = null;
+  let shipmentMetaByOrder = null;
+  let allBatchesRaw = null;
+  let batchById = null;
+  let allSlipsRaw = null;
+  let allEventsRaw = null;
 
-  const allBatches = MN_DB.all('DebtHandoverBatches');
-  const batchById = {};
-  allBatches.forEach(b => { batchById[String(b.handover_batch_id)] = b; });
-
-  const allSlips = MN_DB.all('DebtHandoverSlips');
-  const activeSlipByOrderId = {};
-  allSlips.forEach(s => {
-    if (s.sales_order_id && MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(s.slip_status))) {
-      activeSlipByOrderId[String(s.sales_order_id)] = {
-        handoverSlipId: s.handover_slip_id,
-        slipCode: s.slip_code,
-        batchCode: (batchById[String(s.handover_batch_id)] || {}).batch_code || '',
-        assignedSalesUserId: s.assigned_sales_user_id
-      };
-    }
-  });
-
-  const scopedSlips = allSlips.filter(s =>
-    canDispatch || String(s.assigned_sales_user_id) === String(principal.userId)
-  );
-  const scopedSlipBatchIds = new Set(scopedSlips.map(s => String(s.handover_batch_id)));
-  const scopedBatches = allBatches.filter(b =>
-    canDispatch ||
-    String(b.assigned_sales_user_id) === String(principal.userId) ||
-    scopedSlipBatchIds.has(String(b.handover_batch_id))
-  );
-  const allowedBatchIds = new Set(scopedBatches.map(b => String(b.handover_batch_id)));
-
-  const allEventsRaw = MN_DB.all('DebtHandoverEvents');
-  const proofGalleryBySlip = {};
-  const batchProofEventsByBatch = {};
-  allEventsRaw.forEach(ev => {
-    if (!ev.proof_url) return;
-    if (String(ev.event_type) === 'BATCH_CREATED' && !ev.handover_slip_id) {
-      const bid = String(ev.handover_batch_id || '');
-      if (!batchProofEventsByBatch[bid]) batchProofEventsByBatch[bid] = [];
-      batchProofEventsByBatch[bid].push(ev);
-    }
-  });
-  const pushProofItem = (bucket, seen, evOrObj) => {
-    const u = String(evOrObj.url || evOrObj.proof_url || '').trim();
-    if (!u || seen.has(u)) return;
-    seen.add(u);
-    const actor = evOrObj.event_by ? (usersById[String(evOrObj.event_by)] || {}) : {};
-    bucket.push({
-      url: u,
-      fileId: String(evOrObj.fileId || evOrObj.proof_file_id || ''),
-      eventType: String(evOrObj.eventType || evOrObj.event_type || 'SLIP_PROOF'),
-      eventAt: String(evOrObj.eventAt || evOrObj.event_at || ''),
-      eventByName: String(evOrObj.eventByName || actor.full_name || actor.username || 'SYSTEM'),
-      note: String(evOrObj.note || '')
-    });
+  const ensureUserLookup = () => {
+    if (!userLookup) userLookup = mnDebtHandoverLoadUserRoleLookup_(false);
+    return userLookup;
   };
-  const evsBySlipId = {};
-  allEventsRaw.forEach(ev => {
-    if (!ev.handover_slip_id || !ev.proof_url) return;
-    const sid = String(ev.handover_slip_id);
-    if (!evsBySlipId[sid]) evsBySlipId[sid] = [];
-    evsBySlipId[sid].push(ev);
-  });
-  scopedSlips.forEach(s => {
-    const sid = String(s.handover_slip_id);
-    const bucket = [];
-    const seen = new Set();
-    const slipEvs = (evsBySlipId[sid] || []).concat(batchProofEventsByBatch[String(s.handover_batch_id)] || []);
-    slipEvs.sort((a, b) => Date.parse(b.event_at || 0) - Date.parse(a.event_at || 0));
-    slipEvs.forEach(ev => pushProofItem(bucket, seen, ev));
-    if (s.proof_url) {
-      pushProofItem(bucket, seen, {
-        url: s.proof_url,
-        fileId: s.proof_file_id || '',
-        eventType: 'SLIP_PROOF',
-        eventAt: s.updated_at || s.created_at || '',
-        eventByName: (usersById[String(s.accepted_by || s.assigned_sales_user_id || '')] || {}).full_name || 'Hệ thống',
-        note: 'Ảnh đại diện phiếu công nợ'
-      });
+  const ensureCustLookup = () => {
+    if (!custLookup) custLookup = mnDebtHandoverLoadCustomerLookup_(false);
+    return custLookup;
+  };
+  const ensureOrdersAndShipments = () => {
+    if (!ordersById) {
+      ordersById = {};
+      rawOrdersCache = MN_DB.allReadOnly('SalesOrders');
+      for (let i = 0; i < rawOrdersCache.length; i++) {
+        ordersById[String(rawOrdersCache[i].sales_order_id)] = rawOrdersCache[i];
+      }
     }
-    proofGalleryBySlip[sid] = bucket;
-  });
+    if (!shipmentMetaByOrder) {
+      shipmentMetaByOrder = mnDebtHandoverBuildOrderShipmentMeta_(ensureUserLookup().usersById);
+    }
+    return { ordersById, shipmentMetaByOrder, rawOrders: rawOrdersCache };
+  };
+  const ensureBatches = () => {
+    if (!allBatchesRaw) {
+      allBatchesRaw = MN_DB.allReadOnly('DebtHandoverBatches');
+      batchById = {};
+      for (let i = 0; i < allBatchesRaw.length; i++) {
+        batchById[String(allBatchesRaw[i].handover_batch_id)] = allBatchesRaw[i];
+      }
+    }
+    return { allBatchesRaw, batchById };
+  };
+  const ensureSlipsRaw = () => {
+    if (!allSlipsRaw) allSlipsRaw = MN_DB.allReadOnly('DebtHandoverSlips');
+    return allSlipsRaw;
+  };
+  const ensureEventsRaw = () => {
+    if (!allEventsRaw) allEventsRaw = MN_DB.allReadOnly('DebtHandoverEvents');
+    return allEventsRaw;
+  };
 
-  const slips = scopedSlips
-    .map(s => {
-      const sid = String(s.handover_slip_id);
-      const gallery = proofGalleryBySlip[sid] || [];
-      const batch = batchById[String(s.handover_batch_id)] || {};
-      const salesUser = usersById[String(s.assigned_sales_user_id)] || {};
-      const order = s.sales_order_id ? (ordersById[String(s.sales_order_id)] || {}) : {};
-      const shipMeta = s.sales_order_id ? (shipmentMetaByOrder[String(s.sales_order_id)] || null) : null;
-      const cust = s.customer_id ? (customersById[String(s.customer_id)] || {}) : {};
-      const accUser = s.accepted_by ? (usersById[String(s.accepted_by)] || {}) : {};
-      const recUser = s.reconciled_by ? (usersById[String(s.reconciled_by)] || {}) : {};
-      const remaining = Number(s.remaining_amount || 0);
-      const isOpen = MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(s.slip_status));
-      const effectiveDue = String(s.due_date || batch.due_date || '');
-      const overdueDays = (isOpen && remaining > 0 && effectiveDue && effectiveDue < today)
-        ? mnDebtHandoverDaysBetween_(effectiveDue, today)
-        : 0;
-      const isDueToday = isOpen && remaining > 0 && (
-        effectiveDue === today ||
-        String(s.promised_payment_date || '') === today ||
-        String(s.next_follow_up_at || '') === today
-      );
-      const agingBase = String(s.slip_date || batch.handover_date || String(s.created_at || '').slice(0, 10));
-      const agingDays = agingBase ? Math.max(0, mnDebtHandoverDaysBetween_(agingBase, today)) : 0;
+  if (!snap) {
+    const ul = ensureUserLookup();
+    const cl = ensureCustLookup();
+    const bData = ensureBatches();
+    const rawSlips = ensureSlipsRaw();
 
-      return {
-        handoverSlipId: s.handover_slip_id,
-        handoverBatchId: s.handover_batch_id,
-        batchCode: batch.batch_code || '',
-        batchTitle: batch.batch_title || '',
-        batchSourceType: batch.source_type || '',
-        handoverDate: batch.handover_date || '',
-        slipCode: s.slip_code,
-        slipDate: s.slip_date || '',
-        deliveryDate: s.delivery_date || (shipMeta ? shipMeta.deliveryDate : ''),
-        dueDate: effectiveDue,
-        salesOrderId: s.sales_order_id || '',
-        orderCode: order.order_code || '',
-        orderPaymentStatus: order.payment_status || '',
-        orderDeliveryStatus: order.delivery_status || '',
-        shipmentCode: shipMeta ? shipMeta.shipmentCode : '',
-        customerId: s.customer_id || '',
-        customerCode: cust.customer_code || '',
-        customerName: s.customer_name || cust.customer_name || '',
-        customerPhone: s.customer_phone || phoneByCustomer[String(s.customer_id || '')] || '',
-        delivererName: s.deliverer_name || (shipMeta ? shipMeta.driverName : ''),
-        assignedSalesUserId: s.assigned_sales_user_id,
-        assignedSalesName: salesUser.full_name || salesUser.username || '',
-        assignedAmount: Number(s.assigned_amount || 0),
-        actualAmount: Number(s.actual_amount || 0),
-        discrepancyAmount: Number(s.discrepancy_amount || 0),
-        collectedAmount: Number(s.collected_amount || 0),
-        pendingCollectionAmount: Number(s.pending_collection_amount || 0),
-        remainingAmount: remaining,
-        slipStatus: s.slip_status,
-        reconcileStatus: s.reconcile_status,
-        discrepancyReason: s.discrepancy_reason || '',
-        proofFileId: s.proof_file_id || '',
-        proofUrl: s.proof_url || (gallery[0] ? gallery[0].url : ''),
-        proofGallery: gallery,
-        proofCount: gallery.length,
-        pendingReceiptId: s.pending_receipt_id || '',
-        pendingPaymentMethod: s.pending_payment_method || '',
-        pendingTransactionRef: s.pending_transaction_ref || '',
-        acceptedAt: s.accepted_at || '',
-        acceptedByName: accUser.full_name || '',
-        reconciledAt: s.reconciled_at || '',
-        reconciledByName: recUser.full_name || '',
-        promisedPaymentDate: s.promised_payment_date || '',
-        nextFollowUpAt: s.next_follow_up_at || '',
-        lastContactedAt: s.last_contacted_at || '',
-        lastContactNote: s.last_contact_note || '',
-        followUpCount: Number(s.follow_up_count || 0),
-        notes: s.notes || '',
-        overdueDays: overdueDays,
-        isOverdue: overdueDays > 0,
-        isDueToday: isDueToday,
-        agingDays: agingDays,
-        createdAt: s.created_at || '',
-        updatedAt: s.updated_at || ''
+    const activeSlipByOrderId = {};
+    const nonCancelScopedRaw = [];
+    const scopedSlipBatchIds = new Set();
+    let cancelledSlipsCount = 0;
+    let returnedCount = 0;
+    let needOrdersForSlips = false;
+
+    for (let i = 0; i < rawSlips.length; i++) {
+      const s = rawSlips[i];
+      const st = String(s.slip_status);
+      if (s.sales_order_id && MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(st)) {
+        activeSlipByOrderId[String(s.sales_order_id)] = {
+          handoverSlipId: s.handover_slip_id,
+          slipCode: s.slip_code,
+          batchCode: (bData.batchById[String(s.handover_batch_id)] || {}).batch_code || '',
+          assignedSalesUserId: s.assigned_sales_user_id
+        };
+      }
+      const inScope = canDispatch || String(s.assigned_sales_user_id) === String(principal.userId);
+      if (!inScope) continue;
+      scopedSlipBatchIds.add(String(s.handover_batch_id));
+      if (st === 'CANCELLED') {
+        cancelledSlipsCount++;
+        continue;
+      }
+      if (st === 'RETURNED') returnedCount++;
+      nonCancelScopedRaw.push(s);
+      if (s.sales_order_id) needOrdersForSlips = true;
+    }
+
+    const scopedBatchesRaw = bData.allBatchesRaw.filter(b =>
+      canDispatch ||
+      String(b.assigned_sales_user_id) === String(principal.userId) ||
+      scopedSlipBatchIds.has(String(b.handover_batch_id))
+    );
+
+    if (needOrdersForSlips || includeEligibleOrders) {
+      ensureOrdersAndShipments();
+    }
+
+    // Build proof gallery ONLY for non-cancelled scoped slips (skips thousands of archived CANCELLED slips).
+    const nonCancelIds = new Set();
+    const batchIdsForNonCancel = new Set();
+    for (let i = 0; i < nonCancelScopedRaw.length; i++) {
+      nonCancelIds.add(String(nonCancelScopedRaw[i].handover_slip_id));
+      batchIdsForNonCancel.add(String(nonCancelScopedRaw[i].handover_batch_id));
+    }
+    const proofGalleryBySlip = {};
+    if (nonCancelScopedRaw.length) {
+      const evs = ensureEventsRaw();
+      const batchProofEventsByBatch = {};
+      const evsBySlipId = {};
+      for (let i = 0; i < evs.length; i++) {
+        const ev = evs[i];
+        if (!ev.proof_url) continue;
+        if (String(ev.event_type) === 'BATCH_CREATED' && !ev.handover_slip_id) {
+          const bid = String(ev.handover_batch_id || '');
+          if (!batchIdsForNonCancel.has(bid)) continue;
+          if (!batchProofEventsByBatch[bid]) batchProofEventsByBatch[bid] = [];
+          batchProofEventsByBatch[bid].push(ev);
+        } else if (ev.handover_slip_id) {
+          const sid = String(ev.handover_slip_id);
+          if (!nonCancelIds.has(sid)) continue;
+          if (!evsBySlipId[sid]) evsBySlipId[sid] = [];
+          evsBySlipId[sid].push(ev);
+        }
+      }
+      const pushProofItem = (bucket, seen, evOrObj) => {
+        const u = String(evOrObj.url || evOrObj.proof_url || '').trim();
+        if (!u || seen.has(u)) return;
+        seen.add(u);
+        const actor = evOrObj.event_by ? (ul.usersById[String(evOrObj.event_by)] || {}) : {};
+        bucket.push({
+          url: u,
+          fileId: String(evOrObj.fileId || evOrObj.proof_file_id || ''),
+          eventType: String(evOrObj.eventType || evOrObj.event_type || 'SLIP_PROOF'),
+          eventAt: String(evOrObj.eventAt || evOrObj.event_at || ''),
+          eventByName: String(evOrObj.eventByName || actor.full_name || actor.username || 'SYSTEM'),
+          note: String(evOrObj.note || '')
+        });
       };
-    })
-    .sort((a, b) =>
+      for (let i = 0; i < nonCancelScopedRaw.length; i++) {
+        const s = nonCancelScopedRaw[i];
+        const sid = String(s.handover_slip_id);
+        const bucket = [];
+        const seen = new Set();
+        const sEvs = evsBySlipId[sid];
+        const bEvs = batchProofEventsByBatch[String(s.handover_batch_id)];
+        const combined = (sEvs && bEvs) ? sEvs.concat(bEvs) : (sEvs || bEvs || null);
+        if (combined) {
+          if (combined.length > 1) {
+            combined.sort((a, b) => mnDebtHandoverParseTs_(b.event_at) - mnDebtHandoverParseTs_(a.event_at));
+          }
+          for (let j = 0; j < combined.length; j++) pushProofItem(bucket, seen, combined[j]);
+        }
+        if (s.proof_url) {
+          pushProofItem(bucket, seen, {
+            url: s.proof_url,
+            fileId: s.proof_file_id || '',
+            eventType: 'SLIP_PROOF',
+            eventAt: s.updated_at || s.created_at || '',
+            eventByName: (ul.usersById[String(s.accepted_by || s.assigned_sales_user_id || '')] || {}).full_name || 'Hệ thống',
+            note: 'Ảnh đại diện phiếu công nợ'
+          });
+        }
+        proofGalleryBySlip[sid] = bucket;
+      }
+    }
+
+    const dtoCtx = {
+      today,
+      batchById: bData.batchById,
+      usersById: ul.usersById,
+      ordersById,
+      shipmentMetaByOrder,
+      customersById: cl.customersById,
+      phoneByCustomer: cl.phoneByCustomer,
+      proofGalleryBySlip,
+      canDispatch,
+      principalUserId: principal.userId
+    };
+
+    const nonCancelDtos = new Array(nonCancelScopedRaw.length);
+    const slipDtosByBatch = {};
+    for (let i = 0; i < nonCancelScopedRaw.length; i++) {
+      const dto = mnDebtHandoverBuildSlipDto_(nonCancelScopedRaw[i], dtoCtx);
+      nonCancelDtos[i] = dto;
+      const bid = String(dto.handoverBatchId);
+      if (!slipDtosByBatch[bid]) slipDtosByBatch[bid] = [];
+      slipDtosByBatch[bid].push(dto);
+    }
+    nonCancelDtos.sort((a, b) =>
       (b.overdueDays - a.overdueDays) ||
       (Number(b.isDueToday) - Number(a.isDueToday)) ||
       (b.remainingAmount - a.remainingAmount) ||
-      Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0)
+      (mnDebtHandoverParseTs_(b.updatedAt) - mnDebtHandoverParseTs_(a.updatedAt))
     );
 
-  const batches = scopedBatches
-    .map(b => {
-      const ho = usersById[String(b.handed_over_by)] || {};
-      const sa = usersById[String(b.assigned_sales_user_id)] || {};
-      const batchSlips = slips.filter(s => String(s.handoverBatchId) === String(b.handover_batch_id));
-      const nonCancelBatchSlips = batchSlips.filter(s => s.slipStatus !== 'CANCELLED');
-      const activePortfolioSlips = nonCancelBatchSlips.filter(s => s.slipStatus !== 'RETURNED');
-      const pendingAcceptSlips = nonCancelBatchSlips.filter(s => s.slipStatus === 'PENDING_ACCEPT').length;
-      const pendingConfirmSlips = nonCancelBatchSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length;
-      const disputedSlips = nonCancelBatchSlips.filter(s => s.slipStatus === 'DISPUTED').length;
-      const overdueSlips = activePortfolioSlips.filter(s => s.isOverdue).length;
-      const partialScope = !canDispatch && String(b.assigned_sales_user_id) !== String(principal.userId);
-      return {
-        handoverBatchId: b.handover_batch_id,
-        batchCode: b.batch_code,
-        batchTitle: b.batch_title,
-        handoverDate: b.handover_date,
-        dueDate: b.due_date || '',
-        handedOverBy: b.handed_over_by,
-        handedOverByName: ho.full_name || ho.username || '',
-        assignedSalesUserId: b.assigned_sales_user_id,
-        assignedSalesName: sa.full_name || sa.username || '',
-        assignedSalesPhone: sa.phone || '',
-        sourceType: b.source_type,
-        totalSlips: partialScope ? nonCancelBatchSlips.length : Number(b.total_slips || 0),
-        acceptedSlips: partialScope ? nonCancelBatchSlips.filter(s => s.slipStatus !== 'PENDING_ACCEPT').length : Number(b.accepted_slips || 0),
-        settledSlips: partialScope ? nonCancelBatchSlips.filter(s => s.slipStatus === 'SETTLED').length : Number(b.settled_slips || 0),
-        pendingAcceptSlips: pendingAcceptSlips,
-        pendingConfirmSlips: pendingConfirmSlips,
-        disputedSlips: disputedSlips,
-        overdueSlips: overdueSlips,
-        totalAssignedAmount: partialScope ? nonCancelBatchSlips.reduce((sum, s) => sum + s.assignedAmount, 0) : Number(b.total_assigned_amount || 0),
-        totalActualAmount: partialScope ? activePortfolioSlips.reduce((sum, s) => sum + s.actualAmount, 0) : Number(b.total_actual_amount || 0),
-        totalCollectedAmount: partialScope ? nonCancelBatchSlips.reduce((sum, s) => sum + s.collectedAmount, 0) : Number(b.total_collected_amount || 0),
-        totalRemainingAmount: partialScope ? activePortfolioSlips.reduce((sum, s) => sum + s.remainingAmount, 0) : Number(b.total_remaining_amount || 0),
-        batchStatus: b.batch_status,
-        acceptedAt: b.accepted_at || '',
-        completedAt: b.completed_at || '',
-        notes: b.notes || '',
-        createdAt: b.created_at || '',
-        updatedAt: b.updated_at || ''
-      };
-    })
-    .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+    const batches = scopedBatchesRaw
+      .map(b => mnDebtHandoverBuildBatchDto_(b, slipDtosByBatch[String(b.handover_batch_id)], dtoCtx))
+      .sort((a, b) => mnDebtHandoverParseTs_(b.createdAt) - mnDebtHandoverParseTs_(a.createdAt));
 
-  const allowedSlipIds = new Set(slips.map(s => String(s.handoverSlipId)));
-  const filterSlipId = String(filters.slipId || '').trim();
-  const events = allEventsRaw
-    .filter(ev => {
-      if (filterSlipId) {
-        return String(ev.handover_slip_id) === filterSlipId && allowedSlipIds.has(filterSlipId);
-      }
-      if (canDispatch) return true;
-      return allowedBatchIds.has(String(ev.handover_batch_id)) ||
-        (ev.handover_slip_id && allowedSlipIds.has(String(ev.handover_slip_id)));
-    })
-    .sort((a, b) => Date.parse(b.event_at || 0) - Date.parse(a.event_at || 0))
-    .slice(0, filterSlipId ? 100 : 180)
-    .map(ev => {
-      const actor = ev.event_by ? (usersById[String(ev.event_by)] || {}) : {};
-      return {
-        eventId: ev.handover_event_id,
-        handoverBatchId: ev.handover_batch_id,
-        handoverSlipId: ev.handover_slip_id || '',
-        eventType: ev.event_type,
-        contactChannel: ev.contact_channel || '',
-        amount: ev.amount === '' || ev.amount == null ? null : Number(ev.amount),
-        promisedDate: ev.promised_date || '',
-        nextFollowUpAt: ev.next_follow_up_at || '',
-        proofFileId: ev.proof_file_id || '',
-        proofUrl: ev.proof_url || '',
-        receiptId: ev.receipt_id || '',
-        oldStatus: ev.old_status || '',
-        newStatus: ev.new_status || '',
-        note: ev.note || '',
-        eventAt: ev.event_at || '',
-        eventByName: actor.full_name || actor.username || 'SYSTEM'
-      };
-    });
+    const activeSlips = nonCancelDtos.filter(s => s.slipStatus !== 'RETURNED');
+    const returnedSlips = nonCancelDtos.filter(s => s.slipStatus === 'RETURNED');
 
-  // Portfolio summary
-  const activeSlips = slips.filter(s => !['CANCELLED', 'RETURNED'].includes(s.slipStatus));
-  const summary = {
-    today: today,
-    totalBatches: batches.filter(b => b.batchStatus !== 'CANCELLED').length,
-    pendingAcceptBatches: batches.filter(b => b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED').length,
-    totalSlips: activeSlips.length,
-    pendingAcceptSlips: activeSlips.filter(s => s.slipStatus === 'PENDING_ACCEPT').length,
-    trackingSlips: activeSlips.filter(s => ['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)).length,
-    pendingSubmitSlips: activeSlips.filter(s => s.slipStatus === 'COLLECTION_SUBMITTED').length,
-    disputedSlips: activeSlips.filter(s => s.slipStatus === 'DISPUTED').length,
-    settledSlips: activeSlips.filter(s => s.slipStatus === 'SETTLED').length,
-    overdueSlips: activeSlips.filter(s => s.isOverdue).length,
-    dueTodaySlips: activeSlips.filter(s => s.isDueToday).length,
-    missingProofSlips: activeSlips.filter(s => s.proofCount === 0 && s.slipStatus !== 'SETTLED').length,
-    totalAssignedAmount: activeSlips.reduce((sum, s) => sum + s.assignedAmount, 0),
-    totalActualAmount: activeSlips.reduce((sum, s) => sum + s.actualAmount, 0),
-    totalCollectedAmount: activeSlips.reduce((sum, s) => sum + s.collectedAmount, 0),
-    totalPendingSubmitAmount: activeSlips.reduce((sum, s) => sum + s.pendingCollectionAmount, 0),
-    totalRemainingAmount: activeSlips.reduce((sum, s) => sum + s.remainingAmount, 0),
-    overdueAmount: activeSlips.filter(s => s.isOverdue).reduce((sum, s) => sum + s.remainingAmount, 0)
-  };
-  summary.collectionRatePct = summary.totalActualAmount > 0
-    ? Math.round((summary.totalCollectedAmount / summary.totalActualAmount) * 1000) / 10
-    : 0;
+    let pendingAcceptSlips = 0, trackingSlips = 0, pendingSubmitSlips = 0, disputedSlips = 0;
+    let settledSlips = 0, overdueSlips = 0, dueTodaySlips = 0, missingProofSlips = 0;
+    let totalAssignedAmount = 0, totalActualAmount = 0, totalCollectedAmount = 0;
+    let totalPendingSubmitAmount = 0, totalRemainingAmount = 0, overdueAmount = 0;
 
-  let salesUsers = [];
-  let warehouseUsers = [];
-  let eligibleOrders = [];
-  let salesSummaries = [];
-
-  const currentSalesByCustomer = {};
-  const myAssignedCustomers = new Set();
-  MN_DB.all('SalesAssignments').forEach(sa => {
-    if (sa.is_current === true) {
-      currentSalesByCustomer[String(sa.customer_id)] = String(sa.sales_user_id);
-      if (String(sa.sales_user_id) === String(principal.userId)) myAssignedCustomers.add(String(sa.customer_id));
+    for (let i = 0; i < activeSlips.length; i++) {
+      const s = activeSlips[i];
+      const st = s.slipStatus;
+      if (st === 'PENDING_ACCEPT') pendingAcceptSlips++;
+      else if (st === 'COLLECTION_SUBMITTED') pendingSubmitSlips++;
+      else if (st === 'DISPUTED') disputedSlips++;
+      else if (st === 'SETTLED') settledSlips++;
+      else trackingSlips++;
+      if (s.isOverdue) { overdueSlips++; overdueAmount += s.remainingAmount; }
+      if (s.isDueToday) dueTodaySlips++;
+      if (s.proofCount === 0 && st !== 'SETTLED') missingProofSlips++;
+      totalAssignedAmount += s.assignedAmount;
+      totalActualAmount += s.actualAmount;
+      totalCollectedAmount += s.collectedAmount;
+      totalPendingSubmitAmount += s.pendingCollectionAmount;
+      totalRemainingAmount += s.remainingAmount;
     }
-  });
 
-  if (canDispatch || mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM')) {
-    warehouseUsers = mnDebtHandoverGetActiveRoleUsers_(['WAREHOUSE_DISPATCH', 'ACCOUNTANT', 'ADMIN'])
-      .sort((a, b) => {
-        const rank = u => u.roleCodes.includes('WAREHOUSE_DISPATCH') ? 0 : (u.roleCodes.includes('ACCOUNTANT') ? 1 : 2);
-        return (rank(a) - rank(b)) || a.fullName.localeCompare(b.fullName, 'vi');
-      });
-
-    const deliveryPriority = st => {
-      const s = String(st || '').toUpperCase();
-      if (s === 'DELIVERED') return 0;
-      if (s === 'PARTIAL' || s === 'PARTIALLY_DELIVERED') return 1;
-      if (s === 'IN_TRANSIT') return 2;
-      return 3;
+    const summary = {
+      today,
+      totalBatches: batches.filter(b => b.batchStatus !== 'CANCELLED').length,
+      pendingAcceptBatches: batches.filter(b => b.pendingAcceptSlips > 0 && b.batchStatus !== 'CANCELLED').length,
+      totalSlips: activeSlips.length,
+      pendingAcceptSlips,
+      trackingSlips,
+      pendingSubmitSlips,
+      disputedSlips,
+      settledSlips,
+      overdueSlips,
+      dueTodaySlips,
+      missingProofSlips,
+      returnedSlips: returnedCount,
+      cancelledSlips: cancelledSlipsCount,
+      returnedOrCancelledSlips: returnedCount + cancelledSlipsCount,
+      totalAssignedAmount,
+      totalActualAmount,
+      totalCollectedAmount,
+      totalPendingSubmitAmount,
+      totalRemainingAmount,
+      overdueAmount,
+      collectionRatePct: totalActualAmount > 0 ? Math.round((totalCollectedAmount / totalActualAmount) * 1000) / 10 : 0
     };
 
-    eligibleOrders = MN_DB.all('SalesOrders')
-      .filter(o => {
-        if (['DRAFT', 'CANCELLED'].includes(String(o.fulfillment_status))) return false;
-        if (String(o.payment_status) === 'PAID') return false;
-        if (canDispatch) return true;
-        // Strict record-scope isolation for Sales self-claim: ONLY own orders or currently assigned customers!
-        return String(o.sales_user_id || '') === String(principal.userId) ||
-          myAssignedCustomers.has(String(o.customer_id));
-      })
-      .map(o => {
-        const grand = Number(o.grand_total || 0);
-        const paid = Number(o.paid_amount_cache || 0);
-        const rem = Math.max(0, grand - paid);
-        const cust = customersById[String(o.customer_id)] || {};
-        const effectiveSalesId = String(o.sales_user_id || currentSalesByCustomer[String(o.customer_id)] || '');
-        const su = effectiveSalesId ? (usersById[effectiveSalesId] || {}) : {};
-        const activeLink = activeSlipByOrderId[String(o.sales_order_id)] || null;
-        const shipMeta = shipmentMetaByOrder[String(o.sales_order_id)] || null;
-        return {
-          orderId: o.sales_order_id,
-          orderCode: o.order_code,
-          orderDate: String(o.order_date || '').slice(0, 10),
-          customerId: o.customer_id,
-          customerCode: cust.customer_code || '',
-          customerName: cust.customer_name || '',
-          customerPhone: phoneByCustomer[String(o.customer_id)] || '',
-          salesUserId: effectiveSalesId,
-          salesUserName: su.full_name || su.username || '',
-          grandTotal: grand,
-          paidAmount: paid,
-          remainingAmount: rem,
-          paymentStatus: o.payment_status || 'UNPAID',
-          fulfillmentStatus: o.fulfillment_status || '',
-          deliveryStatus: o.delivery_status || '',
-          shipmentCode: shipMeta ? shipMeta.shipmentCode : '',
-          driverName: shipMeta ? shipMeta.driverName : '',
-          deliveryDate: shipMeta ? shipMeta.deliveryDate : '',
-          alreadyHandedOver: !!activeLink,
-          activeSlipCode: activeLink ? activeLink.slipCode : '',
-          activeBatchCode: activeLink ? activeLink.batchCode : ''
-        };
-      })
-      .filter(o => o.remainingAmount > 0)
-      .sort((a, b) =>
-        (Number(a.alreadyHandedOver) - Number(b.alreadyHandedOver)) ||
-        (deliveryPriority(a.deliveryStatus) - deliveryPriority(b.deliveryStatus)) ||
-        (b.remainingAmount - a.remainingAmount)
-      )
-      .slice(0, 200);
-  }
-
-  if (canDispatch) {
-    salesUsers = mnDebtHandoverGetActiveRoleUsers_(['SALES', 'ADMIN'])
-      .sort((a, b) => {
-        const aIsSales = a.roleCodes.includes('SALES') ? 0 : 1;
-        const bIsSales = b.roleCodes.includes('SALES') ? 0 : 1;
-        return (aIsSales - bIsSales) || a.fullName.localeCompare(b.fullName, 'vi');
-      });
-  }
-
-  if (isManager) {
-    const bySales = {};
-    salesUsers.forEach(u => {
-      if (!u.roleCodes.includes('SALES')) return;
-      bySales[u.userId] = {
-        salesUserId: u.userId,
-        salesUserName: u.fullName,
-        phone: u.phone,
-        totalSlips: 0,
-        pendingAcceptSlips: 0,
-        activeSlips: 0,
-        overdueSlips: 0,
-        pendingSubmitSlips: 0,
-        disputedSlips: 0,
-        settledSlips: 0,
-        totalAssignedAmount: 0,
-        totalActualAmount: 0,
-        totalCollectedAmount: 0,
-        totalPendingSubmitAmount: 0,
-        totalRemainingAmount: 0,
-        overdueAmount: 0,
-        collectionRatePct: 0
-      };
-    });
-    activeSlips.forEach(s => {
-      const uid = String(s.assignedSalesUserId);
-      if (!bySales[uid]) {
-        bySales[uid] = {
-          salesUserId: uid,
-          salesUserName: s.assignedSalesName || uid,
-          phone: (usersById[uid] || {}).phone || '',
+    let salesSummaries = [];
+    if (isManager) {
+      const bySales = {};
+      ul.salesUsers.forEach(u => {
+        if (!u.roleCodes.includes('SALES')) return;
+        bySales[u.userId] = {
+          salesUserId: u.userId,
+          salesUserName: u.fullName,
+          phone: u.phone,
           totalSlips: 0, pendingAcceptSlips: 0, activeSlips: 0, overdueSlips: 0,
           pendingSubmitSlips: 0, disputedSlips: 0, settledSlips: 0,
           totalAssignedAmount: 0, totalActualAmount: 0, totalCollectedAmount: 0,
           totalPendingSubmitAmount: 0, totalRemainingAmount: 0, overdueAmount: 0,
           collectionRatePct: 0
         };
+      });
+      for (let i = 0; i < activeSlips.length; i++) {
+        const s = activeSlips[i];
+        const uid = String(s.assignedSalesUserId);
+        if (!bySales[uid]) {
+          bySales[uid] = {
+            salesUserId: uid,
+            salesUserName: s.assignedSalesName || uid,
+            phone: (ul.usersById[uid] || {}).phone || '',
+            totalSlips: 0, pendingAcceptSlips: 0, activeSlips: 0, overdueSlips: 0,
+            pendingSubmitSlips: 0, disputedSlips: 0, settledSlips: 0,
+            totalAssignedAmount: 0, totalActualAmount: 0, totalCollectedAmount: 0,
+            totalPendingSubmitAmount: 0, totalRemainingAmount: 0, overdueAmount: 0,
+            collectionRatePct: 0
+          };
+        }
+        const row = bySales[uid];
+        row.totalSlips += 1;
+        if (s.slipStatus === 'PENDING_ACCEPT') row.pendingAcceptSlips += 1;
+        if (['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) row.activeSlips += 1;
+        if (s.slipStatus === 'COLLECTION_SUBMITTED') row.pendingSubmitSlips += 1;
+        if (s.slipStatus === 'DISPUTED') row.disputedSlips += 1;
+        if (s.slipStatus === 'SETTLED') row.settledSlips += 1;
+        if (s.isOverdue) { row.overdueSlips += 1; row.overdueAmount += s.remainingAmount; }
+        row.totalAssignedAmount += s.assignedAmount;
+        row.totalActualAmount += s.actualAmount;
+        row.totalCollectedAmount += s.collectedAmount;
+        row.totalPendingSubmitAmount += s.pendingCollectionAmount;
+        row.totalRemainingAmount += s.remainingAmount;
       }
-      const row = bySales[uid];
-      row.totalSlips += 1;
-      if (s.slipStatus === 'PENDING_ACCEPT') row.pendingAcceptSlips += 1;
-      if (['ACCEPTED', 'IN_PROGRESS', 'PROMISED', 'PARTIAL_COLLECTED'].includes(s.slipStatus)) row.activeSlips += 1;
-      if (s.slipStatus === 'COLLECTION_SUBMITTED') row.pendingSubmitSlips += 1;
-      if (s.slipStatus === 'DISPUTED') row.disputedSlips += 1;
-      if (s.slipStatus === 'SETTLED') row.settledSlips += 1;
+      salesSummaries = Object.values(bySales).map(r => {
+        r.collectionRatePct = r.totalActualAmount > 0
+          ? Math.round((r.totalCollectedAmount / r.totalActualAmount) * 1000) / 10
+          : 0;
+        return r;
+      }).sort((a, b) => b.totalRemainingAmount - a.totalRemainingAmount || b.totalSlips - a.totalSlips);
+    }
+
+    const custAgg = {};
+    for (let i = 0; i < activeSlips.length; i++) {
+      const s = activeSlips[i];
+      const cKey = s.customerId
+        ? ('ID:' + String(s.customerId))
+        : ('NM:' + String(s.customerName || '').trim().toLocaleLowerCase('vi') + '|' + mnDebtHandoverPhoneKey_(s.customerPhone || ''));
+      if (!custAgg[cKey]) {
+        custAgg[cKey] = {
+          customerKey: cKey,
+          customerId: s.customerId || '',
+          customerName: s.customerName || '',
+          customerPhone: s.customerPhone || '',
+          totalSlips: 0, openSlips: 0, overdueSlips: 0, settledSlips: 0,
+          totalActualAmount: 0, totalCollectedAmount: 0, totalPendingSubmitAmount: 0,
+          totalRemainingAmount: 0, overdueAmount: 0, maxOverdueDays: 0,
+          latestProofUrl: '', proofCount: 0, nextDueDate: '', collectionRatePct: 0
+        };
+      }
+      const c = custAgg[cKey];
+      if (!c.customerPhone && s.customerPhone) c.customerPhone = s.customerPhone;
+      c.totalSlips += 1;
+      if (s.slipStatus === 'SETTLED') c.settledSlips += 1;
+      else c.openSlips += 1;
       if (s.isOverdue) {
-        row.overdueSlips += 1;
-        row.overdueAmount += s.remainingAmount;
+        c.overdueSlips += 1;
+        c.overdueAmount += s.remainingAmount;
+        if (s.overdueDays > c.maxOverdueDays) c.maxOverdueDays = s.overdueDays;
       }
-      row.totalAssignedAmount += s.assignedAmount;
-      row.totalActualAmount += s.actualAmount;
-      row.totalCollectedAmount += s.collectedAmount;
-      row.totalPendingSubmitAmount += s.pendingCollectionAmount;
-      row.totalRemainingAmount += s.remainingAmount;
-    });
-    salesSummaries = Object.values(bySales).map(r => {
-      r.collectionRatePct = r.totalActualAmount > 0
-        ? Math.round((r.totalCollectedAmount / r.totalActualAmount) * 1000) / 10
-        : 0;
-      return r;
-    }).sort((a, b) => b.totalRemainingAmount - a.totalRemainingAmount || b.totalSlips - a.totalSlips);
+      c.totalActualAmount += s.actualAmount;
+      c.totalCollectedAmount += s.collectedAmount;
+      c.totalPendingSubmitAmount += s.pendingCollectionAmount;
+      c.totalRemainingAmount += s.remainingAmount;
+      c.proofCount += s.proofCount;
+      if (!c.latestProofUrl && s.proofUrl) c.latestProofUrl = s.proofUrl;
+      if (s.slipStatus !== 'SETTLED' && s.dueDate && (!c.nextDueDate || s.dueDate < c.nextDueDate)) {
+        c.nextDueDate = s.dueDate;
+      }
+    }
+    const customerSummaries = Object.values(custAgg)
+      .map(c => {
+        c.collectionRatePct = c.totalActualAmount > 0
+          ? Math.round((c.totalCollectedAmount / c.totalActualAmount) * 1000) / 10
+          : 0;
+        return c;
+      })
+      .sort((a, b) => (b.overdueAmount - a.overdueAmount) || (b.totalRemainingAmount - a.totalRemainingAmount) || (b.totalSlips - a.totalSlips));
+
+    snap = {
+      batches: batches.slice(0, 200),
+      activeSlips,
+      returnedSlips,
+      cancelledSlipsCount,
+      summary,
+      salesSummaries,
+      customerSummaries,
+      activeSlipByOrderId
+    };
+    if (!MN_DB._inLock) {
+      mnDebtHandoverCachePutJson_(snapKey, snap, MN_DEBT_CACHE_TTL_SEC);
+    }
+    if (fBatchId && !wantCancelled) {
+      const targetBatch = snap.batches.find(b => String(b.handoverBatchId) === fBatchId);
+      if (targetBatch && String(targetBatch.batchStatus) === 'CANCELLED') wantCancelled = true;
+    }
   }
 
-  const custAgg = {};
-  activeSlips.forEach(s => {
-    const cKey = s.customerId
-      ? ('ID:' + String(s.customerId))
-      : ('NM:' + String(s.customerName || '').trim().toLocaleLowerCase('vi') + '|' + mnDebtHandoverPhoneKey_(s.customerPhone || ''));
-    if (!custAgg[cKey]) {
-      custAgg[cKey] = {
-        customerKey: cKey,
-        customerId: s.customerId || '',
-        customerName: s.customerName || '',
-        customerPhone: s.customerPhone || '',
-        totalSlips: 0,
-        openSlips: 0,
-        overdueSlips: 0,
-        settledSlips: 0,
-        totalActualAmount: 0,
-        totalCollectedAmount: 0,
-        totalPendingSubmitAmount: 0,
-        totalRemainingAmount: 0,
-        overdueAmount: 0,
-        maxOverdueDays: 0,
-        latestProofUrl: '',
-        proofCount: 0,
-        nextDueDate: '',
-        collectionRatePct: 0
-      };
+  // Assemble candidate slip list: active by default; append CANCELLED only when explicitly requested or viewing a CANCELLED batch/RETURNED tab.
+  let slipsPool = snap.activeSlips;
+  if (wantCancelled) {
+    const ul = ensureUserLookup();
+    const cl = ensureCustLookup();
+    const bData = ensureBatches();
+    const rawSlips = ensureSlipsRaw();
+    const cancelRaw = [];
+    let needOrdersForCancel = false;
+    for (let i = 0; i < rawSlips.length; i++) {
+      const s = rawSlips[i];
+      if (String(s.slip_status) !== 'CANCELLED') continue;
+      if (!canDispatch && String(s.assigned_sales_user_id) !== String(principal.userId)) continue;
+      if (fBatchId && String(s.handover_batch_id) !== fBatchId) continue;
+      cancelRaw.push(s);
+      if (s.sales_order_id) needOrdersForCancel = true;
     }
-    const c = custAgg[cKey];
-    if (!c.customerPhone && s.customerPhone) c.customerPhone = s.customerPhone;
-    c.totalSlips += 1;
-    if (s.slipStatus === 'SETTLED') c.settledSlips += 1;
-    else c.openSlips += 1;
-    if (s.isOverdue) {
-      c.overdueSlips += 1;
-      c.overdueAmount += s.remainingAmount;
-      if (s.overdueDays > c.maxOverdueDays) c.maxOverdueDays = s.overdueDays;
-    }
-    c.totalActualAmount += s.actualAmount;
-    c.totalCollectedAmount += s.collectedAmount;
-    c.totalPendingSubmitAmount += s.pendingCollectionAmount;
-    c.totalRemainingAmount += s.remainingAmount;
-    c.proofCount += s.proofCount;
-    if (!c.latestProofUrl && s.proofUrl) c.latestProofUrl = s.proofUrl;
-    if (s.slipStatus !== 'SETTLED' && s.dueDate && (!c.nextDueDate || s.dueDate < c.nextDueDate)) {
-      c.nextDueDate = s.dueDate;
-    }
-  });
-  const customerSummaries = Object.values(custAgg)
-    .map(c => {
-      c.collectionRatePct = c.totalActualAmount > 0
-        ? Math.round((c.totalCollectedAmount / c.totalActualAmount) * 1000) / 10
-        : 0;
-      return c;
-    })
-    .sort((a, b) => (b.overdueAmount - a.overdueAmount) || (b.totalRemainingAmount - a.totalRemainingAmount) || (b.totalSlips - a.totalSlips));
+    if (needOrdersForCancel) ensureOrdersAndShipments();
+    const cCtx = {
+      today,
+      batchById: bData.batchById,
+      usersById: ul.usersById,
+      ordersById,
+      shipmentMetaByOrder,
+      customersById: cl.customersById,
+      phoneByCustomer: cl.phoneByCustomer,
+      proofGalleryBySlip: null
+    };
+    const cancelDtos = cancelRaw.map(s => mnDebtHandoverBuildSlipDto_(s, cCtx));
+    slipsPool = (fStatus === 'RETURNED' || fStatus === 'CANCELLED')
+      ? (snap.returnedSlips || []).concat(cancelDtos)
+      : snap.activeSlips.concat(snap.returnedSlips || [], cancelDtos);
+  }
 
-  const normText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
-  const fStatus = String(filters.status || '').trim().toUpperCase();
-  const fBatchId = String(filters.batchId || '').trim();
-  const fSalesId = String(filters.salesUserId || '').trim();
-  const fQuery = normText(filters.query || '');
-  const fDateFrom = String(filters.dateFrom || '').trim().slice(0, 10);
-  const fDateTo = String(filters.dateTo || '').trim().slice(0, 10);
-  const filteredForReturn = slips.filter(s => {
+  const filteredForReturn = slipsPool.filter(s => {
     if (fBatchId && String(s.handoverBatchId) !== fBatchId) return false;
     if (fSalesId && String(s.assignedSalesUserId) !== fSalesId) return false;
     if (fDateFrom && s.slipDate && s.slipDate < fDateFrom) return false;
@@ -21276,7 +21971,7 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
       else if (!['ACTIVE', 'OVERDUE', 'DUE_TODAY', 'NO_PROOF', 'RETURNED'].includes(fStatus) && s.slipStatus !== fStatus) return false;
     }
     if (fQuery) {
-      const hay = normText([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.delivererName, s.notes, s.lastContactNote].join(' '));
+      const hay = mnDebtHandoverNormText_([s.slipCode, s.batchCode, s.orderCode, s.customerName, s.customerPhone, s.assignedSalesName, s.delivererName, s.notes, s.lastContactNote].join(' '));
       if (!hay.includes(fQuery)) return false;
     }
     return true;
@@ -21291,17 +21986,129 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
   const startIdx = (page - 1) * limit;
   const pagedSlips = filteredForReturn.slice(startIdx, startIdx + limit);
 
+  let events = [];
+  if (includeEvents || filterSlipId) {
+    const ul = ensureUserLookup();
+    const rawEvs = ensureEventsRaw();
+    const allowedBatchIds = new Set((snap.batches || []).map(b => String(b.handoverBatchId)));
+    const allowedSlipIds = filterSlipId ? new Set(slipsPool.map(s => String(s.handoverSlipId))) : null;
+    if (filterSlipId && wantCancelled === false && !allowedSlipIds.has(filterSlipId)) {
+      const row = MN_DB.byId('DebtHandoverSlips', filterSlipId);
+      if (row && (canDispatch || String(row.assigned_sales_user_id) === String(principal.userId))) {
+        allowedSlipIds.add(filterSlipId);
+      }
+    }
+    const targetSlipBatchId = filterSlipId ? ((slipsPool.find(s => String(s.handoverSlipId) === filterSlipId) || {}).handoverBatchId || '') : '';
+    const matched = [];
+    for (let i = 0; i < rawEvs.length; i++) {
+      const ev = rawEvs[i];
+      if (filterSlipId) {
+        if (!allowedSlipIds.has(filterSlipId)) continue;
+        const isSlipMatch = String(ev.handover_slip_id) === filterSlipId;
+        const isBatchNote = !ev.handover_slip_id && targetSlipBatchId && String(ev.handover_batch_id) === String(targetSlipBatchId);
+        if (!isSlipMatch && !isBatchNote) continue;
+      } else if (!canDispatch) {
+        if (!allowedBatchIds.has(String(ev.handover_batch_id))) continue;
+      }
+      matched.push({ ev, ts: mnDebtHandoverParseTs_(ev.event_at) });
+    }
+    matched.sort((a, b) => b.ts - a.ts);
+    const cap = filterSlipId ? 100 : 180;
+    events = matched.slice(0, cap).map(item => mnDebtHandoverBuildEventDto_(item.ev, ul.usersById));
+  }
+
+  let salesUsers = [];
+  let warehouseUsers = [];
+  let eligibleOrders = [];
+  const canSelfClaimPerm = mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM');
+
+  if (includeLookups && (canDispatch || canSelfClaimPerm)) {
+    const ul = ensureUserLookup();
+    if (canDispatch) salesUsers = ul.salesUsers;
+    warehouseUsers = ul.warehouseUsers;
+  }
+
+  if (includeEligibleOrders && (canDispatch || canSelfClaimPerm)) {
+    const ul = ensureUserLookup();
+    const cl = ensureCustLookup();
+    ensureOrdersAndShipments();
+    const currentSalesByCustomer = {};
+    const myAssignedCustomers = new Set();
+    const rawAssignments = MN_DB.allReadOnly('SalesAssignments');
+    for (let i = 0; i < rawAssignments.length; i++) {
+      const sa = rawAssignments[i];
+      if (sa.is_current === true) {
+        currentSalesByCustomer[String(sa.customer_id)] = String(sa.sales_user_id);
+        if (String(sa.sales_user_id) === String(principal.userId)) myAssignedCustomers.add(String(sa.customer_id));
+      }
+    }
+    const deliveryPriority = st => {
+      const s = String(st || '').toUpperCase();
+      if (s === 'DELIVERED') return 0;
+      if (s === 'PARTIAL' || s === 'PARTIALLY_DELIVERED') return 1;
+      if (s === 'IN_TRANSIT') return 2;
+      return 3;
+    };
+    const rawOrders = ensureOrdersAndShipments().rawOrders || [];
+    const out = [];
+    for (let i = 0; i < rawOrders.length; i++) {
+      const o = rawOrders[i];
+      if (['DRAFT', 'CANCELLED'].includes(String(o.fulfillment_status))) continue;
+      if (String(o.payment_status) === 'PAID') continue;
+      if (!canDispatch && String(o.sales_user_id || '') !== String(principal.userId) && !myAssignedCustomers.has(String(o.customer_id))) continue;
+      const grand = Number(o.grand_total || 0);
+      const paid = Number(o.paid_amount_cache || 0);
+      const rem = Math.max(0, grand - paid);
+      if (rem <= 0) continue;
+      const cust = cl.customersById[String(o.customer_id)] || {};
+      const effectiveSalesId = String(o.sales_user_id || currentSalesByCustomer[String(o.customer_id)] || '');
+      const su = effectiveSalesId ? (ul.usersById[effectiveSalesId] || {}) : {};
+      const activeLink = (snap.activeSlipByOrderId && snap.activeSlipByOrderId[String(o.sales_order_id)]) || null;
+      const shipMeta = shipmentMetaByOrder[String(o.sales_order_id)] || null;
+      out.push({
+        orderId: o.sales_order_id,
+        orderCode: o.order_code,
+        orderDate: String(o.order_date || '').slice(0, 10),
+        customerId: o.customer_id,
+        customerCode: cust.customer_code || '',
+        customerName: cust.customer_name || '',
+        customerPhone: cl.phoneByCustomer[String(o.customer_id)] || '',
+        salesUserId: effectiveSalesId,
+        salesUserName: su.full_name || su.username || '',
+        grandTotal: grand,
+        paidAmount: paid,
+        remainingAmount: rem,
+        paymentStatus: o.payment_status || 'UNPAID',
+        fulfillmentStatus: o.fulfillment_status || '',
+        deliveryStatus: o.delivery_status || '',
+        shipmentCode: shipMeta ? shipMeta.shipmentCode : '',
+        driverName: shipMeta ? shipMeta.driverName : '',
+        deliveryDate: shipMeta ? shipMeta.deliveryDate : '',
+        alreadyHandedOver: !!activeLink,
+        activeSlipCode: activeLink ? activeLink.slipCode : '',
+        activeBatchCode: activeLink ? activeLink.batchCode : ''
+      });
+    }
+    eligibleOrders = out
+      .sort((a, b) =>
+        (Number(a.alreadyHandedOver) - Number(b.alreadyHandedOver)) ||
+        (deliveryPriority(a.deliveryStatus) - deliveryPriority(b.deliveryStatus)) ||
+        (b.remainingAmount - a.remainingAmount)
+      )
+      .slice(0, 200);
+  }
+
   return {
     success: true,
     canManage: isManager,
     canDispatch: canDispatch,
     isWarehouseOnly: isWarehouse && !isManager && !isSales,
-    canSelfClaim: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.SELF_CLAIM'),
+    canSelfClaim: canSelfClaimPerm,
     canAccept: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.ACCEPT'),
     canTrack: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.TRACK'),
     canCollect: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.COLLECT'),
     canReconcile: mnAuthzHasPermission_(principal, 'DEBT_HANDOVER.RECONCILE'),
-    summary: summary,
+    summary: snap.summary,
     pagination: {
       page: page,
       limit: limit,
@@ -21309,14 +22116,14 @@ function mnDebtHandoverGetWorkspace_(filters, principal) {
       totalPages: totalPages,
       hasMore: page < totalPages
     },
-    batches: batches.slice(0, 200),
+    batches: snap.batches,
     slips: pagedSlips,
     events: events,
     salesUsers: salesUsers,
     warehouseUsers: warehouseUsers,
     eligibleOrders: eligibleOrders,
-    salesSummaries: salesSummaries,
-    customerSummaries: customerSummaries
+    salesSummaries: snap.salesSummaries,
+    customerSummaries: snap.customerSummaries
   };
 }
 
@@ -21420,10 +22227,17 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
     const batchProof = mnDebtHandoverResolveProof_(input.proof_file_id || input.proofFileId, input.proof_url || input.proofUrl);
 
+    const existingBatches = MN_DB.allReadOnly('DebtHandoverBatches');
+    const existingBatchesById = {};
+    let dupBatch = null;
     const rawCode = String(input.batch_code || input.batchCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     const codePrefix = isSelfClaim ? 'SLCN-' : 'BGCN-';
     const batchCode = rawCode || (codePrefix + handoverDate.replace(/-/g, '').slice(2) + '-' + batchId.slice(-6));
-    const dupBatch = MN_DB.all('DebtHandoverBatches').find(b => String(b.batch_code).toUpperCase() === batchCode);
+    for (let i = 0; i < existingBatches.length; i++) {
+      const b = existingBatches[i];
+      existingBatchesById[String(b.handover_batch_id)] = b;
+      if (!dupBatch && String(b.batch_code).toUpperCase() === batchCode) dupBatch = b;
+    }
     mnAssert_(!dupBatch, 'Mã đợt bàn giao đã tồn tại: ' + batchCode, 'CONFLICT');
 
     const keeperLabel = handedOverByNameHint || (handedOverUser ? (handedOverUser.full_name || handedOverUser.username) : 'Thủ kho');
@@ -21438,43 +22252,54 @@ function mnDebtHandoverCreateBatch_(input, principal) {
     ].filter(Boolean).join(' · ');
 
     const existingOpenOrderMap = {};
-    const existingBatchesById = {};
-    MN_DB.all('DebtHandoverBatches').forEach(b => { existingBatchesById[String(b.handover_batch_id)] = b; });
-    MN_DB.all('DebtHandoverSlips').forEach(s => {
+    const existingSlips = MN_DB.allReadOnly('DebtHandoverSlips');
+    for (let i = 0; i < existingSlips.length; i++) {
+      const s = existingSlips[i];
       if (s.sales_order_id && MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(s.slip_status))) {
         existingOpenOrderMap[String(s.sales_order_id)] = {
           slipCode: s.slip_code,
           batchCode: (existingBatchesById[String(s.handover_batch_id)] || {}).batch_code || ''
         };
       }
-    });
+    }
 
     const usersById = {};
-    MN_DB.all('Users').forEach(u => { usersById[String(u.user_id)] = u; });
-    const shipmentMetaByOrder = mnDebtHandoverBuildOrderShipmentMeta_(usersById);
+    const allUsersRaw = MN_DB.allReadOnly('Users');
+    for (let i = 0; i < allUsersRaw.length; i++) usersById[String(allUsersRaw[i].user_id)] = allUsersRaw[i];
+    let shipmentMetaByOrder = null;
+    const ensureShipMeta = () => {
+      if (!shipmentMetaByOrder) shipmentMetaByOrder = mnDebtHandoverBuildOrderShipmentMeta_(usersById);
+      return shipmentMetaByOrder;
+    };
 
     const customersById = {};
     const customersByCode = {};
     const customersByName = {};
-    MN_DB.all('Customers').forEach(c => {
+    const allCustomersRaw = MN_DB.allReadOnly('Customers');
+    for (let i = 0; i < allCustomersRaw.length; i++) {
+      const c = allCustomersRaw[i];
       customersById[String(c.customer_id)] = c;
       if (c.customer_code) customersByCode[String(c.customer_code).toUpperCase()] = c;
       if (c.customer_name) customersByName[String(c.customer_name).trim().toLocaleLowerCase('vi')] = c;
-    });
+    }
     const phoneByCustomer = {};
     const customerByPhone = {};
-    MN_DB.all('CustomerContacts').forEach(cc => {
-      if (String(cc.status) !== 'ACTIVE' || !cc.phone) return;
+    const allContactsRaw = MN_DB.allReadOnly('CustomerContacts');
+    for (let i = 0; i < allContactsRaw.length; i++) {
+      const cc = allContactsRaw[i];
+      if (String(cc.status) !== 'ACTIVE' || !cc.phone) continue;
       const cid = String(cc.customer_id);
       if (!phoneByCustomer[cid] || cc.is_primary === true) phoneByCustomer[cid] = String(cc.phone);
       const pk = mnDebtHandoverPhoneKey_(cc.phone);
       if (pk && customersById[cid] && !customerByPhone[pk]) customerByPhone[pk] = customersById[cid];
-    });
+    }
     const ordersById = {};
     const ordersByCode = {};
     const ordersByShortNum = {};
     const shortNumAmbiguous = new Set();
-    MN_DB.all('SalesOrders').forEach(o => {
+    const allOrdersRaw = MN_DB.allReadOnly('SalesOrders');
+    for (let i = 0; i < allOrdersRaw.length; i++) {
+      const o = allOrdersRaw[i];
       ordersById[String(o.sales_order_id)] = o;
       if (o.order_code) {
         const up = String(o.order_code).trim().toUpperCase();
@@ -21489,7 +22314,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
           }
         }
       }
-    });
+    }
 
     const now = mnNow_();
     const usedSlipCodes = new Set();
@@ -21522,7 +22347,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       mnAssert_(rem > 0, 'Đơn hàng ' + order.order_code + ' đã thanh toán đủ, không còn công nợ.');
 
       const cust = customersById[String(order.customer_id)] || {};
-      const shipMeta = shipmentMetaByOrder[oid] || null;
+      const shipMeta = ensureShipMeta()[oid] || null;
       const slipCode = String(order.order_code).trim();
       mnAssert_(!usedSlipCodes.has(slipCode.toUpperCase()), 'Trùng mã phiếu trong đợt bàn giao: ' + slipCode);
       usedSlipCodes.add(slipCode.toUpperCase());
@@ -21631,7 +22456,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       const customerName = custNameRaw || (matchedCust ? matchedCust.customer_name : '');
       mnAssert_(customerName, 'Thiếu tên khách hàng ở phiếu ' + slipCode);
 
-      const shipMeta = matchedOrder ? (shipmentMetaByOrder[String(matchedOrder.sales_order_id)] || null) : null;
+      const shipMeta = matchedOrder ? (ensureShipMeta()[String(matchedOrder.sales_order_id)] || null) : null;
       const slipDate = mnDebtHandoverNormalizeDate_(raw.slip_date || raw.date || raw.NgayPhieu || handoverDate, 'ngày phiếu ' + slipCode, false) || handoverDate;
       const deliveryDate = mnDebtHandoverNormalizeDate_(raw.delivery_date || raw.deliveryDate || raw.NgayGiao || (shipMeta ? shipMeta.deliveryDate : ''), 'ngày giao ' + slipCode, false);
       const slipDueDate = mnDebtHandoverNormalizeDate_(raw.due_date || raw.dueDate || dueDate || '', 'hạn thu ' + slipCode, false) || mnDebtHandoverAddDays_(slipDate, 15);
@@ -21747,7 +22572,7 @@ function mnDebtHandoverCreateBatch_(input, principal) {
 
     MN_DB.batchInsertUnlocked_('DebtHandoverSlips', slipRows, principal.userId);
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const createdEventsPayload = [{
       handover_batch_id: batchId,
       handover_slip_id: '',
       event_type: 'BATCH_CREATED',
@@ -21761,7 +22586,9 @@ function mnDebtHandoverCreateBatch_(input, principal) {
         ? ('Sale ' + (salesUser.full_name || salesUser.username) + ' tự khai báo nhận trực tiếp ' + slipRows.length + ' phiếu công nợ (tổng ' + totalAssigned + ' VND) từ ' + keeperLabel)
         : ('Bàn giao ' + slipRows.length + ' phiếu công nợ (tổng ' + totalAssigned + ' VND) cho ' + (salesUser.full_name || salesUser.username))
       ) + (rawNotes ? ' · ' + rawNotes : '')
-    }].concat(extraProofEvents), principal.userId);
+    }].concat(extraProofEvents);
+    const evResults = mnDebtHandoverAppendEventsUnlocked_(createdEventsPayload, principal.userId);
+    const evRows = evResults.map(r => r.data);
 
     if (isSelfClaim) {
       const notifyIds = [handedOverById]
@@ -21789,7 +22616,15 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       );
     }
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_(
+      slipRows.map(s => s.handover_slip_id),
+      [batchId],
+      evRows,
+      principal,
+      { usersById, customersById, phoneByCustomer, ordersById, shipmentMetaByOrder }
+    );
+
+    return Object.assign({
       success: true,
       selfClaim: isSelfClaim,
       sourceType: sourceType,
@@ -21801,8 +22636,10 @@ function mnDebtHandoverCreateBatch_(input, principal) {
       totalSlips: slipRows.length,
       totalAssignedAmount: totalAssigned,
       batchStatus: initialBatchStatus,
-      slipIds: slipRows.map(s => s.handover_slip_id)
-    };
+      slipIds: slipRows.map(s => s.handover_slip_id),
+      batch: delta.updatedBatch,
+      slips: delta.updatedSlips
+    }, delta);
   });
 }
 
@@ -21863,7 +22700,7 @@ function mnDebtHandoverRespond_(input, principal) {
           note: noteText
         };
       });
-      mnDebtHandoverAppendEventsUnlocked_(events, principal.userId);
+      const evRes = mnDebtHandoverAppendEventsUnlocked_(events, principal.userId);
       const notifyOwners = [];
       touchedBatches.forEach(bid => {
         const b = mnDebtHandoverRecalcBatchUnlocked_(bid, principal.userId, 'Sales bulk-accepted slips');
@@ -21878,7 +22715,13 @@ function mnDebtHandoverRespond_(input, principal) {
         Array.from(touchedBatches)[0] || '',
         principal.userId
       );
-      return { success: true, acceptedCount: targetSlips.length, acceptedSlipIds: targetSlips.map(s => s.handover_slip_id) };
+      const delta = mnDebtHandoverBuildDeltaPayload_(
+        targetSlips.map(s => s.handover_slip_id),
+        Array.from(touchedBatches),
+        evRes.map(r => r.data),
+        principal
+      );
+      return Object.assign({ success: true, acceptedCount: targetSlips.length, acceptedSlipIds: targetSlips.map(s => s.handover_slip_id) }, delta);
     }
 
     if (mode === 'ACCEPT_BATCH') {
@@ -21887,7 +22730,7 @@ function mnDebtHandoverRespond_(input, principal) {
       mnDebtHandoverAssertBatchAccess_(principal, batch);
       mnAssert_(String(batch.batch_status) !== 'CANCELLED', 'Đợt bàn giao đã bị hủy.');
 
-      const pendingSlips = MN_DB.all('DebtHandoverSlips').filter(s =>
+      const pendingSlips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s =>
         String(s.handover_batch_id) === batchId && String(s.slip_status) === 'PENDING_ACCEPT'
       );
       if (!pendingSlips.length) {
@@ -21910,7 +22753,7 @@ function mnDebtHandoverRespond_(input, principal) {
         noteText
       );
 
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: batchId,
         handover_slip_id: '',
         event_type: 'BATCH_ACCEPTED',
@@ -21933,12 +22776,18 @@ function mnDebtHandoverRespond_(input, principal) {
         principal.userId
       );
 
-      return {
+      const delta = mnDebtHandoverBuildDeltaPayload_(
+        pendingSlips.map(s => s.handover_slip_id),
+        [batchId],
+        evRes.map(r => r.data),
+        principal
+      );
+      return Object.assign({
         success: true,
         handoverBatchId: batchId,
         acceptedCount: pendingSlips.length,
         batchStatus: updatedBatch ? updatedBatch.batch_status : 'IN_PROGRESS'
-      };
+      }, delta);
     }
 
     const slipId = mnCatalogText_(input.handover_slip_id || input.handoverSlipId, 'phiếu công nợ');
@@ -21962,7 +22811,7 @@ function mnDebtHandoverRespond_(input, principal) {
         accepted_by: principal.userId
       }, principal.userId, noteText);
 
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: slip.handover_batch_id,
         handover_slip_id: slipId,
         event_type: 'SLIP_ACCEPTED',
@@ -21974,12 +22823,18 @@ function mnDebtHandoverRespond_(input, principal) {
       }], principal.userId);
 
       const updatedBatch = mnDebtHandoverRecalcBatchUnlocked_(slip.handover_batch_id, principal.userId, 'Sales accepted slip ' + slip.slip_code);
-      return {
+      const delta = mnDebtHandoverBuildDeltaPayload_(
+        [slipId],
+        [slip.handover_batch_id],
+        evRes.map(r => r.data),
+        principal
+      );
+      return Object.assign({
         success: true,
         handoverSlipId: slipId,
         status: 'ACCEPTED',
         batchStatus: updatedBatch ? updatedBatch.batch_status : ''
-      };
+      }, delta);
     }
 
     // DISPUTE_SLIP
@@ -22004,7 +22859,7 @@ function mnDebtHandoverRespond_(input, principal) {
 
     MN_DB.updateUnlocked_('DebtHandoverSlips', slipId, patch, principal.userId, 'Báo chênh lệch phiếu ' + slip.slip_code);
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const evRes = mnDebtHandoverAppendEventsUnlocked_([{
       handover_batch_id: slip.handover_batch_id,
       handover_slip_id: slipId,
       event_type: 'DISPUTED',
@@ -22030,12 +22885,18 @@ function mnDebtHandoverRespond_(input, principal) {
       principal.userId
     );
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_(
+      [slipId],
+      [slip.handover_batch_id],
+      evRes.map(r => r.data),
+      principal
+    );
+    return Object.assign({
       success: true,
       handoverSlipId: slipId,
       status: 'DISPUTED',
       batchStatus: updatedBatch ? updatedBatch.batch_status : 'DISPUTED'
-    };
+    }, delta);
   });
 }
 
@@ -22141,9 +23002,15 @@ function mnDebtHandoverLogFollowUp_(input, principal) {
         note: ep.note || (noteText + (extraProofs.length > 1 ? ' (#' + (idx + (proof.url ? 2 : 1)) + ')' : ''))
       });
     });
-    if (eventsToWrite.length) mnDebtHandoverAppendEventsUnlocked_(eventsToWrite, principal.userId);
+    const evRes = eventsToWrite.length ? mnDebtHandoverAppendEventsUnlocked_(eventsToWrite, principal.userId) : [];
+    const delta = mnDebtHandoverBuildDeltaPayload_(
+      [slipId],
+      [],
+      evRes.map(r => r.data),
+      principal
+    );
 
-    return {
+    return Object.assign({
       success: true,
       handoverSlipId: slipId,
       status: updated.slip_status,
@@ -22153,7 +23020,7 @@ function mnDebtHandoverLogFollowUp_(input, principal) {
       proofUrl: updated.proof_url || '',
       proofFileId: updated.proof_file_id || '',
       attachedProofCount: (proof.url ? 1 : 0) + extraProofs.length
-    };
+    }, delta);
   });
 }
 
@@ -22250,7 +23117,7 @@ function mnDebtHandoverSubmitCollection_(input, principal) {
 
     MN_DB.updateUnlocked_('DebtHandoverSlips', slipId, patch, principal.userId, 'Sale báo thu tiền phiếu #' + slip.slip_code);
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const evRes = mnDebtHandoverAppendEventsUnlocked_([{
       handover_batch_id: slip.handover_batch_id,
       handover_slip_id: slipId,
       event_type: 'COLLECTION_SUBMITTED',
@@ -22277,14 +23144,20 @@ function mnDebtHandoverSubmitCollection_(input, principal) {
       principal.userId
     );
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_(
+      [slipId],
+      [slip.handover_batch_id],
+      evRes.map(r => r.data),
+      principal
+    );
+    return Object.assign({
       success: true,
       handoverSlipId: slipId,
       pendingAmount: amount,
       pendingReceiptId: receiptId,
       status: 'COLLECTION_SUBMITTED',
       proofUrl: proof.url || slip.proof_url || ''
-    };
+    }, delta);
   });
 }
 
@@ -22336,7 +23209,7 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
         slip_status: nextStatus
       }, principal.userId, 'Từ chối khoản thu phiếu #' + slip.slip_code + ': ' + reason);
 
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: slip.handover_batch_id,
         handover_slip_id: slipId,
         event_type: 'COLLECTION_REJECTED',
@@ -22359,13 +23232,19 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
         principal.userId
       );
 
-      return {
+      const delta = mnDebtHandoverBuildDeltaPayload_(
+        [slipId],
+        [slip.handover_batch_id],
+        evRes.map(r => r.data),
+        principal
+      );
+      return Object.assign({
         success: true,
         decision: 'REJECT',
         handoverSlipId: slipId,
         status: nextStatus,
         batchStatus: updatedBatch ? updatedBatch.batch_status : ''
-      };
+      }, delta);
     }
 
     // CONFIRM collection
@@ -22399,12 +23278,17 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
           if (order &&
               String(order.customer_id) === String(rct.customer_id) &&
               !['DRAFT', 'CANCELLED'].includes(String(order.fulfillment_status))) {
-            const receiptAllocated = MN_DB.all('ReceiptAllocations')
-              .filter(a => String(a.receipt_id) === pendingReceiptId && String(a.status) !== 'REVERSED')
-              .reduce((sum, a) => sum + Number(a.allocated_amount || 0), 0);
-            const orderAllocated = MN_DB.all('ReceiptAllocations')
-              .filter(a => String(a.sales_order_id) === String(order.sales_order_id) && String(a.status) !== 'REVERSED')
-              .reduce((sum, a) => sum + Number(a.allocated_amount || 0), 0);
+            const allAllocs = MN_DB.allReadOnly('ReceiptAllocations');
+            let receiptAllocated = 0;
+            let orderAllocated = 0;
+            const orderIdStr = String(order.sales_order_id);
+            for (let ai = 0; ai < allAllocs.length; ai++) {
+              const a = allAllocs[ai];
+              if (String(a.status) === 'REVERSED') continue;
+              const amt = Number(a.allocated_amount || 0);
+              if (String(a.receipt_id) === pendingReceiptId) receiptAllocated += amt;
+              if (String(a.sales_order_id) === orderIdStr) orderAllocated += amt;
+            }
             const receiptAvail = Math.max(0, Number(rct.amount) - receiptAllocated);
             const orderAvail = Math.max(0, Number(order.grand_total) - orderAllocated);
             const allocAmt = Math.min(pendingAmt, receiptAvail, orderAvail);
@@ -22470,7 +23354,7 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
       reconciled_by: principal.userId
     }, principal.userId, reason || ('Xác nhận thu ' + pendingAmt + ' phiếu #' + slip.slip_code));
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const evRes = mnDebtHandoverAppendEventsUnlocked_([{
       handover_batch_id: slip.handover_batch_id,
       handover_slip_id: slipId,
       event_type: 'COLLECTION_CONFIRMED',
@@ -22497,7 +23381,13 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
       principal.userId
     );
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_(
+      [slipId],
+      [slip.handover_batch_id],
+      evRes.map(r => r.data),
+      principal
+    );
+    return Object.assign({
       success: true,
       decision: 'CONFIRM',
       handoverSlipId: slipId,
@@ -22508,7 +23398,7 @@ function mnDebtHandoverConfirmCollection_(input, principal) {
       allocatedToOrder: allocatedToOrder,
       allocationId: allocationId,
       batchStatus: updatedBatch ? updatedBatch.batch_status : ''
-    };
+    }, delta);
   });
 }
 
@@ -22545,7 +23435,7 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
         notes: [slip.notes, 'Thu hồi: ' + reason].filter(Boolean).join(' · ')
       }, principal.userId, 'Thu hồi phiếu #' + slip.slip_code + ': ' + reason);
 
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: slip.handover_batch_id,
         handover_slip_id: slipId,
         event_type: 'RETURNED',
@@ -22566,7 +23456,8 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
         slipId,
         principal.userId
       );
-      return { success: true, mode: 'RETURN', handoverSlipId: slipId, status: 'RETURNED', batchStatus: updatedBatch ? updatedBatch.batch_status : '' };
+      const delta = mnDebtHandoverBuildDeltaPayload_([slipId], [slip.handover_batch_id], evRes.map(r => r.data), principal);
+      return Object.assign({ success: true, mode: 'RETURN', handoverSlipId: slipId, status: 'RETURNED', batchStatus: updatedBatch ? updatedBatch.batch_status : '' }, delta);
     }
 
     if (mode === 'CANCEL') {
@@ -22579,7 +23470,7 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
         notes: [slip.notes, 'Hủy: ' + reason].filter(Boolean).join(' · ')
       }, principal.userId, 'Hủy phiếu #' + slip.slip_code + ': ' + reason);
 
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: slip.handover_batch_id,
         handover_slip_id: slipId,
         event_type: 'CANCELLED',
@@ -22591,7 +23482,8 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
       }], principal.userId);
 
       const updatedBatch = mnDebtHandoverRecalcBatchUnlocked_(slip.handover_batch_id, principal.userId, 'Cancelled slip ' + slip.slip_code);
-      return { success: true, mode: 'CANCEL', handoverSlipId: slipId, status: 'CANCELLED', batchStatus: updatedBatch ? updatedBatch.batch_status : '' };
+      const delta = mnDebtHandoverBuildDeltaPayload_([slipId], [slip.handover_batch_id], evRes.map(r => r.data), principal);
+      return Object.assign({ success: true, mode: 'CANCEL', handoverSlipId: slipId, status: 'CANCELLED', batchStatus: updatedBatch ? updatedBatch.batch_status : '' }, delta);
     }
 
     // ADJUST / Reconcile actual_amount
@@ -22629,7 +23521,7 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
 
     MN_DB.updateUnlocked_('DebtHandoverSlips', slipId, patch, principal.userId, 'Đối soát phiếu #' + slip.slip_code);
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const evRes = mnDebtHandoverAppendEventsUnlocked_([{
       handover_batch_id: slip.handover_batch_id,
       handover_slip_id: slipId,
       event_type: 'RECONCILED',
@@ -22656,7 +23548,8 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
       principal.userId
     );
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_([slipId], [slip.handover_batch_id], evRes.map(r => r.data), principal);
+    return Object.assign({
       success: true,
       mode: 'ADJUST',
       handoverSlipId: slipId,
@@ -22667,7 +23560,7 @@ function mnDebtHandoverReconcileSlip_(input, principal) {
       reconcileStatus: nextReconcile,
       status: nextStatus,
       batchStatus: updatedBatch ? updatedBatch.batch_status : ''
-    };
+    }, delta);
   });
 }
 
@@ -22700,7 +23593,7 @@ function mnDebtHandoverManageBatch_(input, principal) {
           due_date: nextDue,
           notes: noteText ? [slip.notes, noteText].filter(Boolean).join(' · ') : slip.notes
         }, principal.userId, 'Cập nhật hạn thu phiếu #' + slip.slip_code);
-        mnDebtHandoverAppendEventsUnlocked_([{
+        const evRes = mnDebtHandoverAppendEventsUnlocked_([{
           handover_batch_id: batchId,
           handover_slip_id: slipId,
           event_type: 'FOLLOW_UP',
@@ -22710,7 +23603,8 @@ function mnDebtHandoverManageBatch_(input, principal) {
           new_status: slip.slip_status,
           note: 'Cập nhật hạn thu phiếu #' + slip.slip_code + ' → ' + nextDue + (noteText ? ' · ' + noteText : '')
         }], principal.userId);
-        return { success: true, action: action, handoverSlipId: slipId, dueDate: nextDue };
+        const delta = mnDebtHandoverBuildDeltaPayload_([slipId], [batchId], evRes.map(r => r.data), principal);
+        return Object.assign({ success: true, action: action, handoverSlipId: slipId, dueDate: nextDue }, delta);
       }
       MN_DB.updateUnlocked_('DebtHandoverBatches', batchId, {
         due_date: nextDue,
@@ -22718,8 +23612,9 @@ function mnDebtHandoverManageBatch_(input, principal) {
       }, principal.userId, 'Cập nhật hạn thu đợt ' + batch.batch_code);
       const applyToOpenSlips = input.apply_to_open_slips !== false && input.apply_to_open_slips !== 'false';
       let updatedSlipsCount = 0;
+      let updatedSlipIds = [];
       if (applyToOpenSlips) {
-        const openSlips = MN_DB.all('DebtHandoverSlips').filter(s =>
+        const openSlips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s =>
           String(s.handover_batch_id) === batchId &&
           MN_DEBT_HANDOVER_OPEN_SLIP_STATUSES.includes(String(s.slip_status))
         );
@@ -22731,9 +23626,10 @@ function mnDebtHandoverManageBatch_(input, principal) {
             'Cập nhật hạn thu theo đợt ' + batch.batch_code
           );
           updatedSlipsCount = openSlips.length;
+          updatedSlipIds = openSlips.map(s => s.handover_slip_id);
         }
       }
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: batchId,
         handover_slip_id: '',
         event_type: 'FOLLOW_UP',
@@ -22745,20 +23641,22 @@ function mnDebtHandoverManageBatch_(input, principal) {
           (updatedSlipsCount ? ' (áp dụng ' + updatedSlipsCount + ' phiếu đang mở)' : '') +
           (noteText ? ' · ' + noteText : '')
       }], principal.userId);
-      return { success: true, action: action, handoverBatchId: batchId, dueDate: nextDue, updatedSlipsCount: updatedSlipsCount };
+      const delta = mnDebtHandoverBuildDeltaPayload_(updatedSlipIds, [batchId], evRes.map(r => r.data), principal);
+      return Object.assign({ success: true, action: action, handoverBatchId: batchId, dueDate: nextDue, updatedSlipsCount: updatedSlipsCount }, delta);
     }
 
     if (action === 'CANCEL_BATCH') {
       const reason = mnCatalogText_(input.reason, 'lý do hủy đợt bàn giao');
       mnAssert_(String(batch.batch_status) !== 'CANCELLED', 'Đợt bàn giao đã bị hủy trước đó.');
-      const slips = MN_DB.all('DebtHandoverSlips').filter(s => String(s.handover_batch_id) === batchId);
+      const slips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s => String(s.handover_batch_id) === batchId);
       const hasMoney = slips.some(s => Number(s.collected_amount || 0) > 0 || Number(s.pending_collection_amount || 0) > 0);
       mnAssert_(!hasMoney, 'Đợt bàn giao đã có phát sinh thu tiền, không thể hủy toàn đợt.');
 
-      if (slips.length) {
+      const toCancel = slips.filter(s => String(s.slip_status) !== 'CANCELLED');
+      if (toCancel.length) {
         MN_DB.batchUpdateUnlocked_(
           'DebtHandoverSlips',
-          slips.filter(s => String(s.slip_status) !== 'CANCELLED').map(s => ({
+          toCancel.map(s => ({
             id: s.handover_slip_id,
             changes: { slip_status: 'CANCELLED' }
           })),
@@ -22767,7 +23665,7 @@ function mnDebtHandoverManageBatch_(input, principal) {
         );
       }
       const updated = mnDebtHandoverRecalcBatchUnlocked_(batchId, principal.userId, 'Cancel batch: ' + reason);
-      mnDebtHandoverAppendEventsUnlocked_([{
+      const evRes = mnDebtHandoverAppendEventsUnlocked_([{
         handover_batch_id: batchId,
         handover_slip_id: '',
         event_type: 'CANCELLED',
@@ -22785,7 +23683,8 @@ function mnDebtHandoverManageBatch_(input, principal) {
         batchId,
         principal.userId
       );
-      return { success: true, action: action, handoverBatchId: batchId, batchStatus: updated ? updated.batch_status : 'CANCELLED' };
+      const delta = mnDebtHandoverBuildDeltaPayload_(toCancel.map(s => s.handover_slip_id), [batchId], evRes.map(r => r.data), principal);
+      return Object.assign({ success: true, action: action, handoverBatchId: batchId, batchStatus: updated ? updated.batch_status : 'CANCELLED' }, delta);
     }
 
     // REASSIGN_SALES
@@ -22798,7 +23697,7 @@ function mnDebtHandoverManageBatch_(input, principal) {
 
     const singleSlipId = String(input.handover_slip_id || input.handoverSlipId || '').trim();
     const requireReaccept = input.require_reaccept !== false && input.require_reaccept !== 'false';
-    const allBatchSlips = MN_DB.all('DebtHandoverSlips').filter(s => String(s.handover_batch_id) === batchId);
+    const allBatchSlips = MN_DB.allReadOnly('DebtHandoverSlips').filter(s => String(s.handover_batch_id) === batchId);
 
     const targetSlips = singleSlipId
       ? allBatchSlips.filter(s => String(s.handover_slip_id) === singleSlipId)
@@ -22828,7 +23727,7 @@ function mnDebtHandoverManageBatch_(input, principal) {
     }
     const updatedBatch = mnDebtHandoverRecalcBatchUnlocked_(batchId, principal.userId, 'Reassign sales');
 
-    mnDebtHandoverAppendEventsUnlocked_([{
+    const evRes = mnDebtHandoverAppendEventsUnlocked_([{
       handover_batch_id: batchId,
       handover_slip_id: singleSlipId || '',
       event_type: 'REASSIGNED',
@@ -22858,14 +23757,15 @@ function mnDebtHandoverManageBatch_(input, principal) {
       principal.userId
     );
 
-    return {
+    const delta = mnDebtHandoverBuildDeltaPayload_(targetSlips.map(s => s.handover_slip_id), [batchId], evRes.map(r => r.data), principal);
+    return Object.assign({
       success: true,
       action: action,
       handoverBatchId: batchId,
       reassignedCount: targetSlips.length,
       newSalesUserId: newSalesId,
       batchStatus: updatedBatch ? updatedBatch.batch_status : ''
-    };
+    }, delta);
   });
 }
 
@@ -23009,17 +23909,12 @@ function mnDebtHandoverScanImage_(input, principal) {
   let salesHint = String((parsed && parsed.sales_name_hint) || '').trim();
   let handoverDate = mnDebtHandoverSafeDate_(parsed && parsed.handover_date);
 
-  // Build customer phone lookup for enrichment
+  // Build customer phone lookup using cached lookup
+  const custLookup = mnDebtHandoverLoadCustomerLookup_(false);
   const custByName = {};
-  const phoneByCustId = {};
-  MN_DB.all('CustomerContacts').forEach(cc => {
-    if (String(cc.status) !== 'ACTIVE' || !cc.phone) return;
-    const cid = String(cc.customer_id);
-    if (!phoneByCustId[cid] || cc.is_primary === true) phoneByCustId[cid] = String(cc.phone);
-  });
-  MN_DB.all('Customers').forEach(c => {
+  Object.values(custLookup.customersById).forEach(c => {
     const key = String(c.customer_name || '').trim().toLocaleLowerCase('vi');
-    if (key && !custByName[key]) custByName[key] = { customerId: String(c.customer_id), phone: phoneByCustId[String(c.customer_id)] || '' };
+    if (key && !custByName[key]) custByName[key] = { customerId: String(c.customer_id), phone: custLookup.phoneByCustomer[String(c.customer_id)] || '' };
   });
 
   const rows = [];
@@ -23059,7 +23954,7 @@ function mnDebtHandoverScanImage_(input, principal) {
     });
   });
 
-  const salesUsers = mnDebtHandoverGetActiveRoleUsers_(['SALES', 'ADMIN']);
+  const salesUsers = mnDebtHandoverLoadUserRoleLookup_(false).salesUsers;
   const matchedSalesUserId = mnDebtHandoverMatchSalesHint_(salesUsers, salesHint);
 
   return {

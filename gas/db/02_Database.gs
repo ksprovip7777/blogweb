@@ -21,6 +21,8 @@ const MN_DB = {
   _tzCache: '',
   _journalRows: {},
   _dirtyInLock: false,
+  _inLock: false,
+  _pendingInvalidationTables: null,
 
   _ensureCacheScope_() {
     const id = mnDbId_();
@@ -157,6 +159,11 @@ const MN_DB = {
 
   all(table) {
     return this._allRaw_(table).map(r => Object.assign({}, r));
+  },
+
+  /** Read-only snapshot reference without per-row cloning. Callers MUST NOT mutate returned rows. */
+  allReadOnly(table) {
+    return this._allRaw_(table);
   },
 
   /** Bounded read page for archive/export jobs; offset counts physical data rows. */
@@ -522,10 +529,84 @@ const MN_DB = {
    * connection, sheet handles, and row-1 headers warm across lock acquisitions),
    * and flushes pending SpreadsheetApp writes before releasing the lock.
    */
+  _uniqueKey_(row, fields, treatEmptyAsBlank) {
+    const vals = new Array(fields.length);
+    for (let i = 0; i < fields.length; i++) {
+      const v = row[fields[i]];
+      if (!treatEmptyAsBlank && (v === '' || v === null || v === undefined)) return null;
+      vals[i] = String(v ?? '');
+    }
+    return JSON.stringify(vals);
+  },
+
+  _buildUniqueIndexes_(d, rows) {
+    const uniqueRules = d.unique || [];
+    const uniqueActiveRules = d.uniqueActive || [];
+    const uniqueSets = uniqueRules.map(fields => {
+      const set = new Set();
+      for (let i = 0; i < rows.length; i++) {
+        const k = this._uniqueKey_(rows[i], fields, false);
+        if (k !== null) set.add(k);
+      }
+      return set;
+    });
+    const uniqueActiveSets = uniqueActiveRules.map(rule => {
+      const set = new Set();
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i][rule.activeColumn] !== rule.activeValue) continue;
+        const k = this._uniqueKey_(rows[i], rule.columns, true);
+        if (k !== null) set.add(k);
+      }
+      return set;
+    });
+    return { uniqueRules, uniqueSets, uniqueActiveRules, uniqueActiveSets };
+  },
+
+  _checkForeignKeysAndValidate_(table, d, row) {
+    (d.foreignKeys || []).forEach(fk => {
+      const value = row[fk.column];
+      if (value === '' || value === null || value === undefined) {
+        mnAssert_(fk.nullable, 'Thiếu FK: ' + table + '.' + fk.column);
+        return;
+      }
+      const parentDef = MN_SCHEMA.table(fk.table);
+      mnAssert_(parentDef.columns.some(c => c.name === fk.ref), 'FK đích không có trong schema.');
+      const targetSet = this._pkSet_(fk.table, fk.ref);
+      mnAssert_(targetSet.has(String(value)),
+        'FK không tồn tại: ' + table + '.' + fk.column + ' → ' + fk.table + '.' + fk.ref);
+    });
+    if (typeof d.validate === 'function') d.validate(row, this);
+  },
+
+  _notifyTableChanged_(table) {
+    if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
+        typeof mnAuthzInvalidateCatalogCache_ === 'function') {
+      mnAuthzInvalidateCatalogCache_();
+    }
+    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
+         table === 'PriceLists' || table === 'PriceListItems' || table === 'TaxRules' ||
+         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
+        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
+      mnCatalogInvalidateStorefrontCache_();
+    }
+    if (typeof mnDebtHandoverInvalidateForTable_ === 'function') {
+      mnDebtHandoverInvalidateForTable_(table);
+    }
+  },
+
+  _flushInvalidations_() {
+    const pending = this._pendingInvalidationTables;
+    this._pendingInvalidationTables = null;
+    if (!pending || !pending.size) return;
+    pending.forEach(t => this._notifyTableChanged_(t));
+  },
+
   withLock(callback) {
     return mnWithLock_(() => {
       this.clearDataCache();
       this._dirtyInLock = false;
+      this._inLock = true;
+      this._pendingInvalidationTables = new Set();
       let succeeded = false;
       try {
         const res = callback();
@@ -536,7 +617,11 @@ const MN_DB = {
           SpreadsheetApp.flush();
           this._dirtyInLock = false;
         }
-        if (!succeeded) {
+        this._inLock = false;
+        if (succeeded) {
+          this._flushInvalidations_();
+        } else {
+          this._pendingInvalidationTables = null;
           this.clearDataCache();
         }
       }
@@ -562,15 +647,10 @@ const MN_DB = {
       }
     }
     this._clearFkSetsForTable_(table);
-    if ((table === 'Roles' || table === 'Permissions' || table === 'RolePermissions') &&
-        typeof mnAuthzInvalidateCatalogCache_ === 'function') {
-      mnAuthzInvalidateCatalogCache_();
-    }
-    if ((table === 'Categories' || table === 'Units' || table === 'Products' ||
-         table === 'PriceLists' || table === 'PriceListItems' || table === 'TaxRules' ||
-         table === 'PromotionCampaigns' || table === 'PromotionWindows') &&
-        typeof mnCatalogInvalidateStorefrontCache_ === 'function') {
-      mnCatalogInvalidateStorefrontCache_();
+    if (this._inLock && this._pendingInvalidationTables) {
+      this._pendingInvalidationTables.add(table);
+    } else {
+      this._notifyTableChanged_(table);
     }
   },
 
@@ -631,6 +711,8 @@ const MN_DB = {
 
     const existingRows = this._allRaw_(table);
     const pkMap = this._ensurePkCache_(table);
+    const stagedPkSet = new Set();
+    const uIdx = this._buildUniqueIndexes_(d, existingRows);
     const prepared = [];
     for (let i = 0; i < inputs.length; i++) {
       const row = Object.assign({}, inputs[i] || {});
@@ -641,7 +723,41 @@ const MN_DB = {
       if (hasUpdatedBy && actorId) row.updated_by = actorId;
       this.normalizeTextColumns_(table, row);
       this._validateRowValues_(table, d, row);
-      this._validateRowRelations_(table, d, row, null, existingRows, pkMap, prepared);
+
+      const pkStr = String(row[d.pk]);
+      mnAssert_(!pkMap[pkStr] && !stagedPkSet.has(pkStr),
+        'Vi phạm PRIMARY KEY ' + table + ': ' + d.pk + '=' + row[d.pk]);
+
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const key = this._uniqueKey_(row, uIdx.uniqueRules[u], false);
+        if (key !== null) {
+          mnAssert_(!uIdx.uniqueSets[u].has(key),
+            'Vi phạm UNIQUE ' + table + ': ' + uIdx.uniqueRules[u].join(' + '));
+        }
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (row[rule.activeColumn] !== rule.activeValue) continue;
+        const key = this._uniqueKey_(row, rule.columns, true);
+        if (key !== null) {
+          mnAssert_(!uIdx.uniqueActiveSets[u].has(key),
+            'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
+        }
+      }
+      this._checkForeignKeysAndValidate_(table, d, row);
+
+      stagedPkSet.add(pkStr);
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const key = this._uniqueKey_(row, uIdx.uniqueRules[u], false);
+        if (key !== null) uIdx.uniqueSets[u].add(key);
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (row[rule.activeColumn] === rule.activeValue) {
+          const key = this._uniqueKey_(row, rule.columns, true);
+          if (key !== null) uIdx.uniqueActiveSets[u].add(key);
+        }
+      }
       prepared.push(row);
     }
 
@@ -735,6 +851,7 @@ const MN_DB = {
 
     const baseRows = this._allRaw_(table);
     const pkMap = this._ensurePkCache_(table);
+    const uIdx = this._buildUniqueIndexes_(d, baseRows);
     const stagedMap = Object.create(null);
     const stagedList = [];
     let maxPhysicalRow = 2;
@@ -752,10 +869,50 @@ const MN_DB = {
       this.normalizeTextColumns_(table, next);
       this._validateRowValues_(table, d, next);
 
-      // Build current snapshot reflecting earlier staged updates in this batch.
-      const effectiveRows = baseRows.map(r => stagedMap[String(r[d.pk])] || r);
-      const effectivePkMap = Object.assign(Object.create(null), pkMap, stagedMap);
-      this._validateRowRelations_(table, d, next, old[d.pk], effectiveRows, effectivePkMap, null);
+      // Maintain unique indexes incrementally in O(1) per row.
+      const removedUnique = [];
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const oldKey = this._uniqueKey_(old, uIdx.uniqueRules[u], false);
+        if (oldKey !== null && uIdx.uniqueSets[u].delete(oldKey)) {
+          removedUnique.push([u, oldKey]);
+        }
+        const newKey = this._uniqueKey_(next, uIdx.uniqueRules[u], false);
+        if (newKey !== null && uIdx.uniqueSets[u].has(newKey)) {
+          for (let r = 0; r < removedUnique.length; r++) uIdx.uniqueSets[removedUnique[r][0]].add(removedUnique[r][1]);
+          mnAssert_(false, 'Vi phạm UNIQUE ' + table + ': ' + uIdx.uniqueRules[u].join(' + '));
+        }
+      }
+      const removedActive = [];
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (old[rule.activeColumn] === rule.activeValue) {
+          const oldKey = this._uniqueKey_(old, rule.columns, true);
+          if (oldKey !== null && uIdx.uniqueActiveSets[u].delete(oldKey)) {
+            removedActive.push([u, oldKey]);
+          }
+        }
+        if (next[rule.activeColumn] === rule.activeValue) {
+          const newKey = this._uniqueKey_(next, rule.columns, true);
+          if (newKey !== null && uIdx.uniqueActiveSets[u].has(newKey)) {
+            for (let r = 0; r < removedUnique.length; r++) uIdx.uniqueSets[removedUnique[r][0]].add(removedUnique[r][1]);
+            for (let r = 0; r < removedActive.length; r++) uIdx.uniqueActiveSets[removedActive[r][0]].add(removedActive[r][1]);
+            mnAssert_(false, 'Vi phạm UNIQUE ACTIVE ' + table + ': ' + rule.columns.join(' + '));
+          }
+        }
+      }
+      this._checkForeignKeysAndValidate_(table, d, next);
+
+      for (let u = 0; u < uIdx.uniqueRules.length; u++) {
+        const newKey = this._uniqueKey_(next, uIdx.uniqueRules[u], false);
+        if (newKey !== null) uIdx.uniqueSets[u].add(newKey);
+      }
+      for (let u = 0; u < uIdx.uniqueActiveRules.length; u++) {
+        const rule = uIdx.uniqueActiveRules[u];
+        if (next[rule.activeColumn] === rule.activeValue) {
+          const newKey = this._uniqueKey_(next, rule.columns, true);
+          if (newKey !== null) uIdx.uniqueActiveSets[u].add(newKey);
+        }
+      }
 
       const physicalRow = this._rowIndexCache[table] ? this._rowIndexCache[table][idStr] : 0;
       mnAssert_(physicalRow >= 2, 'Không xác định được dòng dữ liệu cần cập nhật.', 'NOT_FOUND');
@@ -778,10 +935,30 @@ const MN_DB = {
     })));
     this._ensureSheetCapacityAndFormat_(table, maxPhysicalRow, 1);
 
+    // Coalesce contiguous physical rows into single range setValues() RPCs.
+    const latestByRow = Object.create(null);
+    for (let i = 0; i < stagedList.length; i++) {
+      latestByRow[stagedList[i].physicalRow] = stagedList[i];
+    }
+    const sortedRows = Object.keys(latestByRow).map(Number).sort((a, b) => a - b);
+    let runStart = 0;
+    while (runStart < sortedRows.length) {
+      let runEnd = runStart;
+      while (runEnd + 1 < sortedRows.length && sortedRows[runEnd + 1] === sortedRows[runEnd] + 1) {
+        runEnd++;
+      }
+      const startPhysical = sortedRows[runStart];
+      const runMatrix = [];
+      for (let k = runStart; k <= runEnd; k++) {
+        const nextRow = latestByRow[sortedRows[k]].next;
+        runMatrix.push(headers.map(h => nextRow[h] ?? ''));
+      }
+      sh.getRange(startPhysical, 1, runMatrix.length, headers.length).setValues(runMatrix);
+      runStart = runEnd + 1;
+    }
+
     for (let i = 0; i < stagedList.length; i++) {
       const item = stagedList[i];
-      sh.getRange(item.physicalRow, 1, 1, headers.length)
-        .setValues([headers.map(h => item.next[h] ?? '')]);
       this._cacheUpsertRow_(table, d.pk, item.next, item.physicalRow);
     }
     this._dirtyInLock = true;
